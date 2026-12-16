@@ -18,19 +18,19 @@ providers can be reached.
 the same way.
 
 **Tasks**
-- [ ] Create the layout from `CLAUDE.md`:
+- [x] Create the layout from `CLAUDE.md`:
   - `api/`: FastAPI with uv
   - `web/`: Next.js App Router, TypeScript, Tailwind, shadcn/ui, pnpm
   - `schemas/`, `evals/`, `infra/`, `docs/`
-- [ ] Write `docker-compose.yml` with:
+- [x] Write `docker-compose.yml` with:
   - `db`: postgres:16 with a named volume
   - `redis`
   - `api`: uvicorn with reload, source mounted
   - `web`: next dev, source mounted
-- [ ] Add `GET /health` on the API, returning `{"api":"ok","db":"ok|error","redis":"ok|error"}`.
-- [ ] Home page shows the three health checks.
-- [ ] Add a `Makefile` with `up`, `down`, `reset`, `logs`, `shell-api`, `shell-db`.
-- [ ] Write `README.md`: prerequisites (Docker Desktop, make) and a quick start.
+- [x] Add `GET /health` on the API, returning `{"api":"ok","db":"ok|error","redis":"ok|error"}`.
+- [x] Home page shows the three health checks.
+- [x] Add a `Makefile` with `up`, `down`, `reset`, `logs`, `shell-api`, `shell-db`.
+- [x] Write `README.md`: prerequisites (Docker Desktop, make) and a quick start.
 
 **Acceptance criteria**
 - On a clean machine, `make up` starts every service, and http://localhost:3000 shows three green

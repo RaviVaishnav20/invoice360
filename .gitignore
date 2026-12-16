@@ -3,3 +3,15 @@
 
 # Real evaluation samples — never commit
 evals/private/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Node
+node_modules/
+.next/
+
+# OS
+.DS_Store

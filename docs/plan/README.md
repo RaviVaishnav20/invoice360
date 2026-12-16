@@ -65,7 +65,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| S-1.1 | [Monorepo skeleton and Docker Compose](M0-foundation.md) | E1 | — | M | To do |
+| S-1.1 | [Monorepo skeleton and Docker Compose](M0-foundation.md) | E1 | — | M | Ready for test |
 | S-1.2 | [Lint, format, tests and migrations](M0-foundation.md) | E1 | S-1.1 | M | To do |
 | S-1.3 | [Configuration, secrets and encryption helper](M0-foundation.md) | E1 | S-1.2 | S | To do |
 | S-1.4 | [Evaluation folder and sample collection guide](M0-foundation.md) | E1 | S-1.1 | S | To do |
