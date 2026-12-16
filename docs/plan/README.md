@@ -1,0 +1,220 @@
+# Invoice 360 — build plan
+
+This folder is the work plan for Claude Code. The plan has 9 milestones (M0–M8), made of 33 epics
+(E1–E33), made of 113 stories (S-1.1 … S-33.5). Each story is small enough to build, test and push
+on its own.
+
+- Design and decisions: [`../architecture.md`](../architecture.md)
+- Rules for Claude Code: [`../../CLAUDE.md`](../../CLAUDE.md)
+
+## How to run it, one story at a time
+
+1. **Set up.** Put `CLAUDE.md` in the repository root and `docs/` next to it. Commit to `main`.
+2. **Start a story.** Open Claude Code in the repository and type: **`Do S-1.1`**
+   - Claude Code reads `CLAUDE.md` automatically and finds the story here.
+   - It first replies with a short plan and any questions. Answer them, or say "go".
+   - It builds on a branch `story/S-1.1-…`, runs the tests, commits, and reports how to test.
+3. **Test it** using the story's "Test it" steps and the report.
+   - Problem? Type **`S-1.1 bug: <what happened>`**. Claude Code fixes it on the same branch.
+4. **Push and merge** the branch yourself, then type **`S-1.1 merged`** so Claude Code marks it
+   `Done`.
+5. **Clear the context.** Type `/clear` and go on to the next story.
+
+**Tips**
+- Stories marked **L** are bigger. Ask Claude Code to use plan mode for them.
+- Follow the index order. Stories whose dependencies are all `Done` can also be taken out of order
+  (e.g., S-4.1 can run alongside E2–E3).
+- Tag the end of each milestone (`git tag m0-done`) and run its demo before moving on.
+- Some stories include a **user task** (collecting samples, checking labels, Google setup). Those
+  are yours to do.
+
+## Story format
+
+Each story in a milestone file has:
+
+- **Depends on:** stories that must be `Done` first
+- **Size:** S (small), M (about a day of agent work), L (larger; use plan mode)
+- **Refs:** sections of `architecture.md` to read
+- **Story:** who wants what, and why
+- **Tasks:** a checklist Claude Code ticks off
+- **Acceptance criteria:** what must be true when it's finished
+- **Automated tests:** tests that must be written
+- **Test it:** steps for you to check it by hand
+
+**Status values** (kept in the index below): `To do` → `In progress` → `Ready for test` → `Done`.
+
+## Milestones
+
+| Milestone | Epics | What you can do at the end |
+|---|---|---|
+| [M0 Foundation](M0-foundation.md) | E1 Repo and environment · E2 Users, sign-in, isolation · E3 Uploads and storage · E4 AI provider layer | Sign in, manage users, upload files; both Foundry models answer |
+| [M1 Core pipeline](M1-core-pipeline.md) | E5 Worker and preprocessing · E6 Quality gate and triage · E7 Extraction and validation · E8 Review and invoice list · E9 Evaluation | Uploads are checked, classified, extracted, validated and reviewable; accuracy is measured |
+| [M2 Invoice types](M2-type-registry.md) | E10 Type registry · E11 Types that switch on automatically | Each merchant has its own extractor; new ones switch on by themselves |
+| [M3 Dashboard v1](M3-dashboard.md) | E12 Currency · E13 Categories · E14 Overview and queue · E15 Admin console | AED totals, categories, Overview, admin view-as |
+| [M4 Phone and bulk](M4-mobile-bulk.md) | E16 Phone app · E17 Bulk and duplicates · E18 Screenshots and payment proofs | Phone scanning with multiple pages, ZIP uploads, screenshots |
+| [M5 Analysis](M5-analysis.md) | E19 Products · E20 Warranties · E21 Recurring spend · E22 Travel and trips · E23 Insights | Assets and warranties, price trends, subscriptions, trips, tax paid |
+| [M6 Statements](M6-statements.md) | E24 Accounts and passwords · E25 Reading statements · E26 Enrichment · E27 Own transfers and cash · E28 Matching · E29 Spend ledger and dashboards | Full spending picture, "paid with" for each product, every dirham counted once |
+| [M7 Gmail](M7-gmail.md) | E30 Google connection · E31 Review screen · E32 Processing and sync | Connect Gmail, pick bills 50 at a time, ongoing sync |
+| [M8 Hardening](M8-hardening.md) | E33 Quality and operations | Regression gate, cost view, backups, export, security pass |
+
+Ideas outside the plan go in [backlog.md](backlog.md).
+
+## Story index
+
+### M0
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-1.1 | [Monorepo skeleton and Docker Compose](M0-foundation.md) | E1 | — | M | To do |
+| S-1.2 | [Lint, format, tests and migrations](M0-foundation.md) | E1 | S-1.1 | M | To do |
+| S-1.3 | [Configuration, secrets and encryption helper](M0-foundation.md) | E1 | S-1.2 | S | To do |
+| S-1.4 | [Evaluation folder and sample collection guide](M0-foundation.md) | E1 | S-1.1 | S | To do |
+| S-2.1 | [User model and sign-in API](M0-foundation.md) | E2 | S-1.3 | M | To do |
+| S-2.2 | [Sign-in page and app shell](M0-foundation.md) | E2 | S-2.1 | M | To do |
+| S-2.3 | [Admin user management and audit log](M0-foundation.md) | E2 | S-2.2 | M | To do |
+| S-2.4 | [Data isolation framework and notifications](M0-foundation.md) | E2 | S-2.3 | L | To do |
+| S-3.1 | [Storage and documents API](M0-foundation.md) | E3 | S-2.4 | M | To do |
+| S-3.2 | [Upload screen (laptop)](M0-foundation.md) | E3 | S-3.1 | M | To do |
+| S-3.3 | [Document viewer](M0-foundation.md) | E3 | S-3.2 | S | To do |
+| S-4.1 | [Provider interface and Claude on Foundry](M0-foundation.md) | E4 | S-1.3 | M | To do |
+| S-4.2 | [GPT on Foundry](M0-foundation.md) | E4 | S-4.1 | M | To do |
+| S-4.3 | [Model routing, call log and cost](M0-foundation.md) | E4 | S-4.2, S-2.4 | M | To do |
+| S-4.4 | [Smoke test command](M0-foundation.md) | E4 | S-4.3 | S | To do |
+
+### M1
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-5.1 | [Worker, document states and live progress](M1-core-pipeline.md) | E5 | S-3.1 | L | To do |
+| S-5.2 | [Image preprocessing](M1-core-pipeline.md) | E5 | S-5.1 | M | To do |
+| S-5.3 | [PDF preprocessing](M1-core-pipeline.md) | E5 | S-5.1 | M | To do |
+| S-5.4 | [Tall screenshot tiling](M1-core-pipeline.md) | E5 | S-5.2 | S | To do |
+| S-6.1 | [Local quality checks](M1-core-pipeline.md) | E6 | S-5.2 | M | To do |
+| S-6.2 | [Triage call](M1-core-pipeline.md) | E6 | S-6.1, S-4.3 | M | To do |
+| S-6.3 | [Rejection and retake experience](M1-core-pipeline.md) | E6 | S-6.2 | S | To do |
+| S-7.1 | [Base, category and region schemas](M1-core-pipeline.md) | E7 | S-4.2 | M | To do |
+| S-7.2 | [Generic extraction](M1-core-pipeline.md) | E7 | S-7.1, S-6.2 | L | To do |
+| S-7.3 | [Save invoices and line items](M1-core-pipeline.md) | E7 | S-7.2 | M | To do |
+| S-7.4 | [Validators](M1-core-pipeline.md) | E7 | S-7.3 | M | To do |
+| S-7.5 | [Multi-page and multi-image invoices](M1-core-pipeline.md) | E7 | S-7.2 | S | To do |
+| S-8.1 | [Invoices tab: list and filters](M1-core-pipeline.md) | E8 | S-7.3 | M | To do |
+| S-8.2 | [Invoice detail and editing](M1-core-pipeline.md) | E8 | S-8.1, S-3.3 | L | To do |
+| S-8.3 | [Review queue](M1-core-pipeline.md) | E8 | S-8.2 | S | To do |
+| S-9.1 | [Evaluation runner and metrics](M1-core-pipeline.md) | E9 | S-7.4, S-1.4 | L | To do |
+| S-9.2 | [Provider comparison](M1-core-pipeline.md) | E9 | S-9.1 | S | To do |
+
+### M2
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-10.1 | [Registry tables and seeding from files](M2-type-registry.md) | E10 | S-7.4 | M | To do |
+| S-10.2 | [Type resolution](M2-type-registry.md) | E10 | S-10.1 | M | To do |
+| S-10.3 | [Invoice types tab (admin)](M2-type-registry.md) | E10 | S-10.2 | L | To do |
+| S-10.4 | [Tune the seeded types with evaluation](M2-type-registry.md) | E10 | S-10.2, S-9.1 | M | To do |
+| S-11.1 | [Proposals for unknown types](M2-type-registry.md) | E11 | S-10.2 | S | To do |
+| S-11.2 | [Type generator](M2-type-registry.md) | E11 | S-11.1 | L | To do |
+| S-11.3 | [Background test and automatic switch-on](M2-type-registry.md) | E11 | S-11.2 | M | To do |
+| S-11.4 | [Notifications and automatic rollback](M2-type-registry.md) | E11 | S-11.3, S-2.4 | M | To do |
+| S-11.5 | [Improvements from corrections](M2-type-registry.md) | E11 | S-11.4, S-8.2 | M | To do |
+
+### M3
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-12.1 | [Exchange-rate store](M3-dashboard.md) | E12 | S-5.1 | M | To do |
+| S-12.2 | [AED conversion on invoices](M3-dashboard.md) | E12 | S-12.1, S-7.3 | S | To do |
+| S-12.3 | [Display currency](M3-dashboard.md) | E12 | S-12.2 | S | To do |
+| S-13.1 | [Category tree](M3-dashboard.md) | E13 | S-7.3 | S | To do |
+| S-13.2 | [Line-item categorisation with a cache](M3-dashboard.md) | E13 | S-13.1, S-4.3 | M | To do |
+| S-13.3 | [Purchase type (first pass)](M3-dashboard.md) | E13 | S-13.2 | S | To do |
+| S-14.1 | [Demo data generator](M3-dashboard.md) | E14 | S-13.3, S-12.2 | M | To do |
+| S-14.2 | [Overview tab](M3-dashboard.md) | E14 | S-14.1 | L | To do |
+| S-14.3 | [Upload and queue view](M3-dashboard.md) | E14 | S-5.1 | M | To do |
+| S-15.1 | [Users overview](M3-dashboard.md) | E15 | S-14.2, S-2.3 | M | To do |
+| S-15.2 | [View as user (read-only)](M3-dashboard.md) | E15 | S-15.1 | L | To do |
+
+### M4
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-16.1 | [HTTPS hostname for phone access](M4-mobile-bulk.md) | E16 | S-2.2 | M | To do |
+| S-16.2 | [Installable app and Scan screen](M4-mobile-bulk.md) | E16 | S-16.1, S-3.2 | L | To do |
+| S-16.3 | [Several pages per invoice from the camera](M4-mobile-bulk.md) | E16 | S-16.2, S-7.5 | M | To do |
+| S-16.4 | [Sharing into the app](M4-mobile-bulk.md) | E16 | S-16.2 | M | To do |
+| S-17.1 | [Folder and ZIP upload](M4-mobile-bulk.md) | E17 | S-3.2 | M | To do |
+| S-17.2 | [Throughput controls](M4-mobile-bulk.md) | E17 | S-17.1, S-4.3 | M | To do |
+| S-17.3 | [Combining and merging pages](M4-mobile-bulk.md) | E17 | S-17.1, S-6.2 | M | To do |
+| S-17.4 | [Near-duplicate detection](M4-mobile-bulk.md) | E17 | S-7.3 | S | To do |
+| S-18.1 | [Screenshot handling](M4-mobile-bulk.md) | E18 | S-5.4, S-6.2 | M | To do |
+| S-18.2 | [Payment confirmations](M4-mobile-bulk.md) | E18 | S-18.1 | M | To do |
+
+### M5
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-19.1 | [Product names](M5-analysis.md) | E19 | S-13.2 | M | To do |
+| S-19.2 | [Recurring purchase detection](M5-analysis.md) | E19 | S-19.1 | M | To do |
+| S-20.1 | [Warranty data](M5-analysis.md) | E20 | S-13.3, S-10.2 | M | To do |
+| S-20.2 | [Assets and warranties tab](M5-analysis.md) | E20 | S-20.1 | M | To do |
+| S-20.3 | [Warranty and return reminders](M5-analysis.md) | E20 | S-20.2, S-2.4 | S | To do |
+| S-21.1 | [Recurring spend tab](M5-analysis.md) | E21 | S-19.2 | M | To do |
+| S-21.2 | [Price trends and store comparison](M5-analysis.md) | E21 | S-21.1 | M | To do |
+| S-21.3 | [Subscriptions](M5-analysis.md) | E21 | S-21.1, S-13.1 | M | To do |
+| S-22.1 | [Travel category schema](M5-analysis.md) | E22 | S-10.2 | M | To do |
+| S-22.2 | [One booking, several documents, and refunds](M5-analysis.md) | E22 | S-22.1 | M | To do |
+| S-22.3 | [Trips](M5-analysis.md) | E22 | S-22.2 | L | To do |
+| S-23.1 | [Dining and merchants](M5-analysis.md) | E23 | S-14.2 | M | To do |
+| S-23.2 | [Tax paid](M5-analysis.md) | E23 | S-14.2 | S | To do |
+
+### M6
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-24.1 | [Accounts and cards](M6-statements.md) | E24 | S-2.4 | M | To do |
+| S-24.2 | [Password store](M6-statements.md) | E24 | S-24.1, S-1.3 | M | To do |
+| S-24.3 | ["Password needed" flow](M6-statements.md) | E24 | S-24.2, S-5.3 | S | To do |
+| S-25.1 | [Statement schemas and routing](M6-statements.md) | E25 | S-24.1, S-10.2, S-6.2 | L | To do |
+| S-25.2 | [Page-by-page extraction](M6-statements.md) | E25 | S-25.1 | L | To do |
+| S-25.3 | [Balance checks and statement review](M6-statements.md) | E25 | S-25.2 | M | To do |
+| S-25.4 | [CSV and Excel statements](M6-statements.md) | E25 | S-25.2 | M | To do |
+| S-25.5 | [Overlaps and coverage](M6-statements.md) | E25 | S-25.2 | M | To do |
+| S-25.6 | [Instalments, reversals and foreign currency](M6-statements.md) | E25 | S-25.2 | M | To do |
+| S-26.1 | [Merchant names from bank descriptions](M6-statements.md) | E26 | S-25.2 | M | To do |
+| S-26.2 | [Transaction types, categories and spend status](M6-statements.md) | E26 | S-26.1, S-13.1 | M | To do |
+| S-27.1 | [Own transfers and card bill payments (same currency)](M6-statements.md) | E27 | S-26.2 | M | To do |
+| S-27.2 | [Cross-currency transfers and exchange houses](M6-statements.md) | E27 | S-27.1, S-12.1 | L | To do |
+| S-27.3 | [Probable own transfers, the add-account prompt and payees](M6-statements.md) | E27 | S-27.1 | M | To do |
+| S-27.4 | [Cash pool and wallet top-ups](M6-statements.md) | E27 | S-26.2, S-7.3 | M | To do |
+| S-28.1 | [Matching engine](M6-statements.md) | E28 | S-26.2, S-12.2 | L | To do |
+| S-28.2 | [Split payments and manual linking](M6-statements.md) | E28 | S-28.1 | M | To do |
+| S-28.3 | ["Paid with" and the missing-invoice nudge](M6-statements.md) | E28 | S-28.2, S-20.2 | S | To do |
+| S-29.1 | [Spend ledger](M6-statements.md) | E29 | S-27.4, S-28.1, S-25.6 | L | To do |
+| S-29.2 | [Accounts and statements tab](M6-statements.md) | E29 | S-29.1, S-25.5 | L | To do |
+| S-29.3 | [Transactions list](M6-statements.md) | E29 | S-29.1 | M | To do |
+| S-29.4 | [Admin spending view: statement spend included, everything else blocked](M6-statements.md) | E29 | S-29.1, S-15.2 | M | To do |
+
+### M7
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-30.1 | [Google Cloud project setup guide](M7-gmail.md) | E30 | S-16.1 | S | To do |
+| S-30.2 | [Connect Google](M7-gmail.md) | E30 | S-30.1, S-1.3 | M | To do |
+| S-30.3 | [Token health, reconnect and disconnect](M7-gmail.md) | E30 | S-30.2 | S | To do |
+| S-31.1 | [Search and pages of 50](M7-gmail.md) | E31 | S-30.2 | L | To do |
+| S-31.2 | [AI quick-read labels and default ticks](M7-gmail.md) | E31 | S-31.1, S-4.3 | M | To do |
+| S-31.3 | [Grouping and "already known" markers](M7-gmail.md) | E31 | S-31.2 | M | To do |
+| S-31.4 | [Review screen](M7-gmail.md) | E31 | S-31.3 | L | To do |
+| S-31.5 | [Decisions, sender rules and next page](M7-gmail.md) | E31 | S-31.4 | M | To do |
+| S-32.1 | [Processing selected emails](M7-gmail.md) | E32 | S-31.5, S-5.1 | L | To do |
+| S-32.2 | [Statements and protected PDFs from Gmail](M7-gmail.md) | E32 | S-32.1, S-24.3, S-25.1 | S | To do |
+| S-32.3 | [Ongoing sync](M7-gmail.md) | E32 | S-32.1 | M | To do |
+
+### M8
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-33.1 | [Evaluation regression gate](M8-hardening.md) | E33 | S-9.2, S-10.3 | M | To do |
+| S-33.2 | [AI cost view and per-user budget](M8-hardening.md) | E33 | S-4.3, S-15.1 | M | To do |
+| S-33.3 | [Backups and restore](M8-hardening.md) | E33 | S-1.3 | M | To do |
+| S-33.4 | [Export](M8-hardening.md) | E33 | S-29.1 | S | To do |
+| S-33.5 | [Security pass](M8-hardening.md) | E33 | S-29.4, S-32.3 | M | To do |

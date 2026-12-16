@@ -1,0 +1,599 @@
+# Invoice 360 — architecture and decisions
+
+This is the single reference for what the app does and how it is built. Stories in `docs/plan/`
+point to sections here, written as "§n".
+
+---
+
+## 1. Product and scope
+
+- **Bills in:** users upload invoices, receipts, screenshots, and bank and card statements from a
+  phone or laptop, or pick bill emails from their Gmail.
+- **Read and checked by AI:** the app detects what each document is, extracts it with a prompt
+  and schema made for that document type, checks the result, and saves it.
+- **Spending dashboard:** each user sees where their money went, which card or account paid for
+  each product, which purchases are one-time and which repeat, warranties, trips, and tax paid.
+- **Size and place:** 1–10 users, with an admin who can see each user's *spending* (only spending).
+- **Where it runs:** locally in Docker first. Cloud deployment is in the backlog.
+- **Regions:** UAE and India. **Base currency:** AED.
+
+## 2. Decisions log
+
+| # | Decision |
+|---|---|
+| D1 | Each user has their own dashboard. The admin can open any user's dashboard read-only, and sees **spending only** (§13). |
+| D2 | All totals are in AED. INR and other currencies are converted using the rate for the document's date and stored with it (§6). |
+| D3 | A separate prompt and schema per document type. Every type extends one shared base schema, so dashboards always read the same fields (§5). |
+| D4 | New types **switch on automatically** once they pass background tests. The admin is notified with a one-click rollback, and a watchdog rolls back bad versions (§5.4). |
+| D5 | Uploads from phone (camera, several pages per invoice, screenshots, Android share) and laptop (files, folders, ZIP) (§7). |
+| D6 | Each user can connect their own Gmail. Bill emails are shown **50 at a time** with AI labels; the user ticks which ones to process (§8). |
+| D7 | Google app: built in Testing mode, then switched to In production without Google verification under the personal-use exception (1–10 known users) (§8.1). |
+| D8 | Bank and card statements from UAE and Indian banks, each with its own prompt and schema per bank and type. Passwords are stored per account, encrypted (§9). |
+| D9 | Every dirham is counted once. Invoices and bank transactions are matched. Transfers between the user's own accounts and card bill payments are excluded (§10). |
+| D10 | Cash withdrawals count as spending under "Cash". Cash receipts are taken out of that cash, not added on top (§10.3). |
+| D11 | Claude and GPT, both on Azure Foundry, sit behind one provider interface. The provider and model are chosen per stage in settings and compared with `make eval` (§14). |
+
+## 3. Services and data flow
+
+| Service | Role |
+|---|---|
+| `web` | Next.js PWA: dashboard, uploads, review screens, admin |
+| `api` | FastAPI: REST + server-sent events, auth, registry, queries |
+| `worker` | Celery: pipeline stages, Gmail sync, scheduled jobs (FX, warranties, watchdog) |
+| `db` | PostgreSQL 16 |
+| `redis` | Celery broker, sessions, live progress pub/sub |
+| `caddy` | HTTPS hostname so phones can use the app (from M4) |
+
+Flow: **upload / phone / Gmail → api stores the original → worker runs the pipeline (§4) →
+results saved → dashboards read the spend ledger (§10)**. Live status changes reach the browser by
+server-sent events.
+
+## 4. Document pipeline
+
+```
+ingest → preprocess → quality gate → triage → route
+   invoice route:   type resolution → extract → validate → enrich → processed | needs_review
+   statement route: account match → unlock → page-wise extract → balance checks → enrich → match
+```
+
+### 4.1 Stages
+
+1. **Ingest:**
+   - Store the original and compute its SHA-256. An exact duplicate for the same user becomes
+     `duplicate`, linked to the original.
+2. **Preprocess:**
+   - Fix EXIF rotation, convert HEIC to JPEG, strip GPS data, and shrink to a long edge of
+     2000px.
+   - PDFs are rendered to page images, and their text layer is extracted.
+   - Encrypted PDFs go to `password_needed`.
+   - Very tall screenshots are cut into overlapping tiles.
+3. **Quality gate (no AI):**
+   - Checks blur (Laplacian variance), brightness and minimum size.
+   - A clear fail becomes `unclear_image` with a reason. Borderline images continue, flagged.
+   - Screenshots skip the blur check.
+4. **Triage (small model):** returns:
+   - whether it's a bill, and its `doc_kind`
+   - legibility and missing parts
+   - merchant, platform, country, currency, language and category
+   - how many receipts are in the image, and the source kind
+5. **Route:** by `doc_kind`.
+   - Invoices, receipts, tickets, bookings, refunds and payment proofs go to the invoice route.
+   - Bank and card statements go to the statement route.
+   - `not_a_bill` stops.
+6. **Extract (mid-tier model):**
+   - The type's prompt + composed schema (§5) are sent with every page's image and text.
+   - One automatic repair retry is made with the validation errors.
+   - Values not visible on the document must be null.
+7. **Validate (plain code):** totals, tax rates, dates, tax-ID formats (§6.3). Any failure →
+   `needs_review` with the failing fields marked.
+8. **Enrich:** category, purchase type, product, warranty, AED conversion, near-duplicate check,
+   payment matching.
+
+### 4.2 Document statuses
+
+`queued, preprocessing, quality, triage, extracting, validating, processed, needs_review,
+not_a_bill, unclear_image, duplicate, password_needed, failed`
+
+Every change is recorded in `document_events`. Transitions are guarded, so a document can't jump
+to an invalid state.
+
+### 4.3 Document kinds
+
+`tax_invoice, receipt, order_confirmation, order_screenshot, payment_proof, flight_ticket,
+hotel_booking, refund, subscription, bank_statement, card_statement, not_a_bill`
+
+## 5. Schemas and the type registry
+
+### 5.1 Three layers
+
+| Layer | Contents | Location |
+|---|---|---|
+| Base | Invoice: merchant, invoice_no, order_no, date, currency, subtotal, tax_total, discount, shipping, grand_total, payment_method (+ card last 4), line_items[description, qty, unit, unit_price, line_total, tax_rate, tax_amount]. Statement: bank, account last 4, period, currency, opening/closing balance, transactions[date, posting_date, description, debit, credit, balance, reference] | `schemas/base/` |
+| Category / account type | E-commerce (order_id, seller, warranty, serial/IMEI), grocery (weight, unit price), restaurant (covers, service charge, tip), fuel, pharmacy, utility, travel (PNR, segments, passengers, fare, taxes, add-ons, hotel dates), subscription. Statements: bank account, credit card (due date, minimum due, total due, limit, card member, instalment plans) | `schemas/categories/`, `schemas/statements/` |
+| Merchant or bank + region | Merchant: `amazon.in` GSTIN/HSN/CGST/SGST/IGST, `amazon.ae` TRN/VAT, `myntra.in` brand/size… Bank: UPI/NEFT/IMPS references, FX columns… | `schemas/types/<key>/v<n>/` |
+
+- **How the layers combine:** the composer joins them with `allOf` into one JSON Schema. For GPT's
+  strict structured outputs, an adapter makes optional fields nullable and every field required.
+- **Where values are stored:** merchant- and bank-specific fields go in `extras` (JSONB).
+  Dashboards read only base and category fields.
+- **Region rules** (`schemas/regions/ae.md`, `in.md`) are added to every prompt for that country.
+
+### 5.2 Type keys and versions
+
+- **Key format:** `{merchant_or_bank}.{country}.{doc_kind_or_account_type}`, e.g.
+  `amazon.ae.tax_invoice`, `emiratesnbd.ae.credit_card`, `hdfc.in.bank_account`.
+- **Fallback keys:** `generic.{country}.{category}`, and for statements
+  `generic.{country}.{account_type}`.
+- **Seeded invoice types:** `amazon.in.tax_invoice`, `amazon.ae.tax_invoice`,
+  `flipkart.in.tax_invoice`, `myntra.in.tax_invoice`, plus the generic fallbacks.
+- **Global, not per user:** types are shared across users, and only the admin and the system
+  change them.
+- **What a version stores:** prompt, extension schema, detection hints, few-shot examples (PII
+  removed), model preference, eval scores, background-test results, activation mode, activated and
+  rolled-back times.
+- **Versions never change once saved.** One version is active per type, and rollback is
+  supported.
+
+### 5.3 Finding the type
+
+Triage gives merchant, platform, country and kind. Resolution then tries, in order:
+
+1. the exact key
+2. aliases (e.g., "Amazon.ae" = "Amazon UAE")
+3. a fuzzy merchant match (rapidfuzz ≥ 90)
+4. the generic fallback
+
+### 5.4 New types switch on automatically
+
+1. **No match:** the document is extracted with the generic fallback and marked *provisional*. A
+   `type_proposal` is created or updated for its key.
+2. **Generate:** once the proposal has **N samples** (setting, default 2, counted across all
+   users), the generator model drafts a prompt, extension schema, detection hints and field
+   mapping. Stored examples are PII-redacted extracted JSON, never raw images.
+3. **Test in the background:** the draft runs on every sample. To pass, it needs:
+   - a valid schema that contains every required base field
+   - all validators passing on every sample
+   - base fields that match or beat the generic extraction
+4. **Pass → switch on:**
+   - the version becomes active immediately
+   - provisional documents are re-extracted
+   - the admin gets a notification with Rollback
+5. **Fail:** the type stays on generic and generation is retried when new samples arrive. After 3
+   failures the admin is notified.
+6. **Watchdog** (runs hourly): if more than 20% of a version's last 20 documents fail validation
+   or need review, it rolls back to the previous version (or generic) and alerts the admin.
+7. **Improvements:** after K user corrections (default 5), version n+1 is generated. It switches on
+   only if it beats the current version on that type's corrected documents.
+
+Statement types follow the same flow, with the statement checks from §9.3 as the validators.
+
+## 6. Regions, currency and tax
+
+### 6.1 Region rules
+
+- **Dates:** written day first (DD/MM/YYYY) in both countries.
+- **India:** lakh grouping (1,00,000), GST split into CGST/SGST/IGST, GSTIN, HSN codes.
+- **UAE:** VAT 5%, TRN, receipts in Arabic and English.
+
+### 6.2 Currency
+
+- **Rate source:** ECB daily reference rates, plus the ECB history file to backfill past dates.
+- **AED** is pegged to USD at 3.6725, so AED rates come from the USD rate.
+- **Currencies ECB doesn't cover:** the admin enters rates by hand.
+- **Rate used:** each document uses the rate for its date, or the closest earlier business day.
+  The rate and the AED amount are stored on the document.
+- **Card transactions:** the AED amount actually charged is the true cost (§10).
+- **Display currency:** each user has one (default AED). It's for display only; stored amounts
+  stay in AED.
+
+### 6.3 Validators
+
+- **Totals:** line totals + tax + shipping − discount = grand total, within AED 0.05 or 1%.
+- **Tax rates (by date):**
+  - UAE VAT is 5%.
+  - India's GST rates live in a dated config table. Since 22 Sep 2025, the main rates are 5% and
+    18%, plus 40% for luxury and sin goods. Before that the slabs were 5/12/18/28%. Special rates
+    (exempt goods, gold) are listed in the same table.
+- **Date:** not in the future, and not older than 15 years.
+- **Currency** matches the country, or the document is clearly foreign (e.g., during a trip).
+- **Tax IDs:** GSTIN must be 15 characters with a valid state code and checksum. UAE TRN must be
+  15 digits.
+
+## 7. Upload channels
+
+- **Laptop:**
+  - drag-and-drop of many files, a whole folder, or a ZIP (unpacked safely, with limits)
+  - "These are one invoice" combines selected files into one document
+- **Phone (PWA):**
+  - **Scan** opens the rear camera.
+  - **Multi-page capture:** Add page / Retake / Done, reorder, delete, and a hint to overlap long
+    receipts. All pages go up as one document.
+  - Photos are compressed in the browser before upload.
+  - On Android, files can be shared into the app (share target). iOS uses a Shortcut with a
+    personal upload token.
+- **Screenshots:**
+  - Accepted kinds: invoice PDFs, order pages, payment confirmations.
+  - Order screenshots are provisional and get replaced when the real invoice arrives.
+  - Tall screenshots are cut into tiles (§4.1).
+- **Bulk handling:**
+  - one job per file, with live batch counts
+  - concurrency limits and a rate limiter per AI provider, with backoff on 429 errors
+  - consecutive images with the same merchant and invoice number are merged automatically;
+    weaker signals produce a "Merge?" suggestion
+- **Phone access:**
+  - Phones need HTTPS, which the HTTPS hostname provides (Caddy with a real certificate via DNS
+    challenge, or a Cloudflare Tunnel).
+  - Google sign-in also needs a real hostname, or `localhost` from the laptop.
+
+## 8. Gmail
+
+### 8.1 Google setup
+
+- **Permission:** `gmail.readonly` only.
+- **While building — Testing mode:**
+  - The ~10 users are added as test users.
+  - Access expires 7 days after the user approves, so the app shows "Reconnect Gmail".
+- **When stable — In production, without verification:**
+  - Uses the personal-use exception for a few users who are all known.
+  - Users click past the "unverified app" warning once.
+  - The weekly expiry stops.
+  - Never share the app publicly: the 100-user limit counts every account over the project's
+    lifetime.
+- **Redirect address** must be HTTPS on a real domain, or `http://localhost`. Bare IP addresses
+  are refused.
+
+### 8.2 Connection
+
+- **Sign-in:** OAuth web flow with state + PKCE. The refresh token is stored encrypted in
+  `connected_accounts`. A user can connect more than one Gmail account.
+- **Expired access** (`invalid_grant`) → status `needs_reconnect`, a banner and a notification.
+- **Disconnect:** access is revoked at Google, the token is deleted, and the user chooses whether
+  to keep or delete imported data.
+
+### 8.3 Review screen: 50 at a time
+
+1. **Search:** presets for all bills, travel, shopping, payments, statements, or a custom Gmail
+   query, plus a date range. Presets use `category:purchases`, keyword and attachment searches
+   (invoice, receipt, tax invoice, فاتورة) and known sender domains.
+2. **List:** `messages.list` with 50 results per page. The page token is saved in
+   `mail_review_sessions`.
+3. **Fetch:** the 50 messages are fetched with headers, preview text, attachment names and sizes,
+   and whether each PDF is encrypted.
+4. **Quick read:** one small-model call per page, text only. For each email it returns:
+   - kind and merchant
+   - amount and currency
+   - one key detail (route, items, order number)
+   - a short reason and a confidence
+5. **Markers:**
+   - already imported
+   - matches an existing invoice
+   - several emails for the same order or PNR, grouped into one row with the best one ticked
+6. **Default ticks:**
+
+| Kind | Default |
+|---|---|
+| Invoice / receipt, flight/hotel/car booking with price, subscription renewal, refund | Ticked |
+| Payment confirmation | Ticked only if no matching invoice |
+| Statement from a registered account | Ticked (goes to the statement pipeline) |
+| Wallet top-up, shipping update, boarding pass, OTP, promotion | Unticked |
+
+7. **Actions:**
+   - Process selected / Skip the rest / Always skip sender / Always process sender
+   - Next 50, with the next page loaded in the background
+   - Skipped emails stay hidden unless "Show skipped" is on
+
+### 8.4 Processing and sync
+
+- **Processing a selected email:**
+  - Each attachment (PDF or image) becomes a document with source `gmail`.
+  - An email with no attachment is rendered as HTML in headless Chromium, with JavaScript off and
+    remote content blocked (no tracking pixels), and becomes an image plus text.
+  - Each Gmail message is processed only once (`gmail_message_id` is unique).
+- **Sync:** every ~5 minutes, `history.list` runs from the last saved position. If that position
+  has expired, a date search from the last sync is used instead. New bill-like emails appear under
+  a "New" filter with a notification. Always-process senders skip review.
+- **Gmail API cost:** a project on the free Standard Tier is never charged. Each user gets 6,000
+  quota units a minute; a full message costs 60 units, headers only 20, and an attachment 20.
+
+## 9. Bank and card statements
+
+### 9.1 Accounts and cards
+
+- **Per account or card:** bank, country, type (savings, current, credit card, debit card, wallet),
+  last 4 digits, currency, nickname, card member.
+- **Unknown account on a statement:** it's added automatically, with a notification.
+- **Coverage:** shown month by month per account, with gaps highlighted.
+
+### 9.2 Passwords
+
+- **One per account or bank:**
+  - stored encrypted with the app key, with an optional hint, or "ask every time" (never stored)
+  - write-only through the API: never shown again, never logged, never sent to the AI
+- **Unlocking:**
+  1. Work out the bank from the email sender, file name or the user's choice.
+  2. Try that user's stored passwords for that bank.
+  3. If none work, set `password_needed`.
+- **Files:** the original stays encrypted on disk and is unlocked only in memory.
+
+### 9.3 Extraction and checks
+
+- **PDF:**
+  - pages are extracted in parallel and joined
+  - rows split across a page break are repaired
+- **CSV/XLSX:**
+  - the AI maps the columns once for that bank type, and the mapping is saved in the type version
+  - after that, files are parsed by plain code
+- **Checks:**
+  - every row's running balance equals the previous balance ± the row's amount
+  - opening + credits − debits = closing
+  - for cards: previous balance + purchases − payments/refunds + fees/interest = total due
+  - failing rows are flagged on a statement review screen
+- **Overlap:** transactions repeated across statements are dropped. They're matched on account,
+  date, amount and reference or description similarity.
+- **Special rows:**
+  - instalment plans (EMI / Easy Payment Plan): the original purchase is spend, and instalment
+    rows are excluded
+  - a charge and its reversal cancel out
+  - foreign-currency rows keep the original amount, currency, rate and fee
+
+### 9.4 Transaction enrichment
+
+- **Merchant normalisation:**
+  - rules for POS, UPI, NEFT, IMPS and ATM formats
+  - a `merchant_aliases` table
+  - a batched AI call for unknown descriptions
+- **Types:** purchase, refund, own_transfer, card_payment, salary, income_other, interest, fee,
+  cash_withdrawal, wallet_topup, instalment, investment, sent_to_others.
+- **Each transaction also gets** a category and a spend status (§10).
+
+## 10. Spend ledger: counting every dirham once
+
+### 10.1 Rules
+
+| Situation | Counted as |
+|---|---|
+| Transaction linked to an invoice | Counted once. Items and category come from the invoice; the amount is what was actually charged in AED. The difference from the invoice converted at the reference rate is a "FX and bank fees" line |
+| Invoice with no transaction (cash, or statement not uploaded) | From the invoice |
+| Transaction with no invoice | Statement-only spend, categorised by merchant, no item detail |
+| Payment proof matched to an invoice | Not counted separately |
+| Payment proof with no invoice | Spend, marked "no item details" |
+| Refund, cashback, credit note | Negative, linked to the original purchase where possible |
+| Transfer between the user's own accounts | Excluded |
+| Credit card bill paid from a bank account | Excluded (the card purchases are already counted) |
+| Instalment rows | Excluded (the original purchase is counted) |
+| Salary, interest, other income | Income (user only, never shown to the admin) |
+| Savings and investments | Excluded, shown separately |
+| Sent to others | Spend under "Transfers to others" by default; can be switched off per payee |
+| Cash withdrawal | Spend under "Cash" (§10.3) |
+| Wallet top-up | Spend, unless the wallet is added as an account |
+
+The `spend_ledger` view (later a materialised table) puts these rules into effect. Every dashboard
+reads spend from it.
+
+### 10.2 Transfers between own accounts
+
+| Signal | Same currency | Cross-currency (e.g., AED → INR) |
+|---|---|---|
+| Accounts | Debit in one registered account, credit in another | Same |
+| Amount | Exact | INR received ≈ AED sent × reference rate, within a tolerance (default 4%) |
+| Timing | Same or next day | Within 3 working days |
+| Description | Own-transfer wording, the user's name, the other account's last digits | "Inward remittance", the exchange house or remittance app, the user's name |
+
+- **Transfer cost:** the gap between what was sent and what arrived (at the reference rate), plus
+  any fee, becomes spend under "Bank and transfer fees".
+- **Exchange houses:** a card payment or cash withdrawal to an exchange house is matched to the
+  inward remittance in the user's Indian account. The money moved isn't spend, and a cash
+  withdrawal used this way doesn't go into the cash pool.
+- **Waiting for the other side:** a debit that looks like an own transfer but has no counterpart
+  yet becomes `probable_own_transfer` (excluded, flagged). When the other account's statement
+  arrives, the pair is matched automatically.
+- **Other account not yet added:** the prompt is "Looks like a transfer to your own account
+  (HDFC ••7788). Add it?". Yes adds the account. "Not mine" makes it `sent_to_others`.
+- **Card bill payments:** a bank debit is matched to the "payment received" line on the card
+  statement, and both are excluded.
+
+### 10.3 Cash
+
+- **Withdrawals** count as spend under "Cash", tracked separately per currency (AED cash, INR
+  cash).
+- **Cash receipts:** invoices with `payment_method = cash` draw down that month's cash pool in the
+  same currency. Example: withdrawing AED 500 and uploading a AED 120 cash restaurant receipt shows
+  as Restaurants 120 plus Cash (unaccounted) 380, so the total stays 500.
+- **More receipts than cash:** the pool never goes below zero. The extra counts as normal invoice
+  spend.
+
+### 10.4 Matching invoices and transactions
+
+- **Signals:**
+  - amount: exact for the same currency, with an FX tolerance otherwise
+  - date: the transaction usually comes 0–5 days after the invoice
+  - merchant similarity, using aliases
+  - card last 4 printed on the invoice
+- **Score:**
+  - ≥ 0.9 and unique: linked automatically
+  - 0.6–0.9: shown as a suggestion
+  - lower: not linked
+  - users can always link or unlink by hand
+- **Many-to-many:** links carry an allocated amount, so one charge can cover several invoices
+  (split shipments) and one invoice can be paid several ways (gift card + card).
+- **Results:** invoices and their line items show "Paid with <nickname> ••last4 on <date>".
+  Payment proofs are linked to transactions the same way.
+- **Nudge:** a large electronics or appliance transaction with no invoice prompts the user to
+  upload the invoice so the warranty is tracked. The threshold is a setting, default AED 500.
+
+## 11. Analysis
+
+- **Purchase type** (per line item):
+  - durable (one-time): category default + a price threshold
+  - consumable (recurring): confirmed by history, i.e. the same product bought 3+ times at fairly
+    regular intervals
+  - dining, service, travel, fee
+- **Products:** raw names are normalised to products (aliases, rapidfuzz, then a batched AI call)
+  and cached so each raw name is classified once.
+- **Warranties:**
+  - the warranty stated on the invoice, plus extended warranties bought as separate lines
+    (linked to their item)
+  - otherwise a category default
+  - the source is always labelled: invoice / default / user
+  - serial or IMEI, return window, warranty card photos
+  - reminder 30 days before expiry and before the return window closes
+- **Recurring:**
+  - monthly spend on consumables, how often each is bought, a next-month estimate
+  - unit-price trends (per litre or per kg)
+  - the same product's price in different stores
+  - subscriptions with renewal dates
+- **Travel:**
+  - PNR or booking reference links a booking site's invoice and the airline ticket; the one with
+    the fuller breakdown wins
+  - refunds link to the original booking
+  - trips are grouped automatically from dates, destination and foreign-currency spend; users can
+    rename, merge or split them
+- **Tax paid:** GST (CGST/SGST/IGST) and VAT totals by month and country.
+
+## 12. Dashboard tabs
+
+| Tab | Contents | Admin view |
+|---|---|---|
+| Overview | Spend this month and year to date (AED), trend, by category / merchant / country, paid-from breakdown (user only), alerts | Yes (without paid-from details) |
+| Invoices | List, filters, detail with viewer, editing, review queue | Yes, read-only |
+| Upload and queue | Upload, phone scan, batches, rejected files with reasons | No |
+| Assets and warranties | Durables, warranty status, invoice download, paid with | Yes (payment type only) |
+| Recurring spend | Consumables, price trends, store comparison, subscriptions | Yes |
+| Insights | Dining, merchants and platforms, trips, tax paid | Yes |
+| Accounts and statements | Accounts, balances, income vs spend, due dates, fees, coverage, transactions | **No** |
+| Email (Gmail) | Connected accounts, review screen, sync status | No |
+| Invoice types (admin) | Registry, versions, test on sample, proposals | Admin only |
+| Admin | Users, stats, view as user, audit log, AI cost | Admin only |
+| Settings | Profile, display currency, accounts and cards, passwords, payees, warranty defaults, notifications | Own only |
+
+## 13. Users, roles and admin visibility
+
+- **Roles:** `user` and `admin`. The first admin is created from the command line.
+- **Sign-in:** email + password (argon2), server-side sessions in Redis with an httpOnly secure
+  cookie, and rate-limited login.
+- **Admin abilities:**
+  - create, disable and reset users
+  - view any user's dashboard read-only (with a banner); every view is written to the audit log
+- **The admin sees:**
+  - spend totals, trends, categories and merchants
+  - invoices, line items, warranties and trips
+  - statement-only spend lines and cash spend
+  - payment *type* only (card, bank or cash)
+- **The admin never sees:**
+  - balances, credit limits, due dates, income or salary
+  - transfers, savings and investments, money sent to others
+  - statements, account or card details, passwords, Gmail contents
+- **How it's enforced:**
+  - The API connects as `app_user` for user requests and sets `app.user_id` per transaction.
+    Row-level security covers every user-owned table.
+  - Admin "view as" uses the `app_admin` role, which can read only the `admin_spending_*` views
+    and can't write.
+  - API endpoints outside spending return 403 for admin "view as".
+  - Automated tests check all of this.
+
+## 14. AI layer
+
+- **Provider interface** (`api/app/llm/`): `complete_structured(stage, messages, images, schema)
+  → (data, usage)`.
+- **Claude on Foundry:**
+  - Anthropic SDK with base URL `https://<resource>.services.ai.azure.com/anthropic`
+  - forced tool use, with the composed schema as the tool's input schema
+  - Azure-hosted deployments keep data inside Azure
+- **GPT on Foundry:** OpenAI SDK with structured outputs (`json_schema`, strict) via the schema
+  adapter.
+- **Stages and the model size each uses:**
+
+| Stage | Model class |
+|---|---|
+| triage, email_label, item_category | small (e.g. Haiku-class / GPT mini-class) |
+| extract, statement_extract | mid (e.g. Sonnet-class) |
+| generate_type | strongest available |
+
+- **Configuration:** provider and deployment per stage, from settings and `.env`. Prices per
+  million tokens are in config.
+- **Logging and retries:** every call is logged in `llm_calls` (stage, provider, model, prompt
+  version, tokens, latency, cost, status). Retries back off on 429 and 5xx errors. A per-provider
+  rate limiter protects bulk runs.
+- **PDFs:** always sent as page images plus their text layer.
+
+## 15. Security and privacy
+
+- **Encryption:** secrets are encrypted with Fernet using `APP_ENCRYPTION_KEY` from `.env`. This
+  covers Google refresh tokens and statement passwords.
+- **Never logged:** passwords, tokens, document contents. Account and card numbers are masked to
+  the last 4 digits everywhere.
+- **Never sent to the AI:** passwords or tokens. Stored few-shot examples have personal details
+  removed.
+- **Email:** bodies are not stored beyond processing. Skipped emails keep only their ID and the
+  decision.
+- **Uploads:** type and size limits, ZIP slip protection, and pixel limits against decompression
+  bombs.
+- **Sessions and web:** secure cookies, a CSP header, and rate limits on login and uploads.
+- **Backups:** `pg_dump` + a tar of the storage volume, both encrypted.
+
+## 16. Data model
+
+User-owned tables have `user_id` and row-level security. Global tables are marked (G).
+
+| Table | Purpose / key columns |
+|---|---|
+| `users` | email, password_hash, display_name, role, status, display_currency, home_country |
+| `audit_log` | actor, action, target_user, details, at |
+| `notifications` | type, title, body, link, read_at |
+| `batches` | source_channel, created_at, counts by status |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, rejection_reason, type_version, duplicate_of |
+| `document_pages` | page_no, file_path, width, height, source_kind, quality |
+| `document_events` | from_status, to_status, at, details |
+| `llm_calls` | document, stage, provider, model, prompt_version, tokens in/out, latency_ms, cost, status |
+| `merchants` (G) | name, platform, country, tax_id, aliases |
+| `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_ref, date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |
+| `line_items` | invoice, description_raw, product, qty, unit, unit_price, line_total, tax_rate, tax_amount, hsn_code, category, purchase_nature, brand, model, serial_no, parent_line (extended warranty) |
+| `corrections` | invoice, field_path, old_value, new_value |
+| `invoice_types` (G) | key, family (invoice/statement), display_name, merchant_or_bank, country, category_or_account_type, doc_kind, status, origin |
+| `invoice_type_aliases` (G) | type, alias |
+| `invoice_type_versions` (G) | type, version, prompt, schema_ext, detection_hints, few_shots, column_mapping, model_pref, eval_scores, shadow_results, activation, is_active, activated_at, rolled_back_at |
+| `type_proposals` (G) | key, merchant, country, doc_kind, sample_documents, status, attempts |
+| `fx_rates` (G) | date, base, quote, rate, source |
+| `categories` (G) | parent, name, default_purchase_nature |
+| `item_category_cache` (G) + `user_category_overrides` | normalised description → category |
+| `products` (G) + `product_aliases` (G) | canonical name, category, unit |
+| `warranties` | line_item, start, end, period_months, source, provider, return_by, attachments |
+| `trips` + `trip_items` | name, destination, start, end; linked invoices and transactions |
+| `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
+| `document_passwords` | account or bank, encrypted_password, hint, ask_every_time, last_used_at |
+| `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, fx_fee, balance_after, reference, channel, txn_type, category, spend_status, excluded_reason |
+| `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |
+| `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
+| `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |
+| `merchant_aliases` (G) | raw pattern → merchant |
+| `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
+| `mail_review_sessions` | account, query, date range, page_token, page_no, estimate |
+| `mail_messages` | account, gmail_message_id (unique), thread_id, from, subject, date, snippet, attachments meta, ai_label (JSONB), group_key, decision, decided_at, documents |
+| `sender_rules` | sender or domain, rule (always_process / always_skip) |
+| `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
+
+**Views:**
+- `spend_ledger` (§10)
+- `admin_spending_*` (§13)
+
+## 17. Testing and evaluation
+
+- **Unit and API tests:**
+  - pytest against a separate test database, migrated automatically
+  - AI and Google calls are mocked or replayed from recorded fixtures
+- **Isolation tests:** every user-owned table gets one. A final test lists all tables and fails if
+  any is missing row-level security.
+- **End-to-end:** Playwright covers login, upload → processed, review edit, admin view-as and the
+  Gmail review (mocked).
+- **Evaluation** (`make eval`):
+  - **Samples:** real ones in `evals/private/<set>/<sample>/` with a hand-checked `expected.json`.
+  - **Metrics:**
+    - triage accuracy and not-a-bill precision/recall
+    - field accuracy (exact for IDs and dates, ±0.01 for amounts, fuzzy for merchant)
+    - line-item F1
+    - for statements: transaction recall and precision, and balance-check pass rate
+    - cost and latency per document
+  - **Reports** in `evals/reports/` hold scores only, no values from documents.
+- **Demo data:** `make seed-demo` creates synthetic users and a year of invoices and transactions
+  without AI, so dashboards can be tested without real documents.

@@ -1,0 +1,5 @@
+# Secrets
+.env
+
+# Real evaluation samples — never commit
+evals/private/

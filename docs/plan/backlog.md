@@ -1,0 +1,17 @@
+# Backlog
+
+These are ideas that were discussed but not scheduled. Claude Code adds a line here when something
+comes up during a story that's outside its scope.
+
+| Idea | Notes |
+|---|---|
+| Forwarding inbox | One shared mailbox (`invoices+<user>@…`) read over IMAP, for people who don't use Gmail |
+| Outlook / Microsoft 365 connection | Same approach as Gmail, using Microsoft Graph |
+| Cloud deployment | Azure Container Apps + Azure Database for PostgreSQL + Blob Storage; Gmail push via Pub/Sub instead of polling |
+| Split several receipts in one photo | Today the user is asked to photograph them separately |
+| Product similarity with pgvector | Better product matching across languages and brands |
+| India Account Aggregator / UAE open finance | Fetch statements digitally instead of uploading PDFs |
+| Offline capture queue on phone | Scan without signal; upload when back online |
+| Email notifications | Warranty, due-date and nudge reminders by email as well as in-app |
+| Budgets and alerts | Monthly category budgets with alerts |
+| Arabic interface | Arabic UI and right-to-left layout |
