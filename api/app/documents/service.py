@@ -25,6 +25,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.documents.filetypes import ALLOWED_DESCRIPTION, PDF, SNIFF_BYTES, FileType, sniff
+from app.documents.keys import document_prefix, original_key, part_key
 from app.documents.states import record_initial
 from app.models import (
     Batch,
@@ -95,18 +96,6 @@ def clean_filename(name: str | None) -> str:
     base = (name or "").replace("\\", "/").rsplit("/", 1)[-1]
     base = _CONTROL.sub("", base).strip()
     return base[-MAX_FILENAME:] or "upload"
-
-
-def document_prefix(user_id: uuid.UUID, document_id: uuid.UUID) -> str:
-    return f"{user_id}/{document_id}"
-
-
-def original_key(user_id: uuid.UUID, document_id: uuid.UUID, ext: str) -> str:
-    return f"{document_prefix(user_id, document_id)}/original.{ext}"
-
-
-def page_key(user_id: uuid.UUID, document_id: uuid.UUID, page_no: int, ext: str) -> str:
-    return f"{document_prefix(user_id, document_id)}/pages/{page_no:03d}.{ext}"
 
 
 def _check_type(incoming: IncomingFile) -> FileType | None:
@@ -197,6 +186,7 @@ class _Upload:
                     document_id=document_id,
                     page_no=page_no,
                     file_key=page_file,
+                    source_key=page_file,
                     mime=page_mime,
                 )
             )
@@ -220,7 +210,8 @@ class _Upload:
         except FileTooLarge:
             self.discard(document_id)
             return FileResult(filename, "rejected", reason=TOO_LARGE)
-        # An image is its own first page; PDF pages are rendered later (S-5.2).
+        # An image is its own first page until preprocessing replaces it; PDF pages are
+        # rendered then (S-5.3).
         pages = [] if file_type == PDF else [(key, file_type.mime)]
         return self.record(
             document_id,
@@ -249,7 +240,7 @@ class _Upload:
         stored: list[tuple[StoredFile, FileType]] = []
         if not reasons:
             for page_no, item in enumerate(checked, start=1):
-                key = page_key(self.user_id, document_id, page_no, item.file_type.ext)
+                key = part_key(self.user_id, document_id, page_no, item.file_type.ext)
                 try:
                     stored.append((self.save(document_id, key, item.stream), item.file_type))
                 except FileTooLarge:

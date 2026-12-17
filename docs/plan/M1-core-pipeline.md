@@ -50,12 +50,12 @@ working.
 cheaply.
 
 **Tasks**
-- [ ] Fix EXIF rotation.
-- [ ] Convert HEIC to JPEG (pillow-heif).
-- [ ] Strip EXIF GPS and other personal metadata.
-- [ ] Resize to a long edge of 2000px (setting).
-- [ ] Pixel limit against decompression bombs.
-- [ ] Write page images to storage and fill `document_pages`.
+- [x] Fix EXIF rotation.
+- [x] Convert HEIC to JPEG (pillow-heif).
+- [x] Strip EXIF GPS and other personal metadata.
+- [x] Resize to a long edge of 2000px (setting).
+- [x] Pixel limit against decompression bombs.
+- [x] Write page images to storage and fill `document_pages`.
 
 **Acceptance criteria**
 - A sideways iPhone HEIC ends up as an upright JPEG page with no GPS data.

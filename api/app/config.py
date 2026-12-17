@@ -78,6 +78,12 @@ class Settings(BaseSettings):
 
     health_timeout_seconds: float = 2.0
 
+    # --- Image preprocessing (S-5.2, architecture §4.1) ---
+    image_max_long_edge: int = Field(default=2000, ge=500)  # page images are shrunk to this
+    # Images with more pixels are refused before they're decoded (decompression bombs).
+    image_max_pixels: int = Field(default=100_000_000, ge=1_000_000)
+    image_jpeg_quality: int = Field(default=90, ge=50, le=95)
+
     # --- Database superuser: creates the roles above (app.db_roles) and the test database ---
     postgres_user: str = "invoice360"
     postgres_password: SecretStr

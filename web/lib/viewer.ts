@@ -1,6 +1,8 @@
 // What the document viewer shows and how it moves (S-3.3). Every file is fetched through the
 // API's access-checked endpoints: /documents/{id}/file and /documents/{id}/pages/{n}.
 
+import { VIEWABLE_IMAGES } from "@/lib/upload";
+
 export type ViewerPage = { pageNo: number; mime: string };
 
 export type ViewerDocument = {
@@ -51,11 +53,16 @@ export const pageUrl = (id: string, pageNo: number) =>
   `/api/documents/${encodeURIComponent(id)}/pages/${pageNo}`;
 
 /**
- * A PDF is read from its file with pdf.js. An image document is its file; a combined document
- * (no single file) is its pages, each a photo. Anything else has nothing to show.
+ * A PDF is read from its file with pdf.js. An image document shows its pages once the browser can
+ * show every one of them (after preprocessing they are upright JPEGs or PNGs, even for a HEIC);
+ * until then, its file. A combined document (no single file) is its pages, each a photo. Anything
+ * else has nothing to show.
  */
 export function viewSource(doc: ViewerDocument): ViewSource {
+  const pageUrls = (pages: ViewerPage[]) => pages.map((p) => pageUrl(doc.id, p.pageNo));
   if (doc.hasFile && doc.mime === PDF) return { kind: "pdf", url: fileUrl(doc.id) };
+  if (doc.pages.length > 0 && doc.pages.every((p) => VIEWABLE_IMAGES.has(p.mime)))
+    return { kind: "images", urls: pageUrls(doc.pages) };
   if (doc.hasFile && doc.mime.startsWith("image/"))
     return { kind: "images", urls: [fileUrl(doc.id)] };
   const images = doc.pages.filter((p) => p.mime.startsWith("image/"));

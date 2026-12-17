@@ -223,12 +223,30 @@ export function statusChip(status: string): { label: string; tone: ChipTone } {
 }
 
 /** Image types every browser can show; HEIC and PDF get an icon instead. */
-const VIEWABLE = new Set(["image/jpeg", "image/png", "image/webp"]);
+export const VIEWABLE_IMAGES: ReadonlySet<string> = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+
+/** Statuses a document reaches only after preprocessing, which makes every page a JPEG or PNG. */
+const PREPROCESSED = new Set([
+  "quality",
+  "triage",
+  "extracting",
+  "validating",
+  "processed",
+  "needs_review",
+  "not_a_bill",
+  "unclear_image",
+]);
 
 /** A URL for the document's thumbnail, or null to show an icon. */
 export function thumbnailUrl(doc: RecentDocument): string | null {
-  if (!VIEWABLE.has(doc.mime)) return null;
   const id = encodeURIComponent(doc.id);
+  // Once preprocessed, page 1 is upright and viewable whatever was uploaded (HEIC too).
+  if (doc.pageCount > 0 && PREPROCESSED.has(doc.status)) return `/api/documents/${id}/pages/1`;
+  if (!VIEWABLE_IMAGES.has(doc.mime)) return null;
   if (doc.hasFile) return `/api/documents/${id}/file`;
   // A combined document has no single file; its first page is one of its photos.
   if (doc.pageCount > 0) return `/api/documents/${id}/pages/1`;

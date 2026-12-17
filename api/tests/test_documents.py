@@ -138,6 +138,7 @@ def _make_page(db: Session, user_id: uuid.UUID) -> uuid.UUID:
         document_id=_make_document(db, user_id),
         page_no=1,
         file_key="k/1.jpg",
+        source_key="k/1.jpg",
         mime="image/jpeg",
     )
     db.add(page)
@@ -353,8 +354,8 @@ def test_combine_two_images_makes_one_document_with_two_pages(
     assert asha_client.get(f"/documents/{doc_id}/pages/3").status_code == 404
     assert asha_client.get(f"/documents/{doc_id}/file").status_code == 404
     assert stored_files() == {
-        f"{asha.id}/{doc_id}/pages/001.jpg",
-        f"{asha.id}/{doc_id}/pages/002.png",
+        f"{asha.id}/{doc_id}/originals/001.jpg",
+        f"{asha.id}/{doc_id}/originals/002.png",
     }
     assert asha_client.get("/documents").json()["total"] == 1
 

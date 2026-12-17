@@ -186,6 +186,14 @@ describe("documents list", () => {
     expect(thumbnailUrl(doc({ mime: "multipart/mixed", hasFile: false }))).toBeNull();
   });
 
+  it("uses the processed first page once a document is preprocessed", () => {
+    const heic = { mime: "image/heic", pageCount: 1 };
+    expect(thumbnailUrl(doc({ ...heic, status: "processed" }))).toBe("/api/documents/d1/pages/1");
+    expect(thumbnailUrl(doc({ ...heic, status: "preprocessing" }))).toBeNull();
+    expect(thumbnailUrl(doc({ ...heic, status: "failed" }))).toBeNull();
+    expect(thumbnailUrl(doc({ status: "triage" }))).toBe("/api/documents/d1/pages/1");
+  });
+
   it("labels statuses", () => {
     expect(statusChip("queued")).toEqual({ label: "Queued", tone: "neutral" });
     expect(statusChip("duplicate").label).toBe("Already uploaded");
