@@ -79,6 +79,7 @@ def test_a_task_runs_as_the_documents_user(asha: User, monkeypatch: pytest.Monke
         seen.append(db.scalar(text("SELECT current_setting('app.user_id', true)")))
 
     monkeypatch.setattr(tasks, "_stub_work", work)
+    monkeypatch.setattr(tasks, "STAGE_WORK", {})
     document = make_document(asha.id)
     TASKS["preprocess"].apply(args=(str(asha.id), str(document.id)))
     assert seen == [str(asha.id)] * len(STAGES)

@@ -1,11 +1,14 @@
 """Helpers for pipeline, state machine and events tests."""
 
+import io
 import json
+import os
 import uuid
 from typing import Any
 
 import redis
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.db import user_session
 from app.documents.states import user_channel
@@ -14,7 +17,10 @@ from app.redis_client import get_redis
 
 
 def jpeg() -> bytes:
-    return b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + uuid.uuid4().bytes * 8
+    """A real, small JPEG with random pixels, so each call is a different file."""
+    out = io.BytesIO()
+    Image.frombytes("L", (16, 16), os.urandom(256)).save(out, "JPEG")
+    return out.getvalue()
 
 
 def upload(client: TestClient, data: bytes | None = None, name: str = "bill.jpg") -> uuid.UUID:

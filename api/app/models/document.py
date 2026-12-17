@@ -156,7 +156,10 @@ class DocumentPage(Base):
     user_id: Mapped[uuid.UUID] = _user_fk()
     document_id: Mapped[uuid.UUID] = mapped_column()
     page_no: Mapped[int] = mapped_column(Integer)
+    # The processed page image; before preprocessing, the uploaded file itself.
     file_key: Mapped[str] = mapped_column(String(500))
+    # The uploaded file this page was made from (several pages can share one: PDF, tiles).
+    source_key: Mapped[str] = mapped_column(String(500))
     mime: Mapped[str] = mapped_column(String(100))
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)

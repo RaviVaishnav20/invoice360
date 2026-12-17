@@ -4,10 +4,12 @@ Upload calls `start_pipeline`, which queues the first stage; each stage queues t
 
     preprocess → quality → triage → extract → validate → processed
 
-A stage moves the document into its own status, does its work, and queues the next stage. The
-work is a stub for now (S-5.2 onwards fill it in). Every task runs as the document's user: its
-database session is scoped to that user (`user_session`), so row-level security shows it only
-that user's rows.
+A stage moves the document into its own status, does its work (`STAGE_WORK`; stages without
+real work yet run a stub), commits, and queues the next stage. Work that moves the document itself
+(to `failed` for a refused image, later `password_needed` and others) ends the pipeline there.
+
+Every task runs as the document's user: its database session is scoped to that user
+(`user_session`), so row-level security shows it only that user's rows.
 
 A stage only acts on a document in the status it expects (the previous stage's, or its own when a
 message is delivered again after a crash), so a repeated message never moves a document twice.
@@ -32,6 +34,7 @@ from sqlalchemy.orm import Session
 from app.db import user_session
 from app.documents.states import InvalidTransition, transition
 from app.models import Document, DocumentStatus
+from app.pipeline.preprocess import preprocess_document
 from app.worker import celery_app
 
 log = logging.getLogger(__name__)
@@ -107,12 +110,17 @@ def _load(db: Session, document_id: uuid.UUID) -> Document | None:
 
 
 def _stub_work(db: Session, stage: Stage, document: Document) -> None:
-    """Placeholder for a stage's real work (S-5.2 onwards)."""
+    """Placeholder for a stage without real work yet."""
     if STUB_STAGE_SECONDS:
         time.sleep(STUB_STAGE_SECONDS)
 
 
 StageWork = Callable[[Session, Stage, Document], None]
+
+# Each stage's real work, filled in story by story. Looked up when the stage runs.
+STAGE_WORK: dict[str, StageWork] = {
+    "preprocess": lambda db, stage, document: preprocess_document(db, document),
+}
 
 
 def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | None = None) -> bool:
@@ -134,7 +142,10 @@ def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | No
         if document.status == stage.after:
             transition(db, document, stage.status)
             db.commit()
-        (work or _stub_work)(db, stage, document)
+        (work or STAGE_WORK.get(stage.name) or _stub_work)(db, stage, document)
+        db.commit()
+        if document.status != stage.status:  # the work ended the pipeline (failed, …)
+            return True
         if stage.next is None:
             transition(db, document, S.PROCESSED)
             db.commit()

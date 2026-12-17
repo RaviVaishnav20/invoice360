@@ -126,8 +126,9 @@ can't leak it:
 ## Documents and file storage
 
 Uploads are stored by `app.storage` (a `Storage` interface; `LocalStorage` writes under
-`STORAGE_PATH`, the `file-data` volume) as `{user_id}/{document_id}/original.ext`, with page images
-under `pages/`. Tests use a temporary folder instead.
+`STORAGE_PATH`, the `file-data` volume) as `{user_id}/{document_id}/original.ext` (the files of a
+combined upload under `originals/`), with processed page images under `pages/`. Tests use a
+temporary folder instead.
 
 | Endpoint | What it does |
 |---|---|
@@ -176,8 +177,16 @@ dependency, `make up` rebuilds the web container so it has it.
 ## Pipeline and live status
 
 After an upload is saved, the worker runs the pipeline stages (`api/app/pipeline/tasks.py`):
-preprocess → quality → triage → extract → validate → processed. For now each stage is a stub that
-waits about a second and moves on; later stories fill them in. Every status change goes through the
+preprocess → quality → triage → extract → validate → processed. Stages without real work yet are
+stubs that wait about a second and move on; later stories fill them in.
+
+**Preprocess** (`api/app/pipeline/preprocess.py`) turns each uploaded image into an upright page
+image: EXIF rotation applied, HEIC/WebP/JPEG saved as JPEG (PNG stays PNG), all metadata (GPS,
+camera, XMP) removed, and shrunk to a long edge of `IMAGE_MAX_LONG_EDGE` (2000) px. An image over
+`IMAGE_MAX_PIXELS` (100 million) or one that can't be read is refused before decoding: the document
+becomes `failed` with a `rejection_reason`. Each `document_pages` row keeps the uploaded file it
+came from (`source_key`), so re-running the stage gives the same pages. PDFs pass through until
+S-5.3. Every status change goes through the
 state machine in `api/app/documents/states.py`. It refuses invalid moves, writes a `document_events`
 row, and after the commit publishes the change to the user's Redis channel. `GET /events`
 (server-sent events) streams only the signed-in user's changes, so the status chips on the Upload

@@ -1,9 +1,8 @@
 """File storage behind one small interface (S-3.1, architecture §3, §4.1).
 
-Keys are relative POSIX paths. Documents use `{user_id}/{document_id}/original.{ext}` for the file
-as uploaded and `{user_id}/{document_id}/pages/{NNN}.{ext}` for page images. `LocalStorage` keeps
-them under `STORAGE_PATH` (a Docker volume). Another backend (Azure Blob) can replace it later by
-implementing `Storage`.
+Keys are relative POSIX paths; documents' keys are built in `app.documents.keys`. `LocalStorage`
+keeps them under `STORAGE_PATH` (a Docker volume). Another backend (Azure Blob) can replace it
+later by implementing `Storage`.
 
 Storage holds no access rules: callers check that the user may read a document before they open
 its files.
