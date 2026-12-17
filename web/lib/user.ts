@@ -6,6 +6,10 @@ export type CurrentUser = {
   email: string;
   displayName: string;
   role: Role;
+  displayCurrency: string;
+  homeCountry: string | null;
+  /** Set after an admin creates the account or resets its password. */
+  mustChangePassword: boolean;
 };
 
 /** Turn the body of `GET /auth/me` into a CurrentUser; null if it isn't one. */
@@ -15,7 +19,17 @@ export function parseUser(body: unknown): CurrentUser | null {
   if (typeof b.id !== "string" || typeof b.email !== "string") return null;
   if (typeof b.display_name !== "string") return null;
   if (b.role !== "user" && b.role !== "admin") return null;
-  return { id: b.id, email: b.email, displayName: b.display_name, role: b.role };
+  if (typeof b.display_currency !== "string") return null;
+  if (b.home_country !== null && typeof b.home_country !== "string") return null;
+  return {
+    id: b.id,
+    email: b.email,
+    displayName: b.display_name,
+    role: b.role,
+    displayCurrency: b.display_currency,
+    homeCountry: b.home_country,
+    mustChangePassword: b.must_change_password === true,
+  };
 }
 
 export function roleLabel(role: Role): string {

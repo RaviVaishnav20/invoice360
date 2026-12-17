@@ -13,20 +13,35 @@ describe("parseUser", () => {
   };
 
   it("keeps only what the web app needs", () => {
-    expect(parseUser(body)).toEqual({
+    expect(parseUser({ ...body, must_change_password: true })).toEqual({
       id: body.id,
       email: "you@example.com",
       displayName: "You",
       role: "admin",
+      displayCurrency: "AED",
+      homeCountry: null,
+      mustChangePassword: true,
     });
   });
 
-  it.each([null, "x", {}, { ...body, role: "owner" }, { ...body, display_name: 1 }])(
-    "rejects %j",
-    (value) => {
-      expect(parseUser(value)).toBeNull();
-    },
-  );
+  it("treats a missing must_change_password as false", () => {
+    expect(parseUser({ ...body, home_country: "AE" })).toMatchObject({
+      homeCountry: "AE",
+      mustChangePassword: false,
+    });
+  });
+
+  it.each([
+    null,
+    "x",
+    {},
+    { ...body, role: "owner" },
+    { ...body, display_name: 1 },
+    { ...body, display_currency: undefined },
+    { ...body, home_country: 7 },
+  ])("rejects %j", (value) => {
+    expect(parseUser(value)).toBeNull();
+  });
 });
 
 describe("initials", () => {

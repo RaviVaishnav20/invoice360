@@ -1,5 +1,11 @@
-import { ComingSoon } from "@/components/shell/coming-soon";
+import type { Metadata } from "next";
 
-export default function AdminPage() {
-  return <ComingSoon href="/admin" />;
+import { AdminConsole } from "@/components/admin/admin-console";
+import { requireAdmin } from "@/lib/auth";
+
+export const metadata: Metadata = { title: "Admin · Invoice 360" };
+
+export default async function AdminPage() {
+  const admin = await requireAdmin();
+  return <AdminConsole selfId={admin.id} />;
 }

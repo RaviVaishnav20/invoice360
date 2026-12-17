@@ -1,0 +1,209 @@
+"""Admin user management and audit log (S-2.3, architecture §13).
+
+Every endpoint needs an admin (403 for a user, 401 signed out). Every change is written to the
+audit log in the same transaction. Admins can't disable or demote themselves, so the app is never
+left without an admin by accident.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, aliased
+
+from app.audit import record
+from app.auth.deps import AdminUser, get_lockout, get_session_store
+from app.auth.lockout import LoginLockout
+from app.auth.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hash_password
+from app.auth.router import normalize_email
+from app.auth.sessions import SessionStore
+from app.db import get_db
+from app.models import AuditAction, AuditLog, User, UserRole, UserStatus
+
+router = APIRouter(prefix="/admin", tags=["admin"], responses={401: {}, 403: {}})
+
+USER_NOT_FOUND = "User not found."
+EMAIL_TAKEN = "A user with this email already exists."
+NOT_YOURSELF = "You can't do this to your own account."
+
+DB = Annotated[Session, Depends(get_db)]
+Sessions = Annotated[SessionStore, Depends(get_session_store)]
+
+
+class AdminUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    display_name: str
+    role: UserRole
+    status: UserStatus
+    must_change_password: bool
+    created_at: datetime
+
+
+class TemporaryPassword(BaseModel):
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
+
+
+class CreateUserRequest(TemporaryPassword):
+    email: str = Field(min_length=3, max_length=320, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
+    display_name: str = Field(min_length=1, max_length=200)
+    role: UserRole = UserRole.USER
+
+
+class RoleRequest(BaseModel):
+    role: UserRole
+
+
+class AuditEntryOut(BaseModel):
+    id: uuid.UUID
+    at: datetime
+    action: str
+    actor_name: str
+    actor_email: str
+    target_name: str | None
+    target_email: str | None
+    details: dict[str, Any]
+
+
+def _get_user(db: Session, user_id: uuid.UUID) -> User:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, USER_NOT_FOUND)
+    return user
+
+
+def _not_self(admin: User, target: User) -> None:
+    if admin.id == target.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_YOURSELF)
+
+
+@router.get("/users", response_model=list[AdminUserOut])
+def list_users(admin: AdminUser, db: DB) -> list[User]:
+    return list(db.scalars(select(User).order_by(User.created_at, User.email)))
+
+
+@router.post(
+    "/users",
+    response_model=AdminUserOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {}},
+)
+def create_user(body: CreateUserRequest, admin: AdminUser, db: DB) -> User:
+    email = normalize_email(body.email)
+    name = body.display_name.strip()
+    if not name:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter a name.")
+    if db.scalar(select(User.id).where(User.email == email)) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_TAKEN)
+    user = User(
+        email=email,
+        display_name=name,
+        password_hash=hash_password(body.password),
+        role=body.role,
+        status=UserStatus.ACTIVE,
+        must_change_password=True,
+    )
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError:  # created by a concurrent request
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_TAKEN) from None
+    record(db, admin, AuditAction.USER_CREATE, user, {"email": email, "role": user.role})
+    db.commit()
+    return user
+
+
+@router.post("/users/{user_id}/disable", response_model=AdminUserOut, responses={400: {}, 404: {}})
+def disable_user(user_id: uuid.UUID, admin: AdminUser, db: DB, sessions: Sessions) -> User:
+    user = _get_user(db, user_id)
+    _not_self(admin, user)
+    user.status = UserStatus.DISABLED
+    record(db, admin, AuditAction.USER_DISABLE, user)
+    db.commit()
+    sessions.revoke_all(user.id)
+    return user
+
+
+@router.post("/users/{user_id}/enable", response_model=AdminUserOut, responses={404: {}})
+def enable_user(user_id: uuid.UUID, admin: AdminUser, db: DB) -> User:
+    user = _get_user(db, user_id)
+    user.status = UserStatus.ACTIVE
+    record(db, admin, AuditAction.USER_ENABLE, user)
+    db.commit()
+    return user
+
+
+@router.post(
+    "/users/{user_id}/reset-password",
+    response_model=AdminUserOut,
+    responses={400: {}, 404: {}},
+)
+def reset_password(
+    user_id: uuid.UUID,
+    body: TemporaryPassword,
+    admin: AdminUser,
+    db: DB,
+    sessions: Sessions,
+    lockout: Annotated[LoginLockout, Depends(get_lockout)],
+) -> User:
+    user = _get_user(db, user_id)
+    # An admin's own password is changed in Settings, which asks for the current one.
+    _not_self(admin, user)
+    user.password_hash = hash_password(body.password)
+    user.must_change_password = True
+    record(db, admin, AuditAction.USER_RESET_PASSWORD, user)
+    db.commit()
+    sessions.revoke_all(user.id)
+    lockout.clear(user.email)
+    return user
+
+
+@router.put("/users/{user_id}/role", response_model=AdminUserOut, responses={400: {}, 404: {}})
+def change_role(
+    user_id: uuid.UUID, body: RoleRequest, admin: AdminUser, db: DB, sessions: Sessions
+) -> User:
+    user = _get_user(db, user_id)
+    _not_self(admin, user)
+    old_role = user.role
+    user.role = body.role
+    record(db, admin, AuditAction.USER_ROLE_CHANGE, user, {"from": old_role, "to": body.role})
+    db.commit()
+    if old_role != body.role:
+        sessions.revoke_all(user.id)
+    return user
+
+
+@router.get("/audit", response_model=list[AuditEntryOut])
+def list_audit(
+    admin: AdminUser, db: DB, limit: Annotated[int, Query(ge=1, le=500)] = 100
+) -> list[AuditEntryOut]:
+    """The most recent admin actions, newest first."""
+    actor = aliased(User)
+    target = aliased(User)
+    rows = db.execute(
+        select(AuditLog, actor, target)
+        .join(actor, AuditLog.actor_id == actor.id)
+        .outerjoin(target, AuditLog.target_user_id == target.id)
+        .order_by(AuditLog.at.desc(), AuditLog.id)
+        .limit(limit)
+    ).all()
+    return [
+        AuditEntryOut(
+            id=entry.id,
+            at=entry.at,
+            action=entry.action,
+            actor_name=a.display_name,
+            actor_email=a.email,
+            target_name=t.display_name if t else None,
+            target_email=t.email if t else None,
+            details=entry.details,
+        )
+        for entry, a, t in rows
+    ]

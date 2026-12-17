@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI
 
+from app.admin.router import router as admin_router
 from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.health import router as health_router
@@ -12,6 +13,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Invoice 360 API", version="0.1.0")
     app.include_router(health_router)
     app.include_router(auth_router)
+    app.include_router(admin_router)
     return app
 
 

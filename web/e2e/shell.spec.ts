@@ -16,6 +16,7 @@ async function signIn(page: Page, email: string, path = "/") {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByTestId("app-shell")).toBeVisible();
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
 async function openUserMenu(page: Page) {

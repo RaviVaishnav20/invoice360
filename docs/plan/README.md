@@ -71,7 +71,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-1.4 | [Evaluation folder and sample collection guide](M0-foundation.md) | E1 | S-1.1 | S | Done |
 | S-2.1 | [User model and sign-in API](M0-foundation.md) | E2 | S-1.3 | M | Done |
 | S-2.2 | [Sign-in page and app shell](M0-foundation.md) | E2 | S-2.1 | M | Done |
-| S-2.3 | [Admin user management and audit log](M0-foundation.md) | E2 | S-2.2 | M | To do |
+| S-2.3 | [Admin user management and audit log](M0-foundation.md) | E2 | S-2.2 | M | Ready for test |
 | S-2.4 | [Data isolation framework and notifications](M0-foundation.md) | E2 | S-2.3 | L | To do |
 | S-3.1 | [Storage and documents API](M0-foundation.md) | E3 | S-2.4 | M | To do |
 | S-3.2 | [Upload screen (laptop)](M0-foundation.md) | E3 | S-3.1 | M | To do |

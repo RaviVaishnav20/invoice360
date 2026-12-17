@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app import cli
 from app.auth.passwords import verify_password
-from app.models import User
+from app.models import User, UserRole
 
 PASSWORD = "a long enough password"  # noqa: S105 - test value
 
@@ -93,3 +93,27 @@ def test_seed_e2e_needs_a_password(
     assert cli.main(["seed-e2e"]) == 1
     assert cli.E2E_PASSWORD_ENV in capsys.readouterr().err
     assert db.scalars(select(User)).first() is None
+
+
+def test_seed_e2e_removes_users_from_earlier_e2e_runs(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.audit import record
+    from app.models import AuditAction, AuditLog
+    from tests.helpers import make_user
+
+    admin = make_user(db, email="root@example.com", role=UserRole.ADMIN)
+    temp = make_user(db, email="e2e-temp-desktop-1@example.com")
+    keep = make_user(db, email="someone@example.com")
+    record(db, admin, AuditAction.USER_CREATE, temp)
+    record(db, admin, AuditAction.USER_CREATE, keep)
+    db.commit()
+
+    monkeypatch.setenv("E2E_PASSWORD", PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+
+    db.expire_all()
+    emails = set(db.scalars(select(User.email)))
+    assert "e2e-temp-desktop-1@example.com" not in emails
+    assert {"root@example.com", "someone@example.com"} <= emails
+    assert [e.target_user_id for e in db.scalars(select(AuditLog))] == [keep.id]

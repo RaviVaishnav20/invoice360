@@ -1,5 +1,47 @@
-import { ComingSoon } from "@/components/shell/coming-soon";
+import { Suspense } from "react";
+import type { Metadata } from "next";
+
+import { PasswordForm } from "@/components/settings/password-form";
+import { ProfileForm } from "@/components/settings/profile-form";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireUser } from "@/lib/auth";
+
+export const metadata: Metadata = { title: "Settings · Invoice 360" };
 
 export default function SettingsPage() {
-  return <ComingSoon href="/settings" />;
+  return (
+    <div className="flex max-w-xl flex-col gap-6">
+      <h1 className="text-xl font-semibold">Settings</h1>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>Profile</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {/* Own boundary, so navigating here doesn't block on the user lookup. */}
+          <Suspense
+            fallback={<div aria-busy="true" className="h-56 animate-pulse rounded-lg bg-muted" />}
+          >
+            <Profile />
+          </Suspense>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>Password</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <PasswordForm />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+async function Profile() {
+  const user = await requireUser();
+  return <ProfileForm user={user} />;
 }

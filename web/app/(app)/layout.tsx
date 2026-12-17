@@ -1,6 +1,8 @@
 import { Suspense, type ReactNode } from "react";
 
+import { ChangePasswordRequired } from "@/components/settings/change-password-required";
 import { BottomNav } from "@/components/shell/bottom-nav";
+import { SessionWatch } from "@/components/shell/session-watch";
 import { Sidebar } from "@/components/shell/sidebar";
 import { UserMenu } from "@/components/shell/user-menu";
 import { requireUser } from "@/lib/auth";
@@ -24,9 +26,12 @@ async function Shell({ children }: { children: ReactNode }) {
           <span className="text-base font-semibold">Invoice 360</span>
           <UserMenu user={user} compact />
         </header>
-        <main className="flex-1 p-4 pb-24 md:p-8">{children}</main>
+        <main className="flex-1 p-4 pb-24 md:p-8">
+          {user.mustChangePassword ? <ChangePasswordRequired /> : children}
+        </main>
       </div>
       <BottomNav role={user.role} />
+      <SessionWatch />
     </div>
   );
 }

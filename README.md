@@ -56,7 +56,7 @@ so the session cookie belongs to the web app's address.
 | `make test` | API tests (pytest) and web unit tests (Vitest) |
 | `make test-api` / `make test-web` | Run one side only |
 | `make e2e-install` | Install the Playwright browser on this machine (once) |
-| `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`) |
+| `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), and removes the `e2e-temp-…@example.com` users that earlier runs created |
 
 ## Configuration
 
@@ -77,6 +77,11 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   when `APP_BASE_URL` is `https`. After `LOGIN_MAX_FAILURES` (5) failed attempts an email is
   locked for `LOGIN_LOCKOUT_SECONDS` (900). Sessions last `SESSION_TTL_SECONDS` (7 days) and are
   renewed on use. Tests use Redis database 15, never the dev data.
+- **Users:** admins add people under **Admin** with a temporary password; they must choose their
+  own password when they first sign in. Disabling a user, resetting their password or changing
+  their role ends all of their sessions at once. Every admin action is kept in the audit log
+  (shown on the Admin page). Each user edits their name, display currency, home country and
+  password under **Settings**.
 - **Encryption:** `app.crypto.encrypt` / `decrypt` (Fernet with `APP_ENCRYPTION_KEY`) protect stored
   secrets. Back up the key: without it, those secrets can't be read. Tests use a throwaway key.
 

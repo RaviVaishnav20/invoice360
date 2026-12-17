@@ -10,10 +10,11 @@ from app.auth.lockout import LoginLockout
 from app.auth.sessions import SessionStore
 from app.config import get_settings
 from app.db import get_db
-from app.models import User, UserStatus
+from app.models import User, UserRole, UserStatus
 from app.redis_client import get_redis
 
 NOT_SIGNED_IN = "Not signed in."
+ADMINS_ONLY = "Only admins can do this."
 
 
 def get_session_store(client: Annotated[redis.Redis, Depends(get_redis)]) -> SessionStore:
@@ -43,3 +44,13 @@ def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_admin(user: CurrentUser) -> User:
+    """The signed-in user if they are an admin; 403 otherwise."""
+    if user.role != UserRole.ADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, ADMINS_ONLY)
+    return user
+
+
+AdminUser = Annotated[User, Depends(require_admin)]
