@@ -1,6 +1,7 @@
 """Settings: required variables fail fast by name, and secret values are masked."""
 
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -22,7 +23,11 @@ SECRET_GOOGLE = "google-secret-should-not-leak"  # noqa: S105 - test value
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
-    """A complete environment with known secret values; settings cache cleared around the test."""
+    """A complete environment with known secret values; settings cache cleared around the test.
+    AI routing variables from the developer's .env are removed, so tests see the defaults."""
+    for name in list(os.environ):
+        if name.startswith(("LLM_", "CLAUDE_DEPLOYMENT_", "GPT_DEPLOYMENT_")):
+            monkeypatch.delenv(name)
     monkeypatch.setenv(
         "DATABASE_URL",
         f"postgresql+psycopg://app_user:{SECRET_DB_PASSWORD}@db:5432/invoice360_test",

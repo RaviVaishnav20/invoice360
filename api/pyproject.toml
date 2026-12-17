@@ -5,9 +5,11 @@ description = "Invoice 360 API"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "anthropic>=2.22.0",
     "argon2-cffi>=25.1.0",
     "cryptography>=51.0.1",
     "fastapi>=0.168.1",
+    "jsonschema>=4.26.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "python-multipart>=0.0.20",
@@ -45,4 +47,5 @@ dev = [
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
+    "types-jsonschema>=4.26.0.20261006",
 ]

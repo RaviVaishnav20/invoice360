@@ -1,0 +1,69 @@
+"""Retries with exponential backoff and full jitter, shared by every provider.
+
+Each provider says which errors are worth retrying (429, 5xx, dropped connections) and may pass
+the server's `Retry-After`. Vendor SDK retries are turned off so this is the only retry loop.
+"""
+
+import logging
+import random
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    max_retries: int  # retries after the first attempt; 0 means try once
+    base_seconds: float
+    max_seconds: float
+
+
+@dataclass(frozen=True)
+class Retryable:
+    """A provider's verdict on an error: retry it, and wait at least `retry_after` if given."""
+
+    reason: str  # short and safe to log, e.g. "429" or "connection"
+    retry_after: float | None = None
+
+
+def backoff_seconds(policy: RetryPolicy, retry: int, retry_after: float | None) -> float:
+    """Delay before retry number `retry` (0-based): random in [0, base * 2^retry], capped.
+    A server's Retry-After wins when it is longer, still capped at `max_seconds`."""
+    ceiling = min(policy.max_seconds, policy.base_seconds * (2**retry))
+    delay = random.uniform(0, ceiling)  # noqa: S311 - jitter, not security
+    if retry_after is not None:
+        delay = max(delay, retry_after)
+    return min(delay, policy.max_seconds)
+
+
+def call_with_retries[T](
+    call: Callable[[], T],
+    *,
+    policy: RetryPolicy,
+    classify: Callable[[Exception], Retryable | None],
+    label: str,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[T, int]:
+    """Run `call`, retrying errors that `classify` marks retryable. Returns the result and the
+    number of attempts. The last error is re-raised once retries run out."""
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return call(), attempt
+        except Exception as exc:
+            verdict = classify(exc)
+            retries_done = attempt - 1
+            if verdict is None or retries_done >= policy.max_retries:
+                raise
+            delay = backoff_seconds(policy, retries_done, verdict.retry_after)
+            log.warning(
+                "%s: attempt %d failed (%s); retrying in %.1fs",
+                label,
+                attempt,
+                verdict.reason,
+                delay,
+            )
+            sleep(delay)
