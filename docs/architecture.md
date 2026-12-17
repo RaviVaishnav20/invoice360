@@ -517,6 +517,10 @@ reads spend from it.
 
 - **Configuration:** provider and deployment per stage, from settings and `.env`. Prices per
   million tokens are in config.
+- **Fallback:** each stage may name a fallback provider and deployment. It is tried once when the
+  primary still fails after its retries, refuses, or returns output that fails the schema; never on
+  a configuration error (401/404). Usual pairing: Claude primary with a GPT fallback for the
+  document stages, and the reverse for the small classification stages.
 - **Logging and retries:** every call is logged in `llm_calls` (stage, provider, model, prompt
   version, tokens, latency, cost, status). Retries back off on 429 and 5xx errors. A per-provider
   rate limiter protects bulk runs.
