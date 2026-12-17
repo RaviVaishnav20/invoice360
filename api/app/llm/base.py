@@ -17,6 +17,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, ClassVar, Literal, TypedDict
 
 from jsonschema import Draft202012Validator
@@ -32,7 +33,13 @@ _SCHEMA_NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 
 class LLMError(Exception):
-    """Base class for every AI-layer error."""
+    """Base class for every AI-layer error.
+
+    `usage` is set when the model did answer (a refusal, or output that fails the schema), so the
+    tokens it used can still be logged and costed.
+    """
+
+    usage: "Usage | None" = None
 
 
 class LLMConfigError(LLMError):
@@ -78,6 +85,7 @@ class Usage:
     output_tokens: int
     latency_ms: int
     attempts: int
+    cost_usd: Decimal | None = None  # set by the router from LLM_PRICES
 
 
 class LLMProvider(ABC):
@@ -92,8 +100,11 @@ class LLMProvider(ABC):
         images: Sequence[ImageInput],
         schema: JsonSchema,
         schema_name: str,
+        *,
+        model: str | None = None,
     ) -> tuple[dict[str, Any], Usage]:
-        """Ask the stage's model for one JSON object matching `schema`.
+        """Ask the stage's model for one JSON object matching `schema`. `model` (a deployment
+        name) overrides the stage's configured deployment, e.g. for a fallback.
 
         Raises `SchemaValidationError` if the output doesn't match, `LLMRefusalError` if the model
         declines, `LLMProviderError` if the call fails, and `LLMConfigError` on bad setup.

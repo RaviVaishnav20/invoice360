@@ -554,7 +554,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, rejection_reason, type_version, duplicate_of |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
-| `llm_calls` | document, stage, provider, model, prompt_version, tokens in/out, latency_ms, cost, status |
+| `llm_calls` | document, stage, provider, model, prompt_version, is_fallback, tokens in/out, latency_ms, cost in USD and AED (6 decimals: a call costs fractions of a cent), status; `user_id` NULL for system calls |
 | `merchants` (G) | name, platform, country, tax_id, aliases |
 | `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_ref, date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |
 | `line_items` | invoice, description_raw, product, qty, unit, unit_price, line_total, tax_rate, tax_amount, hsn_code, category, purchase_nature, brand, model, serial_no, parent_line (extended warranty) |

@@ -16,6 +16,11 @@ Row-level security is enabled but not forced. Table owners bypass it, so `app_ow
 and later the admin spending views) sees every row. `app_user` sees only rows whose `user_id`
 equals `app.user_id`. When `app.user_id` is unset or empty, it sees no rows and can't insert any.
 `app_user` is never granted TRUNCATE, which ignores row-level security.
+
+A table that also holds system rows (`user_id` NULL, written by work done for no user, such as
+`llm_calls` for type generation) uses `enable_user_rls_with_system_rows` instead: a session
+scoped to a user still sees and writes only that user's rows, and an unscoped session sees and
+writes only the system rows.
 """
 
 from alembic import op
@@ -34,6 +39,13 @@ _POLICIES: dict[str, str] = {
     "insert": f"FOR INSERT WITH CHECK ({_OWN_ROW})",
     "update": f"FOR UPDATE USING ({_OWN_ROW}) WITH CHECK ({_OWN_ROW})",
     "delete": f"FOR DELETE USING ({_OWN_ROW})",
+}
+
+
+# The same four commands for tables with system rows: NULL matches NULL (an unscoped session).
+_OWN_OR_SYSTEM_ROW = f"user_id IS NOT DISTINCT FROM {CURRENT_USER_ID}"
+_POLICIES_WITH_SYSTEM_ROWS: dict[str, str] = {
+    command: rule.replace(_OWN_ROW, _OWN_OR_SYSTEM_ROW) for command, rule in _POLICIES.items()
 }
 
 
@@ -58,6 +70,16 @@ def enable_user_rls(table: str) -> None:
     name = _quote(table)
     op.execute(f"ALTER TABLE {name} ENABLE ROW LEVEL SECURITY")
     for command, rule in _POLICIES.items():
+        op.execute(f'CREATE POLICY "{table}_{command}" ON {name} {rule}')
+
+
+def enable_user_rls_with_system_rows(table: str) -> None:
+    """Like `enable_user_rls`, for a table whose `user_id` may be NULL: a scoped session sees and
+    writes only its user's rows, an unscoped one only the rows with no user. Undo it with
+    `disable_user_rls` (the policy names are the same)."""
+    name = _quote(table)
+    op.execute(f"ALTER TABLE {name} ENABLE ROW LEVEL SECURITY")
+    for command, rule in _POLICIES_WITH_SYSTEM_ROWS.items():
         op.execute(f'CREATE POLICY "{table}_{command}" ON {name} {rule}')
 
 

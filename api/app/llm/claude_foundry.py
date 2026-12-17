@@ -91,9 +91,11 @@ class ClaudeFoundryProvider(LLMProvider):
         images: Sequence[ImageInput],
         schema: JsonSchema,
         schema_name: str,
+        *,
+        model: str | None = None,
     ) -> tuple[dict[str, Any], Usage]:
         check_request(messages, schema, schema_name)
-        model = self._settings.deployment("claude", stage)
+        model = model or self._settings.deployment("claude", stage)
         tool: ToolParam = {
             "name": schema_name,
             "description": TOOL_DESCRIPTION,
@@ -136,7 +138,11 @@ class ClaudeFoundryProvider(LLMProvider):
             latency_ms=elapsed_ms(started),
             attempts=attempts,
         )
-        return _read_tool_input(response, schema, schema_name), usage
+        try:
+            return _read_tool_input(response, schema, schema_name), usage
+        except (SchemaValidationError, LLMRefusalError) as exc:
+            exc.usage = usage  # the model answered: its tokens still count
+            raise
 
 
 def _to_api_messages(

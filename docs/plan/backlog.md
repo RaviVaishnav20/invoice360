@@ -31,3 +31,5 @@ comes up during a story that's outside its scope.
 | Strict tool use for Claude | S-4.1 sends the schema without `strict: true` (jsonschema checks the result instead); once S-4.2's schema adapter makes strict schemas, Claude could use them too |
 | Tool description from a file | S-4.1's one-line tool description (`TOOL_DESCRIPTION` in `claude_foundry.py`) is in code because `schemas/` isn't mounted in the api container yet; move it when prompts are loaded from `schemas/` |
 | Composer merges layers | S-4.2's adapter merges `allOf` for GPT only. An `allOf` of layers can't close objects (`additionalProperties: false` in one layer rejects the others' fields), and Claude may refuse a top-level `allOf` in `input_schema`; S-7.1's composer could emit the merged schema (reuse `schema_adapter`'s merge) |
+| Append-only call log | S-4.3 grants app_user UPDATE and DELETE on `llm_calls` like every user table; the cost log could be insert-only so a user can't erase their own AI costs |
+| Count retries of failed calls | S-4.3 logs `attempts` only when the model answered; an HTTP error after retries leaves it empty. Providers could report the attempts they made |
