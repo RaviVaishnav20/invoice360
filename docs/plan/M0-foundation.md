@@ -249,21 +249,21 @@ coding mistake can't leak it.
 **Story:** As a user, I want my uploaded files stored safely and listed, so nothing gets lost.
 
 **Tasks**
-- [ ] `Storage` interface with `LocalStorage` on a Docker volume, laid out as
+- [x] `Storage` interface with `LocalStorage` on a Docker volume, laid out as
   `{user_id}/{document_id}/original.ext` and `pages/`.
-- [ ] Tables, all with row-level security:
+- [x] Tables, all with row-level security:
   - `batches`
   - `documents`, with status starting at `queued`
   - `document_pages`
   - `document_events`
-- [ ] `POST /documents`:
+- [x] `POST /documents`:
   - multipart, several files, optional `batch_id`, optional `combine=true` (several files make one
     document, each file becoming a page)
   - allowed types: jpg, png, webp, heic, pdf
   - limits: 25 MB per file, 50 files per request
-- [ ] SHA-256 check: an exact duplicate for the same user is stored as `duplicate` and points to
+- [x] SHA-256 check: an exact duplicate for the same user is stored as `duplicate` and points to
   the original.
-- [ ] Endpoints:
+- [x] Endpoints:
   - `GET /documents` (paginated, filter by status and batch)
   - `GET /documents/{id}`
   - `GET /documents/{id}/file` and `/pages/{n}` (streams, access-checked)
