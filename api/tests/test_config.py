@@ -191,3 +191,15 @@ def test_app_refuses_to_start_without_required_variable(env: pytest.MonkeyPatch)
     env.delenv("REDIS_URL")
     with pytest.raises(SettingsError, match="REDIS_URL"):
         create_app()
+
+
+def test_unparseable_json_variable_is_named_without_its_value(env: pytest.MonkeyPatch) -> None:
+    env.setenv("LLM_PRICES", '{"secret-deployment": {"input": 5, "output": 25}')  # no last }
+
+    with pytest.raises(SettingsError) as info:
+        get_settings()
+
+    message = str(info.value)
+    assert "Invalid environment variable LLM_PRICES: not valid JSON" in message
+    assert "secret-deployment" not in message
+    assert info.value.__cause__ is None

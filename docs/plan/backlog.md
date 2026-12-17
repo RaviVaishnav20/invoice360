@@ -33,3 +33,4 @@ comes up during a story that's outside its scope.
 | Composer merges layers | S-4.2's adapter merges `allOf` for GPT only. An `allOf` of layers can't close objects (`additionalProperties: false` in one layer rejects the others' fields), and Claude may refuse a top-level `allOf` in `input_schema`; S-7.1's composer could emit the merged schema (reuse `schema_adapter`'s merge) |
 | Append-only call log | S-4.3 grants app_user UPDATE and DELETE on `llm_calls` like every user table; the cost log could be insert-only so a user can't erase their own AI costs |
 | Count retries of failed calls | S-4.3 logs `attempts` only when the model answered; an HTTP error after retries leaves it empty. Providers could report the attempts they made |
+| Config test depends on test order | `test_app_refuses_to_start_without_required_variable` passes in the full suite but fails when `tests/test_config.py` runs alone (also on main; seen in S-4.4) |

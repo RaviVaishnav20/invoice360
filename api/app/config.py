@@ -7,6 +7,7 @@ with `.get_secret_value()` only where it is used.
 `python -m app.config` to check the environment: it prints that message and exits 1.
 """
 
+import re
 import sys
 from decimal import Decimal
 from enum import StrEnum
@@ -25,6 +26,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsError as SourceError
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -71,6 +73,8 @@ class Settings(BaseSettings):
     app_encryption_key: SecretStr
     app_base_url: AnyHttpUrl
     storage_path: Path
+    # Folder holding the versioned prompts and schemas (the repo's schemas/, mounted read-only).
+    schemas_path: Path = Path("/schemas")
 
     health_timeout_seconds: float = 2.0
 
@@ -247,12 +251,28 @@ def _describe(exc: ValidationError) -> str:
     return "\n".join(lines)
 
 
+_SOURCE_FIELD = re.compile(r'field "([a-z0-9_]+)"')
+
+
+def _describe_source_error(exc: SourceError) -> str:
+    match = _SOURCE_FIELD.search(str(exc))
+    name = match.group(1).upper() if match else "a variable"
+    return (
+        f"Invalid environment variable {name}: not valid JSON (check its quotes, commas and "
+        "closing brackets)\nSee .env.example."
+    )
+
+
 @lru_cache
 def get_settings() -> Settings:
     try:
         return Settings()
     except ValidationError as exc:
         raise SettingsError(_describe(exc)) from None
+    except SourceError as exc:
+        # A JSON-valued variable (e.g. LLM_PRICES) that doesn't parse. pydantic-settings names the
+        # field but not the value; chaining would show the JSON error, which can quote it.
+        raise SettingsError(_describe_source_error(exc)) from None
 
 
 def main() -> int:

@@ -57,6 +57,7 @@ so the session cookie belongs to the web app's address.
 | `make test-api` / `make test-web` | Run one side only |
 | `make e2e-install` | Install the Playwright browser on this machine (once) |
 | `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), and removes the `e2e-temp-…@example.com` users that earlier runs created |
+| `make smoke-llm [PROVIDER=claude\|openai\|all] [CLASS=small\|mid\|strong]` | **Real AI calls.** Sends the bundled sample receipt (`schemas/smoke/v1/`) to each Foundry provider and prints the JSON, tokens, latency and cost. Uses the extract stage's model class unless `CLASS` is given. Names the `.env` variable to fix on a bad key (401/403) or a missing deployment (404). Each call is logged in `llm_calls` with prompt version `smoke/v1` |
 
 ## Configuration
 
@@ -78,6 +79,8 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **AI costs:** every AI call attempt is a row in `llm_calls` (stage, provider, model, status,
   tokens, latency, cost in USD and AED). Prices come from `LLM_PRICES` (JSON, USD per million
   tokens per deployment) and `USD_AED_RATE`; a deployment without a price is logged without cost.
+- **Prompts and schemas** are files in `schemas/`, mounted read-only in the api container at
+  `SCHEMAS_PATH` (`/schemas`).
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the
   settings object is printed or logged.
 - **Sign-in:** sessions live in Redis behind an httpOnly, SameSite=Lax cookie, marked Secure

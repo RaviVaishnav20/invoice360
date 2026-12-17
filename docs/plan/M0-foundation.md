@@ -394,10 +394,10 @@ exhausted retries, a refusal and invalid output, but not on a 401/404.
 building on them.
 
 **Tasks**
-- [ ] `make smoke-llm [PROVIDER=claude|openai|all]` sends a small bundled sample image with a tiny
+- [x] `make smoke-llm [PROVIDER=claude|openai|all]` sends a small bundled sample image with a tiny
   schema (merchant, total, currency).
-- [ ] It prints the JSON, tokens, latency and cost for each provider.
-- [ ] A missing deployment or bad key gives a clear message.
+- [x] It prints the JSON, tokens, latency and cost for each provider.
+- [x] A missing deployment or bad key gives a clear message.
 
 **Acceptance criteria:** with real keys in `.env`, both providers return valid JSON.
 
