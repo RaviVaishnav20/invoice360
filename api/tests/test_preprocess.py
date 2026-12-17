@@ -9,6 +9,7 @@ import struct
 import uuid
 import zlib
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,7 +34,12 @@ from tests.pipeline_helpers import events_of, status_of, upload
 ORIENTATION = 0x0112
 GPS_IFD = 0x8825
 ROTATE_90_CW = 6  # EXIF orientation of a phone held sideways
-LIMITS = {"max_long_edge": 2000, "max_pixels": 100_000_000, "jpeg_quality": 90}
+LIMITS: dict[str, Any] = {
+    "max_long_edge": 2000,
+    "max_pixels": 100_000_000,
+    "jpeg_quality": 90,
+    "tile_ratio": 2.5,
+}
 RED, BLUE = (220, 30, 30), (30, 30, 220)
 
 
@@ -94,7 +100,7 @@ def is_blue(rgb: tuple[int, ...]) -> bool:
 
 
 def test_a_sideways_jpeg_ends_up_upright_without_metadata() -> None:
-    page = prepare_image(sideways_photo("JPEG"), **LIMITS)
+    [page] = prepare_image(sideways_photo("JPEG"), **LIMITS)
     assert (page.width, page.height) == (200, 400)
     assert page.mime == "image/jpeg"
     assert is_blue(pixel(page.data, (190, 10)))  # stored top-left → upright top-right
@@ -105,7 +111,7 @@ def test_a_sideways_jpeg_ends_up_upright_without_metadata() -> None:
 def test_a_sideways_iphone_heic_becomes_an_upright_jpeg_without_gps() -> None:
     source = sideways_photo("HEIF")
     assert Image.open(io.BytesIO(source)).getexif().get_ifd(GPS_IFD)  # the fixture has GPS
-    page = prepare_image(source, **LIMITS)
+    [page] = prepare_image(source, **LIMITS)
     assert page.mime == "image/jpeg"
     assert Image.open(io.BytesIO(page.data)).format == "JPEG"
     assert (page.width, page.height) == (200, 400)
@@ -116,28 +122,28 @@ def test_a_sideways_iphone_heic_becomes_an_upright_jpeg_without_gps() -> None:
 def test_a_large_photo_is_shrunk_to_the_long_edge() -> None:
     out = io.BytesIO()
     Image.new("RGB", (4000, 3000), RED).save(out, "JPEG")
-    page = prepare_image(out.getvalue(), **LIMITS)
+    [page] = prepare_image(out.getvalue(), **LIMITS)
     assert (page.width, page.height) == (2000, 1500)
 
 
 def test_a_small_image_is_not_enlarged() -> None:
     out = io.BytesIO()
     Image.new("RGB", (300, 120), RED).save(out, "JPEG")
-    page = prepare_image(out.getvalue(), **LIMITS)
+    [page] = prepare_image(out.getvalue(), **LIMITS)
     assert (page.width, page.height) == (300, 120)
 
 
 def test_the_long_edge_is_a_setting() -> None:
     out = io.BytesIO()
     Image.new("RGB", (1200, 600), RED).save(out, "JPEG")
-    page = prepare_image(out.getvalue(), **{**LIMITS, "max_long_edge": 600})
+    [page] = prepare_image(out.getvalue(), **{**LIMITS, "max_long_edge": 600})
     assert (page.width, page.height) == (600, 300)
 
 
 def test_a_png_screenshot_stays_png_with_transparency_on_white() -> None:
     out = io.BytesIO()
     Image.new("RGBA", (100, 50), (0, 0, 0, 0)).save(out, "PNG")
-    page = prepare_image(out.getvalue(), **LIMITS)
+    [page] = prepare_image(out.getvalue(), **LIMITS)
     assert page.mime == "image/png"
     assert pixel(page.data, (5, 5)) == (255, 255, 255)
 

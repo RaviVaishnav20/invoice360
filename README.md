@@ -187,6 +187,12 @@ camera, XMP) removed, and shrunk to a long edge of `IMAGE_MAX_LONG_EDGE` (2000) 
 becomes `failed` with a `rejection_reason`. Each `document_pages` row keeps the uploaded file it
 came from (`source_key`), so re-running the stage gives the same pages.
 
+A very tall image (height more than `IMAGE_TILE_RATIO` (2.5) times its width, such as a scrolling
+screenshot) is cut into the fewest equal tiles within that ratio, each overlapping the next by 10%,
+before it is shrunk; the tiles are stored as pages in order. A 1080×6000 screenshot becomes 3 pages.
+An image with no camera EXIF data that is a PNG or a phone screen's size gets
+`document_pages.source_kind = screenshot`.
+
 A PDF gets one page image per page, rendered at `PDF_RENDER_DPI` (200), and each page's built-in
 text is stored in `document_pages.text`. A page with at least `PDF_TEXT_MIN_CHARS` (20) characters
 of text is marked `digital` (saved as PNG), otherwise `scanned` (saved as JPEG), in

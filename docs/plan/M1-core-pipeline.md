@@ -92,9 +92,9 @@ for accuracy.
 it's unreadable.
 
 **Tasks**
-- [ ] If height ÷ width > 2.5 (setting), split the image into tiles with 10% overlap, stored as
+- [x] If height ÷ width > 2.5 (setting), split the image into tiles with 10% overlap, stored as
   pages in order.
-- [ ] Record `source_kind = screenshot` when there's no camera EXIF data and the file is PNG or a
+- [x] Record `source_kind = screenshot` when there's no camera EXIF data and the file is PNG or a
   phone screenshot size.
 
 **Acceptance criteria:** a 1080×6000 screenshot becomes 3–4 overlapping pages.

@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     # Images with more pixels are refused before they're decoded (decompression bombs).
     image_max_pixels: int = Field(default=100_000_000, ge=1_000_000)
     image_jpeg_quality: int = Field(default=90, ge=50, le=95)
+    # An image taller than this many times its width is cut into overlapping tiles (S-5.4).
+    image_tile_ratio: float = Field(default=2.5, ge=1.5)
 
     # --- PDF preprocessing (S-5.3, architecture §4.1) ---
     pdf_render_dpi: int = Field(default=200, ge=72, le=400)  # page images are rendered at this

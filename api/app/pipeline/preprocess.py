@@ -6,7 +6,13 @@ Every uploaded image becomes one page image:
   pixel is decoded (decompression bombs), or when it can't be read at all;
 - turned upright from its EXIF orientation (HEIC is already upright when decoded);
 - HEIC, WebP and JPEG are saved as JPEG; PNG (screenshots) stays PNG, so text stays sharp;
+- cut into overlapping tiles when it is very tall (S-5.4): when height ÷ width is over
+  `IMAGE_TILE_RATIO`, it becomes the fewest equal tiles no taller than that ratio, each
+  overlapping the next by `TILE_OVERLAP` of a tile's height, stored as pages in order. Tiles are
+  cut from the full-size image, so a long screenshot's text isn't shrunk away;
 - shrunk so its longer side is at most `IMAGE_MAX_LONG_EDGE` pixels;
+- marked `source_kind = screenshot` when it has no camera EXIF data and is a PNG or the size of a
+  phone screen;
 - saved with no metadata at all: no EXIF (GPS, camera, times), XMP or text chunks. Only the
   colour profile is kept.
 
@@ -68,6 +74,22 @@ PASSWORD_PROTECTED = "Password protected"  # noqa: S105 - a reason shown to the 
 DIGITAL = "digital"
 SCANNED = "scanned"
 
+SCREENSHOT = "screenshot"
+
+# Neighbouring tiles of a tall image share this fraction of a tile's height.
+TILE_OVERLAP = 0.10
+
+# EXIF tags only a camera writes: Make and Model in the main IFD; exposure time, f-number, ISO,
+# focal length and lens model in the Exif IFD. Screenshots carry none of them.
+EXIF_IFD = 0x8769
+CAMERA_TAGS = {0x010F, 0x0110}
+CAMERA_EXIF_TAGS = {0x829A, 0x829D, 0x8827, 0x920A, 0xA434}
+# Portrait widths of common phone screens (iPhone and Android), in pixels.
+PHONE_SCREEN_WIDTHS = frozenset(
+    {640, 720, 750, 828, 1080, 1125, 1170, 1179, 1206, 1242, 1260, 1284, 1290, 1320, 1440}
+)
+PHONE_MIN_RATIO = 1.7  # height ÷ width of a portrait phone screen (16:9 is 1.78)
+
 
 class Rejected(Exception):
     """A file the pipeline refuses. `code` is one of `REASONS`; `page_no` the page, if known."""
@@ -99,6 +121,7 @@ class PageImage:
     height: int
     text: str | None = None  # a PDF page's text layer
     pdf_kind: str | None = None  # a PDF page: DIGITAL or SCANNED
+    source_kind: str | None = None  # SCREENSHOT, or None when not known
 
 
 def _flatten(image: Image.Image) -> Image.Image:
@@ -113,10 +136,41 @@ def _flatten(image: Image.Image) -> Image.Image:
     return image.convert("RGB")
 
 
+def tile_spans(width: int, height: int, *, max_ratio: float) -> list[tuple[int, int]]:
+    """The (top, bottom) rows of each tile of an image `width` by `height`. One span, the whole
+    image, unless height ÷ width is over `max_ratio`; then the fewest equal tiles of at most
+    `max_ratio` each, neighbours overlapping by `TILE_OVERLAP` of a tile's height."""
+    if width <= 0 or height <= width * max_ratio:
+        return [(0, height)]
+    # n tiles of height t with overlap o·t cover t·(n - (n-1)·o) rows; t may be at most w·r.
+    count = math.ceil((height / (width * max_ratio) - TILE_OVERLAP) / (1 - TILE_OVERLAP))
+    tile = math.ceil(height / (count - (count - 1) * TILE_OVERLAP))
+    step = (height - tile) / (count - 1)
+    # The last top is height - tile exactly, so every tile is the same height and the last one
+    # ends at the bottom.
+    return [(top, top + tile) for top in (round(i * step) for i in range(count))]
+
+
+def _has_camera_exif(image: Image.Image) -> bool:
+    exif = image.getexif()
+    if CAMERA_TAGS & exif.keys():
+        return True
+    return bool(CAMERA_EXIF_TAGS & exif.get_ifd(EXIF_IFD).keys())
+
+
+def is_screenshot(image: Image.Image, source_format: str | None, width: int, height: int) -> bool:
+    """No camera EXIF data, and a PNG or a phone screen's size (`width` by `height` upright)."""
+    if _has_camera_exif(image):
+        return False
+    phone_sized = width in PHONE_SCREEN_WIDTHS and height >= width * PHONE_MIN_RATIO
+    return source_format == "PNG" or phone_sized
+
+
 def prepare_image(
-    data: bytes, *, max_long_edge: int, max_pixels: int, jpeg_quality: int
-) -> PageImage:
-    """One page image from an uploaded image's bytes. Raises `ImageRejected`."""
+    data: bytes, *, max_long_edge: int, max_pixels: int, jpeg_quality: int, tile_ratio: float
+) -> list[PageImage]:
+    """The page images, in order, from an uploaded image's bytes: one, or one per tile of a very
+    tall image. Raises `ImageRejected`."""
     try:
         with warnings.catch_warnings():
             # Our own pixel limit below is the one that applies.
@@ -136,18 +190,27 @@ def prepare_image(
 
     icc_profile = image.info.get("icc_profile")
     upright = _flatten(ImageOps.exif_transpose(image))
-    upright.thumbnail((max_long_edge, max_long_edge), Image.Resampling.LANCZOS)
-    upright.info = {}  # drop EXIF, XMP and the rest so nothing is copied into the output
-
-    out = io.BytesIO()
+    source_kind = (
+        SCREENSHOT if is_screenshot(image, source_format, upright.width, upright.height) else None
+    )
     extra = {"icc_profile": icc_profile} if icc_profile else {}
-    if source_format == "PNG":
-        upright.save(out, "PNG", **extra)
-        ext, mime = "png", "image/png"
-    else:
-        upright.save(out, "JPEG", quality=jpeg_quality, **extra)
-        ext, mime = "jpg", "image/jpeg"
-    return PageImage(out.getvalue(), ext, mime, upright.width, upright.height)
+
+    pages: list[PageImage] = []
+    for top, bottom in tile_spans(upright.width, upright.height, max_ratio=tile_ratio):
+        tile = upright.crop((0, top, upright.width, bottom))
+        tile.thumbnail((max_long_edge, max_long_edge), Image.Resampling.LANCZOS)
+        tile.info = {}  # drop EXIF, XMP and the rest so nothing is copied into the output
+        out = io.BytesIO()
+        if source_format == "PNG":
+            tile.save(out, "PNG", **extra)
+            ext, mime = "png", "image/png"
+        else:
+            tile.save(out, "JPEG", quality=jpeg_quality, **extra)
+            ext, mime = "jpg", "image/jpeg"
+        pages.append(
+            PageImage(out.getvalue(), ext, mime, tile.width, tile.height, source_kind=source_kind)
+        )
+    return pages
 
 
 def _page_text(page: pymupdf.Page) -> str | None:
@@ -241,6 +304,7 @@ def _replace_pages(
                 page_no=page_no,
                 file_key=key,
                 source_key=source,
+                source_kind=page.source_kind,
                 mime=page.mime,
                 width=page.width,
                 height=page.height,
@@ -261,17 +325,18 @@ def _replace_pages(
 def _image_pages(db: Session, storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
     settings = get_settings()
     pages: list[tuple[str, PageImage]] = []
-    for source in _sources(db, document):
+    for file_no, source in enumerate(_sources(db, document), start=1):
         try:
-            page = prepare_image(
+            images = prepare_image(
                 _read(storage, source),
                 max_long_edge=settings.image_max_long_edge,
                 max_pixels=settings.image_max_pixels,
                 jpeg_quality=settings.image_jpeg_quality,
+                tile_ratio=settings.image_tile_ratio,
             )
         except ImageRejected as exc:
-            raise ImageRejected(exc.code, page_no=len(pages) + 1) from None
-        pages.append((source, page))
+            raise ImageRejected(exc.code, page_no=file_no) from None
+        pages.extend((source, image) for image in images)
     return pages
 
 
