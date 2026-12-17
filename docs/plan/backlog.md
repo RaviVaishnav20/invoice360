@@ -16,3 +16,4 @@ comes up during a story that's outside its scope.
 | Budgets and alerts | Monthly category budgets with alerts |
 | Arabic interface | Arabic UI and right-to-left layout |
 | Eval templates check | Mount `evals/` read-only in the api container and test that every `evals/templates/*.expected.json` parses (with S-9.1) |
+| E2E tests in CI | Run `make e2e` in `.github/workflows/ci.yml` (start the stack, install Chromium, seed the test users) |

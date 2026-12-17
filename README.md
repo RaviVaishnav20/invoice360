@@ -16,7 +16,8 @@ base currency AED).
 
 You need nothing else on your machine to run the app: Python, Node and pnpm all run inside the
 containers. To work on the code outside Docker, install [uv](https://docs.astral.sh/uv/) and Node
-24 with pnpm (`corepack enable pnpm`).
+24 with pnpm (`corepack enable pnpm`). The end-to-end tests (`make e2e`) also need Node and pnpm on
+your machine, because Playwright drives a real browser.
 
 ## Quick start
 
@@ -29,8 +30,12 @@ make create-admin EMAIL=you@example.com NAME="Your name"   # first admin; prompt
 
 The first build takes a few minutes. Then open:
 
-- Web: http://localhost:3000 (shows API, database and Redis status)
+- Web: http://localhost:3000 (sign in with the admin you just created)
+- System status: http://localhost:3000/status (API, database and Redis; no sign-in needed)
 - API health: http://localhost:8000/health
+
+The browser only talks to the web app: `http://localhost:3000/api/*` is passed through to the API,
+so the session cookie belongs to the web app's address.
 
 ## Commands
 
@@ -50,6 +55,8 @@ The first build takes a few minutes. Then open:
 | `make fmt` | Auto-fix and format the API and web code |
 | `make test` | API tests (pytest) and web unit tests (Vitest) |
 | `make test-api` / `make test-web` | Run one side only |
+| `make e2e-install` | Install the Playwright browser on this machine (once) |
+| `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`) |
 
 ## Configuration
 

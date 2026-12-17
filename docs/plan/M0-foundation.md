@@ -162,12 +162,12 @@ measured from the start.
 around.
 
 **Tasks**
-- [ ] Sign-in page; protected routes that send signed-out users back to sign in.
-- [ ] App shell with a sidebar on desktop and a bottom bar on mobile.
-- [ ] Tabs: Overview, Invoices, Upload, Assets, Recurring, Insights, Settings. For admins only:
+- [x] Sign-in page; protected routes that send signed-out users back to sign in.
+- [x] App shell with a sidebar on desktop and a bottom bar on mobile.
+- [x] Tabs: Overview, Invoices, Upload, Assets, Recurring, Insights, Settings. For admins only:
   Invoice types, Admin.
-- [ ] Unbuilt tabs show "Coming in Mx".
-- [ ] User menu with name, role and sign out.
+- [x] Unbuilt tabs show "Coming in Mx".
+- [x] User menu with name, role and sign out.
 
 **Acceptance criteria**
 - Signed out → redirected to sign-in.
