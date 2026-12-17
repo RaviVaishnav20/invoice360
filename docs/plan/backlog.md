@@ -25,3 +25,6 @@ comes up during a story that's outside its scope.
 | Clear finished uploads | The Upload tab's per-file rows stay until the page is reloaded; a "Clear finished" button would tidy long sessions (S-3.2) |
 | Small thumbnails | S-3.2's recent list loads each photo in full as its thumbnail; a resized thumbnail from preprocessing (S-5.2) would load faster |
 | Stream uploads past the web app | Next.js buffers each /api body in memory up to 100 MB (S-3.2); Caddy (S-16.1) could route /api straight to FastAPI |
+| Sharp PDF zoom | S-3.3 draws each PDF page at twice its fitted size; past about 200% it softens. Redrawing at the zoom level would keep it sharp |
+| HEIC preview in every browser | S-3.3 shows HEIC photos only where the browser can (Safari); a JPEG page from preprocessing (S-5.2) would show everywhere |
+| Unlock a PDF in the viewer | S-3.3 says a password-protected PDF can't be shown; once passwords are saved (S-24.2) the viewer could open it |

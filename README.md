@@ -159,6 +159,12 @@ body there and cuts it at `experimental.proxyClientMaxBodySize` (set to 100 MB i
 `web/next.config.ts`; the default is 10 MB). The Upload tab refuses a file over 25 MB, or a combined
 upload over 99 MB in total, before sending it.
 
+Clicking a recent document opens it in a side panel (`web/components/viewer/`). Photos can be
+zoomed, rotated and dragged. A PDF is drawn page by page with pdf.js (`pdfjs-dist`, loaded only when
+a PDF is opened). A combined document shows each photo as a page. Every file is read through the
+access-checked `/documents/{id}/file` and `/documents/{id}/pages/{n}` endpoints. After adding a web
+dependency, `make up` rebuilds the web container so it has it.
+
 ## Services
 
 | Service | Port | Notes |

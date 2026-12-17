@@ -308,8 +308,8 @@ coding mistake can't leak it.
 **Story:** As a user, I want to open any uploaded document, so I can see what the app is reading.
 
 **Tasks**
-- [ ] A reusable viewer for images (zoom, pan, rotate view) and PDFs (page by page with pdf.js).
-- [ ] Clicking a document in the list opens it in a side panel.
+- [x] A reusable viewer for images (zoom, pan, rotate view) and PDFs (page by page with pdf.js).
+- [x] Clicking a document in the list opens it in a side panel.
 
 **Acceptance criteria**
 - Images and multi-page PDFs display, and the user can move between pages.

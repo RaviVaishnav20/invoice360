@@ -1,0 +1,126 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+
+/** Draw at this many times the fitted size, so zooming in stays sharp. */
+const OVERSAMPLE = 2;
+/** Browsers refuse very large canvases; stay well under their limits. */
+const MAX_CANVAS_PIXELS = 16_000_000;
+
+export const PDF_LOCKED =
+  "This PDF is password-protected. It can be opened once its password is saved.";
+export const PDF_FAILED = "Couldn't open this PDF.";
+
+/** pdf.js, loaded in the browser only when a PDF is opened, with its worker. */
+async function loadPdfJs() {
+  const pdfjs = await import("pdfjs-dist");
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      "pdfjs-dist/build/pdf.worker.min.mjs",
+      import.meta.url,
+    ).toString();
+  }
+  return pdfjs;
+}
+
+/**
+ * Page `page` of the PDF at `url`, drawn on a canvas fitted to the viewer. Reports the page count
+ * once the PDF has loaded. The file comes from the access-checked endpoint, same-origin, so the
+ * session cookie goes with it.
+ */
+export function PdfPage({
+  url,
+  page,
+  onLoaded,
+  fallback,
+}: {
+  url: string;
+  page: number;
+  onLoaded: (pageCount: number) => void;
+  fallback: (message: string) => ReactNode;
+}) {
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  /** The page last drawn on the canvas, so tests (and people) can tell it has caught up. */
+  const [renderedPage, setRenderedPage] = useState(0);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    let destroy: (() => void) | null = null;
+    void loadPdfJs()
+      .then((pdfjs) => {
+        if (!live) return null;
+        const task = pdfjs.getDocument({ url });
+        destroy = () => void task.destroy();
+        return task.promise;
+      })
+      .then((doc) => {
+        if (!live || !doc) return;
+        setPdf(doc);
+        onLoaded(doc.numPages);
+      })
+      .catch((err: unknown) => {
+        if (!live) return;
+        const name = (err as { name?: unknown } | null)?.name;
+        setError(name === "PasswordException" ? PDF_LOCKED : PDF_FAILED);
+      });
+    return () => {
+      live = false;
+      destroy?.();
+    };
+  }, [url, onLoaded]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const stage = canvas?.parentElement;
+    if (!pdf || !canvas || !stage) return;
+    let live = true;
+    let task: RenderTask | null = null;
+    void pdf
+      .getPage(page)
+      .then((p) => {
+        if (!live) return;
+        const natural = p.getViewport({ scale: 1 });
+        const box = getComputedStyle(stage);
+        const width =
+          stage.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+        const height =
+          stage.clientHeight - parseFloat(box.paddingTop) - parseFloat(box.paddingBottom);
+        const fit = Math.max(Math.min(width / natural.width, height / natural.height), 0.1);
+        let scale = fit * (window.devicePixelRatio || 1) * OVERSAMPLE;
+        const pixels = natural.width * natural.height * scale * scale;
+        if (pixels > MAX_CANVAS_PIXELS) scale *= Math.sqrt(MAX_CANVAS_PIXELS / pixels);
+        const viewport = p.getViewport({ scale });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        canvas.style.width = `${Math.floor(natural.width * fit)}px`;
+        canvas.style.height = `${Math.floor(natural.height * fit)}px`;
+        task = p.render({ canvas, viewport });
+        return task.promise;
+      })
+      .then(() => {
+        if (live) setRenderedPage(page);
+      })
+      .catch((err: unknown) => {
+        const name = (err as { name?: unknown } | null)?.name;
+        if (live && name !== "RenderingCancelledException") setError(PDF_FAILED);
+      });
+    return () => {
+      live = false;
+      task?.cancel();
+    };
+  }, [pdf, page]);
+
+  if (error) return <>{fallback(error)}</>;
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-label={`Page ${page}`}
+      role="img"
+      data-rendered-page={renderedPage || undefined}
+      className="max-h-full max-w-full bg-white shadow-sm"
+    />
+  );
+}
