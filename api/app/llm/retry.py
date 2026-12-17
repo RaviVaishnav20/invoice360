@@ -10,6 +10,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import httpx2
+
 log = logging.getLogger(__name__)
 
 
@@ -67,3 +69,16 @@ def call_with_retries[T](
                 delay,
             )
             sleep(delay)
+
+
+def retry_after_seconds(headers: httpx2.Headers) -> float | None:
+    """The server's requested wait from `retry-after-ms` or `retry-after` (seconds), if any.
+    An HTTP-date value is ignored and our own backoff applies."""
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        value = headers.get(name)
+        if value is not None:
+            try:
+                return max(0.0, float(value) * scale)
+            except ValueError:
+                continue
+    return None

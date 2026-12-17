@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Test stand-in for the composer's output (S-7.1): base invoice + grocery category + amazon.ae type, joined with allOf.",
+  "type": "object",
+  "$defs": {
+    "money": {
+      "type": "number",
+      "multipleOf": 0.01
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    }
+  },
+  "allOf": [
+    {
+      "title": "base invoice",
+      "type": "object",
+      "properties": {
+        "merchant": {
+          "type": "string",
+          "minLength": 1
+        },
+        "invoice_no": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "order_no": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "currency": {
+          "$ref": "#/$defs/currency"
+        },
+        "subtotal": {
+          "$ref": "#/$defs/money"
+        },
+        "tax_total": {
+          "$ref": "#/$defs/money"
+        },
+        "discount": {
+          "$ref": "#/$defs/money"
+        },
+        "shipping": {
+          "$ref": "#/$defs/money"
+        },
+        "grand_total": {
+          "$ref": "#/$defs/money"
+        },
+        "payment_method": {
+          "enum": [
+            "card",
+            "cash",
+            "wallet",
+            "bank_transfer",
+            "cod",
+            "other"
+          ]
+        },
+        "card_last4": {
+          "type": "string",
+          "pattern": "^[0-9]{4}$"
+        },
+        "line_items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "qty": {
+                "type": "number"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "unit_price": {
+                "$ref": "#/$defs/money"
+              },
+              "line_total": {
+                "$ref": "#/$defs/money"
+              },
+              "tax_rate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "tax_amount": {
+                "$ref": "#/$defs/money"
+              }
+            },
+            "required": [
+              "description",
+              "line_total"
+            ]
+          }
+        }
+      },
+      "required": [
+        "merchant",
+        "invoice_no",
+        "date",
+        "currency",
+        "grand_total",
+        "line_items"
+      ]
+    },
+    {
+      "title": "grocery category",
+      "properties": {
+        "line_items": {
+          "items": {
+            "properties": {
+              "weight_kg": {
+                "type": "number"
+              },
+              "price_per_kg": {
+                "$ref": "#/$defs/money"
+              }
+            }
+          }
+        },
+        "loyalty_points": {
+          "type": "integer"
+        }
+      }
+    },
+    {
+      "title": "amazon.ae tax invoice",
+      "properties": {
+        "trn": {
+          "type": "string",
+          "pattern": "^[0-9]{15}$"
+        },
+        "seller": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "trn": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "vat_breakdown": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "properties": {
+              "rate": {
+                "type": "number"
+              },
+              "amount": {
+                "$ref": "#/$defs/money"
+              }
+            },
+            "required": [
+              "rate",
+              "amount"
+            ]
+          }
+        }
+      },
+      "required": [
+        "trn"
+      ]
+    }
+  ]
+}
