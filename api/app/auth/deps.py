@@ -1,0 +1,45 @@
+"""FastAPI dependencies for sign-in."""
+
+from typing import Annotated
+
+import redis
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy.orm import Session
+
+from app.auth.lockout import LoginLockout
+from app.auth.sessions import SessionStore
+from app.config import get_settings
+from app.db import get_db
+from app.models import User, UserStatus
+from app.redis_client import get_redis
+
+NOT_SIGNED_IN = "Not signed in."
+
+
+def get_session_store(client: Annotated[redis.Redis, Depends(get_redis)]) -> SessionStore:
+    return SessionStore(client, get_settings().session_ttl_seconds)
+
+
+def get_lockout(client: Annotated[redis.Redis, Depends(get_redis)]) -> LoginLockout:
+    settings = get_settings()
+    return LoginLockout(client, settings.login_max_failures, settings.login_lockout_seconds)
+
+
+def get_current_user(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    sessions: Annotated[SessionStore, Depends(get_session_store)],
+) -> User:
+    """The signed-in, active user; 401 otherwise. A disabled user's session is ended."""
+    token = request.cookies.get(get_settings().session_cookie_name)
+    if not token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
+    user_id = sessions.get(token)
+    user = db.get(User, user_id) if user_id else None
+    if user is None or user.status != UserStatus.ACTIVE:
+        sessions.delete(token)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]

@@ -24,6 +24,7 @@ containers. To work on the code outside Docker, install [uv](https://docs.astral
 cp .env.example .env    # then change POSTGRES_PASSWORD (and the same value in DATABASE_URL)
 make gen-key            # paste the printed key into .env as APP_ENCRYPTION_KEY
 make up
+make create-admin EMAIL=you@example.com NAME="Your name"   # first admin; prompts for a password
 ```
 
 The first build takes a few minutes. Then open:
@@ -43,6 +44,7 @@ The first build takes a few minutes. Then open:
 | `make shell-db` | Open `psql` in the `db` container |
 | `make check-config` | Check `.env`: names any missing or invalid variable (also runs first in `make up`) |
 | `make gen-key` | Print a new `APP_ENCRYPTION_KEY` (Fernet) |
+| `make create-admin EMAIL=… NAME=…` | Create an admin user. Prompts twice for the password (at least 10 characters) |
 | `make migrate` | Apply database migrations to the dev database (the API also migrates on start) |
 | `make lint` | ruff, `ruff format --check`, mypy (API) and eslint, prettier, `tsc --noEmit` (web). Fails on any issue |
 | `make fmt` | Auto-fix and format the API and web code |
@@ -64,6 +66,10 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   `CLAUDE_DEPLOYMENT_MID`.
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the
   settings object is printed or logged.
+- **Sign-in:** sessions live in Redis behind an httpOnly, SameSite=Lax cookie, marked Secure
+  when `APP_BASE_URL` is `https`. After `LOGIN_MAX_FAILURES` (5) failed attempts an email is
+  locked for `LOGIN_LOCKOUT_SECONDS` (900). Sessions last `SESSION_TTL_SECONDS` (7 days) and are
+  renewed on use. Tests use Redis database 15, never the dev data.
 - **Encryption:** `app.crypto.encrypt` / `decrypt` (Fernet with `APP_ENCRYPTION_KEY`) protect stored
   secrets. Back up the key: without it, those secrets can't be read. Tests use a throwaway key.
 

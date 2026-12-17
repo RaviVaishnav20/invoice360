@@ -50,6 +50,12 @@ class Settings(BaseSettings):
 
     health_timeout_seconds: float = 2.0
 
+    # --- Sign-in (architecture §13) ---
+    session_cookie_name: str = "i360_session"
+    session_ttl_seconds: int = 60 * 60 * 24 * 7  # sliding: renewed on each request
+    login_max_failures: int = 5
+    login_lockout_seconds: int = 15 * 60
+
     # --- Azure Foundry (required by the AI stories, optional until then) ---
     foundry_claude_endpoint: AnyHttpUrl | None = None
     foundry_claude_api_key: SecretStr | None = None
@@ -93,6 +99,11 @@ class Settings(BaseSettings):
             # No `from exc`: the original error could carry the value.
             raise ValueError("must be a Fernet key; generate one with `make gen-key`") from None
         return value
+
+    @property
+    def cookie_secure(self) -> bool:
+        """Mark cookies Secure when the app is served over HTTPS."""
+        return self.app_base_url.scheme == "https"
 
     def stage_model(self, stage: Stage) -> tuple[Provider, str]:
         """The provider and deployment name a stage uses."""

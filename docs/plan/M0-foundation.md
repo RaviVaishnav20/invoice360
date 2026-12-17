@@ -133,14 +133,14 @@ measured from the start.
 **Story:** As a user, I want to sign in with email and password, so my data is mine.
 
 **Tasks**
-- [ ] `users` table:
+- [x] `users` table:
   - email (unique, lower-case), password_hash (argon2), display_name
   - role `user|admin`, status `active|disabled`
   - display_currency (default `AED`), home_country, timestamps
-- [ ] Server-side sessions in Redis, with an httpOnly, SameSite=Lax cookie (Secure when HTTPS).
-- [ ] `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`.
-- [ ] Rate limit: after 5 failed attempts for an email, lock it for 15 minutes.
-- [ ] `make create-admin EMAIL=… NAME=…` prompts for a password and creates the first admin.
+- [x] Server-side sessions in Redis, with an httpOnly, SameSite=Lax cookie (Secure when HTTPS).
+- [x] `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`.
+- [x] Rate limit: after 5 failed attempts for an email, lock it for 15 minutes.
+- [x] `make create-admin EMAIL=… NAME=…` prompts for a password and creates the first admin.
 
 **Acceptance criteria**
 - The right password sets a cookie, and `/auth/me` returns the user.

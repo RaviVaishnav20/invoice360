@@ -1,9 +1,10 @@
 """SQLAlchemy base and engine. Every model inherits from Base; Alembic reads Base.metadata."""
 
+from collections.abc import Iterator
 from functools import lru_cache
 
 from sqlalchemy import Engine, MetaData, create_engine
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
 
@@ -24,3 +25,14 @@ class Base(DeclarativeBase):
 @lru_cache
 def get_engine() -> Engine:
     return create_engine(get_settings().database_url.get_secret_value(), pool_pre_ping=True)
+
+
+@lru_cache
+def get_sessionmaker() -> sessionmaker[Session]:
+    return sessionmaker(bind=get_engine(), expire_on_commit=False)
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency: one database session per request."""
+    with get_sessionmaker()() as session:
+        yield session

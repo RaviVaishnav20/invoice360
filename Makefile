@@ -5,7 +5,7 @@ API_RUN := $(COMPOSE) run --rm --build --quiet-build api
 API_RUN_NODEPS := $(COMPOSE) run --rm --build --quiet-build --no-deps api
 WEB_RUN := $(COMPOSE) run --rm --build --quiet-build --no-deps web
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key lint lint-api lint-web fmt test test-api test-web
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -40,6 +40,11 @@ gen-key: .env ## Print a new APP_ENCRYPTION_KEY
 
 migrate: .env ## Apply database migrations to the dev database
 	$(API_RUN) alembic upgrade head
+
+create-admin: migrate ## Create an admin; prompts for the password: make create-admin EMAIL=you@example.com NAME=You
+	@test -n "$(EMAIL)" && test -n "$(NAME)" || \
+		{ echo 'Usage: make create-admin EMAIL=you@example.com NAME="Your name"'; exit 1; }
+	$(API_RUN) python -m app.cli create-admin --email "$(EMAIL)" --name "$(NAME)"
 
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
 
