@@ -1,4 +1,164 @@
 # evals
 
-Evaluation runner and labelling guide (S-1.4, S-9.1). Real samples go in `evals/private/`,
-which is git-ignored and must never be committed.
+Real documents with hand-checked answers, used to measure triage and extraction from the start.
+The runner (`make eval`) comes in S-9.1; this guide is for collecting and labelling samples now.
+See architecture §17 for the metrics.
+
+## Privacy first
+
+- Real samples live **only** in `evals/private/`. It is git-ignored and must never be committed,
+  zipped into an issue, or pasted in full into a chat or prompt.
+- Reports in `evals/reports/` hold **scores only**, never values from documents. Their `*.json`
+  files are git-ignored too.
+- In `expected.json`, write card and account numbers as the **last 4 digits only**. Never write
+  passwords, OTPs or full account, card or IBAN numbers.
+- Password-protected statements: store the file as received. Don't write the password anywhere
+  in `evals/`.
+- Check the folder is ignored before adding files:
+
+  ```sh
+  git check-ignore -v evals/private/x   # must print the .gitignore rule
+  ```
+
+## Folder layout
+
+```
+evals/
+  README.md                 this guide (committed)
+  templates/                blank expected.json files (committed, no personal data)
+  private/                  real samples (git-ignored)
+    <set>/
+      <sample>/
+        <original file>     exactly as received: PDF, JPG, HEIC, PNG, CSV, XLSX…
+        expected.json       hand-checked answer
+  reports/                  scores from make eval (*.json git-ignored)
+```
+
+- **One document per sample folder.** A multi-page document (several photos of one receipt, or a
+  PDF) is one sample. Name extra photos `page-1.jpg`, `page-2.jpg`… and set `sample.pages`.
+- **Set names** (lower-case, underscores): `amazon_in`, `amazon_ae`, `flipkart`, `myntra`,
+  `uae_supermarket`, `in_grocery`, `restaurants`, `non_bills`, later `statements_<bank>`.
+- **Sample names:** `<yyyy-mm>-<nn>`, e.g. `2025-11-03`. Don't put merchants' order numbers or
+  people's names in folder or file names.
+
+## Templates
+
+Copy the matching template into the sample folder as `expected.json`, then fill it in.
+
+| Template | Use for |
+|---|---|
+| `templates/invoice.expected.json` | Tax invoices and order invoices (Amazon, Flipkart, Myntra…) |
+| `templates/receipt.expected.json` | Till receipts: supermarkets, groceries, restaurants |
+| `templates/not_a_bill.expected.json` | Selfies, menus, chat screenshots, unreadable photos |
+| `templates/statement.expected.json` | Bank and card statements (for M6; collect later) |
+
+```sh
+mkdir -p evals/private/amazon_in/2025-11-01
+cp evals/templates/invoice.expected.json evals/private/amazon_in/2025-11-01/expected.json
+```
+
+### Sections
+
+- **`sample`**: housekeeping (set, file name, page count, who labelled it and when, notes). Not
+  scored.
+- **`expected_status`**: the document status the pipeline should end on: `processed`,
+  `needs_review`, `not_a_bill` or `unclear_image` (§4.2).
+- **`triage`**: what the triage step should say (§4.1 step 4).
+  - `doc_kind`: one of `tax_invoice, receipt, order_confirmation, order_screenshot,
+    payment_proof, flight_ticket, hotel_booking, refund, subscription, bank_statement,
+    card_statement, not_a_bill`.
+  - `country`: `AE` or `IN` (ISO 3166 alpha-2). `currency`: ISO 4217, e.g. `AED`, `INR`.
+  - `category`: `ecommerce, grocery, restaurant, fuel, pharmacy, utility, travel, subscription`.
+  - `source_kind`: `pdf`, `photo`, `screenshot`, `email`.
+  - Non-bills only: `reason` is one of `selfie, menu, chat_screenshot, blurry, dark, cut_off,
+    other`.
+- **`extraction`**: the base fields (§5.1) as printed on the document.
+  - `category_fields`: category-layer fields (restaurant `covers`, `service_charge`, `tip`;
+    e-commerce `seller`, `warranty`, `serial_no`; grocery weights…). Leave out keys that don't
+    apply.
+  - `extras`: merchant- or region-specific fields, e.g. `gstin`, `cgst`, `sgst`, `igst`, `trn`.
+    On a line item, `extras` holds e.g. `hsn_code`.
+  - Statements: `account_fields` holds card fields (`due_date`, `minimum_due`, `total_due`,
+    `credit_limit`…).
+
+## Labelling rules
+
+1. **Copy what is printed.** Label what the document shows, not what you know. If a value isn't
+   visible, it's `null`; never guess or calculate it. (A missing subtotal stays `null` even if
+   you could add it up.)
+2. **Dates** as ISO `YYYY-MM-DD`. Read printed dates day first for AE and IN (`03/04/2025` is
+   3 April). Use the invoice or receipt date, not the delivery or print date.
+3. **Amounts** as strings with two decimals and no separators or symbols: `"1234.50"`, not
+   `1234.5`, `"1,234.50"` or `"₹1,234.50"`. Indian lakh grouping `1,00,000.00` → `"100000.00"`.
+   Strings keep amounts exact (they load into `Decimal`, never floats).
+4. **Signs:** amounts are positive. `discount` is the positive amount taken off. Refunds are
+   labelled with `doc_kind: refund` and positive amounts.
+5. **Currency** is the one printed on the document. Never convert to AED.
+6. **Quantities and rates** as strings too: `qty: "2"`, `qty: "0.535"` with `unit: "kg"`,
+   `tax_rate: "5.00"` (a percent, not `0.05`).
+7. **Line items** in the printed order, one per printed line. Keep the description as printed
+   (trim spaces, keep spelling). A discount printed as its own line stays a line item with a
+   negative `line_total`, and is also counted in `discount` only if the document shows a discount
+   total.
+8. **Tax:** `tax_total` is the total tax printed. For India, the split goes in `extras`
+   (`cgst`, `sgst`, `igst`) and each line's rate in `tax_rate`.
+9. **Payment:** `payment_method` is one of `card, cash, upi, cod, wallet, bank_transfer, other`,
+   or `null` if not printed. `card_last4` only if printed.
+10. **Merchant** is the trading name as the customer knows it (`Amazon.in`, `Carrefour`), not the
+    legal entity, unless only the legal name is printed.
+11. **Several receipts in one photo:** label `triage.receipt_count`, and label the extraction for
+    the largest receipt. Note it in `sample.notes`.
+12. **Unsure?** Write why in `sample.notes` and label your best reading. Fix it later rather than
+    leave the sample out.
+
+### How fields are scored (§17)
+
+| Fields | Match |
+|---|---|
+| `invoice_no`, `order_no`, `card_last4`, tax IDs, dates, `currency`, `doc_kind` | exact |
+| Amounts (`subtotal`, `tax_total`, `discount`, `shipping`, `grand_total`, line amounts) | within ±0.01 |
+| `merchant`, line `description` | fuzzy |
+| Line items as a set | F1 |
+| Non-bills | `not_a_bill` precision and recall |
+
+A field you set to `null` is scored too: the model must also return `null` there.
+
+### Example (synthetic)
+
+```json
+{
+  "sample": { "set": "uae_supermarket", "file": "receipt.jpg", "pages": 1,
+              "labelled_by": "me", "labelled_on": "2026-12-17", "notes": null },
+  "expected_status": "processed",
+  "triage": { "is_bill": true, "doc_kind": "receipt", "merchant": "Example Mart",
+              "platform": null, "country": "AE", "currency": "AED", "language": "en",
+              "category": "grocery", "receipt_count": 1, "source_kind": "photo" },
+  "extraction": {
+    "merchant": "Example Mart", "invoice_no": "1042", "order_no": null,
+    "date": "2025-04-03", "currency": "AED",
+    "subtotal": "20.00", "tax_total": "1.00", "discount": null, "shipping": null,
+    "grand_total": "21.00", "payment_method": "card", "card_last4": "4321",
+    "line_items": [
+      { "description": "BANANA", "qty": "1.250", "unit": "kg", "unit_price": "8.00",
+        "line_total": "10.00", "tax_rate": "5.00", "tax_amount": "0.50", "extras": {} },
+      { "description": "MILK 1L", "qty": "2", "unit": null, "unit_price": "5.00",
+        "line_total": "10.00", "tax_rate": "5.00", "tax_amount": "0.50", "extras": {} }
+    ],
+    "category_fields": {},
+    "extras": { "trn": "100000000000003" }
+  }
+}
+```
+
+## What to collect (user task)
+
+- [ ] 10–20 each: `amazon_in`, `amazon_ae`, `flipkart`, `myntra`
+- [ ] 10–20 from one UAE supermarket (`uae_supermarket`)
+- [ ] 10–20 Indian grocery bills (`in_grocery`)
+- [ ] 2–3 restaurants, 10–20 bills in all (`restaurants`)
+- [ ] About 30 non-bills (`non_bills`): selfies, menus, blurry, dark or cut-off photos, chat
+      screenshots
+- [ ] Later (M6): a few statements per bank and card
+
+Mix the sources: PDFs, phone photos (straight and at an angle), and screenshots. Include a few
+hard ones (creased, long, faded thermal paper). Some of each set should be multi-page.

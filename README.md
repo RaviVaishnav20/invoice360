@@ -7,6 +7,7 @@ base currency AED).
 - Rules for Claude Code: [`CLAUDE.md`](CLAUDE.md)
 - Design and decisions: [`docs/architecture.md`](docs/architecture.md)
 - Build plan (milestones, epics, stories): [`docs/plan/README.md`](docs/plan/README.md)
+- Collecting and labelling evaluation samples: [`evals/README.md`](evals/README.md)
 
 ## Prerequisites
 

@@ -1,0 +1,55 @@
+{
+  "sample": {
+    "set": null,
+    "file": null,
+    "pages": 1,
+    "labelled_by": null,
+    "labelled_on": null,
+    "notes": null
+  },
+  "expected_status": "processed",
+  "triage": {
+    "is_bill": true,
+    "doc_kind": "receipt",
+    "merchant": null,
+    "platform": null,
+    "country": null,
+    "currency": null,
+    "language": null,
+    "category": "grocery",
+    "receipt_count": 1,
+    "source_kind": "photo"
+  },
+  "extraction": {
+    "merchant": null,
+    "invoice_no": null,
+    "order_no": null,
+    "date": null,
+    "currency": null,
+    "subtotal": null,
+    "tax_total": null,
+    "discount": null,
+    "shipping": null,
+    "grand_total": null,
+    "payment_method": null,
+    "card_last4": null,
+    "line_items": [
+      {
+        "description": null,
+        "qty": null,
+        "unit": null,
+        "unit_price": null,
+        "line_total": null,
+        "tax_rate": null,
+        "tax_amount": null,
+        "extras": {}
+      }
+    ],
+    "category_fields": {
+      "covers": null,
+      "service_charge": null,
+      "tip": null
+    },
+    "extras": {}
+  }
+}

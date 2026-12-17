@@ -15,3 +15,4 @@ comes up during a story that's outside its scope.
 | Email notifications | Warranty, due-date and nudge reminders by email as well as in-app |
 | Budgets and alerts | Monthly category budgets with alerts |
 | Arabic interface | Arabic UI and right-to-left layout |
+| Eval templates check | Mount `evals/` read-only in the api container and test that every `evals/templates/*.expected.json` parses (with S-9.1) |

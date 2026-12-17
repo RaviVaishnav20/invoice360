@@ -1,0 +1,17 @@
+{
+  "sample": {
+    "set": "non_bills",
+    "file": null,
+    "pages": 1,
+    "labelled_by": null,
+    "labelled_on": null,
+    "notes": null
+  },
+  "expected_status": "not_a_bill",
+  "triage": {
+    "is_bill": false,
+    "doc_kind": "not_a_bill",
+    "reason": null,
+    "source_kind": "photo"
+  }
+}
