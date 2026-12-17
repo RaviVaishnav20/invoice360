@@ -3,6 +3,7 @@
 
 # Real evaluation samples — never commit
 evals/private/
+evals/reports/*.json
 
 # Python
 .venv/

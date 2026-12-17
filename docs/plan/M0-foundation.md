@@ -104,12 +104,12 @@ repr masks secrets.
 measured from the start.
 
 **Tasks**
-- [ ] `evals/README.md` covering:
+- [x] `evals/README.md` covering:
   - folder layout: `evals/private/<set>/<sample>/{original file, expected.json}`
   - labelling rules
   - privacy: real data stays private and git-ignored
-- [ ] `.gitignore` covers `evals/private/` and `evals/reports/*.json`.
-- [ ] `expected.json` templates for an invoice, a receipt, a non-bill, and (for later) a statement.
+- [x] `.gitignore` covers `evals/private/` and `evals/reports/*.json`.
+- [x] `expected.json` templates for an invoice, a receipt, a non-bill, and (for later) a statement.
 - [ ] **User task:** collect samples:
   - 10–20 each of Amazon IN, Amazon AE, Flipkart, Myntra, one UAE supermarket, an Indian grocery
     bill, and 2–3 restaurants
