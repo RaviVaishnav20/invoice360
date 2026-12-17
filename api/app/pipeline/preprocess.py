@@ -1,4 +1,4 @@
-"""Preprocessing of image documents (S-5.2, architecture §4.1 stage 2, §15).
+"""Preprocessing of image and PDF documents (S-5.2, S-5.3, architecture §4.1 stage 2, §15).
 
 Every uploaded image becomes one page image:
 
@@ -14,16 +14,27 @@ The stage reads each page's `source_key` (the file as uploaded), writes `pages/{
 replaces the document's `document_pages` rows in one transaction. Running it again on the same
 document gives the same pages and files, never extra rows.
 
-PDFs are rendered in S-5.3; for now they pass through untouched.
+A PDF becomes one page per PDF page (S-5.3):
+
+- a password-protected PDF stops at `password_needed` ("Password protected"; unlocking is M6);
+- one with more than `PDF_MAX_PAGES` pages, or one that can't be read, becomes `failed`;
+- each page is rendered at `PDF_RENDER_DPI` (fewer pixels when a huge page would pass
+  `IMAGE_MAX_PIXELS`), and its built-in text layer is stored with the page;
+- a page with at least `PDF_TEXT_MIN_CHARS` characters of text is `digital` and saved as PNG, so
+  its text stays sharp; one with less is `scanned` (a picture of a page) and saved as JPEG.
+
+The PDF itself is never changed: all its pages keep it as their `source_key`.
 """
 
 import io
 import logging
+import math
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import pillow_heif
+import pymupdf
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -38,21 +49,45 @@ from app.storage import Storage, get_storage
 log = logging.getLogger(__name__)
 
 pillow_heif.register_heif_opener()
+# MuPDF prints problems with a file to stderr, sometimes quoting it; we report our own reason.
+pymupdf.TOOLS.mupdf_display_errors(False)
+pymupdf.TOOLS.mupdf_display_warnings(False)
 
 TOO_LARGE = "too_large"
 UNREADABLE = "unreadable"
+TOO_MANY_PAGES = "too_many_pages"
+PDF_UNREADABLE = "pdf_unreadable"
 REASONS = {
     TOO_LARGE: "Image is too large to process.",
     UNREADABLE: "Image could not be read.",
+    TOO_MANY_PAGES: "PDF has too many pages to process.",
+    PDF_UNREADABLE: "PDF could not be read.",
 }
+PASSWORD_PROTECTED = "Password protected"  # noqa: S105 - a reason shown to the user
+
+DIGITAL = "digital"
+SCANNED = "scanned"
 
 
-class ImageRejected(Exception):
-    """An image the pipeline refuses. `code` is one of `REASONS`."""
+class Rejected(Exception):
+    """A file the pipeline refuses. `code` is one of `REASONS`; `page_no` the page, if known."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, page_no: int | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.page_no = page_no
+
+
+class ImageRejected(Rejected):
+    """An image the pipeline refuses."""
+
+
+class PdfRejected(Rejected):
+    """A PDF the pipeline refuses."""
+
+
+class PdfLocked(Exception):
+    """A PDF that can't be opened without a password."""
 
 
 @dataclass(frozen=True)
@@ -62,6 +97,8 @@ class PageImage:
     mime: str
     width: int
     height: int
+    text: str | None = None  # a PDF page's text layer
+    pdf_kind: str | None = None  # a PDF page: DIGITAL or SCANNED
 
 
 def _flatten(image: Image.Image) -> Image.Image:
@@ -113,6 +150,62 @@ def prepare_image(
     return PageImage(out.getvalue(), ext, mime, upright.width, upright.height)
 
 
+def _page_text(page: pymupdf.Page) -> str | None:
+    """The page's text layer in reading order, or None when it has none. NUL characters are
+    dropped: PostgreSQL text can't hold them."""
+    text = page.get_text("text", sort=True).replace("\x00", "").strip()
+    return text or None
+
+
+def _render(page: pymupdf.Page, *, dpi: int, max_pixels: int) -> pymupdf.Pixmap:
+    """The page as an RGB pixmap at `dpi`, or at fewer pixels when that would pass `max_pixels`."""
+    zoom = dpi / 72
+    pixels = page.rect.width * zoom * page.rect.height * zoom
+    if pixels > max_pixels:
+        zoom *= math.sqrt(max_pixels / pixels)
+    return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB, alpha=False)
+
+
+def prepare_pdf(
+    data: bytes,
+    *,
+    dpi: int,
+    max_pages: int,
+    max_pixels: int,
+    text_min_chars: int,
+    jpeg_quality: int,
+) -> list[PageImage]:
+    """One page image, with its text, per page of a PDF. Raises `PdfLocked` or `PdfRejected`."""
+    try:
+        pdf = pymupdf.open(stream=data, filetype="pdf")
+    except (RuntimeError, ValueError):  # pymupdf's FileDataError and EmptyFileError among them
+        raise PdfRejected(PDF_UNREADABLE) from None
+    with pdf:
+        if pdf.needs_pass:  # an owner-only password (no user password) opens without one
+            raise PdfLocked
+        if pdf.page_count == 0:
+            raise PdfRejected(PDF_UNREADABLE)
+        if pdf.page_count > max_pages:
+            raise PdfRejected(TOO_MANY_PAGES)
+        pages: list[PageImage] = []
+        try:
+            for page_index in range(pdf.page_count):
+                page = pdf.load_page(page_index)
+                text = _page_text(page)
+                characters = len("".join(text.split())) if text else 0
+                kind = DIGITAL if characters >= text_min_chars else SCANNED
+                pixmap = _render(page, dpi=dpi, max_pixels=max_pixels)
+                if kind == DIGITAL:
+                    image, ext, mime = pixmap.tobytes("png"), "png", "image/png"
+                else:
+                    image = pixmap.tobytes("jpg", jpg_quality=jpeg_quality)
+                    ext, mime = "jpg", "image/jpeg"
+                pages.append(PageImage(image, ext, mime, pixmap.width, pixmap.height, text, kind))
+        except (RuntimeError, ValueError):  # a damaged page; the error text can quote the file
+            raise PdfRejected(PDF_UNREADABLE) from None
+    return pages
+
+
 def _sources(db: Session, document: Document) -> list[str]:
     """The uploaded files to make pages from, in page order."""
     keys = db.scalars(
@@ -151,6 +244,8 @@ def _replace_pages(
                 mime=page.mime,
                 width=page.width,
                 height=page.height,
+                text=page.text,
+                pdf_kind=page.pdf_kind,
             )
         )
     db.execute(delete(DocumentPage).where(DocumentPage.document_id == document.id))
@@ -163,12 +258,7 @@ def _replace_pages(
         storage.delete_prefix(key)
 
 
-def preprocess_document(db: Session, document: Document, storage: Storage | None = None) -> None:
-    """The preprocess stage's work for one document. On a refused image the document becomes
-    `failed` with a reason the user can read, and its pages are left as uploaded."""
-    if document.mime == PDF.mime:
-        return  # S-5.3
-    storage = storage or get_storage()
+def _image_pages(db: Session, storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
     settings = get_settings()
     pages: list[tuple[str, PageImage]] = []
     for source in _sources(db, document):
@@ -180,19 +270,56 @@ def preprocess_document(db: Session, document: Document, storage: Storage | None
                 jpeg_quality=settings.image_jpeg_quality,
             )
         except ImageRejected as exc:
-            log.info("preprocess: document %s refused: %s", document.id, exc.code)
-            document.rejection_reason = REASONS[exc.code]
-            transition(
-                db,
-                document,
-                DocumentStatus.FAILED,
-                {
-                    "stage": "preprocess",
-                    "error": "ImageRejected",
-                    "reason": exc.code,
-                    "page_no": len(pages) + 1,
-                },
-            )
-            return
+            raise ImageRejected(exc.code, page_no=len(pages) + 1) from None
         pages.append((source, page))
+    return pages
+
+
+def _pdf_pages(storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
+    if document.original_key is None:  # PDFs are never combined; nothing to render
+        raise PdfRejected(PDF_UNREADABLE)
+    settings = get_settings()
+    pages = prepare_pdf(
+        _read(storage, document.original_key),
+        dpi=settings.pdf_render_dpi,
+        max_pages=settings.pdf_max_pages,
+        max_pixels=settings.image_max_pixels,
+        text_min_chars=settings.pdf_text_min_chars,
+        jpeg_quality=settings.image_jpeg_quality,
+    )
+    return [(document.original_key, page) for page in pages]
+
+
+def preprocess_document(db: Session, document: Document, storage: Storage | None = None) -> None:
+    """The preprocess stage's work for one document. A refused file makes the document `failed`,
+    and a password-protected PDF `password_needed`, each with a reason the user can read; its
+    pages are then left as uploaded."""
+    storage = storage or get_storage()
+    try:
+        if document.mime == PDF.mime:
+            pages = _pdf_pages(storage, document)
+        else:
+            pages = _image_pages(db, storage, document)
+    except PdfLocked:
+        log.info("preprocess: document %s is password protected", document.id)
+        document.rejection_reason = PASSWORD_PROTECTED
+        transition(
+            db,
+            document,
+            DocumentStatus.PASSWORD_NEEDED,
+            {"stage": "preprocess", "reason": "password_protected"},
+        )
+        return
+    except Rejected as exc:
+        log.info("preprocess: document %s refused: %s", document.id, exc.code)
+        document.rejection_reason = REASONS[exc.code]
+        details: dict[str, object] = {
+            "stage": "preprocess",
+            "error": type(exc).__name__,
+            "reason": exc.code,
+        }
+        if exc.page_no is not None:
+            details["page_no"] = exc.page_no
+        transition(db, document, DocumentStatus.FAILED, details)
+        return
     _replace_pages(db, storage, document, pages)

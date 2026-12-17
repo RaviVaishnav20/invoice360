@@ -150,6 +150,7 @@ class DocumentPage(Base):
         ),
         UniqueConstraint("document_id", "page_no", name="uq_document_pages_document_id_page_no"),
         CheckConstraint("page_no >= 1", name="page_no"),
+        CheckConstraint("pdf_kind IN ('digital', 'scanned')", name="pdf_kind"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -164,6 +165,11 @@ class DocumentPage(Base):
     width: Mapped[int | None] = mapped_column(Integer)
     height: Mapped[int | None] = mapped_column(Integer)
     source_kind: Mapped[str | None] = mapped_column(String(32))
+    # A PDF page's built-in text layer (None for images and pages without text). Document content:
+    # never log it.
+    text: Mapped[str | None] = mapped_column(Text)
+    # PDF pages only: `digital` (enough text to rely on) or `scanned` (a picture of a page).
+    pdf_kind: Mapped[str | None] = mapped_column(String(16))
     quality: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _created_at()
 

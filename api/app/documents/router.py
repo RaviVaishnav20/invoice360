@@ -100,6 +100,7 @@ class PageOut(BaseModel):
     mime: str
     width: int | None
     height: int | None
+    pdf_kind: str | None  # PDF pages: digital or scanned (S-5.3)
 
 
 class EventOut(BaseModel):

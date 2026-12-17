@@ -84,6 +84,13 @@ class Settings(BaseSettings):
     image_max_pixels: int = Field(default=100_000_000, ge=1_000_000)
     image_jpeg_quality: int = Field(default=90, ge=50, le=95)
 
+    # --- PDF preprocessing (S-5.3, architecture §4.1) ---
+    pdf_render_dpi: int = Field(default=200, ge=72, le=400)  # page images are rendered at this
+    # PDFs with more pages are refused (the invoice route; statements get their own in M6).
+    pdf_max_pages: int = Field(default=30, ge=1)
+    # A page with at least this many non-space characters of text is `digital`, else `scanned`.
+    pdf_text_min_chars: int = Field(default=20, ge=1)
+
     # --- Database superuser: creates the roles above (app.db_roles) and the test database ---
     postgres_user: str = "invoice360"
     postgres_password: SecretStr

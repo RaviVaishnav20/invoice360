@@ -208,7 +208,9 @@ def test_an_uploaded_sideways_heic_is_shown_as_an_upright_jpeg_page(
     detail = asha_client.get(f"/documents/{document_id}").json()
     assert detail["mime"] == "image/heic"  # the upload itself is unchanged
     assert detail["page_count"] == 1
-    assert detail["pages"] == [{"page_no": 1, "mime": "image/jpeg", "width": 200, "height": 400}]
+    assert detail["pages"] == [
+        {"page_no": 1, "mime": "image/jpeg", "width": 200, "height": 400, "pdf_kind": None}
+    ]
     page = asha_client.get(f"/documents/{document_id}/pages/1")
     assert page.headers["content-type"] == "image/jpeg"
     assert has_no_metadata(page.content)

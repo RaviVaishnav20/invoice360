@@ -72,11 +72,11 @@ cheaply.
 for accuracy.
 
 **Tasks**
-- [ ] PyMuPDF: render pages at about 200 DPI, and extract the text layer for each page.
-- [ ] Mark each page digital or scanned (text character threshold).
-- [ ] Encrypted PDF → status `password_needed`, with reason "Password protected". Unlocking comes
+- [x] PyMuPDF: render pages at about 200 DPI, and extract the text layer for each page.
+- [x] Mark each page digital or scanned (text character threshold).
+- [x] Encrypted PDF → status `password_needed`, with reason "Password protected". Unlocking comes
   in M6.
-- [ ] Page limit setting (default 30 for the invoice route).
+- [x] Page limit setting (default 30 for the invoice route).
 
 **Acceptance criteria**
 - A digital Amazon PDF has text stored for every page.
