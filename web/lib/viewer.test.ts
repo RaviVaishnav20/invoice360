@@ -68,9 +68,14 @@ describe("viewSource", () => {
     expect(viewSource(doc())).toEqual({ kind: "pdf", url: "/api/documents/d1/file" });
   });
 
-  it("shows an image document's file", () => {
+  it("shows an image document's file until its pages are viewable", () => {
     const image = doc({ mime: "image/heic", pages: [{ pageNo: 1, mime: "image/heic" }] });
     expect(viewSource(image)).toEqual({ kind: "images", urls: ["/api/documents/d1/file"] });
+  });
+
+  it("shows a preprocessed HEIC as its JPEG page, not the HEIC file", () => {
+    const image = doc({ mime: "image/heic", pages: [{ pageNo: 1, mime: "image/jpeg" }] });
+    expect(viewSource(image)).toEqual({ kind: "images", urls: ["/api/documents/d1/pages/1"] });
   });
 
   it("shows a combined document page by page", () => {

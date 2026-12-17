@@ -39,3 +39,4 @@ comes up during a story that's outside its scope.
 | Fewer list reloads during bulk uploads | S-5.1 reloads the recent list for each event about a document not yet shown; a bulk upload could debounce these |
 | Show why a document failed | S-5.2 stores a `rejection_reason` ("Image is too large to process.") but the Upload tab and viewer show only the status chip |
 | Tile tall screenshots before shrinking | S-5.2 shrinks every image to a 2000px long edge; S-5.4 must tile from the source before resizing, or a 1080x6000 screenshot ends up 360px wide |
+| Flaky admin e2e test | `admin.spec.ts` uses `getByRole("status")`, which also matches the Next.js dev "Compiling..." badge while a page compiles; scope it to the notice (seen in S-5.2) |

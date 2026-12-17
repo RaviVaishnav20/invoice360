@@ -155,7 +155,8 @@ test("an image can be zoomed and rotated", async ({ page }) => {
 
   const image = panel.getByRole("img", { name: "Page 1" });
   await expect(image).toHaveJSProperty("complete", true);
-  await expect(image).toHaveAttribute("src", /\/api\/documents\/[^/]+\/file$/);
+  // The page image (the processed page once preprocessed), not the original file.
+  await expect(image).toHaveAttribute("src", /\/api\/documents\/[^/]+\/pages\/1$/);
   await expect(panel.getByTestId("page-indicator")).toHaveText("Page 1 of 1");
 
   const stage = panel.getByTestId("viewer-page");
