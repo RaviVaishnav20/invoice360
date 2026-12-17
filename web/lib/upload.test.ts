@@ -189,7 +189,7 @@ describe("documents list", () => {
   it("labels statuses", () => {
     expect(statusChip("queued")).toEqual({ label: "Queued", tone: "neutral" });
     expect(statusChip("duplicate").label).toBe("Already uploaded");
-    expect(statusChip("triage").label).toBe("Processing");
+    expect(statusChip("triage")).toEqual({ label: "Classifying", tone: "info" });
     expect(statusChip("new_status")).toEqual({ label: "new_status", tone: "neutral" });
   });
 

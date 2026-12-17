@@ -1,25 +1,50 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText } from "lucide-react";
 
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
+import { applyStatusEvent, type StatusEvent } from "@/lib/events";
 import { timeAgo } from "@/lib/notifications";
 import { parseDocumentList, thumbnailUrl, type RecentDocument } from "@/lib/upload";
+import { useDocumentEvents } from "@/lib/use-document-events";
 
 const RECENT_LIMIT = 20;
 
 /**
- * The newest documents. Loads again whenever `refreshKey` changes (after each upload). Clicking
- * one opens it in a side panel.
+ * The newest documents. Loads again whenever `refreshKey` changes (after each upload). Status
+ * chips update live from server-sent events; a document not in the list, or a dropped connection,
+ * loads the list again. Clicking one opens it in a side panel.
  */
 export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
   const [docs, setDocs] = useState<RecentDocument[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
+  const reload = useCallback(() => setReloads((n) => n + 1), []);
+
+  // The list as last rendered, to tell whether an event's document is in it.
+  const docsRef = useRef(docs);
+  useEffect(() => {
+    docsRef.current = docs;
+  });
+
+  const onStatus = useCallback(
+    (event: StatusEvent) => {
+      const shown = docsRef.current;
+      if (shown === null) return; // the first load is still running
+      if (!applyStatusEvent(shown, event).known) {
+        reload();
+        return;
+      }
+      setDocs((current) => (current ? applyStatusEvent(current, event).docs : current));
+    },
+    [reload],
+  );
+  useDocumentEvents(onStatus, reload);
 
   useEffect(() => {
     let live = true;
@@ -36,7 +61,7 @@ export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
     return () => {
       live = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, reloads]);
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="recent-heading">
@@ -59,7 +84,11 @@ export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
           ))}
         </ul>
       )}
-      <DocumentPanel documentId={openId} onClose={() => setOpenId(null)} />
+      <DocumentPanel
+        documentId={openId}
+        liveStatus={docs?.find((d) => d.id === openId)?.status}
+        onClose={() => setOpenId(null)}
+      />
     </section>
   );
 }

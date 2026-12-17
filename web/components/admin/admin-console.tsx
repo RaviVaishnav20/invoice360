@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { KeyRound, Loader2, MoreHorizontal, UserPlus } from "lucide-react";
+import { KeyRound, Loader2, MoreHorizontal, RotateCcw, UserPlus } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -17,10 +17,13 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   describeAudit,
+  describeFailure,
   formatWhen,
   parseAudit,
+  parseFailedDocuments,
   parseUsers,
   type AuditEntry,
+  type FailedDocument,
   type ManagedUser,
 } from "@/lib/admin";
 import { callApi } from "@/lib/api";
@@ -38,16 +41,35 @@ export function AdminConsole({ selfId }: { selfId: string }) {
   const [creating, setCreating] = useState(false);
   const [resetting, setResetting] = useState<ManagedUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [failed, setFailed] = useState<FailedDocument[]>([]);
 
   const reload = useCallback(async () => {
-    const [u, a] = await Promise.all([
+    const [u, a, f] = await Promise.all([
       callApi<unknown>("GET", "/admin/users"),
       callApi<unknown>("GET", "/admin/audit?limit=50"),
+      callApi<unknown>("GET", "/admin/failed-documents"),
     ]);
     if (u.ok) setUsers(parseUsers(u.data));
     else setNotice({ kind: "error", text: u.message });
     if (a.ok) setAudit(parseAudit(a.data));
+    if (f.ok) setFailed(parseFailedDocuments(f.data));
   }, []);
+
+  async function retry(doc: FailedDocument) {
+    setBusyId(doc.documentId);
+    setNotice(null);
+    const result = await callApi(
+      "POST",
+      `/admin/failed-documents/${encodeURIComponent(doc.documentId)}/retry`,
+    );
+    setBusyId(null);
+    setNotice(
+      result.ok
+        ? { kind: "ok", text: `Queued again for ${doc.userName}.` }
+        : { kind: "error", text: result.message },
+    );
+    await reload();
+  }
 
   useEffect(() => {
     // Initial load from the API; state is set once the requests resolve.
@@ -184,6 +206,48 @@ export function AdminConsole({ selfId }: { selfId: string }) {
                     onAct={act}
                   />
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="failed-heading" className="flex flex-col gap-2">
+        <h2 id="failed-heading" className="text-base font-medium">
+          Failed documents
+        </h2>
+        {failed.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No failed documents.</p>
+        ) : (
+          <ul
+            className="divide-y rounded-xl ring-1 ring-foreground/10"
+            data-testid="failed-documents"
+          >
+            {failed.map((doc) => (
+              <li
+                key={doc.documentId}
+                className="flex items-center gap-3 px-3 py-2.5"
+                data-testid="failed-document"
+              >
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-medium">{doc.userName}</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {describeFailure(doc)} · {formatWhen(doc.failedAt)}
+                  </span>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busyId === doc.documentId}
+                  onClick={() => void retry(doc)}
+                >
+                  {busyId === doc.documentId ? (
+                    <Loader2 className="animate-spin" aria-hidden />
+                  ) : (
+                    <RotateCcw aria-hidden />
+                  )}
+                  Retry
+                </Button>
               </li>
             ))}
           </ul>

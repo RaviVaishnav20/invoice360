@@ -124,3 +124,15 @@ def db(clean_state: None) -> Iterator[Session]:
 
     with get_sessionmaker()() as session:
         yield session
+
+
+@pytest.fixture(autouse=True)
+def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Pipeline tasks run inline in tests (no worker, no broker) and the stub stages don't wait."""
+    from app.pipeline import tasks
+    from app.worker import celery_app
+
+    monkeypatch.setattr(tasks, "STUB_STAGE_SECONDS", 0)
+    celery_app.conf.task_always_eager = True
+    yield
+    celery_app.conf.task_always_eager = False

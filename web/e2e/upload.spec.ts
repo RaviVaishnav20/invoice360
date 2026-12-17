@@ -83,13 +83,36 @@ test("uploading 2 images lists both in recent documents", async ({ page }) => {
   for (const name of names) {
     const entry = recent.filter({ hasText: name });
     await expect(entry).toBeVisible();
-    await expect(entry.getByTestId("status-chip")).toHaveText("Queued");
     await expect(entry.locator("img")).toHaveJSProperty("complete", true);
   }
 
   // Still there after a reload: they were stored, not just shown.
   await page.reload();
   for (const name of names) await expect(recent.filter({ hasText: name })).toBeVisible();
+});
+
+test("the status chip moves through the stages to Processed without a reload", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/upload");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  // Gone if the page loads again: the chip must change by live updates alone.
+  await page.evaluate(() => ((window as unknown as Record<string, boolean>).__noReload = true));
+
+  const name = `live-${tag()}.png`;
+  await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng() });
+  const chip = page
+    .getByTestId("recent-document")
+    .filter({ hasText: name })
+    .getByTestId("status-chip");
+
+  // Each stub stage takes about a second, so at least one stage label is seen on the way.
+  await expect(chip).toHaveText(/Preparing|Checking quality|Classifying|Reading|Checking totals/, {
+    timeout: 10_000,
+  });
+  await expect(chip).toHaveText("Processed", { timeout: 60_000 });
+  expect(await page.evaluate(() => (window as unknown as Record<string, boolean>).__noReload)).toBe(
+    true,
+  );
 });
 
 test("the same image again shows 'Already uploaded'", async ({ page }) => {

@@ -1,4 +1,7 @@
-"""Admin user management and audit log (S-2.3, architecture §13).
+"""Admin user management and audit log (S-2.3), and retry of failed documents (S-5.1), §13.
+
+Failed documents are listed through database functions that return no document details (no
+filename, type or content), so the admin never sees what a user uploaded.
 
 Every endpoint needs an admin (403 for a user, 401 signed out). Every change is written to the
 audit log in the same transaction. Admins can't disable or demote themselves, so the app is never
@@ -6,12 +9,12 @@ left without an admin by accident.
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -22,13 +25,16 @@ from app.auth.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hash_pa
 from app.auth.router import normalize_email
 from app.auth.sessions import SessionStore
 from app.db import get_db
-from app.models import AuditAction, AuditLog, User, UserRole, UserStatus
+from app.documents.states import publish
+from app.models import AuditAction, AuditLog, DocumentStatus, User, UserRole, UserStatus
+from app.pipeline.tasks import start_pipeline
 
 router = APIRouter(prefix="/admin", tags=["admin"], responses={401: {}, 403: {}})
 
 USER_NOT_FOUND = "User not found."
 EMAIL_TAKEN = "A user with this email already exists."
 NOT_YOURSELF = "You can't do this to your own account."
+NOT_FAILED = "No failed document with this ID."
 
 DB = Annotated[Session, Depends(get_db)]
 Sessions = Annotated[SessionStore, Depends(get_session_store)]
@@ -69,6 +75,17 @@ class AuditEntryOut(BaseModel):
     target_name: str | None
     target_email: str | None
     details: dict[str, Any]
+
+
+class FailedDocumentOut(BaseModel):
+    """A failed document as the admin sees it: no filename, type or content (§13)."""
+
+    document_id: uuid.UUID
+    user_id: uuid.UUID
+    user_name: str
+    stage: str | None
+    error: str | None
+    failed_at: datetime
 
 
 def _get_user(db: Session, user_id: uuid.UUID) -> User:
@@ -207,3 +224,50 @@ def list_audit(
         )
         for entry, a, t in rows
     ]
+
+
+@router.get("/failed-documents", response_model=list[FailedDocumentOut])
+def list_failed_documents(admin: AdminUser, db: DB) -> list[FailedDocumentOut]:
+    """Failed documents of every user, newest first (at most 200), without their details."""
+    rows = db.execute(text("SELECT * FROM admin_failed_documents()")).mappings().all()
+    return [
+        FailedDocumentOut(
+            document_id=r["document_id"],
+            user_id=r["user_id"],
+            user_name=r["user_display_name"],
+            stage=r["stage"],
+            error=r["error"],
+            failed_at=r["failed_at"],
+        )
+        for r in rows
+    ]
+
+
+@router.post(
+    "/failed-documents/{document_id}/retry",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {}},
+)
+def retry_failed_document(document_id: uuid.UUID, admin: AdminUser, db: DB) -> None:
+    """Queue a failed document again, from the first stage."""
+    owner_id = db.scalar(text("SELECT admin_requeue_failed_document(:id)"), {"id": document_id})
+    if owner_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FAILED)
+    record(
+        db,
+        admin,
+        AuditAction.DOCUMENT_RETRY,
+        db.get(User, owner_id),
+        {"document_id": str(document_id)},
+    )
+    db.commit()
+    publish(
+        {
+            "user_id": str(owner_id),
+            "document_id": str(document_id),
+            "from_status": DocumentStatus.FAILED.value,
+            "to_status": DocumentStatus.QUEUED.value,
+            "at": datetime.now(UTC).isoformat(),
+        }
+    )
+    start_pipeline(owner_id, document_id)

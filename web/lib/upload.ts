@@ -203,11 +203,11 @@ export type ChipTone = "neutral" | "info" | "ok" | "warn" | "error";
 
 const STATUS_CHIPS: Record<DocumentStatus, { label: string; tone: ChipTone }> = {
   queued: { label: "Queued", tone: "neutral" },
-  preprocessing: { label: "Processing", tone: "info" },
-  quality: { label: "Processing", tone: "info" },
-  triage: { label: "Processing", tone: "info" },
-  extracting: { label: "Processing", tone: "info" },
-  validating: { label: "Processing", tone: "info" },
+  preprocessing: { label: "Preparing", tone: "info" },
+  quality: { label: "Checking quality", tone: "info" },
+  triage: { label: "Classifying", tone: "info" },
+  extracting: { label: "Reading", tone: "info" },
+  validating: { label: "Checking totals", tone: "info" },
   processed: { label: "Processed", tone: "ok" },
   needs_review: { label: "Needs review", tone: "warn" },
   not_a_bill: { label: "Not a bill", tone: "warn" },

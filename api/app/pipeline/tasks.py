@@ -1,0 +1,173 @@
+"""Pipeline stage tasks (S-5.1, architecture §4.1).
+
+Upload calls `start_pipeline`, which queues the first stage; each stage queues the next:
+
+    preprocess → quality → triage → extract → validate → processed
+
+A stage moves the document into its own status, does its work, and queues the next stage. The
+work is a stub for now (S-5.2 onwards fill it in). Every task runs as the document's user: its
+database session is scoped to that user (`user_session`), so row-level security shows it only
+that user's rows.
+
+A stage only acts on a document in the status it expects (the previous stage's, or its own when a
+message is delivered again after a crash), so a repeated message never moves a document twice.
+Database and Redis connection errors are retried with backoff; when a stage gives up, the document
+becomes `failed` with the stage and the error's class name (never its message, which may quote
+document content).
+"""
+
+import logging
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from celery import Task
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+from app.db import user_session
+from app.documents.states import InvalidTransition, transition
+from app.models import Document, DocumentStatus
+from app.worker import celery_app
+
+log = logging.getLogger(__name__)
+
+S = DocumentStatus
+
+# How long each stub stage pretends to work, so the status chip visibly moves. Tests set it to 0.
+STUB_STAGE_SECONDS = 1.0
+
+RETRY_ON = (OperationalError, RedisConnectionError)
+
+
+@dataclass(frozen=True)
+class Stage:
+    name: str
+    queue: str
+    after: DocumentStatus  # the status the previous stage leaves the document in
+    status: DocumentStatus  # the stage's own status
+    next: str | None  # the next stage's name, or None for the last stage
+
+
+STAGES: dict[str, Stage] = {
+    s.name: s
+    for s in (
+        Stage("preprocess", "pipeline", S.QUEUED, S.PREPROCESSING, "quality"),
+        Stage("quality", "pipeline", S.PREPROCESSING, S.QUALITY, "triage"),
+        Stage("triage", "llm", S.QUALITY, S.TRIAGE, "extract"),
+        Stage("extract", "llm", S.TRIAGE, S.EXTRACTING, "validate"),
+        Stage("validate", "pipeline", S.EXTRACTING, S.VALIDATING, None),
+    )
+}
+
+
+class UserDocumentTask(Task[Any, Any]):
+    """Base for tasks about one document, called with `(user_id, document_id)` as strings."""
+
+    autoretry_for = RETRY_ON
+    retry_backoff = True
+    retry_backoff_max = 60
+    max_retries = 3
+    stage: str = ""
+
+    def on_failure(
+        self,
+        exc: Exception,
+        task_id: str,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        einfo: Any,
+    ) -> None:
+        """The stage gave up: mark the document `failed` (if it can still move there)."""
+        user_id, document_id = args[0], args[1]
+        log.error(
+            "stage %s failed: document=%s error=%s", self.stage, document_id, type(exc).__name__
+        )
+        try:
+            with user_session(uuid.UUID(user_id)) as db:
+                document = _load(db, uuid.UUID(document_id))
+                if document is None:
+                    return
+                transition(
+                    db, document, S.FAILED, {"stage": self.stage, "error": type(exc).__name__}
+                )
+                db.commit()
+        except InvalidTransition:
+            pass  # already finished or failed; logged by transition()
+        except Exception:  # never hide the original failure
+            log.exception("could not mark document %s as failed", document_id)
+
+
+def _load(db: Session, document_id: uuid.UUID) -> Document | None:
+    return db.scalar(select(Document).where(Document.id == document_id))
+
+
+def _stub_work(db: Session, stage: Stage, document: Document) -> None:
+    """Placeholder for a stage's real work (S-5.2 onwards)."""
+    if STUB_STAGE_SECONDS:
+        time.sleep(STUB_STAGE_SECONDS)
+
+
+StageWork = Callable[[Session, Stage, Document], None]
+
+
+def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | None = None) -> bool:
+    """Run one stage for one document as its user. Returns False when the document isn't in a
+    status this stage acts on (not found, or already past it), and does nothing then."""
+    with user_session(uuid.UUID(user_id)) as db:
+        document = _load(db, uuid.UUID(document_id))
+        if document is None:
+            log.warning("stage %s: document %s not found for its user", stage.name, document_id)
+            return False
+        if document.status not in (stage.after, stage.status):
+            log.info(
+                "stage %s: skipping document %s in status %s",
+                stage.name,
+                document_id,
+                document.status,
+            )
+            return False
+        if document.status == stage.after:
+            transition(db, document, stage.status)
+            db.commit()
+        (work or _stub_work)(db, stage, document)
+        if stage.next is None:
+            transition(db, document, S.PROCESSED)
+            db.commit()
+            return True
+    queue_stage(stage.next, user_id, document_id)
+    return True
+
+
+def _make_task(stage: Stage) -> Task[Any, Any]:
+    def run(self: UserDocumentTask, user_id: str, document_id: str) -> bool:
+        return run_stage(stage, user_id, document_id)
+
+    run.__name__ = stage.name
+    return celery_app.task(
+        bind=True,
+        base=UserDocumentTask,
+        name=f"pipeline.{stage.name}",
+        stage=stage.name,
+    )(run)
+
+
+TASKS: dict[str, Task[Any, Any]] = {name: _make_task(stage) for name, stage in STAGES.items()}
+
+
+def queue_stage(name: str, user_id: str, document_id: str) -> None:
+    TASKS[name].apply_async(args=(user_id, document_id), queue=STAGES[name].queue)
+
+
+def start_pipeline(user_id: uuid.UUID, document_id: uuid.UUID) -> None:
+    """Queue the first stage for a document that was just committed as `queued`. Called after
+    the commit, so it never fails the request: if the broker can't be reached, the error is logged
+    and the document stays `queued`."""
+    try:
+        queue_stage("preprocess", str(user_id), str(document_id))
+    except Exception:  # the document is saved; it can be queued again later
+        log.exception("could not queue document %s", document_id)

@@ -173,6 +173,19 @@ a PDF is opened). A combined document shows each photo as a page. Every file is 
 access-checked `/documents/{id}/file` and `/documents/{id}/pages/{n}` endpoints. After adding a web
 dependency, `make up` rebuilds the web container so it has it.
 
+## Pipeline and live status
+
+After an upload is saved, the worker runs the pipeline stages (`api/app/pipeline/tasks.py`):
+preprocess → quality → triage → extract → validate → processed. For now each stage is a stub that
+waits about a second and moves on; later stories fill them in. Every status change goes through the
+state machine in `api/app/documents/states.py`. It refuses invalid moves, writes a `document_events`
+row, and after the commit publishes the change to the user's Redis channel. `GET /events`
+(server-sent events) streams only the signed-in user's changes, so the status chips on the Upload
+tab update without a reload. A stage that keeps failing leaves the document `failed`. Admins see
+failed documents (user, stage and error type, never the file) under Admin → Failed documents, and
+can retry them. `make logs` shows the worker's messages. In tests, tasks run inline
+(`task_always_eager`) and the stubs don't wait.
+
 ## Services
 
 | Service | Port | Notes |
@@ -180,7 +193,8 @@ dependency, `make up` rebuilds the web container so it has it.
 | `web` | 3000 | Next.js dev server; source in `web/` is mounted, so edits reload |
 | `api` | 8000 | FastAPI with uvicorn `--reload`; source in `api/` is mounted; uploaded files in the `file-data` volume at `/data/files` |
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
-| `redis` | 6379 | Redis 7 |
+| `worker` | — | Celery worker for the document pipeline (queues `pipeline`, `llm`, `maintenance`); same code and settings as `api`; restarts when a Python file in `api/app/` changes |
+| `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if
 a dependency changed), so they work whether or not the stack is up.

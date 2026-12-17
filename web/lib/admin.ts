@@ -58,6 +58,47 @@ export function parseAudit(body: unknown): AuditEntry[] {
   });
 }
 
+/** A failed document as the admin sees it: who, where and why, never what (architecture §13). */
+export type FailedDocument = {
+  documentId: string;
+  userName: string;
+  stage: string | null;
+  error: string | null;
+  failedAt: string;
+};
+
+/** `GET /admin/failed-documents` → FailedDocument[]; rows that don't fit are dropped. */
+export function parseFailedDocuments(body: unknown): FailedDocument[] {
+  if (!Array.isArray(body)) return [];
+  return body.flatMap((d: Record<string, unknown>) => {
+    if (typeof d?.document_id !== "string" || !d.document_id) return [];
+    return [
+      {
+        documentId: d.document_id,
+        userName: String(d.user_name ?? ""),
+        stage: typeof d.stage === "string" ? d.stage : null,
+        error: typeof d.error === "string" ? d.error : null,
+        failedAt: String(d.failed_at ?? ""),
+      },
+    ];
+  });
+}
+
+const STAGE_NAMES: Record<string, string> = {
+  preprocess: "Preparing",
+  quality: "Quality check",
+  triage: "Classifying",
+  extract: "Reading",
+  validate: "Checking totals",
+};
+
+/** "Failed at Reading (TimeoutError)", or "Failed" when the stage isn't known. */
+export function describeFailure(doc: Pick<FailedDocument, "stage" | "error">): string {
+  const stage = doc.stage ? (STAGE_NAMES[doc.stage] ?? doc.stage) : null;
+  const where = stage ? `Failed at ${stage}` : "Failed";
+  return doc.error ? `${where} (${doc.error})` : where;
+}
+
 /** One line describing an audit entry, e.g. "Ravi disabled Test User". */
 export function describeAudit(entry: AuditEntry): string {
   const who = entry.actorName;
@@ -73,6 +114,8 @@ export function describeAudit(entry: AuditEntry): string {
       return `${who} reset the password of ${whom}`;
     case "user.role_change":
       return `${who} changed the role of ${whom} to ${entry.details.to === "admin" ? "admin" : "user"}`;
+    case "document.retry":
+      return `${who} retried a failed document of ${whom}`;
     default:
       return `${who}: ${entry.action}${entry.targetName ? ` (${entry.targetName})` : ""}`;
   }
