@@ -47,3 +47,49 @@ def test_short_password_and_duplicate_email_are_refused(
     cli.create_admin(db, "you@example.com", "You", PASSWORD)
     with pytest.raises(cli.CliError, match="already exists"):
         cli.create_admin(db, "YOU@example.com", "You again", PASSWORD)
+
+
+def test_seed_e2e_creates_and_refreshes_test_users(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    db.expire_all()
+    users = {u.email: u for u in db.scalars(select(User))}
+    assert set(users) == {email for email, _, _ in cli.E2E_USERS}
+    assert users["e2e-admin@example.com"].role == "admin"
+    assert users["e2e-user@example.com"].role == "user"
+
+    # Running again with a new password resets it, re-enables the account and adds no rows.
+    users["e2e-user@example.com"].status = "disabled"
+    db.commit()
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD + " 2")
+    assert cli.main(["seed-e2e"]) == 0
+    db.expire_all()
+    users = {u.email: u for u in db.scalars(select(User))}
+    assert len(users) == len(cli.E2E_USERS)
+    assert users["e2e-user@example.com"].status == "active"
+    assert verify_password(users["e2e-user@example.com"].password_hash, PASSWORD + " 2")
+
+
+def test_seed_e2e_clears_lockout(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.auth.deps import get_lockout
+    from app.redis_client import get_redis
+
+    lockout = get_lockout(get_redis())
+    for _ in range(10):
+        lockout.record_failure("e2e-admin@example.com")
+    assert lockout.is_locked("e2e-admin@example.com")
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    assert not lockout.is_locked("e2e-admin@example.com")
+
+
+def test_seed_e2e_needs_a_password(
+    db: Session, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv(cli.E2E_PASSWORD_ENV, raising=False)
+    assert cli.main(["seed-e2e"]) == 1
+    assert cli.E2E_PASSWORD_ENV in capsys.readouterr().err
+    assert db.scalars(select(User)).first() is None

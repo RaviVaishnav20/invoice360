@@ -1,21 +1,36 @@
-"""Command-line tasks. `python -m app.cli create-admin --email … --name …`
+"""Command-line tasks.
 
-The password is read with a hidden prompt (asked twice), never from arguments or the environment.
+- `python -m app.cli create-admin --email … --name …` creates a real admin. The password is read
+  with a hidden prompt (asked twice), never from arguments or the environment.
+- `python -m app.cli seed-e2e` creates or refreshes the two fixed end-to-end test accounts
+  (`E2E_USERS`). Only these accounts take their password from the environment (`E2E_PASSWORD`),
+  so `make e2e` can run without a prompt.
 """
 
 import argparse
 import getpass
+import os
 import sys
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth.lockout import LoginLockout
 from app.auth.passwords import hash_password
 from app.auth.router import normalize_email
+from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models import User, UserRole, UserStatus
+from app.redis_client import get_redis
 
 MIN_PASSWORD_LENGTH = 10
+E2E_PASSWORD_ENV = "E2E_PASSWORD"  # noqa: S105 - name of the variable, not a password
+
+# (email, display name, role) of the accounts the Playwright tests sign in with.
+E2E_USERS: tuple[tuple[str, str, UserRole], ...] = (
+    ("e2e-admin@example.com", "E2E admin", UserRole.ADMIN),
+    ("e2e-user@example.com", "E2E user", UserRole.USER),
+)
 
 
 class CliError(Exception):
@@ -45,6 +60,34 @@ def create_admin(db: Session, email: str, name: str, password: str) -> User:
     return user
 
 
+def seed_e2e(db: Session, password: str) -> list[User]:
+    """Create the E2E_USERS, or reset their password, role and status. Safe to run again."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise CliError(
+            f"{E2E_PASSWORD_ENV} must be set and at least {MIN_PASSWORD_LENGTH} characters."
+        )
+    users = []
+    for email, name, role in E2E_USERS:
+        user = db.scalar(select(User).where(User.email == email))
+        if user is None:
+            user = User(email=email)
+            db.add(user)
+        user.display_name = name
+        user.role = role
+        user.status = UserStatus.ACTIVE
+        user.password_hash = hash_password(password)
+        users.append(user)
+    db.commit()
+    return users
+
+
+def _clear_e2e_lockouts() -> None:
+    settings = get_settings()
+    lockout = LoginLockout(get_redis(), settings.login_max_failures, settings.login_lockout_seconds)
+    for email, _, _ in E2E_USERS:
+        lockout.clear(email)
+
+
 def _prompt_password() -> str:
     password = getpass.getpass("Password: ")
     if password != getpass.getpass("Repeat password: "):
@@ -58,9 +101,17 @@ def main(argv: list[str] | None = None) -> int:
     admin = commands.add_parser("create-admin", help="Create an admin user")
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
+    commands.add_parser("seed-e2e", help=f"Create the end-to-end test users ({E2E_PASSWORD_ENV})")
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "seed-e2e":
+            with get_sessionmaker()() as db:
+                users = seed_e2e(db, os.environ.get(E2E_PASSWORD_ENV, ""))
+                emails = ", ".join(u.email for u in users)
+            _clear_e2e_lockouts()
+            print(f"Seeded test users {emails}.")
+            return 0
         password = _prompt_password()
         with get_sessionmaker()() as db:
             user = create_admin(db, args.email, args.name, password)
