@@ -215,17 +215,17 @@ around.
 coding mistake can't leak it.
 
 **Tasks**
-- [ ] Postgres roles:
+- [x] Postgres roles:
   - `app_owner` runs migrations
   - `app_user` serves user requests
   - `app_admin` is reserved for admin view-as (used from S-15.2)
-- [ ] Each request opens a transaction with `SET LOCAL app.user_id = '<uuid>'`.
-- [ ] Migration helper `enable_user_rls(table)` adds the row-level security policy
+- [x] Each request opens a transaction with `SET LOCAL app.user_id = '<uuid>'`.
+- [x] Migration helper `enable_user_rls(table)` adds the row-level security policy
   `user_id = current_setting('app.user_id')::uuid` for select, insert, update and delete.
-- [ ] Test helper `assert_isolated(table, factory)`.
-- [ ] `notifications` table with row-level security.
-- [ ] API: list, mark as read, mark all as read.
-- [ ] A bell icon with an unread count and a dropdown list.
+- [x] Test helper `assert_isolated(table, factory)`.
+- [x] `notifications` table with row-level security.
+- [x] API: list, mark as read, mark all as read.
+- [x] A bell icon with an unread count and a dropdown list.
 
 **Acceptance criteria**
 - User B can't read or change user A's notifications, through the API or with raw SQL as

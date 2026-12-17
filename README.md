@@ -22,7 +22,7 @@ your machine, because Playwright drives a real browser.
 ## Quick start
 
 ```sh
-cp .env.example .env    # then change POSTGRES_PASSWORD (and the same value in DATABASE_URL)
+cp .env.example .env    # then change POSTGRES_PASSWORD and the passwords in DATABASE_URL and DATABASE_OWNER_URL
 make gen-key            # paste the printed key into .env as APP_ENCRYPTION_KEY
 make up
 make create-admin EMAIL=you@example.com NAME="Your name"   # first admin; prompts for a password
@@ -50,7 +50,7 @@ so the session cookie belongs to the web app's address.
 | `make check-config` | Check `.env`: names any missing or invalid variable (also runs first in `make up`) |
 | `make gen-key` | Print a new `APP_ENCRYPTION_KEY` (Fernet) |
 | `make create-admin EMAIL=… NAME=…` | Create an admin user. Prompts twice for the password (at least 10 characters) |
-| `make migrate` | Apply database migrations to the dev database (the API also migrates on start) |
+| `make migrate` | Set up the database roles and apply migrations to the dev database (the API also does both on start) |
 | `make lint` | ruff, `ruff format --check`, mypy (API) and eslint, prettier, `tsc --noEmit` (web). Fails on any issue |
 | `make fmt` | Auto-fix and format the API and web code |
 | `make test` | API tests (pytest) and web unit tests (Vitest) |
@@ -63,8 +63,10 @@ so the session cookie belongs to the web app's address.
 All settings come from `.env`; `.env.example` lists every variable with a comment. The `api`
 service reads the whole file. Settings are typed in `api/app/config.py`:
 
-- **Required:** `DATABASE_URL`, `REDIS_URL`, `APP_ENCRYPTION_KEY`, `APP_BASE_URL`, `STORAGE_PATH`.
-  If one is missing, blank or invalid, `make up` and the API stop with a message naming it.
+- **Required:** `DATABASE_URL`, `DATABASE_OWNER_URL`, `POSTGRES_PASSWORD`, `REDIS_URL`,
+  `APP_ENCRYPTION_KEY`, `APP_BASE_URL`, `STORAGE_PATH`. If one is missing, blank or invalid,
+  `make up` and the API stop with a message naming it. `DATABASE_URL` must connect as `app_user`
+  and `DATABASE_OWNER_URL` as `app_owner`, both to the same database (see below).
 - **Optional for now:** Azure Foundry endpoints and keys, and Google OAuth. They become required in
   the stories that use them.
 - **AI models per stage:** each stage picks a provider (`claude` or `gpt`) and a model class
@@ -85,6 +87,34 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **Encryption:** `app.crypto.encrypt` / `decrypt` (Fernet with `APP_ENCRYPTION_KEY`) protect stored
   secrets. Back up the key: without it, those secrets can't be read. Tests use a throwaway key.
 
+## Database roles and data isolation
+
+The database itself keeps each user's data apart (architecture §13), so a single coding mistake
+can't leak it:
+
+| Role | Used for | Notes |
+|---|---|---|
+| `POSTGRES_USER` (superuser) | Creating the roles below, and the test database | Never serves requests |
+| `app_owner` | Migrations (`DATABASE_OWNER_URL`) | Owns every table, so row-level security doesn't apply to it |
+| `app_user` | Every API request (`DATABASE_URL`) | Row-level security applies; access granted table by table; no TRUNCATE |
+| `app_admin` | Reserved for admin "view as" (S-15.2) | Can't sign in; no access yet |
+
+- `python -m app.db_roles` creates or updates the roles, sets the two passwords from the URLs, and
+  makes `app_owner` the owner of the database and its tables. The api runs it on start, and
+  `make migrate` runs it too. It is safe to run again, and it moves tables from databases made
+  before S-2.4 without a reset.
+- Every table that holds a user's data has a `user_id` column and row-level security. Each request
+  sets `app.user_id` for its transaction (`SET LOCAL`), so Postgres returns and accepts only that
+  user's rows. A query with no user set sees none.
+- A new user-owned table opens itself in its migration with `grant_app_user("t")` and
+  `enable_user_rls("t")` (`api/app/rls.py`), and gets a test that calls
+  `assert_isolated("t", factory)` (`api/tests/isolation.py`). A test fails if any table with a
+  `user_id` column is missing row-level security.
+- Scripts and background jobs use `user_session(user_id)` (`api/app/db.py`) to work as one user.
+- **Notifications:** the bell in the shell shows unread notifications. To send one:
+  `make shell-api`, then `python -m app.scripts.notify --email you@example.com "Hello"` (add
+  `--body "…"` or `--link /invoices` if you like).
+
 ## Services
 
 | Service | Port | Notes |
@@ -102,8 +132,9 @@ in `web/`), run `make up` again to rebuild.
 
 ## Tests and migrations
 
-- API tests never touch the dev database. A pytest fixture drops and recreates `invoice360_test`
-  and migrates it to the latest revision at the start of every run.
+- API tests never touch the dev database. At the start of every run a pytest fixture drops and
+  recreates `invoice360_test`, sets up the roles, and migrates it as `app_owner`. Tests then
+  connect as `app_user`, like the API, so row-level security applies to them.
 - Migrations live in `api/migrations/versions/` (Alembic). Create one with
   `make shell-api` then `alembic revision --autogenerate -m "what changed"`. Never edit a migration
   that is already merged to `main`.

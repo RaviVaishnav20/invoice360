@@ -14,6 +14,8 @@ from app.config import Settings, SettingsError, Stage, get_settings
 API_ROOT = Path(__file__).resolve().parent.parent
 
 SECRET_DB_PASSWORD = "db-pw-should-not-leak"  # noqa: S105 - test value
+SECRET_OWNER_PASSWORD = "owner-pw-should-not-leak"  # noqa: S105 - test value
+SECRET_SUPERUSER_PASSWORD = "superuser-pw-should-not-leak"  # noqa: S105 - test value
 SECRET_API_KEY = "foundry-key-should-not-leak"  # noqa: S105 - test value
 SECRET_GOOGLE = "google-secret-should-not-leak"  # noqa: S105 - test value
 
@@ -22,8 +24,14 @@ SECRET_GOOGLE = "google-secret-should-not-leak"  # noqa: S105 - test value
 def env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
     """A complete environment with known secret values; settings cache cleared around the test."""
     monkeypatch.setenv(
-        "DATABASE_URL", f"postgresql+psycopg://u:{SECRET_DB_PASSWORD}@db:5432/invoice360_test"
+        "DATABASE_URL",
+        f"postgresql+psycopg://app_user:{SECRET_DB_PASSWORD}@db:5432/invoice360_test",
     )
+    monkeypatch.setenv(
+        "DATABASE_OWNER_URL",
+        f"postgresql+psycopg://app_owner:{SECRET_OWNER_PASSWORD}@db:5432/invoice360_test",
+    )
+    monkeypatch.setenv("POSTGRES_PASSWORD", SECRET_SUPERUSER_PASSWORD)
     monkeypatch.setenv("REDIS_URL", "redis://redis:6379/0")
     monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("APP_BASE_URL", "http://localhost:3000")
@@ -38,6 +46,8 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
 def _all_secrets(settings: Settings) -> list[str]:
     return [
         SECRET_DB_PASSWORD,
+        SECRET_OWNER_PASSWORD,
+        SECRET_SUPERUSER_PASSWORD,
         SECRET_API_KEY,
         SECRET_GOOGLE,
         settings.app_encryption_key.get_secret_value(),
@@ -70,7 +80,16 @@ def test_logging_settings_masks_secrets(
 
 
 @pytest.mark.parametrize(
-    "name", ["DATABASE_URL", "REDIS_URL", "APP_ENCRYPTION_KEY", "APP_BASE_URL", "STORAGE_PATH"]
+    "name",
+    [
+        "DATABASE_URL",
+        "DATABASE_OWNER_URL",
+        "POSTGRES_PASSWORD",
+        "REDIS_URL",
+        "APP_ENCRYPTION_KEY",
+        "APP_BASE_URL",
+        "STORAGE_PATH",
+    ],
 )
 def test_missing_required_variable_is_named(env: pytest.MonkeyPatch, name: str) -> None:
     env.delenv(name)
@@ -93,6 +112,48 @@ def test_invalid_encryption_key_is_named_without_its_value(env: pytest.MonkeyPat
     assert "not-a-real-key-value" not in message
     assert info.value.__cause__ is None
     assert info.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    ("name", "url", "problem"),
+    [
+        (
+            "DATABASE_URL",
+            f"postgresql+psycopg://invoice360:{SECRET_DB_PASSWORD}@db:5432/invoice360_test",
+            "must connect as the app_user role",
+        ),
+        (
+            "DATABASE_OWNER_URL",
+            f"postgresql+psycopg://app_user:{SECRET_OWNER_PASSWORD}@db:5432/invoice360_test",
+            "must connect as the app_owner role",
+        ),
+        ("DATABASE_URL", "postgresql+psycopg://app_user@db:5432/invoice360_test", "password"),
+        ("DATABASE_OWNER_URL", f"not a url {SECRET_OWNER_PASSWORD}", "must be a database URL"),
+    ],
+)
+def test_database_urls_must_use_their_role(
+    env: pytest.MonkeyPatch, name: str, url: str, problem: str
+) -> None:
+    env.setenv(name, url)
+    with pytest.raises(SettingsError) as info:
+        get_settings()
+    message = str(info.value)
+    assert f"Invalid environment variable {name}" in message
+    assert problem in message
+    assert SECRET_DB_PASSWORD not in message
+    assert SECRET_OWNER_PASSWORD not in message
+
+
+def test_database_urls_must_name_the_same_database(env: pytest.MonkeyPatch) -> None:
+    env.setenv(
+        "DATABASE_OWNER_URL",
+        f"postgresql+psycopg://app_owner:{SECRET_OWNER_PASSWORD}@db:5432/elsewhere",
+    )
+    with pytest.raises(SettingsError) as info:
+        get_settings()
+    message = str(info.value)
+    assert "DATABASE_URL and DATABASE_OWNER_URL must use the same" in message
+    assert SECRET_OWNER_PASSWORD not in message
 
 
 def test_stage_model_resolves_provider_and_deployment(env: pytest.MonkeyPatch) -> None:

@@ -1,7 +1,8 @@
 """Alembic environment.
 
-The database URL is taken from `config.attributes["database_url"]` when a caller (such as the test
-fixture) passes one, otherwise from app settings (DATABASE_URL). It is never read from alembic.ini.
+Migrations run as `app_owner`, which owns every table (S-2.4). The database URL is taken from
+`config.attributes["database_url"]` when a caller (such as the test fixture) passes one, otherwise
+from app settings (DATABASE_OWNER_URL). It is never read from alembic.ini.
 """
 
 from logging.config import fileConfig
@@ -23,7 +24,7 @@ target_metadata = Base.metadata
 
 def _database_url() -> str:
     url = config.attributes.get("database_url")
-    return str(url) if url else get_settings().database_url.get_secret_value()
+    return str(url) if url else get_settings().database_owner_url.get_secret_value()
 
 
 def run_migrations_offline() -> None:

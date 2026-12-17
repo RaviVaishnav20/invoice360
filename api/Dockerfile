@@ -16,5 +16,6 @@ RUN uv sync --frozen --no-install-project
 COPY . .
 
 EXPOSE 8000
-# Check settings (names any missing variable), migrate the database, then start the API.
-CMD ["sh", "-c", "python -m app.config && alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+# Check settings (names any missing variable), set up the database roles, migrate the database as
+# app_owner, then start the API (which connects as app_user).
+CMD ["sh", "-c", "python -m app.config && python -m app.db_roles && alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]

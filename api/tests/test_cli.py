@@ -117,3 +117,27 @@ def test_seed_e2e_removes_users_from_earlier_e2e_runs(
     assert "e2e-temp-desktop-1@example.com" not in emails
     assert {"root@example.com", "someone@example.com"} <= emails
     assert [e.target_user_id for e in db.scalars(select(AuditLog))] == [keep.id]
+
+
+def test_seed_e2e_resets_notifications(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.db import user_session
+    from app.models import Notification
+
+    def titles(email: str) -> list[tuple[str, bool]]:
+        user = db.scalars(select(User).where(User.email == email)).one()
+        with user_session(user.id) as scoped:
+            return [(n.title, n.read_at is None) for n in scoped.scalars(select(Notification))]
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    assert titles("e2e-user@example.com") == [(cli.E2E_NOTIFICATION, True)]
+    assert titles("e2e-admin@example.com") == []
+
+    # Read it; seeding again brings back exactly one unread notification.
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    with user_session(user.id) as scoped:
+        for n in scoped.scalars(select(Notification)):
+            n.read_at = n.created_at
+        scoped.commit()
+    assert cli.main(["seed-e2e"]) == 0
+    assert titles("e2e-user@example.com") == [(cli.E2E_NOTIFICATION, True)]

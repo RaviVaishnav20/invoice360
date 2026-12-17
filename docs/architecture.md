@@ -485,7 +485,11 @@ reads spend from it.
   - statements, account or card details, passwords, Gmail contents
 - **How it's enforced:**
   - The API connects as `app_user` for user requests and sets `app.user_id` per transaction.
-    Row-level security covers every user-owned table.
+    Row-level security covers every user-owned table. When `app.user_id` is unset, a query sees no
+    rows and can't insert any.
+  - Migrations run as `app_owner`, which owns the tables and so bypasses row-level security. It
+    never serves requests. `app_user` gets access table by table in migrations and never
+    TRUNCATE.
   - Admin "view as" uses the `app_admin` role, which can read only the `admin_spending_*` views
     and can't write.
   - API endpoints outside spending return 403 for admin "view as".

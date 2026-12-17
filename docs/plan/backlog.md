@@ -19,3 +19,4 @@ comes up during a story that's outside its scope.
 | E2E tests in CI | Run `make e2e` in `.github/workflows/ci.yml` (start the stack, install Chromium, seed the test users) |
 | Delete a user | Today users are only disabled; deleting needs a plan for their documents and data (after S-2.4) |
 | Audit users' own changes | S-2.3 logs admin actions only; a user's own password or profile changes could be logged too |
+| Live notifications | The bell checks every 60 s; push new ones with server-sent events instead (architecture §3) |

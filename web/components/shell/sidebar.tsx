@@ -7,6 +7,7 @@ import { cn } from "cn";
 import { isActive, tabsFor } from "@/lib/nav";
 import type { CurrentUser } from "@/lib/user";
 
+import { NotificationBell } from "./notifications";
 import { UserMenu } from "./user-menu";
 
 /** Desktop navigation: every tab the user may see, with the user menu at the bottom. */
@@ -14,7 +15,10 @@ export function Sidebar({ user }: { user: CurrentUser }) {
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
-      <div className="px-4 py-5 text-base font-semibold">Invoice 360</div>
+      <div className="flex items-center justify-between py-3.5 pr-2 pl-4">
+        <span className="text-base font-semibold">Invoice 360</span>
+        <NotificationBell align="start" />
+      </div>
       <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2">
         {tabsFor(user.role).map((tab) => {
           const active = isActive(tab, pathname);

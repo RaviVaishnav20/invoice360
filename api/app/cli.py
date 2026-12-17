@@ -4,7 +4,8 @@
   with a hidden prompt (asked twice), never from arguments or the environment.
 - `python -m app.cli seed-e2e` creates or refreshes the two fixed end-to-end test accounts
   (`E2E_USERS`). Only these accounts take their password from the environment (`E2E_PASSWORD`),
-  so `make e2e` can run without a prompt.
+  so `make e2e` can run without a prompt. Their notifications are reset too: the user gets one
+  unread notification (`E2E_NOTIFICATION`), the admin none.
 """
 
 import argparse
@@ -19,8 +20,9 @@ from app.auth.lockout import LoginLockout
 from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
 from app.config import get_settings
-from app.db import get_sessionmaker
-from app.models import AuditLog, User, UserRole, UserStatus
+from app.db import get_sessionmaker, user_session
+from app.models import AuditLog, Notification, User, UserRole, UserStatus
+from app.notifications.service import notify
 from app.redis_client import get_redis
 
 E2E_PASSWORD_ENV = "E2E_PASSWORD"  # noqa: S105 - name of the variable, not a password
@@ -32,6 +34,8 @@ E2E_USERS: tuple[tuple[str, str, UserRole], ...] = (
 )
 # Accounts the Playwright tests create through the admin screen; removed on each seed.
 E2E_TEMP_EMAIL_PATTERN = "e2e-temp-%@example.com"
+# The one unread notification the E2E user starts with.
+E2E_NOTIFICATION = "Welcome to Invoice 360"
 
 
 class CliError(Exception):
@@ -62,8 +66,8 @@ def create_admin(db: Session, email: str, name: str, password: str) -> User:
 
 
 def seed_e2e(db: Session, password: str) -> list[User]:
-    """Create the E2E_USERS, or reset their password, role and status, and remove the accounts
-    earlier test runs created (with their audit entries). Safe to run again."""
+    """Create the E2E_USERS, or reset their password, role, status and notifications, and remove
+    the accounts earlier test runs created (with their audit entries). Safe to run again."""
     if len(password) < MIN_PASSWORD_LENGTH:
         raise CliError(
             f"{E2E_PASSWORD_ENV} must be set and at least {MIN_PASSWORD_LENGTH} characters."
@@ -88,6 +92,13 @@ def seed_e2e(db: Session, password: str) -> list[User]:
         user.must_change_password = False
         users.append(user)
     db.commit()
+    for user in users:
+        # Notifications are user-owned: row-level security needs a session scoped to each user.
+        with user_session(user.id) as scoped:
+            scoped.execute(delete(Notification).where(Notification.user_id == user.id))
+            if user.role == UserRole.USER:
+                notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
+            scoped.commit()
     return users
 
 

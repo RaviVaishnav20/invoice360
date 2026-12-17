@@ -1,5 +1,7 @@
-# Secrets
+# Secrets (.env and copies such as .env.bak; the example is committed)
 .env
+.env.*
+!.env.example
 
 # Real evaluation samples — never commit
 evals/private/

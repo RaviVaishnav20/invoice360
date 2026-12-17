@@ -4,7 +4,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
-from tests.conftest import alembic_config
+from tests.conftest import TEST_OWNER_URL, alembic_config
 
 
 def test_test_database_is_separate_from_dev(test_database: URL) -> None:
@@ -13,7 +13,7 @@ def test_test_database_is_separate_from_dev(test_database: URL) -> None:
 
 def test_test_database_is_at_head(test_database: URL) -> None:
     head = ScriptDirectory.from_config(alembic_config(test_database)).get_current_head()
-    engine = create_engine(test_database)
+    engine = create_engine(TEST_OWNER_URL)  # app_user can't read alembic_version
     try:
         with engine.connect() as conn:
             current = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()

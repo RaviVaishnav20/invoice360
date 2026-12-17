@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from "react";
 
 import { ChangePasswordRequired } from "@/components/settings/change-password-required";
 import { BottomNav } from "@/components/shell/bottom-nav";
+import { NotificationBell, NotificationsProvider } from "@/components/shell/notifications";
 import { SessionWatch } from "@/components/shell/session-watch";
 import { Sidebar } from "@/components/shell/sidebar";
 import { UserMenu } from "@/components/shell/user-menu";
@@ -19,23 +20,28 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 async function Shell({ children }: { children: ReactNode }) {
   const user = await requireUser();
   return (
-    <div className="flex min-h-dvh flex-1" data-testid="app-shell">
-      <Sidebar user={user} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background px-4 py-2 md:hidden">
-          <span className="text-base font-semibold">Invoice 360</span>
-          <UserMenu user={user} compact />
-        </header>
-        <main className="flex-1 p-4 pb-24 md:p-8">
-          {user.mustChangePassword && <ChangePasswordRequired />}
-          {/* The page is always rendered (Next.js validates every segment for instant
-              navigation), but stays hidden until a temporary password has been replaced. */}
-          <div hidden={user.mustChangePassword}>{children}</div>
-        </main>
+    <NotificationsProvider>
+      <div className="flex min-h-dvh flex-1" data-testid="app-shell">
+        <Sidebar user={user} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background px-4 py-2 md:hidden">
+            <span className="text-base font-semibold">Invoice 360</span>
+            <div className="flex items-center gap-1">
+              <NotificationBell />
+              <UserMenu user={user} compact />
+            </div>
+          </header>
+          <main className="flex-1 p-4 pb-24 md:p-8">
+            {user.mustChangePassword && <ChangePasswordRequired />}
+            {/* The page is always rendered (Next.js validates every segment for instant
+                navigation), but stays hidden until a temporary password has been replaced. */}
+            <div hidden={user.mustChangePassword}>{children}</div>
+          </main>
+        </div>
+        <BottomNav role={user.role} />
+        <SessionWatch />
       </div>
-      <BottomNav role={user.role} />
-      <SessionWatch />
-    </div>
+    </NotificationsProvider>
   );
 }
 
