@@ -74,7 +74,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-2.3 | [Admin user management and audit log](M0-foundation.md) | E2 | S-2.2 | M | Done |
 | S-2.4 | [Data isolation framework and notifications](M0-foundation.md) | E2 | S-2.3 | L | Done |
 | S-3.1 | [Storage and documents API](M0-foundation.md) | E3 | S-2.4 | M | Done |
-| S-3.2 | [Upload screen (laptop)](M0-foundation.md) | E3 | S-3.1 | M | Ready for test |
+| S-3.2 | [Upload screen (laptop)](M0-foundation.md) | E3 | S-3.1 | M | Done |
 | S-3.3 | [Document viewer](M0-foundation.md) | E3 | S-3.2 | S | To do |
 | S-4.1 | [Provider interface and Claude on Foundry](M0-foundation.md) | E4 | S-1.3 | M | To do |
 | S-4.2 | [GPT on Foundry](M0-foundation.md) | E4 | S-4.1 | M | To do |
