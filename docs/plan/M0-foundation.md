@@ -353,9 +353,9 @@ output raises `SchemaValidationError`.
 compared and chosen per stage.
 
 **Tasks**
-- [ ] `openai_foundry.py`: OpenAI SDK against the Azure endpoint, using structured outputs with
+- [x] `openai_foundry.py`: OpenAI SDK against the Azure endpoint, using structured outputs with
   `json_schema` and `strict: true`.
-- [ ] `schema_adapter.py`: convert any schema to the strict format (all properties required,
+- [x] `schema_adapter.py`: convert any schema to the strict format (all properties required,
   optional ones nullable, `additionalProperties: false`), and convert results back.
 
 **Acceptance criteria:** the same test schema works through both providers with mocks; the adapter

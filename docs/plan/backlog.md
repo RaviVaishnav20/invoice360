@@ -30,3 +30,4 @@ comes up during a story that's outside its scope.
 | Unlock a PDF in the viewer | S-3.3 says a password-protected PDF can't be shown; once passwords are saved (S-24.2) the viewer could open it |
 | Strict tool use for Claude | S-4.1 sends the schema without `strict: true` (jsonschema checks the result instead); once S-4.2's schema adapter makes strict schemas, Claude could use them too |
 | Tool description from a file | S-4.1's one-line tool description (`TOOL_DESCRIPTION` in `claude_foundry.py`) is in code because `schemas/` isn't mounted in the api container yet; move it when prompts are loaded from `schemas/` |
+| Composer merges layers | S-4.2's adapter merges `allOf` for GPT only. An `allOf` of layers can't close objects (`additionalProperties: false` in one layer rejects the others' fields), and Claude may refuse a top-level `allOf` in `input_schema`; S-7.1's composer could emit the merged schema (reuse `schema_adapter`'s merge) |

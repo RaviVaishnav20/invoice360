@@ -42,7 +42,7 @@ from app.llm.base import (
     elapsed_ms,
     validate_output,
 )
-from app.llm.retry import Retryable, RetryPolicy, call_with_retries
+from app.llm.retry import Retryable, RetryPolicy, call_with_retries, retry_after_seconds
 
 # The tool's description. Fixed protocol text, the same for every schema; stage prompts come in
 # through `system` and are versioned files under schemas/.
@@ -181,21 +181,10 @@ def _classify(exc: Exception) -> Retryable | None:
     retried: each attempt already waited the full LLM_TIMEOUT_SECONDS."""
     if isinstance(exc, anthropic.APIStatusError):
         if exc.status_code == 429 or exc.status_code >= 500:
-            return Retryable(str(exc.status_code), _retry_after(exc.response.headers))
+            return Retryable(str(exc.status_code), retry_after_seconds(exc.response.headers))
         return None
     if isinstance(exc, anthropic.APITimeoutError):
         return None
     if isinstance(exc, anthropic.APIConnectionError):
         return Retryable("connection")
-    return None
-
-
-def _retry_after(headers: httpx2.Headers) -> float | None:
-    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
-        value = headers.get(name)
-        if value is not None:
-            try:
-                return max(0.0, float(value) * scale)
-            except ValueError:
-                continue  # an HTTP date; fall back to our own backoff
     return None
