@@ -33,7 +33,7 @@ from app.db import Base
 
 
 class DocumentStatus(StrEnum):
-    """Architecture §4.2. Guarded transitions arrive with the worker (S-5.1)."""
+    """Architecture §4.2. Allowed changes and their events: `app.documents.states`."""
 
     QUEUED = "queued"
     PREPROCESSING = "preprocessing"

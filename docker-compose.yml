@@ -45,6 +45,30 @@ services:
       redis:
         condition: service_healthy
 
+  worker:
+    build: ./api
+    # Celery: runs the pipeline stages. Same code, settings and files as the API; restarts when a
+    # Python file under app/ changes, like the API's --reload.
+    command:
+      - watchfiles
+      - --filter
+      - python
+      - celery -A app.worker worker -Q pipeline,llm,maintenance --concurrency 2 -l info
+      - app
+    env_file: .env
+    volumes:
+      - ./api:/app
+      - file-data:/data/files
+      - ./schemas:/schemas:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # The API container applies migrations at start.
+      api:
+        condition: service_started
+
   web:
     build: ./web
     environment:

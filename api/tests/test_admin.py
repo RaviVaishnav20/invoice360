@@ -33,6 +33,8 @@ ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", f"/admin/users/{FAKE_ID}/reset-password", {"password": TEMP_PASSWORD}),
     ("PUT", f"/admin/users/{FAKE_ID}/role", {"role": "admin"}),
     ("GET", "/admin/audit", None),
+    ("GET", "/admin/failed-documents", None),
+    ("POST", f"/admin/failed-documents/{FAKE_ID}/retry", None),
 ]
 
 
@@ -92,7 +94,11 @@ def test_every_admin_route_is_covered_by_the_permission_tests() -> None:
         if path.startswith("/admin")
         for method in operations
     }
-    covered = {(m, p.replace(FAKE_ID, "{user_id}")) for m, p, _ in ADMIN_ENDPOINTS}
+    covered = {
+        (m, p.replace(f"failed-documents/{FAKE_ID}", "failed-documents/{document_id}"))
+        for m, p, _ in ADMIN_ENDPOINTS
+    }
+    covered = {(m, p.replace(FAKE_ID, "{user_id}")) for m, p in covered}
     assert routes == covered
 
 

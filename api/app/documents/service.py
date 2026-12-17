@@ -2,8 +2,10 @@
 
 Each file is checked (type by content, size while streaming), stored under
 `{user_id}/{document_id}/`, hashed, and recorded as a `queued` document with one `document_events`
-row. An exact repeat (same SHA-256, same user) is recorded as `duplicate`, pointing at the first
-document with those bytes. Its bytes are still stored, so every document owns its files.
+row (`app.documents.states`). After the commit each new document is queued for the pipeline
+(`app.pipeline`). An exact repeat (same SHA-256, same user) is recorded as `duplicate`, pointing
+at the first document with those bytes. Its bytes are still stored, so every document owns its
+files.
 
 `combine=True` makes one document from several images, each file becoming a page.
 
@@ -23,14 +25,15 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.documents.filetypes import ALLOWED_DESCRIPTION, PDF, SNIFF_BYTES, FileType, sniff
+from app.documents.states import record_initial
 from app.models import (
     Batch,
     Document,
-    DocumentEvent,
     DocumentPage,
     DocumentStatus,
     SourceChannel,
 )
+from app.pipeline.tasks import start_pipeline
 from app.storage import FileTooLarge, Storage, StoredFile
 
 log = logging.getLogger(__name__)
@@ -171,22 +174,21 @@ class _Upload:
     ) -> FileResult:
         original = self.find_original(sha256)
         status = DocumentStatus.DUPLICATE if original else DocumentStatus.QUEUED
-        self.db.add(
-            Document(
-                id=document_id,
-                user_id=self.user_id,
-                batch_id=self.batch(),
-                source_channel=SourceChannel.UPLOAD,
-                original_filename=filename,
-                mime=mime,
-                size_bytes=size,
-                sha256=sha256,
-                original_key=key,
-                page_count=len(pages),
-                status=status,
-                duplicate_of=original,
-            )
+        document = Document(
+            id=document_id,
+            user_id=self.user_id,
+            batch_id=self.batch(),
+            source_channel=SourceChannel.UPLOAD,
+            original_filename=filename,
+            mime=mime,
+            size_bytes=size,
+            sha256=sha256,
+            original_key=key,
+            page_count=len(pages),
+            status=status,
+            duplicate_of=original,
         )
+        self.db.add(document)
         self.db.flush()  # a later file in this request may be a duplicate of this one
         for page_no, (page_file, page_mime) in enumerate(pages, start=1):
             self.db.add(
@@ -198,15 +200,7 @@ class _Upload:
                     mime=page_mime,
                 )
             )
-        self.db.add(
-            DocumentEvent(
-                user_id=self.user_id,
-                document_id=document_id,
-                from_status=None,
-                to_status=status,
-                details={"duplicate_of": str(original)} if original else None,
-            )
-        )
+        record_initial(self.db, document, {"duplicate_of": str(original)} if original else None)
         return FileResult(
             filename=filename,
             status="duplicate" if original else "stored",
@@ -324,6 +318,12 @@ def upload_documents(
             db.rollback()  # don't keep an empty batch
             return UploadResult(batch_id=batch_id, results=results)
         db.commit()
+        # A combined upload maps every file to one document: queue it once.
+        queued = list(
+            dict.fromkeys(
+                r.document_id for r in results if r.status == "stored" and r.document_id is not None
+            )
+        )
     except BaseException:
         db.rollback()
         for prefix in upload.written:
@@ -332,6 +332,8 @@ def upload_documents(
             except Exception:  # keep the original error; an orphan file is only wasted space
                 log.exception("could not delete files of a failed upload")
         raise
+    for document_id in queued:
+        start_pipeline(user_id, document_id)
     return UploadResult(batch_id=upload.batch_id, results=results)
 
 

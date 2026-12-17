@@ -58,6 +58,17 @@ class SessionStore:
             self._redis.delete(key)
             return None
 
+    def peek(self, token: str) -> uuid.UUID | None:
+        """Like `get`, without renewing the expiry (for long-lived connections that shouldn't
+        keep a session alive by themselves)."""
+        value = self._redis.get(_key(token))
+        if value is None:
+            return None
+        try:
+            return uuid.UUID(_text(value))
+        except ValueError:
+            return None
+
     def delete(self, token: str) -> None:
         key = _key(token)
         value = self._redis.getdel(key)

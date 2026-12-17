@@ -20,17 +20,17 @@ schema, validated and shown for review.
 working.
 
 **Tasks**
-- [ ] Add a `worker` service (Celery, Redis broker) to compose, with queues `pipeline`, `llm` and
+- [x] Add a `worker` service (Celery, Redis broker) to compose, with queues `pipeline`, `llm` and
   `maintenance`.
-- [ ] A base task class: retries, and runs as the document's user (sets `app.user_id`).
-- [ ] Document state machine from §4.2:
+- [x] A base task class: retries, and runs as the document's user (sets `app.user_id`).
+- [x] Document state machine from §4.2:
   - guarded transitions
   - a `document_events` row per change
-- [ ] Upload queues the pipeline. Each stage is a no-op stub for now that moves to the next state.
-- [ ] `GET /events` (server-sent events) streams the user's document status changes, using Redis
+- [x] Upload queues the pipeline. Each stage is a no-op stub for now that moves to the next state.
+- [x] `GET /events` (server-sent events) streams the user's document status changes, using Redis
   pub/sub.
-- [ ] Status chips in the UI update live.
-- [ ] Admin action "Retry" on `failed` documents.
+- [x] Status chips in the UI update live.
+- [x] Admin action "Retry" on `failed` documents.
 
 **Acceptance criteria**
 - An upload moves through every stub state to `processed` without refreshing the page.

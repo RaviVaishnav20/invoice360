@@ -34,3 +34,6 @@ comes up during a story that's outside its scope.
 | Append-only call log | S-4.3 grants app_user UPDATE and DELETE on `llm_calls` like every user table; the cost log could be insert-only so a user can't erase their own AI costs |
 | Count retries of failed calls | S-4.3 logs `attempts` only when the model answered; an HTTP error after retries leaves it empty. Providers could report the attempts they made |
 | Config test depends on test order | `test_app_refuses_to_start_without_required_variable` passes in the full suite but fails when `tests/test_config.py` runs alone (also on main; seen in S-4.4) |
+| User retries their own failed document | S-5.1 gives only admins a Retry; a user could retry their own `failed` documents from the Upload tab |
+| Recover stuck documents | S-5.1 re-delivers a stage after a worker crash, but a document whose message is lost stays in a stage status; a `maintenance` watchdog (§3) could re-queue documents stuck for too long |
+| Fewer list reloads during bulk uploads | S-5.1 reloads the recent list for each event about a document not yet shown; a bulk upload could debounce these |

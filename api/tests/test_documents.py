@@ -75,6 +75,15 @@ def count(owner_engine: Engine, table: str) -> int:
         return int(conn.scalar(text(f'SELECT count(*) FROM "{table}"')) or 0)  # noqa: S608
 
 
+@pytest.fixture(autouse=True)
+def queued_pipeline(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
+    """These tests are about storing uploads: documents stay `queued` (the pipeline is tested in
+    test_pipeline.py). Returns the IDs of the documents that would have been queued."""
+    started: list[uuid.UUID] = []
+    monkeypatch.setattr(service, "start_pipeline", lambda _user, doc: started.append(doc))
+    return started
+
+
 @pytest.fixture
 def asha(db: Session) -> User:
     return make_user(db, email="asha@example.com", name="Asha")

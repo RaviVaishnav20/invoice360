@@ -10,12 +10,17 @@ import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@
 
 type Loaded = { id: string; doc: ViewerDocument | null; error: string | null };
 
-/** A side panel showing the document `documentId`; closed when it is null. */
+/**
+ * A side panel showing the document `documentId`; closed when it is null. `liveStatus`, when
+ * given, is the document's latest status, newer than the one loaded with it.
+ */
 export function DocumentPanel({
   documentId,
+  liveStatus,
   onClose,
 }: {
   documentId: string | null;
+  liveStatus?: string;
   onClose: () => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -47,7 +52,7 @@ export function DocumentPanel({
           <SheetTitle className="min-w-0 truncate">
             {current?.doc?.filename ?? "Document"}
           </SheetTitle>
-          {current?.doc && <StatusChip status={current.doc.status} />}
+          {current?.doc && <StatusChip status={liveStatus ?? current.doc.status} />}
         </div>
         <SheetDescription className="sr-only">Preview of the uploaded file</SheetDescription>
         {current?.error ? (
