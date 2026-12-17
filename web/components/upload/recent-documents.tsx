@@ -2,33 +2,24 @@
 
 import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
-import { cn } from "cn";
 
+import { StatusChip } from "@/components/upload/status-chip";
+import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
 import { timeAgo } from "@/lib/notifications";
-import {
-  parseDocumentList,
-  statusChip,
-  thumbnailUrl,
-  type ChipTone,
-  type RecentDocument,
-} from "@/lib/upload";
+import { parseDocumentList, thumbnailUrl, type RecentDocument } from "@/lib/upload";
 
 const RECENT_LIMIT = 20;
 
-const TONES: Record<ChipTone, string> = {
-  neutral: "bg-muted text-muted-foreground",
-  info: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
-  ok: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200",
-  warn: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200",
-  error: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
-};
-
-/** The newest documents. Loads again whenever `refreshKey` changes (after each upload). */
+/**
+ * The newest documents. Loads again whenever `refreshKey` changes (after each upload). Clicking
+ * one opens it in a side panel.
+ */
 export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
   const [docs, setDocs] = useState<RecentDocument[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -64,32 +55,41 @@ export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border" aria-label="Recent documents">
           {docs.map((doc) => (
-            <DocumentRow key={doc.id} doc={doc} now={loadedAt} />
+            <DocumentRow key={doc.id} doc={doc} now={loadedAt} onOpen={() => setOpenId(doc.id)} />
           ))}
         </ul>
       )}
+      <DocumentPanel documentId={openId} onClose={() => setOpenId(null)} />
     </section>
   );
 }
 
-function DocumentRow({ doc, now }: { doc: RecentDocument; now: number }) {
-  const chip = statusChip(doc.status);
+function DocumentRow({
+  doc,
+  now,
+  onOpen,
+}: {
+  doc: RecentDocument;
+  now: number;
+  onOpen: () => void;
+}) {
   return (
-    <li data-testid="recent-document" className="flex items-center gap-3 p-2.5">
-      <Thumbnail url={thumbnailUrl(doc)} />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-sm font-medium">{doc.filename}</span>
-        <span className="text-xs text-muted-foreground">
-          {timeAgo(doc.createdAt, now)}
-          {doc.pageCount > 1 && ` · ${doc.pageCount} pages`}
-        </span>
-      </div>
-      <span
-        data-testid="status-chip"
-        className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", TONES[chip.tone])}
+    <li data-testid="recent-document">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex w-full items-center gap-3 p-2.5 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
       >
-        {chip.label}
-      </span>
+        <Thumbnail url={thumbnailUrl(doc)} />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-sm font-medium">{doc.filename}</span>
+          <span className="text-xs text-muted-foreground">
+            {timeAgo(doc.createdAt, now)}
+            {doc.pageCount > 1 && ` · ${doc.pageCount} pages`}
+          </span>
+        </div>
+        <StatusChip status={doc.status} />
+      </button>
     </li>
   );
 }
