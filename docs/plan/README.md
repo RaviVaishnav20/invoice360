@@ -79,7 +79,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-4.1 | [Provider interface and Claude on Foundry](M0-foundation.md) | E4 | S-1.3 | M | Done |
 | S-4.2 | [GPT on Foundry](M0-foundation.md) | E4 | S-4.1 | M | Done |
 | S-4.3 | [Model routing, call log and cost](M0-foundation.md) | E4 | S-4.2, S-2.4 | M | Done |
-| S-4.4 | [Smoke test command](M0-foundation.md) | E4 | S-4.3 | S | Ready for test |
+| S-4.4 | [Smoke test command](M0-foundation.md) | E4 | S-4.3 | S | Done |
 
 ### M1
 
