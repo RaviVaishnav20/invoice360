@@ -1,9 +1,10 @@
 """Shared pytest setup.
 
 Tests never touch the dev database or the dev Redis data. At import time APP_ENCRYPTION_KEY is set
-to a throwaway key, DATABASE_URL is pointed at `invoice360_test` (same server and user) and
-REDIS_URL at Redis database 15; once per session that database is dropped, recreated and migrated
-to head.
+to a throwaway key, DATABASE_URL and DATABASE_OWNER_URL are pointed at `invoice360_test` (same
+server and roles) and REDIS_URL at Redis database 15. Once per session the superuser drops and
+recreates that database, the roles are set up (`app.db_roles`), and it is migrated to head as
+app_owner. The app, and so every test, connects as app_user, so row-level security applies.
 """
 
 import os
@@ -15,19 +16,18 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from cryptography.fernet import Fernet
-from sqlalchemy import create_engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
+from app.db_roles import setup as setup_roles
+from app.db_roles import superuser_url
 
 TEST_DB_NAME = "invoice360_test"
 TEST_REDIS_DB = 15
 API_ROOT = Path(__file__).resolve().parent.parent
-
-
-def _test_url() -> URL:
-    return make_url(get_settings().database_url.get_secret_value()).set(database=TEST_DB_NAME)
 
 
 # Tests use a throwaway encryption key, never the developer's real one.
@@ -35,9 +35,14 @@ os.environ["APP_ENCRYPTION_KEY"] = Fernet.generate_key().decode("ascii")
 
 # Point the app at the test database before any test imports app code that caches settings.
 get_settings.cache_clear()
-TEST_DATABASE_URL = _test_url()
+_settings = get_settings()
+TEST_DATABASE_URL = make_url(_settings.database_url.get_secret_value()).set(database=TEST_DB_NAME)
+TEST_OWNER_URL = make_url(_settings.database_owner_url.get_secret_value()).set(
+    database=TEST_DB_NAME
+)
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=False)
-_redis_parts = urlsplit(get_settings().redis_url.get_secret_value())
+os.environ["DATABASE_OWNER_URL"] = TEST_OWNER_URL.render_as_string(hide_password=False)
+_redis_parts = urlsplit(_settings.redis_url.get_secret_value())
 os.environ["REDIS_URL"] = urlunsplit(_redis_parts._replace(path=f"/{TEST_REDIS_DB}"))
 get_settings.cache_clear()
 
@@ -49,39 +54,51 @@ def alembic_config(url: URL) -> Config:
     return cfg
 
 
-def _recreate_database(url: URL) -> None:
-    assert url.database is not None and url.database.endswith("_test"), (
-        "refusing to drop a database that is not a test database"
+def _recreate_database(name: str) -> None:
+    assert name.endswith("_test"), "refusing to drop a database that is not a test database"
+    admin = create_engine(
+        superuser_url(get_settings(), "postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
     )
-    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
     try:
         with admin.connect() as conn:
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{url.database}" WITH (FORCE)'))
-            conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
     finally:
         admin.dispose()
 
 
 @pytest.fixture(scope="session", autouse=True)
 def test_database() -> Iterator[URL]:
-    """Fresh `invoice360_test`, migrated to head, for the whole test session."""
-    _recreate_database(TEST_DATABASE_URL)
-    command.upgrade(alembic_config(TEST_DATABASE_URL), "head")
+    """Fresh `invoice360_test` owned by app_owner and migrated to head, for the whole session.
+    Yields the app_user URL the app uses."""
+    _recreate_database(TEST_DB_NAME)
+    setup_roles(get_settings())
+    command.upgrade(alembic_config(TEST_OWNER_URL), "head")
     yield TEST_DATABASE_URL
 
 
+@pytest.fixture(scope="session")
+def owner_engine(test_database: URL) -> Iterator[Engine]:
+    """The test database as app_owner: sees every row (owners bypass row-level security). For
+    setup, cleanup and checks only; the app never connects like this."""
+    engine = create_engine(TEST_OWNER_URL, poolclass=NullPool)
+    yield engine
+    engine.dispose()
+
+
 @pytest.fixture
-def clean_state(test_database: URL) -> Iterator[None]:
+def clean_state(owner_engine: Engine) -> Iterator[None]:
     """Empty user tables and test Redis before and after a test."""
 
     def wipe() -> None:
-        from app.db import get_engine
         from app.redis_client import get_redis
 
         client = get_redis()
         assert client.connection_pool.connection_kwargs.get("db") == TEST_REDIS_DB
         client.flushdb()
-        with get_engine().begin() as conn:
+        # As app_owner: app_user may not TRUNCATE (it ignores row-level security). CASCADE
+        # empties every table that references users.
+        with owner_engine.begin() as conn:
             conn.execute(text("TRUNCATE users CASCADE"))
 
     wipe()

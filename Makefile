@@ -40,8 +40,8 @@ check-config: .env ## Check .env: names any missing or invalid variable
 gen-key: .env ## Print a new APP_ENCRYPTION_KEY
 	@$(API_RUN_NODEPS) python -m app.crypto
 
-migrate: .env ## Apply database migrations to the dev database
-	$(API_RUN) alembic upgrade head
+migrate: .env ## Set up the database roles and apply migrations to the dev database
+	$(API_RUN) sh -c "python -m app.db_roles && alembic upgrade head"
 
 create-admin: migrate ## Create an admin; prompts for the password: make create-admin EMAIL=you@example.com NAME=You
 	@test -n "$(EMAIL)" && test -n "$(NAME)" || \

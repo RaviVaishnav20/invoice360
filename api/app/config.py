@@ -14,8 +14,15 @@ from pathlib import Path
 from typing import Literal
 
 from cryptography.fernet import Fernet
-from pydantic import AnyHttpUrl, SecretStr, ValidationError, field_validator
+from pydantic import AnyHttpUrl, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
+
+# Postgres roles (S-2.4, architecture §13). Fixed names: migrations grant to them by name.
+APP_OWNER_ROLE = "app_owner"  # owns the tables and runs migrations
+APP_USER_ROLE = "app_user"  # serves requests; row-level security applies
+APP_ADMIN_ROLE = "app_admin"  # reserved for admin "view as" (S-15.2)
 
 
 class SettingsError(RuntimeError):
@@ -42,13 +49,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", env_ignore_empty=True)
 
     # --- Core (required) ---
-    database_url: SecretStr
+    database_url: SecretStr  # connects as app_user
+    database_owner_url: SecretStr  # connects as app_owner; migrations only
     redis_url: SecretStr
     app_encryption_key: SecretStr
     app_base_url: AnyHttpUrl
     storage_path: Path
 
     health_timeout_seconds: float = 2.0
+
+    # --- Database superuser: creates the roles above (app.db_roles) and the test database ---
+    postgres_user: str = "invoice360"
+    postgres_password: SecretStr
 
     # --- Sign-in (architecture §13) ---
     session_cookie_name: str = "i360_session"
@@ -100,6 +112,28 @@ class Settings(BaseSettings):
             raise ValueError("must be a Fernet key; generate one with `make gen-key`") from None
         return value
 
+    @field_validator("database_url")
+    @classmethod
+    def _connects_as_app_user(cls, value: SecretStr) -> SecretStr:
+        _check_database_url(value, APP_USER_ROLE)
+        return value
+
+    @field_validator("database_owner_url")
+    @classmethod
+    def _connects_as_app_owner(cls, value: SecretStr) -> SecretStr:
+        _check_database_url(value, APP_OWNER_ROLE)
+        return value
+
+    @model_validator(mode="after")
+    def _same_database(self) -> "Settings":
+        user = parse_database_url(self.database_url)
+        owner = parse_database_url(self.database_owner_url)
+        if (user.host, user.port, user.database) != (owner.host, owner.port, owner.database):
+            raise ValueError(
+                "DATABASE_URL and DATABASE_OWNER_URL must use the same host, port and database"
+            )
+        return self
+
     @property
     def cookie_secure(self) -> bool:
         """Mark cookies Secure when the app is served over HTTPS."""
@@ -113,21 +147,42 @@ class Settings(BaseSettings):
         return provider, deployment
 
 
+def parse_database_url(value: SecretStr) -> URL:
+    """The SQLAlchemy URL in a secret. The error never includes the value."""
+    try:
+        return make_url(value.get_secret_value())
+    except ArgumentError:
+        raise ValueError("must be a database URL like postgresql+psycopg://…") from None
+
+
+def _check_database_url(value: SecretStr, role: str) -> None:
+    url = parse_database_url(value)
+    if url.username != role:
+        raise ValueError(f"must connect as the {role} role (see .env.example)")
+    if not url.password:
+        raise ValueError(f"must include the {role} password")
+    if not url.database:
+        raise ValueError("must name the database")
+
+
 def _describe(exc: ValidationError) -> str:
     """One line per problem, naming the variable. Built from `loc` and `msg` only: pydantic's own
     message includes the input value, which may be a secret."""
     missing: list[str] = []
     invalid: list[str] = []
     for error in exc.errors():
-        name = str(error["loc"][0]).upper() if error["loc"] else "?"
+        if not error["loc"]:  # a check across variables names them in its message
+            invalid.append(f"Invalid environment: {error['msg']}")
+            continue
+        name = str(error["loc"][0]).upper()
         if error["type"] == "missing":
             missing.append(name)
         else:
-            invalid.append(f"{name}: {error['msg']}")
+            invalid.append(f"Invalid environment variable {name}: {error['msg']}")
     lines = []
     if missing:
         lines.append("Missing required environment variable(s): " + ", ".join(missing))
-    lines.extend(f"Invalid environment variable {item}" for item in invalid)
+    lines.extend(invalid)
     lines.append("See .env.example.")
     return "\n".join(lines)
 
