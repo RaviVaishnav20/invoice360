@@ -69,7 +69,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-1.2 | [Lint, format, tests and migrations](M0-foundation.md) | E1 | S-1.1 | M | Done |
 | S-1.3 | [Configuration, secrets and encryption helper](M0-foundation.md) | E1 | S-1.2 | S | Done |
 | S-1.4 | [Evaluation folder and sample collection guide](M0-foundation.md) | E1 | S-1.1 | S | Done |
-| S-2.1 | [User model and sign-in API](M0-foundation.md) | E2 | S-1.3 | M | Ready for test |
+| S-2.1 | [User model and sign-in API](M0-foundation.md) | E2 | S-1.3 | M | Done |
 | S-2.2 | [Sign-in page and app shell](M0-foundation.md) | E2 | S-2.1 | M | To do |
 | S-2.3 | [Admin user management and audit log](M0-foundation.md) | E2 | S-2.2 | M | To do |
 | S-2.4 | [Data isolation framework and notifications](M0-foundation.md) | E2 | S-2.3 | L | To do |
