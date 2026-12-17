@@ -111,13 +111,13 @@ it's unreadable.
 **Story:** As a user, I want bad photos caught immediately with a reason, without paying for AI.
 
 **Tasks**
-- [ ] Per page, compute: Laplacian variance (blur), mean brightness and contrast, and resolution.
-- [ ] Thresholds are settings. Each page gets pass / borderline / fail with a reason code:
+- [x] Per page, compute: Laplacian variance (blur), mean brightness and contrast, and resolution.
+- [x] Thresholds are settings. Each page gets pass / borderline / fail with a reason code:
   `blurry`, `too_dark`, `too_bright`, `too_small`.
-- [ ] Screenshots skip the blur check.
-- [ ] If any page fails → `unclear_image`, with the failing page numbers recorded. Borderline pages
+- [x] Screenshots skip the blur check.
+- [x] If any page fails → `unclear_image`, with the failing page numbers recorded. Borderline pages
   continue, flagged.
-- [ ] `make tune-quality` runs the checks on `evals/private/negatives` and the good samples, and
+- [x] `make tune-quality` runs the checks on `evals/private/negatives` and the good samples, and
   prints a confusion table to help set thresholds.
 
 **Acceptance criteria:** a clearly blurry photo is rejected as "blurry", and sharp samples pass.

@@ -6,7 +6,8 @@ Upload calls `start_pipeline`, which queues the first stage; each stage queues t
 
 A stage moves the document into its own status, does its work (`STAGE_WORK`; stages without
 real work yet run a stub), commits, and queues the next stage. Work that moves the document itself
-(to `failed` for a refused image, later `password_needed` and others) ends the pipeline there.
+(to `failed` for a refused image, `password_needed`, `unclear_image` and others) ends the pipeline
+there.
 
 Every task runs as the document's user: its database session is scoped to that user
 (`user_session`), so row-level security shows it only that user's rows.
@@ -35,6 +36,7 @@ from app.db import user_session
 from app.documents.states import InvalidTransition, transition
 from app.models import Document, DocumentStatus
 from app.pipeline.preprocess import preprocess_document
+from app.pipeline.quality import quality_document
 from app.worker import celery_app
 
 log = logging.getLogger(__name__)
@@ -120,6 +122,7 @@ StageWork = Callable[[Session, Stage, Document], None]
 # Each stage's real work, filled in story by story. Looked up when the stage runs.
 STAGE_WORK: dict[str, StageWork] = {
     "preprocess": lambda db, stage, document: preprocess_document(db, document),
+    "quality": lambda db, stage, document: quality_document(db, document),
 }
 
 

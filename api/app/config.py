@@ -93,6 +93,23 @@ class Settings(BaseSettings):
     # A page with at least this many non-space characters of text is `digital`, else `scanned`.
     pdf_text_min_chars: int = Field(default=20, ge=1)
 
+    # --- Quality checks (S-6.1, architecture §4.1 stage 3) ---
+    # Each check fails below (or above) its `fail` value and is borderline up to the other one.
+    # Blur is the Laplacian variance of the page scaled to a long edge of 1000px.
+    quality_blur_fail: float = Field(default=40.0, ge=0)
+    quality_blur_borderline: float = Field(default=100.0, ge=0)
+    # Mean brightness, 0 (black) to 255 (white).
+    quality_dark_fail: float = Field(default=40.0, ge=0, le=255)
+    quality_dark_borderline: float = Field(default=70.0, ge=0, le=255)
+    quality_bright_fail: float = Field(default=245.0, ge=0, le=255)
+    quality_bright_borderline: float = Field(default=230.0, ge=0, le=255)
+    # Standard deviation of the pixel values; low contrast counts as too dark or too bright.
+    quality_contrast_fail: float = Field(default=10.0, ge=0)
+    quality_contrast_borderline: float = Field(default=20.0, ge=0)
+    # Shorter side of the page image, in pixels: fails below the first, borderline below the second.
+    quality_min_short_edge_fail: int = Field(default=300, ge=1)
+    quality_min_short_edge: int = Field(default=600, ge=1)
+
     # --- Database superuser: creates the roles above (app.db_roles) and the test database ---
     postgres_user: str = "invoice360"
     postgres_password: SecretStr
@@ -184,6 +201,20 @@ class Settings(BaseSettings):
     def _connects_as_app_owner(cls, value: SecretStr) -> SecretStr:
         _check_database_url(value, APP_OWNER_ROLE)
         return value
+
+    @model_validator(mode="after")
+    def _quality_thresholds_in_order(self) -> "Settings":
+        pairs = (
+            ("quality_blur_fail", "quality_blur_borderline"),
+            ("quality_dark_fail", "quality_dark_borderline"),
+            ("quality_bright_borderline", "quality_bright_fail"),
+            ("quality_contrast_fail", "quality_contrast_borderline"),
+            ("quality_min_short_edge_fail", "quality_min_short_edge"),
+        )
+        for low, high in pairs:
+            if getattr(self, low) > getattr(self, high):
+                raise ValueError(f"{low.upper()} must not be more than {high.upper()}")
+        return self
 
     @model_validator(mode="after")
     def _same_database(self) -> "Settings":

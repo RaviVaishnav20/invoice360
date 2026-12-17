@@ -10,7 +10,7 @@ CLASS ?=
 # Password of the two end-to-end test accounts (seeded by `make e2e`; local only).
 E2E_PASSWORD ?= e2e-local-password
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -80,3 +80,7 @@ e2e: .env ## End-to-end tests (Playwright on this machine) against the running a
 
 smoke-llm: .env ## Real AI call: send a sample receipt to Foundry: make smoke-llm [PROVIDER=claude|openai|all] [CLASS=small|mid|strong]
 	$(API_RUN) python -m app.llm.smoke --provider "$(PROVIDER)" $(if $(CLASS),--model-class "$(CLASS)")
+
+tune-quality: .env ## Grade evals/private samples with the quality checks; prints a confusion table
+	$(COMPOSE) run --rm --build --quiet-build --no-deps -v "$(CURDIR)/evals:/evals:ro" api \
+		python -m app.pipeline.quality_tune /evals/private

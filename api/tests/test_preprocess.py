@@ -29,7 +29,7 @@ from app.pipeline.preprocess import (
 from app.storage import get_storage
 from tests.conftest import TEST_STORAGE_PATH
 from tests.helpers import make_user, signed_in
-from tests.pipeline_helpers import events_of, status_of, upload
+from tests.pipeline_helpers import events_of, skip_quality_gate, status_of, upload
 
 ORIENTATION = 0x0112
 GPS_IFD = 0x8825
@@ -175,6 +175,13 @@ def test_a_corrupt_image_is_refused_as_unreadable() -> None:
 
 
 # --- The preprocess stage ---
+
+
+@pytest.fixture(autouse=True)
+def no_quality_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These fixtures are small flat-colour images: the quality gate would stop them. It has its
+    own tests (test_quality.py)."""
+    skip_quality_gate(monkeypatch)
 
 
 @pytest.fixture

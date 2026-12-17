@@ -8,15 +8,22 @@ import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
 import { applyStatusEvent, type StatusEvent } from "@/lib/events";
 import { timeAgo } from "@/lib/notifications";
-import { parseDocumentList, thumbnailUrl, type RecentDocument } from "@/lib/upload";
+import {
+  hasReason,
+  parseDocumentList,
+  shownReason,
+  thumbnailUrl,
+  type RecentDocument,
+} from "@/lib/upload";
 import { useDocumentEvents } from "@/lib/use-document-events";
 
 const RECENT_LIMIT = 20;
 
 /**
  * The newest documents. Loads again whenever `refreshKey` changes (after each upload). Status
- * chips update live from server-sent events; a document not in the list, or a dropped connection,
- * loads the list again. Clicking one opens it in a side panel.
+ * chips update live from server-sent events; a document not in the list, a dropped connection, or
+ * a document that stopped with a reason (e.g. an unclear photo) loads the list again. Clicking one
+ * opens it in a side panel.
  */
 export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
   const [docs, setDocs] = useState<RecentDocument[] | null>(null);
@@ -41,6 +48,8 @@ export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
         return;
       }
       setDocs((current) => (current ? applyStatusEvent(current, event).docs : current));
+      // The event carries only the status: load the list again for the reason it stopped.
+      if (hasReason(event.toStatus)) reload();
     },
     [reload],
   );
@@ -102,6 +111,7 @@ function DocumentRow({
   now: number;
   onOpen: () => void;
 }) {
+  const reason = shownReason(doc);
   return (
     <li data-testid="recent-document">
       <button
@@ -116,6 +126,14 @@ function DocumentRow({
             {timeAgo(doc.createdAt, now)}
             {doc.pageCount > 1 && ` · ${doc.pageCount} pages`}
           </span>
+          {reason && (
+            <span
+              data-testid="document-reason"
+              className="text-xs text-amber-700 dark:text-amber-300"
+            >
+              {reason}
+            </span>
+          )}
         </div>
         <StatusChip status={doc.status} />
       </button>

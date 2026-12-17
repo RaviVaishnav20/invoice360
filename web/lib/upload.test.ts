@@ -8,6 +8,7 @@ import {
   TOO_MANY,
   TOO_LARGE,
   formatSize,
+  hasReason,
   parseDocumentList,
   parseUploadResponse,
   precheck,
@@ -15,6 +16,7 @@ import {
   readUploadReply,
   resultLabel,
   runPool,
+  shownReason,
   statusChip,
   thumbnailUrl,
   type RecentDocument,
@@ -156,6 +158,7 @@ describe("documents list", () => {
     pageCount: 1,
     hasFile: true,
     createdAt: "2026-12-17T10:00:00Z",
+    reason: null,
     ...over,
   });
 
@@ -176,6 +179,22 @@ describe("documents list", () => {
     };
     expect(parseDocumentList(body)).toEqual([doc()]);
     expect(parseDocumentList({})).toEqual([]);
+  });
+
+  it("keeps the rejection reason", () => {
+    const reason = "Too blurry — hold steady and retake";
+    const body = { items: [{ id: "d1", status: "unclear_image", rejection_reason: reason }] };
+    expect(parseDocumentList(body)[0].reason).toBe(reason);
+  });
+
+  it("shows a reason only while the document is stopped with one", () => {
+    const reason = "Too dark — add light and retake";
+    expect(shownReason(doc({ status: "unclear_image", reason }))).toBe(reason);
+    expect(shownReason(doc({ status: "failed", reason }))).toBe(reason);
+    expect(shownReason(doc({ status: "queued", reason }))).toBeNull(); // retried
+    expect(shownReason(doc({ status: "unclear_image" }))).toBeNull();
+    expect(hasReason("unclear_image")).toBe(true);
+    expect(hasReason("triage")).toBe(false);
   });
 
   it("picks a thumbnail only for images a browser can show", () => {

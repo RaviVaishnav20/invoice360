@@ -70,7 +70,8 @@ ingest → preprocess → quality gate → triage → route
 3. **Quality gate (no AI):**
    - Checks blur (Laplacian variance), brightness and minimum size.
    - A clear fail becomes `unclear_image` with a reason. Borderline images continue, flagged.
-   - Screenshots skip the blur check.
+   - Screenshots and digital PDF pages skip the blur and lighting checks (they are rendered, and
+     dark mode is dark on purpose); only their size is checked.
 4. **Triage (small model):** returns:
    - whether it's a bill, and its `doc_kind`
    - legibility and missing parts

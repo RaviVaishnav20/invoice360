@@ -1,0 +1,249 @@
+"""Local quality checks, without AI (S-6.1, architecture §4.1 stage 3).
+
+Each page image is measured in grayscale, scaled so its longer side is at most
+`MEASURE_LONG_EDGE` pixels, so the blur score doesn't depend on the photo's size:
+
+- **blur:** variance of the Laplacian; low means few sharp edges;
+- **brightness:** mean pixel value, 0 (black) to 255 (white);
+- **contrast:** standard deviation of the pixel values;
+- **size:** the shorter side of the stored page image, in pixels.
+
+Each check is pass, borderline or fail against the `QUALITY_*` settings, with a reason code, in
+this order: `too_small`, `too_dark`, `too_bright`, `blurry`. Low contrast counts as too dark when
+the page is darker than mid-grey, else too bright. A page's grade is its worst check, and its
+reason the first code at that grade. Lighting comes before blur because a dark or washed-out photo
+also has weak edges: "add light" is the advice that helps, not "hold steady".
+
+Screenshots and digital PDF pages are rendered, not photographed: they skip the blur and lighting
+checks (a dark-mode screenshot is dark on purpose). Only their size is checked.
+
+If any page fails, the document becomes `unclear_image`, with the failing pages recorded and a
+short reason the user can act on. Borderline pages continue, flagged in `quality`. Running the
+stage again overwrites the same fields, never adds rows.
+"""
+
+import logging
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+import cv2
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import Settings, get_settings
+from app.documents.states import transition
+from app.models import Document, DocumentPage, DocumentStatus
+from app.pipeline.preprocess import DIGITAL, SCREENSHOT
+from app.storage import Storage, get_storage
+
+log = logging.getLogger(__name__)
+
+# Pages are measured at this long edge at most, so blur scores are comparable across sizes.
+MEASURE_LONG_EDGE = 1000
+
+TOO_SMALL = "too_small"
+BLURRY = "blurry"
+TOO_DARK = "too_dark"
+TOO_BRIGHT = "too_bright"
+# In check order: the first failing code is the reason shown.
+MESSAGES = {
+    TOO_SMALL: "Too small — move closer or upload a larger image",
+    TOO_DARK: "Too dark — add light and retake",
+    TOO_BRIGHT: "Too bright — avoid glare and retake",
+    BLURRY: "Too blurry — hold steady and retake",
+}
+
+BLUR_CHECK = "blur"
+LIGHTING_CHECK = "lighting"
+
+
+class Grade(StrEnum):
+    PASS = "pass"  # noqa: S105 - a grade, not a password
+    BORDERLINE = "borderline"
+    FAIL = "fail"
+
+
+RANK = {Grade.PASS: 0, Grade.BORDERLINE: 1, Grade.FAIL: 2}
+
+
+class UnreadablePage(Exception):
+    """A stored page image that can't be decoded."""
+
+
+@dataclass(frozen=True)
+class Metrics:
+    blur: float
+    brightness: float
+    contrast: float
+    short_edge: int
+
+
+@dataclass(frozen=True)
+class PageGrade:
+    grade: Grade
+    issues: dict[str, Grade]  # reason code → borderline or fail, in check order
+    metrics: Metrics
+    skipped: tuple[str, ...] = field(default=())
+
+    @property
+    def reason(self) -> str | None:
+        """The first code at the page's grade, or None for a pass."""
+        return next((code for code, g in self.issues.items() if g == self.grade), None)
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "grade": self.grade.value,
+            "reason": self.reason,
+            "issues": {code: g.value for code, g in self.issues.items()},
+            "metrics": {
+                "blur": round(self.metrics.blur, 1),
+                "brightness": round(self.metrics.brightness, 1),
+                "contrast": round(self.metrics.contrast, 1),
+                "short_edge": self.metrics.short_edge,
+            },
+            "skipped": list(self.skipped),
+        }
+
+
+def measure(data: bytes) -> Metrics:
+    """The quality numbers of an encoded image. Raises `UnreadablePage`."""
+    buffer = np.frombuffer(data, dtype=np.uint8)
+    gray = cv2.imdecode(buffer, cv2.IMREAD_GRAYSCALE | cv2.IMREAD_IGNORE_ORIENTATION)
+    if gray is None or gray.size == 0:
+        raise UnreadablePage
+    height, width = gray.shape[:2]
+    scale = MEASURE_LONG_EDGE / max(width, height)
+    if scale < 1:
+        size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
+    mean, std = cv2.meanStdDev(gray)
+    laplacian = cv2.Laplacian(gray, cv2.CV_64F)
+    return Metrics(
+        blur=float(laplacian.var()),
+        brightness=float(mean[0][0]),
+        contrast=float(std[0][0]),
+        short_edge=min(width, height),
+    )
+
+
+def _below(value: float, fail: float, borderline: float) -> Grade | None:
+    if value < fail:
+        return Grade.FAIL
+    if value < borderline:
+        return Grade.BORDERLINE
+    return None
+
+
+def _above(value: float, fail: float, borderline: float) -> Grade | None:
+    if value > fail:
+        return Grade.FAIL
+    if value > borderline:
+        return Grade.BORDERLINE
+    return None
+
+
+def _worse(a: Grade | None, b: Grade | None) -> Grade | None:
+    if a is None or b is None:
+        return a or b
+    return a if RANK[a] >= RANK[b] else b
+
+
+def grade(metrics: Metrics, settings: Settings, *, rendered: bool = False) -> PageGrade:
+    """Grade one page's metrics. `rendered` pages (screenshots, digital PDF pages) skip the blur
+    and lighting checks."""
+    s = settings
+    issues: dict[str, Grade] = {}
+
+    def note(code: str, result: Grade | None) -> None:
+        if result is not None:
+            issues[code] = result
+
+    note(
+        TOO_SMALL,
+        _below(metrics.short_edge, s.quality_min_short_edge_fail, s.quality_min_short_edge),
+    )
+    skipped: tuple[str, ...] = ()
+    if rendered:
+        skipped = (BLUR_CHECK, LIGHTING_CHECK)
+    else:
+        low_contrast = _below(
+            metrics.contrast, s.quality_contrast_fail, s.quality_contrast_borderline
+        )
+        dark = _below(metrics.brightness, s.quality_dark_fail, s.quality_dark_borderline)
+        bright = _above(metrics.brightness, s.quality_bright_fail, s.quality_bright_borderline)
+        if metrics.brightness < 128:
+            dark = _worse(dark, low_contrast)
+        else:
+            bright = _worse(bright, low_contrast)
+        note(TOO_DARK, dark)
+        note(TOO_BRIGHT, bright)
+        note(BLURRY, _below(metrics.blur, s.quality_blur_fail, s.quality_blur_borderline))
+
+    worst = max(issues.values(), key=RANK.__getitem__, default=Grade.PASS)
+    return PageGrade(worst, issues, metrics, skipped)
+
+
+def is_rendered(page: DocumentPage) -> bool:
+    return page.source_kind == SCREENSHOT or page.pdf_kind == DIGITAL
+
+
+def rejection_message(code: str, failed_pages: list[int], page_count: int) -> str:
+    """What the user reads, e.g. "Too blurry — hold steady and retake (pages 2, 3)"."""
+    message = MESSAGES[code]
+    if page_count > 1 and failed_pages:
+        label = "page" if len(failed_pages) == 1 else "pages"
+        message += f" ({label} {', '.join(map(str, failed_pages))})"
+    return message
+
+
+def quality_document(
+    db: Session,
+    document: Document,
+    storage: Storage | None = None,
+    settings: Settings | None = None,
+) -> None:
+    """The quality stage's work for one document: grade every page, record the results, and move
+    the document to `unclear_image` if any page fails."""
+    storage = storage or get_storage()
+    settings = settings or get_settings()
+    pages = db.scalars(
+        select(DocumentPage)
+        .where(DocumentPage.document_id == document.id)
+        .order_by(DocumentPage.page_no)
+    ).all()
+
+    failed: list[tuple[int, PageGrade]] = []
+    borderline: list[int] = []
+    for page in pages:
+        with storage.open(page.file_key) as handle:
+            data = handle.read()
+        result = grade(measure(data), settings, rendered=is_rendered(page))
+        page.quality = result.as_json()
+        if result.grade == Grade.FAIL:
+            failed.append((page.page_no, result))
+        elif result.grade == Grade.BORDERLINE:
+            borderline.append(page.page_no)
+
+    failed_pages = [page_no for page_no, _ in failed]
+    reason = failed[0][1].reason if failed else None
+    overall = Grade.FAIL if failed else Grade.BORDERLINE if borderline else Grade.PASS
+    document.quality = {
+        "grade": overall.value,
+        "reason": reason,
+        "failed_pages": failed_pages,
+        "borderline_pages": borderline,
+    }
+    db.flush()
+    if reason is None:
+        return
+
+    log.info("quality: document %s unclear: %s pages=%s", document.id, reason, failed_pages)
+    document.rejection_reason = rejection_message(reason, failed_pages, len(pages))
+    transition(
+        db,
+        document,
+        DocumentStatus.UNCLEAR_IMAGE,
+        {"stage": "quality", "reason": reason, "failed_pages": failed_pages},
+    )
