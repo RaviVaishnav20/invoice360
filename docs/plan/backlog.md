@@ -28,3 +28,5 @@ comes up during a story that's outside its scope.
 | Sharp PDF zoom | S-3.3 draws each PDF page at twice its fitted size; past about 200% it softens. Redrawing at the zoom level would keep it sharp |
 | HEIC preview in every browser | S-3.3 shows HEIC photos only where the browser can (Safari); a JPEG page from preprocessing (S-5.2) would show everywhere |
 | Unlock a PDF in the viewer | S-3.3 says a password-protected PDF can't be shown; once passwords are saved (S-24.2) the viewer could open it |
+| Strict tool use for Claude | S-4.1 sends the schema without `strict: true` (jsonschema checks the result instead); once S-4.2's schema adapter makes strict schemas, Claude could use them too |
+| Tool description from a file | S-4.1's one-line tool description (`TOOL_DESCRIPTION` in `claude_foundry.py`) is in code because `schemas/` isn't mounted in the api container yet; move it when prompts are loaded from `schemas/` |

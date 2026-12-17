@@ -73,7 +73,11 @@ class Settings(BaseSettings):
     foundry_claude_api_key: SecretStr | None = None
     foundry_gpt_endpoint: AnyHttpUrl | None = None
     foundry_gpt_api_key: SecretStr | None = None
-    llm_timeout_seconds: float = 120.0
+    llm_timeout_seconds: float = 120.0  # per attempt
+    llm_max_retries: int = 4  # retries after the first attempt, on 429, 5xx and dropped connections
+    llm_retry_base_seconds: float = 1.0  # backoff: random wait up to base * 2^retry
+    llm_retry_max_seconds: float = 30.0  # longest single wait, Retry-After included
+    llm_max_output_tokens: int = 16000
 
     # Deployment names per provider and model class.
     claude_deployment_small: str = "claude-haiku"
@@ -142,9 +146,13 @@ class Settings(BaseSettings):
     def stage_model(self, stage: Stage) -> tuple[Provider, str]:
         """The provider and deployment name a stage uses."""
         provider: Provider = getattr(self, f"llm_{stage.value}_provider")
+        return provider, self.deployment(provider, stage)
+
+    def deployment(self, provider: Provider, stage: Stage) -> str:
+        """The deployment name `provider` uses for a stage's model class."""
         model_class: ModelClass = getattr(self, f"llm_{stage.value}_model_class")
         deployment: str = getattr(self, f"{provider}_deployment_{model_class}")
-        return provider, deployment
+        return deployment
 
 
 def parse_database_url(value: SecretStr) -> URL:

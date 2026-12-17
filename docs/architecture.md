@@ -501,7 +501,9 @@ reads spend from it.
   → (data, usage)`.
 - **Claude on Foundry:**
   - Anthropic SDK with base URL `https://<resource>.services.ai.azure.com/anthropic`
-  - forced tool use, with the composed schema as the tool's input schema
+  - one tool whose input schema is the composed schema, with `tool_choice: auto` and parallel
+    calls off (current Claude models reject forced tool use); a reply without the tool call fails
+    schema validation
   - Azure-hosted deployments keep data inside Azure
 - **GPT on Foundry:** OpenAI SDK with structured outputs (`json_schema`, strict) via the schema
   adapter.

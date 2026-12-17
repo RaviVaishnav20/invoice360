@@ -328,15 +328,16 @@ coding mistake can't leak it.
 depends on a specific vendor.
 
 **Tasks**
-- [ ] In `api/app/llm/base.py`, `LLMProvider.complete_structured(stage, system, messages, images,
+- [x] In `api/app/llm/base.py`, `LLMProvider.complete_structured(stage, system, messages, images,
   schema, schema_name)` returns `(data, usage)`.
-- [ ] `data` is validated against the schema with jsonschema.
-- [ ] `claude_foundry.py`:
+- [x] `data` is validated against the schema with jsonschema.
+- [x] `claude_foundry.py`:
   - Anthropic SDK with base URL `https://<resource>.services.ai.azure.com/anthropic`
   - API key auth; a hook for Entra ID
-  - forced tool use, with `input_schema` = schema
+  - forced tool use, with `input_schema` = schema (built as one tool with `tool_choice: auto`:
+    current Claude models reject forced tool use)
   - images as base64
-- [ ] Retries with exponential backoff and jitter on 429/5xx; a timeout from settings.
+- [x] Retries with exponential backoff and jitter on 429/5xx; a timeout from settings.
 
 **Acceptance criteria:** with a mocked transport, a call returns parsed data and usage; invalid
 output raises `SchemaValidationError`.

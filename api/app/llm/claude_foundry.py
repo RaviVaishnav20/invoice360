@@ -1,0 +1,201 @@
+"""Claude on Azure Foundry, through the Anthropic SDK (architecture §14).
+
+Structured output: the schema becomes the `input_schema` of a single tool named after it, and the
+model is asked to call that tool. Forced tool use (`tool_choice` "tool"/"any") is not used: current
+Claude models (Opus 5.5, Sonnet 5.5, Fable 5.x) reject it with a 400. `tool_choice` is "auto" with
+parallel calls off, a reply without the tool call is a `SchemaValidationError`, and the tool input
+is always checked with jsonschema.
+
+Auth is the Foundry API key, or Microsoft Entra ID: pass `token_provider` (a callable returning a
+bearer token, e.g. `azure.identity.get_bearer_token_provider(...)`); it is called on every request.
+"""
+
+import base64
+import time
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import anthropic
+import httpx2
+from anthropic.types import (
+    AssistantMessageParam,
+    ImageBlockParam,
+    Message,
+    MessageParam,
+    TextBlockParam,
+    ToolParam,
+    UserMessageParam,
+)
+
+from app.config import Settings, Stage, get_settings
+from app.llm.base import (
+    ChatMessage,
+    ImageInput,
+    JsonSchema,
+    LLMConfigError,
+    LLMProvider,
+    LLMProviderError,
+    LLMRefusalError,
+    SchemaValidationError,
+    Usage,
+    check_request,
+    elapsed_ms,
+    validate_output,
+)
+from app.llm.retry import Retryable, RetryPolicy, call_with_retries
+
+# The tool's description. Fixed protocol text, the same for every schema; stage prompts come in
+# through `system` and are versioned files under schemas/.
+TOOL_DESCRIPTION = "Record the result. Call this tool exactly once with the complete result."
+
+
+class ClaudeFoundryProvider(LLMProvider):
+    name = "claude"
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        *,
+        token_provider: Callable[[], str] | None = None,
+        http_client: httpx2.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._settings = settings or get_settings()
+        endpoint = self._settings.foundry_claude_endpoint
+        api_key = self._settings.foundry_claude_api_key
+        if endpoint is None:
+            raise LLMConfigError("FOUNDRY_CLAUDE_ENDPOINT is not set (see .env.example)")
+        if api_key is None and token_provider is None:
+            raise LLMConfigError("FOUNDRY_CLAUDE_API_KEY is not set (see .env.example)")
+        self._client = anthropic.AnthropicFoundry(
+            base_url=str(endpoint),
+            # Entra ID wins when given; the key is then not sent.
+            api_key=None if token_provider else api_key.get_secret_value() if api_key else None,
+            azure_ad_token_provider=token_provider,
+            timeout=self._settings.llm_timeout_seconds,
+            max_retries=0,  # call_with_retries is the only retry loop
+            http_client=http_client,
+        )
+        self._policy = RetryPolicy(
+            max_retries=self._settings.llm_max_retries,
+            base_seconds=self._settings.llm_retry_base_seconds,
+            max_seconds=self._settings.llm_retry_max_seconds,
+        )
+        self._sleep = sleep
+
+    def complete_structured(
+        self,
+        stage: Stage,
+        system: str,
+        messages: Sequence[ChatMessage],
+        images: Sequence[ImageInput],
+        schema: JsonSchema,
+        schema_name: str,
+    ) -> tuple[dict[str, Any], Usage]:
+        check_request(messages, schema, schema_name)
+        model = self._settings.deployment("claude", stage)
+        tool: ToolParam = {
+            "name": schema_name,
+            "description": TOOL_DESCRIPTION,
+            "input_schema": schema,
+        }
+        api_messages = _to_api_messages(messages, images)
+
+        def send() -> Message:
+            return self._client.messages.create(
+                model=model,
+                max_tokens=self._settings.llm_max_output_tokens,
+                system=system,
+                messages=api_messages,
+                tools=[tool],
+                tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+            )
+
+        started = time.monotonic()
+        try:
+            response, attempts = call_with_retries(
+                send,
+                policy=self._policy,
+                classify=_classify,
+                label=f"claude {stage.value}",
+                sleep=self._sleep,
+            )
+        except anthropic.APIStatusError as exc:
+            raise LLMProviderError(
+                f"Claude returned HTTP {exc.status_code} ({type(exc).__name__})",
+                status_code=exc.status_code,
+            ) from None
+        except anthropic.APIConnectionError as exc:
+            raise LLMProviderError(f"Could not reach Claude ({type(exc).__name__})") from None
+
+        usage = Usage(
+            provider="claude",
+            model=model,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+            latency_ms=elapsed_ms(started),
+            attempts=attempts,
+        )
+        return _read_tool_input(response, schema, schema_name), usage
+
+
+def _to_api_messages(
+    messages: Sequence[ChatMessage], images: Sequence[ImageInput]
+) -> list[MessageParam]:
+    """Text messages as they are; images go into the last user message, before its text."""
+    result: list[MessageParam] = []
+    for m in messages[:-1]:
+        if m["role"] == "user":
+            result.append(UserMessageParam(role="user", content=m["content"]))
+        else:
+            result.append(AssistantMessageParam(role="assistant", content=m["content"]))
+    content: list[ImageBlockParam | TextBlockParam] = [
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": image.media_type,
+                "data": base64.b64encode(image.data).decode("ascii"),
+            },
+        }
+        for image in images
+    ]
+    content.append({"type": "text", "text": messages[-1]["content"]})
+    result.append(UserMessageParam(role="user", content=content))
+    return result
+
+
+def _read_tool_input(response: Message, schema: JsonSchema, schema_name: str) -> dict[str, Any]:
+    if response.stop_reason == "refusal":
+        raise LLMRefusalError(f"Claude declined to answer ({schema_name})")
+    calls = [b for b in response.content if b.type == "tool_use" and b.name == schema_name]
+    if not calls:
+        raise SchemaValidationError(
+            f"{schema_name}: no tool call in the reply (stop_reason={response.stop_reason})"
+        )
+    return validate_output(calls[0].input, schema, schema_name)
+
+
+def _classify(exc: Exception) -> Retryable | None:
+    """Retry 429 and 5xx (honouring Retry-After) and dropped connections. A timeout is not
+    retried: each attempt already waited the full LLM_TIMEOUT_SECONDS."""
+    if isinstance(exc, anthropic.APIStatusError):
+        if exc.status_code == 429 or exc.status_code >= 500:
+            return Retryable(str(exc.status_code), _retry_after(exc.response.headers))
+        return None
+    if isinstance(exc, anthropic.APITimeoutError):
+        return None
+    if isinstance(exc, anthropic.APIConnectionError):
+        return Retryable("connection")
+    return None
+
+
+def _retry_after(headers: httpx2.Headers) -> float | None:
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        value = headers.get(name)
+        if value is not None:
+            try:
+                return max(0.0, float(value) * scale)
+            except ValueError:
+                continue  # an HTTP date; fall back to our own backoff
+    return None
