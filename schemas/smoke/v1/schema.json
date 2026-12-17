@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "smoke_receipt",
+  "description": "The three fields `make smoke-llm` asks for.",
+  "type": "object",
+  "properties": {
+    "merchant": {
+      "type": "string",
+      "description": "Name of the shop or business that issued the receipt."
+    },
+    "total": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Grand total paid, digits with a dot for decimals and no currency or thousands separators, e.g. 1234.50."
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the total's currency, e.g. AED."
+    }
+  },
+  "required": ["merchant", "total", "currency"],
+  "additionalProperties": false
+}

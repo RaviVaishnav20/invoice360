@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     app_encryption_key: SecretStr
     app_base_url: AnyHttpUrl
     storage_path: Path
+    # Folder holding the versioned prompts and schemas (the repo's schemas/, mounted read-only).
+    schemas_path: Path = Path("/schemas")
 
     health_timeout_seconds: float = 2.0
 

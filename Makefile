@@ -4,10 +4,13 @@ COMPOSE := docker compose
 API_RUN := $(COMPOSE) run --rm --build --quiet-build api
 API_RUN_NODEPS := $(COMPOSE) run --rm --build --quiet-build --no-deps api
 WEB_RUN := $(COMPOSE) run --rm --build --quiet-build --no-deps web
+# make smoke-llm: which provider (claude, openai or all) and, optionally, which model class.
+PROVIDER ?= all
+CLASS ?=
 # Password of the two end-to-end test accounts (seeded by `make e2e`; local only).
 E2E_PASSWORD ?= e2e-local-password
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -74,3 +77,6 @@ e2e-install: ## Install the Playwright browser on this machine (once)
 e2e: .env ## End-to-end tests (Playwright on this machine) against the running app; needs `make up`
 	$(COMPOSE) exec -T -e E2E_PASSWORD="$(E2E_PASSWORD)" api python -m app.cli seed-e2e
 	cd web && E2E_PASSWORD="$(E2E_PASSWORD)" pnpm exec playwright test
+
+smoke-llm: .env ## Real AI call: send a sample receipt to Foundry: make smoke-llm [PROVIDER=claude|openai|all] [CLASS=small|mid|strong]
+	$(API_RUN) python -m app.llm.smoke --provider "$(PROVIDER)" $(if $(CLASS),--model-class "$(CLASS)")
