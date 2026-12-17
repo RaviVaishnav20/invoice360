@@ -95,10 +95,12 @@ class GptFoundryProvider(LLMProvider):
         images: Sequence[ImageInput],
         schema: JsonSchema,
         schema_name: str,
+        *,
+        model: str | None = None,
     ) -> tuple[dict[str, Any], Usage]:
         check_request(messages, schema, schema_name)
         strict_schema = to_strict(schema)
-        model = self._settings.deployment("gpt", stage)
+        model = model or self._settings.deployment("gpt", stage)
         response_format: ResponseFormatJSONSchema = {
             "type": "json_schema",
             "json_schema": {"name": schema_name, "schema": strict_schema, "strict": True},
@@ -138,7 +140,11 @@ class GptFoundryProvider(LLMProvider):
             latency_ms=elapsed_ms(started),
             attempts=attempts,
         )
-        return _read_output(response, schema, schema_name), usage
+        try:
+            return _read_output(response, schema, schema_name), usage
+        except (SchemaValidationError, LLMRefusalError) as exc:
+            exc.usage = usage  # the model answered: its tokens still count
+            raise
 
 
 def _to_api_messages(

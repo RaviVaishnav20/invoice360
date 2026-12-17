@@ -72,7 +72,12 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **AI models per stage:** each stage picks a provider (`claude` or `gpt`) and a model class
   (`small`, `mid`, `strong`), for example `LLM_EXTRACT_PROVIDER=claude` and
   `LLM_EXTRACT_MODEL_CLASS=mid`. The class maps to a Foundry deployment name such as
-  `CLAUDE_DEPLOYMENT_MID`.
+  `CLAUDE_DEPLOYMENT_MID`. A stage may name a fallback (`LLM_EXTRACT_FALLBACK_PROVIDER`,
+  `LLM_EXTRACT_FALLBACK_MODEL_CLASS`), tried once when the primary fails, refuses or returns
+  invalid output; never on a 401/404 or a missing key.
+- **AI costs:** every AI call attempt is a row in `llm_calls` (stage, provider, model, status,
+  tokens, latency, cost in USD and AED). Prices come from `LLM_PRICES` (JSON, USD per million
+  tokens per deployment) and `USD_AED_RATE`; a deployment without a price is logged without cost.
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the
   settings object is printed or logged.
 - **Sign-in:** sessions live in Redis behind an httpOnly, SameSite=Lax cookie, marked Secure

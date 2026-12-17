@@ -8,13 +8,22 @@ with `.get_secret_value()` only where it is used.
 """
 
 import sys
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from cryptography.fernet import Fernet
-from pydantic import AnyHttpUrl, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -42,6 +51,13 @@ class Stage(StrEnum):
 
 Provider = Literal["claude", "gpt"]
 ModelClass = Literal["small", "mid", "strong"]
+
+
+class ModelPrice(BaseModel):
+    """A deployment's price in USD per million tokens."""
+
+    input: Decimal = Field(ge=0)
+    output: Decimal = Field(ge=0)
 
 
 class Settings(BaseSettings):
@@ -101,6 +117,28 @@ class Settings(BaseSettings):
     llm_generate_type_provider: Provider = "claude"
     llm_generate_type_model_class: ModelClass = "strong"
 
+    # Optional fallback per stage, tried once when the primary fails (S-4.3). The model class
+    # defaults to the stage's own class.
+    llm_triage_fallback_provider: Provider | None = None
+    llm_triage_fallback_model_class: ModelClass | None = None
+    llm_email_label_fallback_provider: Provider | None = None
+    llm_email_label_fallback_model_class: ModelClass | None = None
+    llm_item_category_fallback_provider: Provider | None = None
+    llm_item_category_fallback_model_class: ModelClass | None = None
+    llm_extract_fallback_provider: Provider | None = None
+    llm_extract_fallback_model_class: ModelClass | None = None
+    llm_statement_extract_fallback_provider: Provider | None = None
+    llm_statement_extract_fallback_model_class: ModelClass | None = None
+    llm_generate_type_fallback_provider: Provider | None = None
+    llm_generate_type_fallback_model_class: ModelClass | None = None
+
+    # Prices per deployment name, in USD per million tokens, as JSON:
+    # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with
+    # no cost.
+    llm_prices: dict[str, ModelPrice] = {}
+    # AED per USD for AI costs (the AED is pegged at 3.6725).
+    usd_aed_rate: Decimal = Field(default=Decimal("3.6725"), gt=0)
+
     # --- Google OAuth (placeholders until the Gmail stories) ---
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
@@ -151,8 +189,22 @@ class Settings(BaseSettings):
     def deployment(self, provider: Provider, stage: Stage) -> str:
         """The deployment name `provider` uses for a stage's model class."""
         model_class: ModelClass = getattr(self, f"llm_{stage.value}_model_class")
+        return self.class_deployment(provider, model_class)
+
+    def class_deployment(self, provider: Provider, model_class: ModelClass) -> str:
+        """The deployment name of one provider's model class."""
         deployment: str = getattr(self, f"{provider}_deployment_{model_class}")
         return deployment
+
+    def stage_fallback(self, stage: Stage) -> tuple[Provider, str] | None:
+        """The fallback provider and deployment of a stage, if one is set."""
+        provider: Provider | None = getattr(self, f"llm_{stage.value}_fallback_provider")
+        if provider is None:
+            return None
+        model_class: ModelClass = getattr(
+            self, f"llm_{stage.value}_fallback_model_class"
+        ) or getattr(self, f"llm_{stage.value}_model_class")
+        return provider, self.class_deployment(provider, model_class)
 
 
 def parse_database_url(value: SecretStr) -> URL:

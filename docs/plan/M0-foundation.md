@@ -370,16 +370,16 @@ round-trips the composed invoice schema.
 call cost.
 
 **Tasks**
-- [ ] Settings per stage (`triage`, `extract`, `generate_type`, `item_category`,
+- [x] Settings per stage (`triage`, `extract`, `generate_type`, `item_category`,
   `statement_extract`, `email_label`): provider + deployment.
-- [ ] Prices per million input and output tokens, per deployment, in config.
-- [ ] `get_provider(stage)` router.
-- [ ] A fallback provider + deployment per stage (optional; e.g. `LLM_EXTRACT_FALLBACK_PROVIDER`,
+- [x] Prices per million input and output tokens, per deployment, in config.
+- [x] `get_provider(stage)` router.
+- [x] A fallback provider + deployment per stage (optional; e.g. `LLM_EXTRACT_FALLBACK_PROVIDER`,
   `LLM_EXTRACT_FALLBACK_MODEL_CLASS`). The router calls the fallback once when the primary still
   fails after its retries (429/5xx/connection), refuses, or returns output that fails the schema.
   Config errors (401/404) never fall back. Each attempt writes its own `llm_calls` row.
-- [ ] `llm_calls` table, with row-level security and `user_id` nullable for system calls.
-- [ ] A row is written for every call: success or error, tokens, latency, cost in USD and AED.
+- [x] `llm_calls` table, with row-level security and `user_id` nullable for system calls.
+- [x] A row is written for every call: success or error, tokens, latency, cost in USD and AED.
 
 **Acceptance criteria:** every provider call writes one `llm_calls` row with its cost, changing
 `.env` switches a stage's provider, and a failing primary falls back to the stage's fallback model.
