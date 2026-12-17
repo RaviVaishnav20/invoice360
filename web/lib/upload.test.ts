@@ -1,0 +1,201 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  MAX_FILE_BYTES,
+  MAX_FILES_PER_REQUEST,
+  MAX_REQUEST_BYTES,
+  TOO_BIG_TOGETHER,
+  TOO_MANY,
+  TOO_LARGE,
+  formatSize,
+  parseDocumentList,
+  parseUploadResponse,
+  precheck,
+  precheckCombined,
+  readUploadReply,
+  resultLabel,
+  runPool,
+  statusChip,
+  thumbnailUrl,
+  type RecentDocument,
+} from "./upload";
+
+describe("parseUploadResponse", () => {
+  it("maps results and drops rows that don't fit", () => {
+    const body = {
+      batch_id: "b1",
+      results: [
+        {
+          filename: "a.jpg",
+          status: "stored",
+          document_id: "d1",
+          duplicate_of: null,
+          reason: null,
+        },
+        { filename: "b.jpg", status: "duplicate", document_id: "d2", duplicate_of: "d0" },
+        { filename: "c.docx", status: "rejected", document_id: null, reason: "Not supported." },
+        { filename: "d.jpg", status: "weird" },
+        null,
+      ],
+    };
+    expect(parseUploadResponse(body)).toEqual({
+      batchId: "b1",
+      results: [
+        { filename: "a.jpg", status: "stored", documentId: "d1", duplicateOf: null, reason: null },
+        {
+          filename: "b.jpg",
+          status: "duplicate",
+          documentId: "d2",
+          duplicateOf: "d0",
+          reason: null,
+        },
+        {
+          filename: "c.docx",
+          status: "rejected",
+          documentId: null,
+          duplicateOf: null,
+          reason: "Not supported.",
+        },
+      ],
+    });
+  });
+
+  it("is null without results", () => {
+    expect(parseUploadResponse({ detail: "x" })).toBeNull();
+    expect(parseUploadResponse(null)).toBeNull();
+  });
+});
+
+describe("readUploadReply", () => {
+  const rejected = {
+    batch_id: null,
+    results: [{ filename: "a.docx", status: "rejected", reason: "Not a supported file type." }],
+  };
+
+  it("treats a 422 with results as a result", () => {
+    const reply = readUploadReply(422, rejected);
+    expect(reply.ok).toBe(true);
+    if (reply.ok) expect(reply.data.results[0].status).toBe("rejected");
+  });
+
+  it("shows the detail of a refused request", () => {
+    expect(readUploadReply(422, { detail: "Upload at most 50 files at a time." })).toEqual({
+      ok: false,
+      status: 422,
+      message: "Upload at most 50 files at a time.",
+    });
+  });
+
+  it("keeps server internals off the screen", () => {
+    const reply = readUploadReply(500, { detail: "Traceback ..." });
+    expect(reply.ok).toBe(false);
+    if (!reply.ok) expect(reply.message).not.toContain("Traceback");
+    expect(readUploadReply(413, null)).toEqual({ ok: false, status: 413, message: TOO_LARGE });
+  });
+
+  it("passes on the batch-not-found message", () => {
+    expect(readUploadReply(404, { detail: "Batch not found." })).toEqual({
+      ok: false,
+      status: 404,
+      message: "Batch not found.",
+    });
+  });
+});
+
+describe("resultLabel and precheck", () => {
+  it("labels each outcome", () => {
+    expect(resultLabel({ status: "stored", reason: null })).toBe("Uploaded");
+    expect(resultLabel({ status: "duplicate", reason: null })).toBe("Already uploaded");
+    expect(resultLabel({ status: "rejected", reason: "Too big." })).toBe("Too big.");
+    expect(resultLabel({ status: "rejected", reason: null })).toBe("Not uploaded.");
+  });
+
+  it("refuses files over the limit before sending", () => {
+    expect(precheck({ size: MAX_FILE_BYTES })).toBeNull();
+    expect(precheck({ size: MAX_FILE_BYTES + 1 })).toBe(TOO_LARGE);
+  });
+});
+
+describe("precheckCombined", () => {
+  it("keeps a combined upload within the pass-through limit", () => {
+    expect(precheckCombined([{ size: 10 }, { size: 20 }])).toBeNull();
+    expect(precheckCombined([{ size: MAX_REQUEST_BYTES }, { size: 1 }])).toBe(TOO_BIG_TOGETHER);
+    expect(
+      precheckCombined(Array.from({ length: MAX_FILES_PER_REQUEST + 1 }, () => ({ size: 1 }))),
+    ).toBe(TOO_MANY);
+  });
+});
+
+describe("runPool", () => {
+  it("runs every item with at most `limit` at once", async () => {
+    let running = 0;
+    let peak = 0;
+    const done: number[] = [];
+    await runPool([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      done.push(n);
+      running--;
+    });
+    expect(done.sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(peak).toBe(3);
+  });
+
+  it("does nothing for no items", async () => {
+    await runPool([], 3, () => Promise.reject(new Error("not called")));
+  });
+});
+
+describe("documents list", () => {
+  const doc = (over: Partial<RecentDocument> = {}): RecentDocument => ({
+    id: "d1",
+    filename: "a.jpg",
+    mime: "image/jpeg",
+    status: "queued",
+    pageCount: 1,
+    hasFile: true,
+    createdAt: "2026-12-17T10:00:00Z",
+    ...over,
+  });
+
+  it("parses items", () => {
+    const body = {
+      items: [
+        {
+          id: "d1",
+          original_filename: "a.jpg",
+          mime: "image/jpeg",
+          status: "queued",
+          page_count: 1,
+          has_file: true,
+          created_at: "2026-12-17T10:00:00Z",
+        },
+        { original_filename: "no id" },
+      ],
+    };
+    expect(parseDocumentList(body)).toEqual([doc()]);
+    expect(parseDocumentList({})).toEqual([]);
+  });
+
+  it("picks a thumbnail only for images a browser can show", () => {
+    expect(thumbnailUrl(doc())).toBe("/api/documents/d1/file");
+    expect(thumbnailUrl(doc({ hasFile: false, pageCount: 2 }))).toBe("/api/documents/d1/pages/1");
+    expect(thumbnailUrl(doc({ mime: "application/pdf", pageCount: 0 }))).toBeNull();
+    expect(thumbnailUrl(doc({ mime: "image/heic" }))).toBeNull();
+    expect(thumbnailUrl(doc({ mime: "multipart/mixed", hasFile: false }))).toBeNull();
+  });
+
+  it("labels statuses", () => {
+    expect(statusChip("queued")).toEqual({ label: "Queued", tone: "neutral" });
+    expect(statusChip("duplicate").label).toBe("Already uploaded");
+    expect(statusChip("triage").label).toBe("Processing");
+    expect(statusChip("new_status")).toEqual({ label: "new_status", tone: "neutral" });
+  });
+
+  it("formats sizes", () => {
+    expect(formatSize(500)).toBe("500 B");
+    expect(formatSize(312 * 1024)).toBe("312 KB");
+    expect(formatSize(4.2 * 1024 * 1024)).toBe("4.2 MB");
+  });
+});

@@ -285,12 +285,12 @@ coding mistake can't leak it.
 **Story:** As a user on a laptop, I want to drag invoices onto a page, so uploading is quick.
 
 **Tasks**
-- [ ] Upload tab:
+- [x] Upload tab:
   - drag-and-drop area and file picker (multiple files)
   - progress per file
   - a result per file: stored / duplicate / rejected type
-- [ ] A "These are one invoice" checkbox before upload, which uses `combine=true`.
-- [ ] Recent documents list: thumbnail, file name, status chip, time.
+- [x] A "These are one invoice" checkbox before upload, which uses `combine=true`.
+- [x] Recent documents list: thumbnail, file name, status chip, time.
 
 **Acceptance criteria**
 - Dropping 5 files shows 5 progress bars and then 5 list entries.

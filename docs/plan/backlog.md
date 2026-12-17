@@ -22,3 +22,6 @@ comes up during a story that's outside its scope.
 | Live notifications | The bell checks every 60 s; push new ones with server-sent events instead (architecture §3) |
 | Promote a duplicate when its original is deleted | S-3.1 keeps duplicates (unlinked) when the original is deleted; one could become the original and be processed |
 | Refuse oversized uploads earlier | S-3.1 checks the 25 MB limit per file after the request is received; a reverse-proxy body limit (Caddy, M4) would stop huge requests sooner |
+| Clear finished uploads | The Upload tab's per-file rows stay until the page is reloaded; a "Clear finished" button would tidy long sessions (S-3.2) |
+| Small thumbnails | S-3.2's recent list loads each photo in full as its thumbnail; a resized thumbnail from preprocessing (S-5.2) would load faster |
+| Stream uploads past the web app | Next.js buffers each /api body in memory up to 100 MB (S-3.2); Caddy (S-16.1) could route /api straight to FastAPI |
