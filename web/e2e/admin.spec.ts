@@ -52,6 +52,7 @@ test("admin creates a user, who changes the temporary password; disabling signs 
   try {
     await signIn(user.page, email, TEMP_PASSWORD);
     await expect(user.page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+    await expect(user.page.getByText(/Coming in/)).toBeHidden(); // the page waits behind it
     await user.page.getByLabel("Temporary password").fill(TEMP_PASSWORD);
     await user.page.getByLabel("New password", { exact: true }).fill(OWN_PASSWORD);
     await user.page.getByLabel("Repeat new password").fill(OWN_PASSWORD);
