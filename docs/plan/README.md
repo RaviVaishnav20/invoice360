@@ -85,7 +85,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| S-5.1 | [Worker, document states and live progress](M1-core-pipeline.md) | E5 | S-3.1 | L | Ready for test |
+| S-5.1 | [Worker, document states and live progress](M1-core-pipeline.md) | E5 | S-3.1 | L | Done |
 | S-5.2 | [Image preprocessing](M1-core-pipeline.md) | E5 | S-5.1 | M | To do |
 | S-5.3 | [PDF preprocessing](M1-core-pipeline.md) | E5 | S-5.1 | M | To do |
 | S-5.4 | [Tall screenshot tiling](M1-core-pipeline.md) | E5 | S-5.2 | S | To do |
