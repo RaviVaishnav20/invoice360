@@ -12,18 +12,17 @@ import getpass
 import os
 import sys
 
-from sqlalchemy import select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth.lockout import LoginLockout
-from app.auth.passwords import hash_password
+from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.models import User, UserRole, UserStatus
+from app.models import AuditLog, User, UserRole, UserStatus
 from app.redis_client import get_redis
 
-MIN_PASSWORD_LENGTH = 10
 E2E_PASSWORD_ENV = "E2E_PASSWORD"  # noqa: S105 - name of the variable, not a password
 
 # (email, display name, role) of the accounts the Playwright tests sign in with.
@@ -31,6 +30,8 @@ E2E_USERS: tuple[tuple[str, str, UserRole], ...] = (
     ("e2e-admin@example.com", "E2E admin", UserRole.ADMIN),
     ("e2e-user@example.com", "E2E user", UserRole.USER),
 )
+# Accounts the Playwright tests create through the admin screen; removed on each seed.
+E2E_TEMP_EMAIL_PATTERN = "e2e-temp-%@example.com"
 
 
 class CliError(Exception):
@@ -61,11 +62,19 @@ def create_admin(db: Session, email: str, name: str, password: str) -> User:
 
 
 def seed_e2e(db: Session, password: str) -> list[User]:
-    """Create the E2E_USERS, or reset their password, role and status. Safe to run again."""
+    """Create the E2E_USERS, or reset their password, role and status, and remove the accounts
+    earlier test runs created (with their audit entries). Safe to run again."""
     if len(password) < MIN_PASSWORD_LENGTH:
         raise CliError(
             f"{E2E_PASSWORD_ENV} must be set and at least {MIN_PASSWORD_LENGTH} characters."
         )
+    temp_ids = select(User.id).where(User.email.like(E2E_TEMP_EMAIL_PATTERN))
+    db.execute(
+        delete(AuditLog).where(
+            or_(AuditLog.target_user_id.in_(temp_ids), AuditLog.actor_id.in_(temp_ids))
+        )
+    )
+    db.execute(delete(User).where(User.email.like(E2E_TEMP_EMAIL_PATTERN)))
     users = []
     for email, name, role in E2E_USERS:
         user = db.scalar(select(User).where(User.email == email))
@@ -76,6 +85,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
         user.role = role
         user.status = UserStatus.ACTIVE
         user.password_hash = hash_password(password)
+        user.must_change_password = False
         users.append(user)
     db.commit()
     return users

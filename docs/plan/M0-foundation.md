@@ -187,14 +187,14 @@ around.
 **Story:** As the admin, I want to create and manage users, so up to 10 people can use the app.
 
 **Tasks**
-- [ ] Admin API and UI:
+- [x] Admin API and UI:
   - list users
   - create a user (email, name, temporary password)
   - disable and enable
   - reset password
   - change role
-- [ ] Every user can change their own password and profile (name, display currency, home country).
-- [ ] `audit_log` table, recording each admin action.
+- [x] Every user can change their own password and profile (name, display currency, home country).
+- [x] `audit_log` table, recording each admin action.
 
 **Acceptance criteria**
 - A new user can sign in with the temporary password and change it.

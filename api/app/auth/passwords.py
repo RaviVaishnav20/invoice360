@@ -7,6 +7,9 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 _hasher = PasswordHasher()
 
+MIN_PASSWORD_LENGTH = 10
+MAX_PASSWORD_LENGTH = 1024
+
 
 def hash_password(password: str) -> str:
     return _hasher.hash(password)

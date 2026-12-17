@@ -1,0 +1,92 @@
+import type { Role } from "@/lib/user";
+
+export type ManagedUser = {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  status: "active" | "disabled";
+  mustChangePassword: boolean;
+  createdAt: string;
+};
+
+export type AuditEntry = {
+  id: string;
+  at: string;
+  action: string;
+  actorName: string;
+  targetName: string | null;
+  details: Record<string, unknown>;
+};
+
+/** `GET /admin/users` → ManagedUser[]; rows that don't fit are dropped. */
+export function parseUsers(body: unknown): ManagedUser[] {
+  if (!Array.isArray(body)) return [];
+  return body.flatMap((u: Record<string, unknown>) => {
+    if (typeof u?.id !== "string" || typeof u.email !== "string") return [];
+    if (u.role !== "user" && u.role !== "admin") return [];
+    if (u.status !== "active" && u.status !== "disabled") return [];
+    return [
+      {
+        id: u.id,
+        email: u.email,
+        displayName: String(u.display_name ?? ""),
+        role: u.role,
+        status: u.status,
+        mustChangePassword: u.must_change_password === true,
+        createdAt: String(u.created_at ?? ""),
+      },
+    ];
+  });
+}
+
+/** `GET /admin/audit` → AuditEntry[]. */
+export function parseAudit(body: unknown): AuditEntry[] {
+  if (!Array.isArray(body)) return [];
+  return body.flatMap((e: Record<string, unknown>) => {
+    if (typeof e?.id !== "string" || typeof e.action !== "string") return [];
+    return [
+      {
+        id: e.id,
+        at: String(e.at ?? ""),
+        action: e.action,
+        actorName: String(e.actor_name ?? ""),
+        targetName: typeof e.target_name === "string" ? e.target_name : null,
+        details: (e.details as Record<string, unknown>) ?? {},
+      },
+    ];
+  });
+}
+
+/** One line describing an audit entry, e.g. "Ravi disabled Test User". */
+export function describeAudit(entry: AuditEntry): string {
+  const who = entry.actorName;
+  const whom = entry.targetName ?? "a user";
+  switch (entry.action) {
+    case "user.create":
+      return `${who} created ${whom}${entry.details.role === "admin" ? " as an admin" : ""}`;
+    case "user.disable":
+      return `${who} disabled ${whom}`;
+    case "user.enable":
+      return `${who} enabled ${whom}`;
+    case "user.reset_password":
+      return `${who} reset the password of ${whom}`;
+    case "user.role_change":
+      return `${who} changed the role of ${whom} to ${entry.details.to === "admin" ? "admin" : "user"}`;
+    default:
+      return `${who}: ${entry.action}${entry.targetName ? ` (${entry.targetName})` : ""}`;
+  }
+}
+
+/** "17 Dec 2026, 14:05" in the browser's time zone. */
+export function formatWhen(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
