@@ -1,7 +1,11 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
+# One-off containers, rebuilt first so new dependencies are always present.
+API_RUN := $(COMPOSE) run --rm --build --quiet-build api
+API_RUN_NODEPS := $(COMPOSE) run --rm --build --quiet-build --no-deps api
+WEB_RUN := $(COMPOSE) run --rm --build --quiet-build --no-deps web
 
-.PHONY: help up down reset logs shell-api shell-db test-api
+.PHONY: help up down reset logs shell-api shell-db migrate lint lint-api lint-web fmt test test-api test-web
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -28,5 +32,25 @@ shell-api: ## Open a shell in the api container
 shell-db: ## Open psql in the db container
 	$(COMPOSE) exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
-test-api: ## Run API tests inside the running api container (stack must be up)
-	$(COMPOSE) exec api pytest
+migrate: .env ## Apply database migrations to the dev database
+	$(API_RUN) alembic upgrade head
+
+lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
+
+lint-api: .env ## ruff, ruff format --check and mypy for the API
+	$(API_RUN_NODEPS) sh -c "ruff check . && ruff format --check . && mypy"
+
+lint-web: .env ## eslint, prettier --check and tsc --noEmit for the web app
+	$(WEB_RUN) pnpm check
+
+fmt: .env ## Format and auto-fix the API and web app
+	$(API_RUN_NODEPS) sh -c "ruff check --fix . && ruff format ."
+	$(WEB_RUN) sh -c "pnpm exec eslint --fix . && pnpm format"
+
+test: test-api test-web ## Run API and web tests
+
+test-api: .env ## API tests (pytest; uses the invoice360_test database, migrated automatically)
+	$(API_RUN) pytest
+
+test-web: .env ## Web unit tests (Vitest)
+	$(WEB_RUN) pnpm test

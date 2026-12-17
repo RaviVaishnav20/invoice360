@@ -51,13 +51,13 @@ the same way.
 story can prove it works.
 
 **Tasks**
-- [ ] API tooling: ruff, mypy, and pytest with a test database (`invoice360_test`) that a fixture
+- [x] API tooling: ruff, mypy, and pytest with a test database (`invoice360_test`) that a fixture
   creates and migrates automatically.
-- [ ] Web tooling: eslint, prettier, `tsc --noEmit`, and Vitest.
-- [ ] Alembic set up with an empty first migration.
-- [ ] Makefile targets: `make lint`, `make fmt`, `make test` (API + web), `make migrate`.
-- [ ] A sample test in each app.
-- [ ] Optional: a GitHub Actions workflow running lint + test. The user can enable it.
+- [x] Web tooling: eslint, prettier, `tsc --noEmit`, and Vitest.
+- [x] Alembic set up with an empty first migration.
+- [x] Makefile targets: `make lint`, `make fmt`, `make test` (API + web), `make migrate`.
+- [x] A sample test in each app.
+- [x] Optional: a GitHub Actions workflow running lint + test. The user can enable it.
 
 **Acceptance criteria**
 - `make lint` and `make test` pass.

@@ -1,0 +1,29 @@
+# Lint and test, using the same Docker setup and Makefile targets as local development.
+# Runs only when started by hand (Actions tab -> CI -> Run workflow).
+# To run it on every push and pull request, uncomment the two triggers below.
+name: CI
+
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  # pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create .env from the example
+        run: cp .env.example .env
+      - name: Lint
+        run: make lint
+      - name: Test
+        run: make test
+      - name: Stop services
+        if: always()
+        run: docker compose down --volumes

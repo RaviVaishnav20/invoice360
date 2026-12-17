@@ -39,7 +39,11 @@ The first build takes a few minutes. Then open:
 | `make logs` | Follow logs from every service |
 | `make shell-api` | Open a shell in the `api` container |
 | `make shell-db` | Open `psql` in the `db` container |
-| `make test-api` | Run the API tests in the running `api` container |
+| `make migrate` | Apply database migrations to the dev database (the API also migrates on start) |
+| `make lint` | ruff, `ruff format --check`, mypy (API) and eslint, prettier, `tsc --noEmit` (web). Fails on any issue |
+| `make fmt` | Auto-fix and format the API and web code |
+| `make test` | API tests (pytest) and web unit tests (Vitest) |
+| `make test-api` / `make test-web` | Run one side only |
 
 ## Services
 
@@ -50,8 +54,21 @@ The first build takes a few minutes. Then open:
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
 | `redis` | 6379 | Redis 7 |
 
+`make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if
+a dependency changed), so they work whether or not the stack is up.
+
 All ports bind to `127.0.0.1` only. If you add a dependency (`uv add …` in `api/` or `pnpm add …`
 in `web/`), run `make up` again to rebuild.
+
+## Tests and migrations
+
+- API tests never touch the dev database. A pytest fixture drops and recreates `invoice360_test`
+  and migrates it to the latest revision at the start of every run.
+- Migrations live in `api/migrations/versions/` (Alembic). Create one with
+  `make shell-api` then `alembic revision --autogenerate -m "what changed"`. Never edit a migration
+  that is already merged to `main`.
+- CI: `.github/workflows/ci.yml` runs `make lint` and `make test`. It starts by hand from the
+  Actions tab; uncomment its `push`/`pull_request` triggers to run it on every change.
 
 ## Working on it
 
