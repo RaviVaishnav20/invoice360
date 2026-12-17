@@ -75,16 +75,16 @@ story can prove it works.
 the same way everywhere.
 
 **Tasks**
-- [ ] Typed settings (pydantic-settings) for:
+- [x] Typed settings (pydantic-settings) for:
   - database, Redis, storage path, `APP_ENCRYPTION_KEY`, `APP_BASE_URL`
   - Foundry endpoints, keys and deployment names for Claude and GPT
   - provider/model per stage
   - placeholders for Google OAuth
-- [ ] `.env.example` with every variable, a comment for each, and placeholder values.
-- [ ] Startup fails fast, naming any missing required variable.
-- [ ] `crypto.py`: `encrypt(str) -> str` and `decrypt(str) -> str` (Fernet). `make gen-key`
+- [x] `.env.example` with every variable, a comment for each, and placeholder values.
+- [x] Startup fails fast, naming any missing required variable.
+- [x] `crypto.py`: `encrypt(str) -> str` and `decrypt(str) -> str` (Fernet). `make gen-key`
   prints a new key.
-- [ ] The settings object's `repr` and its logging mask secret values.
+- [x] The settings object's `repr` and its logging mask secret values.
 
 **Acceptance criteria**
 - Removing a required variable stops the API with a message naming it.

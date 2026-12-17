@@ -1,7 +1,8 @@
 """Shared pytest setup.
 
-Tests never touch the dev database. At import time DATABASE_URL is pointed at `invoice360_test`
-(same server and user); once per session that database is dropped, recreated and migrated to head.
+Tests never touch the dev database. At import time APP_ENCRYPTION_KEY is set to a throwaway key
+and DATABASE_URL is pointed at `invoice360_test` (same server and user); once per session that
+database is dropped, recreated and migrated to head.
 """
 
 import os
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 
@@ -21,8 +23,11 @@ API_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _test_url() -> URL:
-    return make_url(get_settings().database_url).set(database=TEST_DB_NAME)
+    return make_url(get_settings().database_url.get_secret_value()).set(database=TEST_DB_NAME)
 
+
+# Tests use a throwaway encryption key, never the developer's real one.
+os.environ["APP_ENCRYPTION_KEY"] = Fernet.generate_key().decode("ascii")
 
 # Point the app at the test database before any test imports app code that caches settings.
 get_settings.cache_clear()

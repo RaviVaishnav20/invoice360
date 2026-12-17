@@ -1,18 +1,143 @@
-"""Application settings, read from environment variables (see .env.example)."""
+"""Application settings, read from environment variables (see .env.example).
 
+Secret values are `SecretStr`, so they show as `**********` in `repr`, `str` and logs. Read one
+with `.get_secret_value()` only where it is used.
+
+`get_settings()` raises `SettingsError` naming every missing or invalid variable. Run
+`python -m app.config` to check the environment: it prints that message and exits 1.
+"""
+
+import sys
+from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
+from cryptography.fernet import Fernet
+from pydantic import AnyHttpUrl, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore")
+class SettingsError(RuntimeError):
+    """The environment is missing or has invalid settings. The message never contains values."""
 
-    database_url: str = "postgresql+psycopg://invoice360:invoice360@localhost:5432/invoice360"
-    redis_url: str = "redis://localhost:6379/0"
+
+class Stage(StrEnum):
+    """Pipeline stages that call an AI model (architecture §14)."""
+
+    TRIAGE = "triage"
+    EMAIL_LABEL = "email_label"
+    ITEM_CATEGORY = "item_category"
+    EXTRACT = "extract"
+    STATEMENT_EXTRACT = "statement_extract"
+    GENERATE_TYPE = "generate_type"
+
+
+Provider = Literal["claude", "gpt"]
+ModelClass = Literal["small", "mid", "strong"]
+
+
+class Settings(BaseSettings):
+    # Empty values count as unset, so `DATABASE_URL=` is reported as missing.
+    model_config = SettingsConfigDict(extra="ignore", env_ignore_empty=True)
+
+    # --- Core (required) ---
+    database_url: SecretStr
+    redis_url: SecretStr
+    app_encryption_key: SecretStr
+    app_base_url: AnyHttpUrl
+    storage_path: Path
+
     health_timeout_seconds: float = 2.0
+
+    # --- Azure Foundry (required by the AI stories, optional until then) ---
+    foundry_claude_endpoint: AnyHttpUrl | None = None
+    foundry_claude_api_key: SecretStr | None = None
+    foundry_gpt_endpoint: AnyHttpUrl | None = None
+    foundry_gpt_api_key: SecretStr | None = None
+    llm_timeout_seconds: float = 120.0
+
+    # Deployment names per provider and model class.
+    claude_deployment_small: str = "claude-haiku"
+    claude_deployment_mid: str = "claude-sonnet"
+    claude_deployment_strong: str = "claude-opus"
+    gpt_deployment_small: str = "gpt-mini"
+    gpt_deployment_mid: str = "gpt"
+    gpt_deployment_strong: str = "gpt"
+
+    # Provider and model class per stage (defaults follow architecture §14).
+    llm_triage_provider: Provider = "claude"
+    llm_triage_model_class: ModelClass = "small"
+    llm_email_label_provider: Provider = "claude"
+    llm_email_label_model_class: ModelClass = "small"
+    llm_item_category_provider: Provider = "claude"
+    llm_item_category_model_class: ModelClass = "small"
+    llm_extract_provider: Provider = "claude"
+    llm_extract_model_class: ModelClass = "mid"
+    llm_statement_extract_provider: Provider = "claude"
+    llm_statement_extract_model_class: ModelClass = "mid"
+    llm_generate_type_provider: Provider = "claude"
+    llm_generate_type_model_class: ModelClass = "strong"
+
+    # --- Google OAuth (placeholders until the Gmail stories) ---
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: AnyHttpUrl | None = None
+
+    @field_validator("app_encryption_key")
+    @classmethod
+    def _valid_fernet_key(cls, value: SecretStr) -> SecretStr:
+        try:
+            Fernet(value.get_secret_value())
+        except (ValueError, TypeError):
+            # No `from exc`: the original error could carry the value.
+            raise ValueError("must be a Fernet key; generate one with `make gen-key`") from None
+        return value
+
+    def stage_model(self, stage: Stage) -> tuple[Provider, str]:
+        """The provider and deployment name a stage uses."""
+        provider: Provider = getattr(self, f"llm_{stage.value}_provider")
+        model_class: ModelClass = getattr(self, f"llm_{stage.value}_model_class")
+        deployment: str = getattr(self, f"{provider}_deployment_{model_class}")
+        return provider, deployment
+
+
+def _describe(exc: ValidationError) -> str:
+    """One line per problem, naming the variable. Built from `loc` and `msg` only: pydantic's own
+    message includes the input value, which may be a secret."""
+    missing: list[str] = []
+    invalid: list[str] = []
+    for error in exc.errors():
+        name = str(error["loc"][0]).upper() if error["loc"] else "?"
+        if error["type"] == "missing":
+            missing.append(name)
+        else:
+            invalid.append(f"{name}: {error['msg']}")
+    lines = []
+    if missing:
+        lines.append("Missing required environment variable(s): " + ", ".join(missing))
+    lines.extend(f"Invalid environment variable {item}" for item in invalid)
+    lines.append("See .env.example.")
+    return "\n".join(lines)
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    try:
+        return Settings()
+    except ValidationError as exc:
+        raise SettingsError(_describe(exc)) from None
+
+
+def main() -> int:
+    try:
+        get_settings()
+    except SettingsError as exc:
+        print(f"Configuration error.\n{exc}", file=sys.stderr)
+        return 1
+    print("Configuration OK.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
