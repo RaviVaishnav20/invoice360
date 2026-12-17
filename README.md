@@ -20,7 +20,8 @@ containers. To work on the code outside Docker, install [uv](https://docs.astral
 ## Quick start
 
 ```sh
-cp .env.example .env    # then change POSTGRES_PASSWORD
+cp .env.example .env    # then change POSTGRES_PASSWORD (and the same value in DATABASE_URL)
+make gen-key            # paste the printed key into .env as APP_ENCRYPTION_KEY
 make up
 ```
 
@@ -39,11 +40,31 @@ The first build takes a few minutes. Then open:
 | `make logs` | Follow logs from every service |
 | `make shell-api` | Open a shell in the `api` container |
 | `make shell-db` | Open `psql` in the `db` container |
+| `make check-config` | Check `.env`: names any missing or invalid variable (also runs first in `make up`) |
+| `make gen-key` | Print a new `APP_ENCRYPTION_KEY` (Fernet) |
 | `make migrate` | Apply database migrations to the dev database (the API also migrates on start) |
 | `make lint` | ruff, `ruff format --check`, mypy (API) and eslint, prettier, `tsc --noEmit` (web). Fails on any issue |
 | `make fmt` | Auto-fix and format the API and web code |
 | `make test` | API tests (pytest) and web unit tests (Vitest) |
 | `make test-api` / `make test-web` | Run one side only |
+
+## Configuration
+
+All settings come from `.env`; `.env.example` lists every variable with a comment. The `api`
+service reads the whole file. Settings are typed in `api/app/config.py`:
+
+- **Required:** `DATABASE_URL`, `REDIS_URL`, `APP_ENCRYPTION_KEY`, `APP_BASE_URL`, `STORAGE_PATH`.
+  If one is missing, blank or invalid, `make up` and the API stop with a message naming it.
+- **Optional for now:** Azure Foundry endpoints and keys, and Google OAuth. They become required in
+  the stories that use them.
+- **AI models per stage:** each stage picks a provider (`claude` or `gpt`) and a model class
+  (`small`, `mid`, `strong`), for example `LLM_EXTRACT_PROVIDER=claude` and
+  `LLM_EXTRACT_MODEL_CLASS=mid`. The class maps to a Foundry deployment name such as
+  `CLAUDE_DEPLOYMENT_MID`.
+- **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the
+  settings object is printed or logged.
+- **Encryption:** `app.crypto.encrypt` / `decrypt` (Fernet with `APP_ENCRYPTION_KEY`) protect stored
+  secrets. Back up the key: without it, those secrets can't be read. Tests use a throwaway key.
 
 ## Services
 

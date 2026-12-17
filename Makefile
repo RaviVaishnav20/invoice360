@@ -5,7 +5,7 @@ API_RUN := $(COMPOSE) run --rm --build --quiet-build api
 API_RUN_NODEPS := $(COMPOSE) run --rm --build --quiet-build --no-deps api
 WEB_RUN := $(COMPOSE) run --rm --build --quiet-build --no-deps web
 
-.PHONY: help up down reset logs shell-api shell-db migrate lint lint-api lint-web fmt test test-api test-web
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key lint lint-api lint-web fmt test test-api test-web
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -13,7 +13,7 @@ help: ## List commands
 .env:
 	@echo "Missing .env. Run: cp .env.example .env" && exit 1
 
-up: .env ## Build and start every service in the background
+up: check-config ## Build and start every service in the background
 	$(COMPOSE) up -d --build --renew-anon-volumes
 	@echo "Web: http://localhost:3000   API: http://localhost:8000/health"
 
@@ -31,6 +31,12 @@ shell-api: ## Open a shell in the api container
 
 shell-db: ## Open psql in the db container
 	$(COMPOSE) exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+check-config: .env ## Check .env: names any missing or invalid variable
+	@$(API_RUN_NODEPS) python -m app.config
+
+gen-key: .env ## Print a new APP_ENCRYPTION_KEY
+	@$(API_RUN_NODEPS) python -m app.crypto
 
 migrate: .env ## Apply database migrations to the dev database
 	$(API_RUN) alembic upgrade head
