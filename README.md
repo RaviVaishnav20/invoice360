@@ -185,8 +185,16 @@ image: EXIF rotation applied, HEIC/WebP/JPEG saved as JPEG (PNG stays PNG), all 
 camera, XMP) removed, and shrunk to a long edge of `IMAGE_MAX_LONG_EDGE` (2000) px. An image over
 `IMAGE_MAX_PIXELS` (100 million) or one that can't be read is refused before decoding: the document
 becomes `failed` with a `rejection_reason`. Each `document_pages` row keeps the uploaded file it
-came from (`source_key`), so re-running the stage gives the same pages. PDFs pass through until
-S-5.3. Every status change goes through the
+came from (`source_key`), so re-running the stage gives the same pages.
+
+A PDF gets one page image per page, rendered at `PDF_RENDER_DPI` (200), and each page's built-in
+text is stored in `document_pages.text`. A page with at least `PDF_TEXT_MIN_CHARS` (20) characters
+of text is marked `digital` (saved as PNG), otherwise `scanned` (saved as JPEG), in
+`document_pages.pdf_kind`. A password-protected PDF stops at `password_needed` with the reason
+"Password protected" (unlocking comes in M6). A PDF with more than `PDF_MAX_PAGES` (30) pages, or one
+that can't be read, becomes `failed` with a `rejection_reason`.
+
+Every status change goes through the
 state machine in `api/app/documents/states.py`. It refuses invalid moves, writes a `document_events`
 row, and after the commit publishes the change to the user's Redis channel. `GET /events`
 (server-sent events) streams only the signed-in user's changes, so the status chips on the Upload

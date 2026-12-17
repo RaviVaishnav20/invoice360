@@ -16,6 +16,7 @@ dependencies = [
     "pillow-heif>=1.9.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
+    "pymupdf>=1.28.2,<2",
     "python-multipart>=0.0.20",
     "redis>=8.2.1",
     "sqlalchemy>=2",
@@ -44,6 +45,8 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["app", "tests", "migrations"]
+# PyMuPDF ships type hints, but many of its functions are unannotated.
+untyped_calls_exclude = ["pymupdf"]
 
 [dependency-groups]
 dev = [

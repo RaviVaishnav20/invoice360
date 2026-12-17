@@ -266,7 +266,7 @@ def test_an_image_is_its_own_first_page_and_a_pdf_has_none_yet(asha_client: Test
     image_detail = asha_client.get(f"/documents/{image_id}").json()
     assert image_detail["page_count"] == 1
     assert image_detail["pages"] == [
-        {"page_no": 1, "mime": "image/jpeg", "width": None, "height": None}
+        {"page_no": 1, "mime": "image/jpeg", "width": None, "height": None, "pdf_kind": None}
     ]
     assert asha_client.get(f"/documents/{image_id}/pages/1").content == image
 
