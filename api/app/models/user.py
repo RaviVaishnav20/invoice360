@@ -1,0 +1,54 @@
+"""Users who sign in (architecture §13, §16).
+
+This is the identity table, not a user-owned table, so it has no `user_id` column and no
+row-level security policy.
+"""
+
+import uuid
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import CheckConstraint, DateTime, String, Text, func, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class UserRole(StrEnum):
+    USER = "user"
+    ADMIN = "admin"
+
+
+class UserStatus(StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="email_lowercase"),
+        CheckConstraint("role IN ('user', 'admin')", name="role"),
+        CheckConstraint("status IN ('active', 'disabled')", name="status"),
+        CheckConstraint("display_currency ~ '^[A-Z]{3}$'", name="display_currency"),
+        CheckConstraint("home_country ~ '^[A-Z]{2}$'", name="home_country"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    display_name: Mapped[str] = mapped_column(String(200))
+    role: Mapped[str] = mapped_column(
+        String(16), default=UserRole.USER, server_default=UserRole.USER.value
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), default=UserStatus.ACTIVE, server_default=UserStatus.ACTIVE.value
+    )
+    display_currency: Mapped[str] = mapped_column(String(3), default="AED", server_default="AED")
+    home_country: Mapped[str | None] = mapped_column(String(2))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
