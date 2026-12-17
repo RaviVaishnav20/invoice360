@@ -149,6 +149,16 @@ curl -b cookies.txt -F files=@page1.jpg -F files=@page2.jpg -F combine=true http
 curl -b cookies.txt http://localhost:8000/documents
 ```
 
+In the app, the **Upload** tab (http://localhost:3000/upload) takes files by drag-and-drop or the
+file picker. Each file goes up as its own request, with its own progress bar, and all of them join
+one batch. Ticking "These are one invoice" sends them together with `combine=true`. Below, the
+recent documents list shows a thumbnail, the status and when each was uploaded.
+
+The browser reaches the API through the web app's `/api` pass-through. Next.js buffers each request
+body there and cuts it at `experimental.proxyClientMaxBodySize` (set to 100 MB in
+`web/next.config.ts`; the default is 10 MB). The Upload tab refuses a file over 25 MB, or a combined
+upload over 99 MB in total, before sending it.
+
 ## Services
 
 | Service | Port | Notes |
