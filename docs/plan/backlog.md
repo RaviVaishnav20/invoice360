@@ -20,3 +20,5 @@ comes up during a story that's outside its scope.
 | Delete a user | Today users are only disabled; deleting needs a plan for their documents and data (after S-2.4) |
 | Audit users' own changes | S-2.3 logs admin actions only; a user's own password or profile changes could be logged too |
 | Live notifications | The bell checks every 60 s; push new ones with server-sent events instead (architecture §3) |
+| Promote a duplicate when its original is deleted | S-3.1 keeps duplicates (unlinked) when the original is deleted; one could become the original and be processed |
+| Refuse oversized uploads earlier | S-3.1 checks the 25 MB limit per file after the request is received; a reverse-proxy body limit (Caddy, M4) would stop huge requests sooner |

@@ -43,7 +43,7 @@ so the session cookie belongs to the web app's address.
 |---|---|
 | `make up` | Build and start every service in the background |
 | `make down` | Stop every service (keeps the database) |
-| `make reset` | Stop every service and wipe all volumes (deletes the database) |
+| `make reset` | Stop every service and wipe all volumes (deletes the database and uploaded files) |
 | `make logs` | Follow logs from every service |
 | `make shell-api` | Open a shell in the `api` container |
 | `make shell-db` | Open `psql` in the `db` container |
@@ -115,12 +115,46 @@ can't leak it:
   `make shell-api`, then `python -m app.scripts.notify --email you@example.com "Hello"` (add
   `--body "…"` or `--link /invoices` if you like).
 
+## Documents and file storage
+
+Uploads are stored by `app.storage` (a `Storage` interface; `LocalStorage` writes under
+`STORAGE_PATH`, the `file-data` volume) as `{user_id}/{document_id}/original.ext`, with page images
+under `pages/`. Tests use a temporary folder instead.
+
+| Endpoint | What it does |
+|---|---|
+| `POST /documents` | Multipart upload: `files` (repeat, up to 50, 25 MB each), optional `batch_id`, optional `combine=true` (several images become one document, one page each). Types jpg, png, webp, heic, pdf, checked by content. Returns a result per file (`stored`, `duplicate` or `rejected` with a reason); 201, or 422 if nothing was stored |
+| `GET /documents` | Newest first; `limit` (max 100), `offset`, `status` (repeatable), `batch_id` |
+| `GET /documents/{id}` | One document with its pages and status events |
+| `GET /documents/{id}/file` | The file as uploaded (404 for a combined document) |
+| `GET /documents/{id}/pages/{n}` | Page `n`, from 1 |
+| `DELETE /documents/{id}` | The document, its pages, events and files |
+
+An exact repeat of a file (same SHA-256, same user) is stored as `duplicate`, pointing at the
+first upload. Try it with curl (sign in first; the cookie is kept in `cookies.txt`):
+
+```
+curl -c cookies.txt -H 'content-type: application/json' -d '{"email":"you@example.com","password":"…"}' http://localhost:8000/auth/login
+```
+
+```
+curl -b cookies.txt -F files=@receipt.jpg -F files=@bill.pdf http://localhost:8000/documents
+```
+
+```
+curl -b cookies.txt -F files=@page1.jpg -F files=@page2.jpg -F combine=true http://localhost:8000/documents
+```
+
+```
+curl -b cookies.txt http://localhost:8000/documents
+```
+
 ## Services
 
 | Service | Port | Notes |
 |---|---|---|
 | `web` | 3000 | Next.js dev server; source in `web/` is mounted, so edits reload |
-| `api` | 8000 | FastAPI with uvicorn `--reload`; source in `api/` is mounted |
+| `api` | 8000 | FastAPI with uvicorn `--reload`; source in `api/` is mounted; uploaded files in the `file-data` volume at `/data/files` |
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
 | `redis` | 6379 | Redis 7 |
 

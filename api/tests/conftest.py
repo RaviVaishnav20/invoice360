@@ -2,12 +2,15 @@
 
 Tests never touch the dev database or the dev Redis data. At import time APP_ENCRYPTION_KEY is set
 to a throwaway key, DATABASE_URL and DATABASE_OWNER_URL are pointed at `invoice360_test` (same
-server and roles) and REDIS_URL at Redis database 15. Once per session the superuser drops and
-recreates that database, the roles are set up (`app.db_roles`), and it is migrated to head as
-app_owner. The app, and so every test, connects as app_user, so row-level security applies.
+server and roles), REDIS_URL at Redis database 15 and STORAGE_PATH at a temporary folder. Once
+per session the superuser drops and recreates that database, the roles are set up
+(`app.db_roles`), and it is migrated to head as app_owner. The app, and so every test, connects
+as app_user, so row-level security applies.
 """
 
 import os
+import shutil
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
@@ -32,6 +35,9 @@ API_ROOT = Path(__file__).resolve().parent.parent
 
 # Tests use a throwaway encryption key, never the developer's real one.
 os.environ["APP_ENCRYPTION_KEY"] = Fernet.generate_key().decode("ascii")
+# Uploaded files go to a throwaway folder, never the dev storage volume.
+TEST_STORAGE_PATH = Path(tempfile.mkdtemp(prefix="invoice360-test-files-"))
+os.environ["STORAGE_PATH"] = str(TEST_STORAGE_PATH)
 
 # Point the app at the test database before any test imports app code that caches settings.
 get_settings.cache_clear()
@@ -75,6 +81,7 @@ def test_database() -> Iterator[URL]:
     setup_roles(get_settings())
     command.upgrade(alembic_config(TEST_OWNER_URL), "head")
     yield TEST_DATABASE_URL
+    shutil.rmtree(TEST_STORAGE_PATH, ignore_errors=True)
 
 
 @pytest.fixture(scope="session")
@@ -88,7 +95,7 @@ def owner_engine(test_database: URL) -> Iterator[Engine]:
 
 @pytest.fixture
 def clean_state(owner_engine: Engine) -> Iterator[None]:
-    """Empty user tables and test Redis before and after a test."""
+    """Empty user tables, test Redis and test file storage before and after a test."""
 
     def wipe() -> None:
         from app.redis_client import get_redis
@@ -100,6 +107,11 @@ def clean_state(owner_engine: Engine) -> Iterator[None]:
         # empties every table that references users.
         with owner_engine.begin() as conn:
             conn.execute(text("TRUNCATE users CASCADE"))
+        for child in TEST_STORAGE_PATH.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
 
     wipe()
     yield

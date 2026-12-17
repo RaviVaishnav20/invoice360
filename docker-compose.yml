@@ -33,6 +33,8 @@ services:
     env_file: .env
     volumes:
       - ./api:/app
+      # Uploaded files and page images (STORAGE_PATH in .env must stay /data/files).
+      - file-data:/data/files
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -57,3 +59,4 @@ services:
 
 volumes:
   db-data:
+  file-data:
