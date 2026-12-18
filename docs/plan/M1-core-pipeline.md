@@ -225,12 +225,12 @@ invented values.
 charted.
 
 **Tasks**
-- [ ] Tables:
+- [x] Tables:
   - `merchants` (global)
   - `invoices`, `line_items`, `corrections`, with row-level security
-- [ ] Map canonical fields to columns, and everything else to `extras`.
-- [ ] Idempotent upsert per document: running it again replaces, never duplicates.
-- [ ] Find or create merchant by normalised name + country.
+- [x] Map canonical fields to columns, and everything else to `extras`.
+- [x] Idempotent upsert per document: running it again replaces, never duplicates.
+- [x] Find or create merchant by normalised name + country.
 
 **Acceptance criteria:** reprocessing a document leaves exactly one invoice with its line items.
 

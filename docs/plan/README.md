@@ -94,7 +94,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-6.3 | [Rejection and retake experience](M1-core-pipeline.md) | E6 | S-6.2 | S | Done |
 | S-7.1 | [Base, category and region schemas](M1-core-pipeline.md) | E7 | S-4.2 | M | Done |
 | S-7.2 | [Generic extraction](M1-core-pipeline.md) | E7 | S-7.1, S-6.2 | L | Done |
-| S-7.3 | [Save invoices and line items](M1-core-pipeline.md) | E7 | S-7.2 | M | To do |
+| S-7.3 | [Save invoices and line items](M1-core-pipeline.md) | E7 | S-7.2 | M | Ready for test |
 | S-7.4 | [Validators](M1-core-pipeline.md) | E7 | S-7.3 | M | To do |
 | S-7.5 | [Multi-page and multi-image invoices](M1-core-pipeline.md) | E7 | S-7.2 | S | To do |
 | S-8.1 | [Invoices tab: list and filters](M1-core-pipeline.md) | E8 | S-7.3 | M | To do |

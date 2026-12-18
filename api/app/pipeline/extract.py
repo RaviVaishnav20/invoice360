@@ -11,8 +11,10 @@ as document data. The answer must match the schema (checked by the provider laye
 is made with the failing paths and rule names (never the values). A second failure propagates, so
 the stage gives up and the document becomes `failed`.
 
-The answer is stored whole in `documents.extraction`, with how it was asked for. Running the stage
-again makes a new call and overwrites the same column; only `llm_calls` gets new rows.
+The answer is stored whole in `documents.extraction`, with how it was asked for, and saved as the
+document's invoice and line items (`app.pipeline.save`, S-7.3) in the same transaction. Running the
+stage again makes a new call, overwrites the same column and replaces the invoice's values and line
+items; only `llm_calls` gets new rows.
 """
 
 import logging
@@ -39,6 +41,7 @@ from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError, Sc
 from app.llm.router import CallContext, get_provider
 from app.models import Document, DocumentPage
 from app.pipeline.pages import document_text, load_pages, page_images
+from app.pipeline.save import save_invoice
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -203,6 +206,7 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
         "provisional": True,  # no type of its own yet (§5.4)
     }
     db.flush()
+    save_invoice(db, document)
     log.info(
         "extract: document %s read (category=%s, region=%s, repaired=%s)",
         document.id,

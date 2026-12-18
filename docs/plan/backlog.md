@@ -47,3 +47,5 @@ comes up during a story that's outside its scope.
 | Triage categories vs category layers | Triage v1 can return `other` but not `retail` or `services`, which have layers since S-7.1; a triage v2 could add them (until then `other` gets no category layer) |
 | Private samples in tests | S-7.1's `test_private_eval_samples_validate` skips in Docker because `evals/` isn't mounted in the api container; S-9.1 could mount it read-only |
 | Retry extraction | S-7.2 fails a document whose extraction fails the schema after the repair retry; `failed` offers only Replace file, so a "Try again" that re-queues `extract` with the same pages would help |
+| Stale invoice after a reprocess stops | S-7.3 replaces a document's invoice when extraction runs again, but if a replaced file then stops (`not_a_bill`, `unclear_image`, `failed`) the earlier invoice row stays; clear it when a document leaves the invoice route |
+| Merchant name variants | S-7.3 keeps the first printed name of a merchant; recording other printed forms in `merchants.aliases` would help type resolution (§5.3) and search |
