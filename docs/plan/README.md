@@ -97,7 +97,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-7.3 | [Save invoices and line items](M1-core-pipeline.md) | E7 | S-7.2 | M | Done |
 | S-7.4 | [Validators](M1-core-pipeline.md) | E7 | S-7.3 | M | Done |
 | S-7.5 | [Multi-page and multi-image invoices](M1-core-pipeline.md) | E7 | S-7.2 | S | Done |
-| S-8.1 | [Invoices tab: list and filters](M1-core-pipeline.md) | E8 | S-7.3 | M | Ready for test |
+| S-8.1 | [Invoices tab: list and filters](M1-core-pipeline.md) | E8 | S-7.3 | M | Done |
 | S-8.2 | [Invoice detail and editing](M1-core-pipeline.md) | E8 | S-8.1, S-3.3 | L | To do |
 | S-8.3 | [Review queue](M1-core-pipeline.md) | E8 | S-8.2 | S | To do |
 | S-9.1 | [Evaluation runner and metrics](M1-core-pipeline.md) | E9 | S-7.4, S-1.4 | L | To do |
