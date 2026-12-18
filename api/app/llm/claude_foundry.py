@@ -43,6 +43,7 @@ from app.llm.base import (
     validate_output,
 )
 from app.llm.retry import Retryable, RetryPolicy, call_with_retries, retry_after_seconds
+from app.llm.schema_adapter import flatten
 
 # The tool's description. Fixed protocol text, the same for every schema; stage prompts come in
 # through `system` and are versioned files under schemas/.
@@ -99,7 +100,9 @@ class ClaudeFoundryProvider(LLMProvider):
         tool: ToolParam = {
             "name": schema_name,
             "description": TOOL_DESCRIPTION,
-            "input_schema": schema,
+            # Layers merged: a top-level allOf is refused with HTTP 400. Answers are still checked
+            # against `schema` itself.
+            "input_schema": flatten(schema),
         }
         api_messages = _to_api_messages(messages, images)
 

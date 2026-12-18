@@ -142,6 +142,52 @@ def test_success_returns_data_and_usage(settings: Settings) -> None:
     assert text_block == {"type": "text", "text": "Read this receipt."}
 
 
+LAYERED: dict[str, Any] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "receipt",
+    "type": "object",
+    "allOf": [
+        {
+            "type": "object",
+            "properties": {"merchant": {"type": "string"}},
+            "required": ["merchant"],
+        },
+        {"type": "object", "properties": {"total": {"type": "number", "minimum": 0}}},
+    ],
+}
+
+
+def test_layered_schemas_are_sent_merged_and_answers_checked_against_the_layers(
+    settings: Settings,
+) -> None:
+    """Claude refuses `allOf` at the top of a tool's input_schema with HTTP 400 (S-7.3 bug)."""
+    mock = Recorder(_tool_reply({"merchant": "Lulu", "total": 5}), _tool_reply({"total": -1}))
+    provider = _provider(settings, mock)
+
+    def call() -> Any:
+        return provider.complete_structured(
+            stage=Stage.EXTRACT,
+            system="s",
+            messages=MESSAGES,
+            images=[],
+            schema=LAYERED,
+            schema_name="receipt",
+        )
+
+    assert call()[0] == {"merchant": "Lulu", "total": 5}
+    sent = mock.body()["tools"][0]["input_schema"]
+    assert not {"allOf", "anyOf", "oneOf", "$schema"} & sent.keys()
+    assert sent["type"] == "object"
+    assert sent["properties"] == {
+        "merchant": {"type": "string"},
+        "total": {"type": "number", "minimum": 0},
+    }
+    assert sent["required"] == ["merchant"]
+    assert "allOf" in LAYERED  # the caller's schema is not changed
+    with pytest.raises(SchemaValidationError):  # missing merchant, negative total
+        call()
+
+
 def test_entra_token_provider_is_sent_instead_of_key(settings: Settings) -> None:
     mock = Recorder(_tool_reply(GOOD))
     provider = _provider(settings, mock, token_provider=lambda: "entra-token")
