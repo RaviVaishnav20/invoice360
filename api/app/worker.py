@@ -18,7 +18,8 @@ QUEUES = ("pipeline", "llm", "maintenance")
 
 def create_celery() -> Celery:
     broker = get_settings().redis_url.get_secret_value()
-    app = Celery("invoice360", broker=broker, include=["app.pipeline.tasks"])
+    tasks = ["app.pipeline.tasks", "app.registry.testing"]
+    app = Celery("invoice360", broker=broker, include=tasks)
     app.conf.update(
         # Each queue its own exchange and routing key, so a message reaches exactly one queue.
         task_queues=[

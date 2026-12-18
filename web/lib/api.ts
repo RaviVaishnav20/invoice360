@@ -23,7 +23,7 @@ export function apiErrorMessage(status: number, body: unknown): string {
  * admin) the browser goes to the sign-in page with a full load.
  */
 export async function callApi<T>(
-  method: "GET" | "POST" | "PUT" | "PATCH",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
 ): Promise<ApiResult<T>> {

@@ -66,3 +66,7 @@ comes up during a story that's outside its scope.
 | Seed types at start | S-10.1 seeds the registry only with `make seed-types`; the api container could run it after migrations, so a fresh `make up` has types without an extra step |
 | Fallbacks for other countries | S-10.1 seeds `generic.{ae,in}.*` only; S-10.2 reads a document from another country with the generic prompt file and records no type version. Seeding `generic.xx.*` would give those invoices a version too |
 | Resolve by detection hints | S-10.2 resolves on triage's merchant and platform only; a type's `keywords` and `tax_ids` hints (e.g. a known seller TRN) could break ties or catch merchants triage names oddly |
+| New types from the UI | S-10.3 edits existing types only; the admin could create a type (key, display name, category) from the Invoice types tab instead of adding files under `schemas/types/` |
+| Enable or disable a type | S-10.3 shows a type's status but can't change it; a Disable / Enable button would let the admin stop a bad type without rolling back every version |
+| Edit hints and examples | S-10.3's editor changes the prompt and extension schema only; detection hints, few-shot examples and the model preference are copied from the base version |
+| Upload e2e on real triage | `upload.spec.ts` "status chip moves … to Processed" uploads random noise; since triage calls a real model in the dev stack it ends `not_a_bill`, so the test fails. Upload a made-up receipt or stub triage for e2e |

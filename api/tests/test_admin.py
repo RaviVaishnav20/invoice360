@@ -19,6 +19,7 @@ from tests.helpers import PASSWORD, login, make_user, signed_in
 TEMP_PASSWORD = "temporary pass 1"  # noqa: S105 - test value
 COOKIE = get_settings().session_cookie_name
 FAKE_ID = str(uuid.uuid4())
+TYPE_KEY = "amazon.ae.tax_invoice"
 
 # (method, path, JSON body) of every admin endpoint.
 ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
@@ -35,6 +36,18 @@ ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/admin/audit", None),
     ("GET", "/admin/failed-documents", None),
     ("POST", f"/admin/failed-documents/{FAKE_ID}/retry", None),
+    # The Invoice types tab (S-10.3).
+    ("GET", "/admin/types", None),
+    ("GET", "/admin/types/samples", None),
+    ("GET", f"/admin/types/{TYPE_KEY}", None),
+    ("GET", f"/admin/types/{TYPE_KEY}/diff?from=1&to=1", None),
+    ("POST", f"/admin/types/{TYPE_KEY}/versions", {"base_version": 1, "prompt": "x"}),
+    ("POST", f"/admin/types/{TYPE_KEY}/versions/1/activate", None),
+    ("POST", f"/admin/types/{TYPE_KEY}/rollback", None),
+    ("POST", f"/admin/types/{TYPE_KEY}/versions/1/test", {"document_id": FAKE_ID}),
+    ("POST", f"/admin/types/{TYPE_KEY}/aliases", {"alias": "Amazon"}),
+    ("DELETE", f"/admin/types/{TYPE_KEY}/aliases/{FAKE_ID}", None),
+    ("GET", f"/admin/type-tests/{FAKE_ID}", None),
 ]
 
 
@@ -97,6 +110,12 @@ def test_every_admin_route_is_covered_by_the_permission_tests() -> None:
     covered = {
         (m, p.replace(f"failed-documents/{FAKE_ID}", "failed-documents/{document_id}"))
         for m, p, _ in ADMIN_ENDPOINTS
+    }
+    covered = {(m, p.replace(f"aliases/{FAKE_ID}", "aliases/{alias_id}")) for m, p in covered}
+    covered = {(m, p.replace(f"type-tests/{FAKE_ID}", "type-tests/{test_id}")) for m, p in covered}
+    covered = {
+        (m, p.replace(TYPE_KEY, "{key}").replace("versions/1/", "versions/{number}/").split("?")[0])
+        for m, p in covered
     }
     covered = {(m, p.replace(FAKE_ID, "{user_id}")) for m, p in covered}
     assert routes == covered

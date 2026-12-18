@@ -10,6 +10,7 @@ from app.events.router import router as events_router
 from app.health import router as health_router
 from app.invoices.router import router as invoices_router
 from app.notifications.router import router as notifications_router
+from app.registry.router import router as registry_router
 
 
 def create_app() -> FastAPI:
@@ -18,6 +19,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(admin_router)
+    app.include_router(registry_router)
     app.include_router(notifications_router)
     app.include_router(documents_router)
     app.include_router(invoices_router)

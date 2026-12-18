@@ -116,9 +116,24 @@ export function describeAudit(entry: AuditEntry): string {
       return `${who} changed the role of ${whom} to ${entry.details.to === "admin" ? "admin" : "user"}`;
     case "document.retry":
       return `${who} retried a failed document of ${whom}`;
+    case "type.version_create":
+      return `${who} created ${typeVersion(entry, "version")} from v${entry.details.from_version}`;
+    case "type.activate":
+      return `${who} activated ${typeVersion(entry, "to_version")}`;
+    case "type.rollback":
+      return `${who} rolled back ${typeVersion(entry, "from_version")} to v${entry.details.to_version}`;
+    case "type.alias_add":
+      return `${who} added the alias “${entry.details.alias}” to ${entry.details.key}`;
+    case "type.alias_remove":
+      return `${who} removed the alias “${entry.details.alias}” from ${entry.details.key}`;
     default:
       return `${who}: ${entry.action}${entry.targetName ? ` (${entry.targetName})` : ""}`;
   }
+}
+
+/** "amazon.ae.tax_invoice v2" from an audit entry of the Invoice types tab. */
+function typeVersion(entry: AuditEntry, field: string): string {
+  return `${entry.details.key} v${entry.details[field]}`;
 }
 
 /** "17 Dec 2026, 14:05" in the browser's time zone. */

@@ -109,7 +109,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 |---|---|---|---|---|---|
 | S-10.1 | [Registry tables and seeding from files](M2-type-registry.md) | E10 | S-7.4 | M | Done |
 | S-10.2 | [Type resolution](M2-type-registry.md) | E10 | S-10.1 | M | Done |
-| S-10.3 | [Invoice types tab (admin)](M2-type-registry.md) | E10 | S-10.2 | L | To do |
+| S-10.3 | [Invoice types tab (admin)](M2-type-registry.md) | E10 | S-10.2 | L | Ready for test |
 | S-10.4 | [Tune the seeded types with evaluation](M2-type-registry.md) | E10 | S-10.2, S-9.1 | M | To do |
 | S-11.1 | [Proposals for unknown types](M2-type-registry.md) | E11 | S-10.2 | S | To do |
 | S-11.2 | [Type generator](M2-type-registry.md) | E11 | S-11.1 | L | To do |
