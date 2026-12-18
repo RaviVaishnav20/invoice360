@@ -91,7 +91,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-5.4 | [Tall screenshot tiling](M1-core-pipeline.md) | E5 | S-5.2 | S | Done |
 | S-6.1 | [Local quality checks](M1-core-pipeline.md) | E6 | S-5.2 | M | Done |
 | S-6.2 | [Triage call](M1-core-pipeline.md) | E6 | S-6.1, S-4.3 | M | Done |
-| S-6.3 | [Rejection and retake experience](M1-core-pipeline.md) | E6 | S-6.2 | S | Ready for test |
+| S-6.3 | [Rejection and retake experience](M1-core-pipeline.md) | E6 | S-6.2 | S | Done |
 | S-7.1 | [Base, category and region schemas](M1-core-pipeline.md) | E7 | S-4.2 | M | To do |
 | S-7.2 | [Generic extraction](M1-core-pipeline.md) | E7 | S-7.1, S-6.2 | L | To do |
 | S-7.3 | [Save invoices and line items](M1-core-pipeline.md) | E7 | S-7.2 | M | To do |
