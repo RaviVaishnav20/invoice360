@@ -148,12 +148,16 @@ def triage_fixture(name: str) -> dict[str, Any]:
     return data
 
 
-class FakeTriageRouter:
-    """Stands in for the triage stage's router: answers with a fixture, or raises, and records
-    each request. Never calls an AI service."""
+Answer = dict[str, Any] | Exception
 
-    def __init__(self, answer: dict[str, Any] | Exception) -> None:
-        self.answer = answer
+
+class FakeRouter:
+    """Stands in for a stage's router: answers with a fixture, or raises, and records each
+    request. Never calls an AI service. Given a list, it answers with each item in turn (the last
+    one repeats)."""
+
+    def __init__(self, answer: Answer | list[Answer]) -> None:
+        self.answers = list(answer) if isinstance(answer, list) else [answer]
         self.requests: list[dict[str, Any]] = []
 
     def complete_structured(
@@ -171,21 +175,45 @@ class FakeTriageRouter:
                 "system": system,
                 "messages": list(messages),
                 "images": list(images),
+                "schema": schema,
                 "schema_name": schema_name,
                 "context": context,
             }
         )
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return dict(self.answer), Usage("claude", "fake-triage", 1000, 80, 5, 1)
+        answer = self.answers[min(len(self.requests), len(self.answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return json.loads(json.dumps(answer)), Usage("claude", "fake", 1000, 80, 5, 1)
 
 
 def fake_triage(
     monkeypatch: pytest.MonkeyPatch, answer: str | dict[str, Any] | Exception = "amazon_invoice"
-) -> FakeTriageRouter:
+) -> FakeRouter:
     """Make the triage stage answer with a fixture name, a dict or an error."""
     from app.pipeline import triage
 
-    router = FakeTriageRouter(triage_fixture(answer) if isinstance(answer, str) else answer)
+    router = FakeRouter(triage_fixture(answer) if isinstance(answer, str) else answer)
     monkeypatch.setattr(triage, "get_provider", lambda stage: router)
+    return router
+
+
+EXTRACT_FIXTURES = Path(__file__).parent / "fixtures" / "extract"
+
+
+def extract_fixture(name: str) -> dict[str, Any]:
+    """A recorded generic extraction answer from `fixtures/extract/<name>.json`."""
+    data: dict[str, Any] = json.loads((EXTRACT_FIXTURES / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+def fake_extract(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str | Answer | list[Answer] = "amazon_ae",
+) -> FakeRouter:
+    """Make the extract stage answer with a fixture name, a dict, an error, or a list of them in
+    turn (for the repair path)."""
+    from app.pipeline import extract
+
+    router = FakeRouter(extract_fixture(answer) if isinstance(answer, str) else answer)
+    monkeypatch.setattr(extract, "get_provider", lambda stage: router)
     return router

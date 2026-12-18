@@ -558,7 +558,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, rejection_reason, type_version, duplicate_of |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `llm_calls` | document, stage, provider, model, prompt_version, is_fallback, tokens in/out, latency_ms, cost in USD and AED (6 decimals: a call costs fractions of a cent), status; `user_id` NULL for system calls |

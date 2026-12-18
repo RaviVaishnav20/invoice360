@@ -1,0 +1,41 @@
+{
+  "merchant": "Example Grill",
+  "invoice_no": "T12-0088",
+  "order_no": null,
+  "date": "2025-05-17",
+  "currency": "AED",
+  "subtotal": "150.00",
+  "tax_total": "8.25",
+  "discount": null,
+  "shipping": null,
+  "grand_total": "173.25",
+  "payment_method": "cash",
+  "card_last4": null,
+  "line_items": [
+    {
+      "description": "Mixed grill",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "95.00",
+      "line_total": "95.00",
+      "tax_rate": null,
+      "tax_amount": null
+    },
+    {
+      "description": "Fresh lemon mint",
+      "qty": "2",
+      "unit": null,
+      "unit_price": "27.50",
+      "line_total": "55.00",
+      "tax_rate": null,
+      "tax_amount": null
+    }
+  ],
+  "category_fields": {
+    "covers": 2,
+    "order_type": "dine_in",
+    "service_charge": "15.00",
+    "municipality_fee": null,
+    "tip": null
+  }
+}

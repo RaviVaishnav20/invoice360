@@ -128,6 +128,8 @@ class Document(Base):
     doc_kind: Mapped[str | None] = mapped_column(String(32))
     triage: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     quality: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # The extract stage's answer and how it was asked for (S-7.2). Document content: never log it.
+    extraction: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     rejection_reason: Mapped[str | None] = mapped_column(Text)
     # The first upload of the same bytes. Kept null if that document is deleted.
     duplicate_of: Mapped[uuid.UUID | None] = mapped_column(

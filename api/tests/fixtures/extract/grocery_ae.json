@@ -1,0 +1,41 @@
+{
+  "merchant": "Example Mart",
+  "invoice_no": "1042",
+  "order_no": null,
+  "date": "2025-04-03",
+  "currency": "AED",
+  "subtotal": "20.00",
+  "tax_total": "1.00",
+  "discount": null,
+  "shipping": null,
+  "grand_total": "21.00",
+  "payment_method": "card",
+  "card_last4": "9876",
+  "line_items": [
+    {
+      "description": "BANANA",
+      "qty": "1.250",
+      "unit": "kg",
+      "unit_price": "8.00",
+      "line_total": "10.00",
+      "tax_rate": "5.00",
+      "tax_amount": "0.50",
+      "weighed": true
+    },
+    {
+      "description": "MILK 1L",
+      "qty": "2",
+      "unit": null,
+      "unit_price": "5.00",
+      "line_total": "10.00",
+      "tax_rate": "5.00",
+      "tax_amount": "0.50",
+      "weighed": false
+    }
+  ],
+  "category_fields": {
+    "items_count": 3,
+    "savings": null,
+    "loyalty_points": null
+  }
+}

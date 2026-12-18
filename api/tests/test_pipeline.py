@@ -106,7 +106,9 @@ def test_a_message_delivered_again_mid_stage_resumes_it(
     asha: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A worker died after moving the document into `quality`: the redelivered task finishes."""
-    monkeypatch.delitem(tasks.STAGE_WORK, "triage")  # this document has no pages to classify
+    # This document has no pages to classify or read.
+    monkeypatch.delitem(tasks.STAGE_WORK, "triage")
+    monkeypatch.delitem(tasks.STAGE_WORK, "extract")
     document = make_document(asha.id, DocumentStatus.QUALITY)
     assert TASKS["quality"].apply(args=(str(asha.id), str(document.id))).get() is True
     assert status_of(asha.id, document.id) == DocumentStatus.PROCESSED
@@ -116,15 +118,15 @@ def test_a_failing_stage_marks_the_document_failed_without_the_message(
     asha: User, asha_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def work(db: Session, stage: Stage, document: Document) -> None:
-        if stage.name == "extract":
+        if stage.name == "validate":  # still a stub stage
             raise ValueError("Total AED 1,234 for card 4111")  # could quote the document
 
     monkeypatch.setattr(tasks, "_stub_work", work)
     document_id = upload(asha_client)
     assert status_of(asha.id, document_id) == DocumentStatus.FAILED
     last = events_of(asha.id, document_id)[-1]
-    assert (last.from_status, last.to_status) == ("extracting", "failed")
-    assert last.details == {"stage": "extract", "error": "ValueError"}
+    assert (last.from_status, last.to_status) == ("validating", "failed")
+    assert last.details == {"stage": "validate", "error": "ValueError"}
 
 
 def test_a_duplicate_is_not_queued(
