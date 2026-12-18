@@ -133,14 +133,14 @@ it's unreadable.
 it is.
 
 **Tasks**
-- [ ] `schemas/triage/v1/prompt.md` and `schema.json` with these fields:
+- [x] `schemas/triage/v1/prompt.md` and `schema.json` with these fields:
   - `is_bill`, `doc_kind` (§4.3), `not_a_bill_reason`
   - `legibility`, `missing_parts`
   - `merchant_name`, `platform`, `country`, `currency`, `language`, `category`
   - `receipts_in_image`, `source_kind`
-- [ ] Triage runs on the small-model stage with all page images, plus text for digital PDFs.
-- [ ] The result is stored in `documents.triage`, with key fields copied to columns.
-- [ ] Routing:
+- [x] Triage runs on the small-model stage with all page images, plus text for digital PDFs.
+- [x] The result is stored in `documents.triage`, with key fields copied to columns.
+- [x] Routing:
   - `not_a_bill` → stop
   - `bank_statement` / `card_statement` → status `processed` with the note "Statements supported
     in M6" (parked)

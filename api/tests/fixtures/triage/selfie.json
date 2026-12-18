@@ -1,0 +1,15 @@
+{
+  "is_bill": false,
+  "not_a_bill_reason": "Photo of a person",
+  "legibility": "good",
+  "missing_parts": [],
+  "platform": null,
+  "language": null,
+  "receipts_in_image": 0,
+  "source_kind": "photo",
+  "doc_kind": "not_a_bill",
+  "merchant_name": null,
+  "country": null,
+  "currency": null,
+  "category": null
+}

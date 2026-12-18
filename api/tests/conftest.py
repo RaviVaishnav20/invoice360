@@ -128,11 +128,15 @@ def db(clean_state: None) -> Iterator[Session]:
 
 @pytest.fixture(autouse=True)
 def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Pipeline tasks run inline in tests (no worker, no broker) and the stub stages don't wait."""
+    """Pipeline tasks run inline in tests (no worker, no broker), the stub stages don't wait, and
+    triage answers from a recorded fixture."""
     from app.pipeline import tasks
     from app.worker import celery_app
+    from tests.pipeline_helpers import fake_triage
 
     monkeypatch.setattr(tasks, "STUB_STAGE_SECONDS", 0)
+    # Tests never call real AI: triage answers "an invoice" unless a test sets its own answer.
+    fake_triage(monkeypatch)
     celery_app.conf.task_always_eager = True
     yield
     celery_app.conf.task_always_eager = False

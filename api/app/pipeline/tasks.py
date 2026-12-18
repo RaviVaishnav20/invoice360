@@ -37,6 +37,7 @@ from app.documents.states import InvalidTransition, transition
 from app.models import Document, DocumentStatus
 from app.pipeline.preprocess import preprocess_document
 from app.pipeline.quality import quality_document
+from app.pipeline.triage import triage_document
 from app.worker import celery_app
 
 log = logging.getLogger(__name__)
@@ -123,6 +124,7 @@ StageWork = Callable[[Session, Stage, Document], None]
 STAGE_WORK: dict[str, StageWork] = {
     "preprocess": lambda db, stage, document: preprocess_document(db, document),
     "quality": lambda db, stage, document: quality_document(db, document),
+    "triage": lambda db, stage, document: triage_document(db, document),
 }
 
 

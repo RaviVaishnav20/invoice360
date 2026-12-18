@@ -4,6 +4,8 @@ import io
 import json
 import os
 import uuid
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -13,6 +15,8 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from app.db import user_session
 from app.documents.states import user_channel
+from app.llm.base import ChatMessage, ImageInput, JsonSchema, Usage
+from app.llm.router import CallContext
 from app.models import Document, DocumentEvent, DocumentStatus
 from app.redis_client import get_redis
 
@@ -133,3 +137,55 @@ def skip_quality_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.pipeline import tasks
 
     monkeypatch.setitem(tasks.STAGE_WORK, "quality", lambda db, stage, document: None)
+
+
+TRIAGE_FIXTURES = Path(__file__).parent / "fixtures" / "triage"
+
+
+def triage_fixture(name: str) -> dict[str, Any]:
+    """A recorded triage answer from `fixtures/triage/<name>.json`."""
+    data: dict[str, Any] = json.loads((TRIAGE_FIXTURES / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+class FakeTriageRouter:
+    """Stands in for the triage stage's router: answers with a fixture, or raises, and records
+    each request. Never calls an AI service."""
+
+    def __init__(self, answer: dict[str, Any] | Exception) -> None:
+        self.answer = answer
+        self.requests: list[dict[str, Any]] = []
+
+    def complete_structured(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        images: Sequence[ImageInput],
+        schema: JsonSchema,
+        schema_name: str,
+        *,
+        context: CallContext,
+    ) -> tuple[dict[str, Any], Usage]:
+        self.requests.append(
+            {
+                "system": system,
+                "messages": list(messages),
+                "images": list(images),
+                "schema_name": schema_name,
+                "context": context,
+            }
+        )
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return dict(self.answer), Usage("claude", "fake-triage", 1000, 80, 5, 1)
+
+
+def fake_triage(
+    monkeypatch: pytest.MonkeyPatch, answer: str | dict[str, Any] | Exception = "amazon_invoice"
+) -> FakeTriageRouter:
+    """Make the triage stage answer with a fixture name, a dict or an error."""
+    from app.pipeline import triage
+
+    router = FakeTriageRouter(triage_fixture(answer) if isinstance(answer, str) else answer)
+    monkeypatch.setattr(triage, "get_provider", lambda stage: router)
+    return router

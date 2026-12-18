@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "triage",
+  "description": "What a document is, before extraction (architecture §4.1 stage 4).",
+  "type": "object",
+  "properties": {
+    "is_bill": {
+      "type": "boolean",
+      "description": "True if the document records a purchase, payment, booking, refund or a bank or card statement. False for anything else (a selfie, a menu, a price list, an advert, a quote, a delivery note without prices)."
+    },
+    "doc_kind": {
+      "type": "string",
+      "enum": [
+        "tax_invoice",
+        "receipt",
+        "order_confirmation",
+        "order_screenshot",
+        "payment_proof",
+        "flight_ticket",
+        "hotel_booking",
+        "refund",
+        "subscription",
+        "bank_statement",
+        "card_statement",
+        "not_a_bill"
+      ],
+      "description": "The kind of document. not_a_bill exactly when is_bill is false."
+    },
+    "not_a_bill_reason": {
+      "type": ["string", "null"],
+      "maxLength": 120,
+      "description": "When not_a_bill: a short sentence-case phrase saying what it is instead, e.g. 'Photo of a person' or 'Restaurant menu, no purchase'. Otherwise null."
+    },
+    "legibility": {
+      "type": "string",
+      "enum": ["good", "partial", "poor"],
+      "description": "good: every amount and the merchant can be read. partial: some parts can't be read. poor: most of it can't be read."
+    },
+    "missing_parts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["merchant", "date", "items", "total", "tax", "page_edges", "other_pages"]
+      },
+      "maxItems": 7,
+      "description": "Parts of a bill that are cut off, covered or not in the image. Empty when nothing is missing or for not_a_bill."
+    },
+    "merchant_name": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "The business that sold the goods or service, as printed. For a statement, the bank. Null if not shown."
+    },
+    "platform": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "The app or marketplace the order went through, if different from the merchant, e.g. Amazon, Noon, Talabat, Swiggy, Booking.com. Null otherwise."
+    },
+    "country": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{2}$",
+      "description": "ISO 3166-1 alpha-2 code of the country the bill was issued in, from the address, tax ID, phone code or currency, e.g. AE, IN. Null if it can't be told."
+    },
+    "currency": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the amounts, e.g. AED, INR. Null if no amount is shown."
+    },
+    "language": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z]{2}$",
+      "description": "ISO 639-1 code of the document's main language, e.g. en, ar, hi."
+    },
+    "category": {
+      "type": ["string", "null"],
+      "enum": [
+        "ecommerce",
+        "grocery",
+        "restaurant",
+        "fuel",
+        "pharmacy",
+        "utility",
+        "travel",
+        "subscription",
+        "other",
+        null
+      ],
+      "description": "What was bought. ecommerce for online shop orders, travel for flights, hotels and transport, utility for electricity, water, phone and internet bills. Null for statements and not_a_bill."
+    },
+    "receipts_in_image": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50,
+      "description": "How many separate bills or receipts appear. 0 for not_a_bill. A bill continuing over several pages counts once."
+    },
+    "source_kind": {
+      "type": "string",
+      "enum": ["photo", "scan", "screenshot", "digital_pdf", "other"],
+      "description": "photo: a camera picture of paper. scan: a flat scanned page. screenshot: a phone or computer screen capture. digital_pdf: a PDF made by software."
+    }
+  },
+  "required": [
+    "is_bill",
+    "doc_kind",
+    "not_a_bill_reason",
+    "legibility",
+    "missing_parts",
+    "merchant_name",
+    "platform",
+    "country",
+    "currency",
+    "language",
+    "category",
+    "receipts_in_image",
+    "source_kind"
+  ],
+  "additionalProperties": false
+}
