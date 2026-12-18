@@ -86,6 +86,26 @@ describe("describeAudit", () => {
     [entry("user.reset_password"), "Root reset the password of Test User"],
     [entry("user.role_change", { to: "admin" }), "Root changed the role of Test User to admin"],
     [entry("document.retry"), "Root retried a failed document of Test User"],
+    [
+      entry("type.version_create", { key: "amazon.ae.tax_invoice", version: 2, from_version: 1 }),
+      "Root created amazon.ae.tax_invoice v2 from v1",
+    ],
+    [
+      entry("type.activate", { key: "amazon.ae.tax_invoice", from_version: 1, to_version: 2 }),
+      "Root activated amazon.ae.tax_invoice v2",
+    ],
+    [
+      entry("type.rollback", { key: "amazon.ae.tax_invoice", from_version: 2, to_version: 1 }),
+      "Root rolled back amazon.ae.tax_invoice v2 to v1",
+    ],
+    [
+      entry("type.alias_add", { key: "amazon.ae.tax_invoice", alias: "Souq" }),
+      "Root added the alias “Souq” to amazon.ae.tax_invoice",
+    ],
+    [
+      entry("type.alias_remove", { key: "amazon.ae.tax_invoice", alias: "Souq" }),
+      "Root removed the alias “Souq” from amazon.ae.tax_invoice",
+    ],
     [entry("user.something_new"), "Root: user.something_new (Test User)"],
   ])("%#", (e, text) => {
     expect(describeAudit(e)).toBe(text);

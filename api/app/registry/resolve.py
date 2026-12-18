@@ -153,7 +153,18 @@ def _candidates(db: Session, country: str) -> list[_Candidate]:
 
 
 def _resolution(candidate: _Candidate, matched_by: MatchedBy) -> Resolution:
-    type_, version = candidate.type_, candidate.version
+    return resolution_of(candidate.type_, candidate.version, matched_by)
+
+
+def resolution_of(
+    type_: InvoiceType, version: InvoiceTypeVersion, matched_by: MatchedBy | None = None
+) -> Resolution:
+    """A `Resolution` for any version of a type, active or not: used by `resolve_type`, and by
+    the admin's "Test on sample" (S-10.3), which reads a document with the version it picked.
+    Without `matched_by`, a generic type counts as a fallback and any other as exact."""
+    if matched_by is None:
+        generic = type_.merchant_or_bank == GENERIC_MERCHANT
+        matched_by = MatchedBy.FALLBACK if generic else MatchedBy.EXACT
     return Resolution(
         key=type_.key,
         category=type_.category_or_account_type,

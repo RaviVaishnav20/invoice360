@@ -51,6 +51,10 @@ Never change a version that has been used. Add a new version instead. There are 
   that folder, and the newest is active.
 - **Changing a seeded type:** copy the newest version folder to `v<n+1>` and edit the copy. A
   change to a folder that was already seeded is ignored with a warning.
+- **Versions made by the admin** (Invoice types tab, S-10.3) live only in the database and take
+  the type's next number. A version folder added later must use a number above every saved
+  version, or `make seed-types` skips it with a warning. Seeding never switches on a file version
+  over one the admin activated, nor a version that was rolled back.
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
 - `categories/*.v1.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
   `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5.

@@ -24,6 +24,11 @@ class AuditAction(StrEnum):
     USER_RESET_PASSWORD = "user.reset_password"  # noqa: S105 - an action name, not a password
     USER_ROLE_CHANGE = "user.role_change"
     DOCUMENT_RETRY = "document.retry"
+    TYPE_VERSION_CREATE = "type.version_create"
+    TYPE_ACTIVATE = "type.activate"
+    TYPE_ROLLBACK = "type.rollback"
+    TYPE_ALIAS_ADD = "type.alias_add"
+    TYPE_ALIAS_REMOVE = "type.alias_remove"
 
 
 class AuditLog(Base):

@@ -48,7 +48,7 @@ from app.extraction.schema import (
     load_region_rules,
 )
 from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError, SchemaValidationError
-from app.llm.router import CallContext, get_provider
+from app.llm.router import CallContext, StageRouter, get_provider
 from app.models import Document, DocumentPage
 from app.pipeline.pages import document_text, load_pages, page_images, page_labels
 from app.pipeline.save import save_invoice
@@ -226,6 +226,32 @@ def take_override(document: Document, stage: Stage) -> Provider | None:
     return cast(Provider, provider)
 
 
+def read_with_plan(
+    router: StageRouter,
+    prompt: Prompt,
+    plan: Plan,
+    messages: list[ChatMessage],
+    images: list[ImageInput],
+    context: CallContext,
+) -> tuple[dict[str, Any], bool]:
+    """Ask the model for the document in `plan`'s schema, with one repair call if the answer
+    doesn't load. Returns the answer and whether it was repaired. Writes nothing but `llm_calls`.
+    Also used by the admin's "Test on sample" (S-10.3)."""
+
+    def ask(request: list[ChatMessage]) -> dict[str, Any]:
+        data, _ = router.complete_structured(
+            plan.system, request, images, plan.schema, SCHEMA_NAME, context=context
+        )
+        check_model(data)
+        return data
+
+    try:
+        return ask(messages), False
+    except SchemaValidationError as exc:
+        log.info("extract: document %s failed the schema; repairing once", context.document_id)
+        return ask([*messages, repair_message(prompt, exc)]), True
+
+
 def extract_document(db: Session, document: Document, storage: Storage | None = None) -> None:
     """The extract stage's work for one document: read it into JSON and store it."""
     storage = storage or get_storage()
@@ -239,20 +265,7 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
         user_id=document.user_id, document_id=document.id, prompt_version=plan.prompt_version
     )
 
-    def ask(request: list[ChatMessage]) -> dict[str, Any]:
-        data, _ = router.complete_structured(
-            plan.system, request, images, plan.schema, SCHEMA_NAME, context=context
-        )
-        check_model(data)
-        return data
-
-    repaired = False
-    try:
-        data = ask(messages)
-    except SchemaValidationError as exc:
-        log.info("extract: document %s failed the schema; repairing once", document.id)
-        repaired = True
-        data = ask([*messages, repair_message(prompt, exc)])
+    data, repaired = read_with_plan(router, prompt, plan, messages, images, context)
 
     document.extraction = {
         "data": data,

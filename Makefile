@@ -84,6 +84,7 @@ e2e-install: ## Install the Playwright browser on this machine (once)
 
 e2e: .env ## End-to-end tests (Playwright on this machine) against the running app; needs `make up`
 	$(COMPOSE) exec -T -e E2E_PASSWORD="$(E2E_PASSWORD)" api python -m app.cli seed-e2e
+	$(COMPOSE) exec -T api python -m app.registry
 	cd web && E2E_PASSWORD="$(E2E_PASSWORD)" pnpm exec playwright test
 
 smoke-llm: .env ## Real AI call: send a sample receipt to Foundry: make smoke-llm [PROVIDER=claude|openai|all] [CLASS=small|mid|strong]

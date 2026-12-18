@@ -60,15 +60,15 @@ an unknown store resolves to generic and is marked provisional.
 **Story:** As the admin, I want to see every type, its versions and how well each is doing.
 
 **Tasks**
-- [ ] List: key, display name, family, origin, status, active version, documents processed,
+- [x] List: key, display name, family, origin, status, active version, documents processed,
   needs-review % (last 30 days), last used.
-- [ ] Detail page:
+- [x] Detail page:
   - versions with their prompt and schema, and a diff between versions
   - eval scores and background-test results
   - aliases (editable)
-- [ ] "Test on sample": pick one of your documents, run any version, and see its output next to
+- [x] "Test on sample": pick one of your documents, run any version, and see its output next to
   the current output.
-- [ ] Manual edit saves as a new version, then Activate / Roll back. Every change goes to the
+- [x] Manual edit saves as a new version, then Activate / Roll back. Every change goes to the
   audit log.
 
 **Acceptance criteria:** the admin can create v2 of a type, test it on a sample, activate it, and
