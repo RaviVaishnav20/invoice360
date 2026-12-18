@@ -1,0 +1,22 @@
+{
+  "display_name": "Myntra tax invoice",
+  "merchant": "Myntra",
+  "platform": "Myntra",
+  "category": "ecommerce",
+  "aliases": [
+    "Myntra",
+    "Myntra.com",
+    "Myntra Designs",
+    "Myntra Jabong"
+  ],
+  "keywords": [
+    "Tax Invoice",
+    "Myntra",
+    "Sold By",
+    "Order No",
+    "Size"
+  ],
+  "tax_ids": [
+    "GSTIN"
+  ]
+}

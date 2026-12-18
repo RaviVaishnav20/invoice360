@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "type flipkart.in.tax_invoice v1",
+  "description": "Type extension layer for flipkart.in.tax_invoice. Joined to the base and category layers with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "extras": {
+      "type": "object",
+      "description": "Fields specific to flipkart.in.tax_invoice.",
+      "properties": {
+        "seller_gstin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "GSTIN of the seller, 15 characters, exactly as printed. Null if not shown.",
+          "pattern": "^[0-9]{2}[A-Z0-9]{10}[0-9A-Z]{3}$"
+        },
+        "buyer_gstin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "GSTIN of the buyer, only if printed (business orders). Null otherwise.",
+          "pattern": "^[0-9]{2}[A-Z0-9]{10}[0-9A-Z]{3}$"
+        },
+        "place_of_supply": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Place of supply as printed, usually a state name or code. Null if not shown.",
+          "maxLength": 100
+        },
+        "cgst": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Total CGST printed. Null if not printed (e.g. when IGST applies)."
+        },
+        "sgst": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Total SGST or UTGST printed. Null if not printed."
+        },
+        "igst": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Total IGST printed. Null if not printed (e.g. when CGST and SGST apply)."
+        },
+        "cess": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Total cess printed. Null if none is printed."
+        }
+      }
+    },
+    "line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "extras": {
+            "type": "object",
+            "description": "Line fields specific to this type.",
+            "properties": {
+              "hsn_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HSN (goods) or SAC (services) code printed on the line, 4 to 8 digits. Null if not shown.",
+                "pattern": "^[0-9]{4,8}$"
+              },
+              "fsn": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Flipkart item code (FSN) printed on the line. Null if not shown.",
+                "maxLength": 40
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

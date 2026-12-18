@@ -27,7 +27,16 @@ from app.llm.base import (
 )
 from app.llm.router import StageRouter
 from app.llm.schema_adapter import flatten, to_strict
-from app.models import Document, DocumentEvent, DocumentPage, DocumentStatus, User
+from app.models import (
+    Document,
+    DocumentEvent,
+    DocumentPage,
+    DocumentStatus,
+    Invoice,
+    InvoiceType,
+    InvoiceTypeVersion,
+    User,
+)
 from app.pipeline import extract, tasks
 from app.pipeline.extract import (
     PAGE_TEXT_LIMIT,
@@ -39,6 +48,7 @@ from app.pipeline.extract import (
 )
 from app.pipeline.pages import document_text
 from app.pipeline.preprocess import DIGITAL
+from app.registry.seed import seed_types
 from tests.helpers import make_user, signed_in
 from tests.pipeline_helpers import (
     EXTRACT_FIXTURES,
@@ -192,9 +202,32 @@ def test_an_invoice_is_extracted_and_stored(
         "schema": {"base": 1, "category": "grocery", "region": "AE"},
         "repaired": False,
         "provisional": True,
+        "type_version_id": None,  # the registry hasn't been seeded in this test
     }
     assert stored["data"]["payment_method"] == "card"
     assert stored["data"]["card_last4"] == "9876"
+
+
+def test_the_invoice_records_the_generic_fallback_version(
+    monkeypatch: pytest.MonkeyPatch, db: Session, asha: User, asha_client: TestClient
+) -> None:
+    seed_types(db, SCHEMAS)
+    db.commit()
+    expected = db.scalar(
+        select(InvoiceTypeVersion.id)
+        .join(InvoiceType, InvoiceType.id == InvoiceTypeVersion.type_id)
+        .where(InvoiceType.key == "generic.ae.grocery", InvoiceTypeVersion.version == 2)
+    )
+    fake_triage(monkeypatch, triage_for("grocery"))
+    fake_extract(monkeypatch, "grocery_ae")
+    document_id = upload(asha_client, receipt())
+
+    assert path_of(asha.id, document_id) == FULL_PATH
+    extraction = document_of(asha.id, document_id).extraction or {}
+    assert extraction["type_version_id"] == str(expected)
+    with user_session(asha.id) as user_db:
+        invoice = user_db.scalars(select(Invoice).where(Invoice.document_id == document_id)).one()
+    assert invoice.type_version_id == expected
 
 
 def test_every_page_and_the_pdf_text_are_sent(

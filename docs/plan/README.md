@@ -107,7 +107,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| S-10.1 | [Registry tables and seeding from files](M2-type-registry.md) | E10 | S-7.4 | M | To do |
+| S-10.1 | [Registry tables and seeding from files](M2-type-registry.md) | E10 | S-7.4 | M | Ready for test |
 | S-10.2 | [Type resolution](M2-type-registry.md) | E10 | S-10.1 | M | To do |
 | S-10.3 | [Invoice types tab (admin)](M2-type-registry.md) | E10 | S-10.2 | L | To do |
 | S-10.4 | [Tune the seeded types with evaluation](M2-type-registry.md) | E10 | S-10.2, S-9.1 | M | To do |

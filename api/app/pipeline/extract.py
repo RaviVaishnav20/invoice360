@@ -13,6 +13,10 @@ layer) and load into `InvoiceExtraction` (real dates, amounts that fit NUMERIC(1
 doesn't, one repair call is made with the failing paths and rule names (never the values). A
 second failure propagates, so the stage gives up and the document becomes `failed`.
 
+The invoice records the registry version that matches the prompt used (S-10.1): the
+`generic.{country}.{category}` fallback version seeded from `types/generic/v2`, when it is in the
+registry (`make seed-types`). Type resolution (S-10.2) replaces this.
+
 The answer is stored whole in `documents.extraction`, with how it was asked for, and saved as the
 document's invoice and line items (`app.pipeline.save`, S-7.3) in the same transaction. Running the
 stage again makes a new call, overwrites the same column and replaces the invoice's values and line
@@ -20,12 +24,14 @@ items; only `llm_calls` gets new rows.
 """
 
 import logging
+import uuid
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any, cast, get_args
 
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Provider, Stage, get_settings
@@ -41,9 +47,10 @@ from app.extraction.schema import (
 )
 from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError, SchemaValidationError
 from app.llm.router import CallContext, get_provider
-from app.models import Document, DocumentPage
+from app.models import Document, DocumentPage, InvoiceType, InvoiceTypeVersion
 from app.pipeline.pages import document_text, load_pages, page_images, page_labels
 from app.pipeline.save import save_invoice
+from app.registry.seed import fallback_key
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -142,6 +149,18 @@ def plan_for(schemas_path: Path, prompt: Prompt, triage: dict[str, Any]) -> Plan
     )
 
 
+def fallback_version_id(db: Session, plan: Plan) -> uuid.UUID | None:
+    """The registry version of the generic fallback this plan uses, if it has been seeded."""
+    if plan.region is None:
+        return None
+    key = fallback_key(plan.region, plan.category or GENERAL_CATEGORY)
+    return db.scalar(
+        select(InvoiceTypeVersion.id)
+        .join(InvoiceType, InvoiceType.id == InvoiceTypeVersion.type_id)
+        .where(InvoiceType.key == key, InvoiceTypeVersion.source == PROMPT_VERSION)
+    )
+
+
 def build_request(
     prompt: Prompt, pages: list[DocumentPage], storage: Storage
 ) -> tuple[list[ChatMessage], list[ImageInput]]:
@@ -219,9 +238,11 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
         repaired = True
         data = ask([*messages, repair_message(prompt, exc)])
 
+    version_id = fallback_version_id(db, plan)
     document.extraction = {
         "data": data,
         "prompt_version": PROMPT_VERSION,
+        "type_version_id": str(version_id) if version_id else None,
         "schema": {"base": BASE_VERSION, "category": plan.category, "region": plan.region},
         "repaired": repaired,
         "provisional": True,  # no type of its own yet (§5.4)

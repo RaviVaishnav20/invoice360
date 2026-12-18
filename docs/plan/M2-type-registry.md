@@ -20,18 +20,18 @@ extractor automatically once it passes background tests.
 versioned files, so prompts are tracked like code.
 
 **Tasks**
-- [ ] Global tables (only admin and system can write):
+- [x] Global tables (only admin and system can write):
   - `invoice_types`, with `family` = invoice | statement
   - `invoice_type_aliases`
   - `invoice_type_versions`
   - `type_proposals`
-- [ ] `make seed-types` loads `schemas/types/<key>/v<n>/{prompt.md, schema.ext.json,
+- [x] `make seed-types` loads `schemas/types/<key>/v<n>/{prompt.md, schema.ext.json,
   hints.json}`. It's idempotent and never changes an existing version.
-- [ ] Seed files for:
+- [x] Seed files for:
   - `amazon.in.tax_invoice`, `amazon.ae.tax_invoice`, `flipkart.in.tax_invoice`,
     `myntra.in.tax_invoice`, as first drafts written from the samples
   - the generic fallbacks
-- [ ] `invoices.type_version_id` records which version extracted each invoice.
+- [x] `invoices.type_version_id` records which version extracted each invoice.
 
 **Acceptance criteria:** running `make seed-types` twice creates no duplicates, and each seeded type
 has an active v1.

@@ -26,6 +26,23 @@ Never change a version that has been used. Add a new version instead. There are 
   `part_label.md` and `page_label.md` (`{number}`, `{count}`): each image is sent after its label,
   "Part i of n; parts may overlap" for photos combined into one document or tiles of a tall image,
   "Page i of n" otherwise. The system prompt adds the rule to copy overlapping lines once.
+- `types/<key>/v<n>/`: invoice types with their own extractor (S-10.1), loaded into the registry by
+  `make seed-types`. The folder name is the type key, `{merchant}.{country}.{doc_kind}`. Each
+  version folder has:
+  - `prompt.md`: the whole system prompt, with `{category}` and `{region_rules}` filled in as for
+    the generic prompt. The user message, repair and label files are the generic ones.
+  - `hints.json`: `display_name`, `category` (a category layer or `general`), `aliases` (other
+    names of the merchant, used by resolution in S-10.2), and detection `keywords` and `tax_ids`.
+    `family` is `invoice` unless it says `statement`.
+  - `schema.ext.json` (optional): the type extension layer, with fields under `extras` and line
+    `extras`.
+  Seeded: `amazon.in.tax_invoice`, `amazon.ae.tax_invoice`, `flipkart.in.tax_invoice`,
+  `myntra.in.tax_invoice` (first drafts; S-10.4 tunes them with `make eval`).
+- **Generic fallbacks:** `make seed-types` also creates `generic.{ae,in}.{category}` for each
+  category layer plus `general` (18 types). They share `types/generic/v<n>/`: version n of each is
+  that folder, and the newest is active.
+- **Changing a seeded type:** copy the newest version folder to `v<n+1>` and edit the copy. A
+  change to a folder that was already seeded is ignored with a warning.
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
 - `categories/*.v1.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
   `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5.

@@ -15,7 +15,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -55,6 +55,9 @@ create-admin: migrate ## Create an admin; prompts for the password: make create-
 	@test -n "$(EMAIL)" && test -n "$(NAME)" || \
 		{ echo 'Usage: make create-admin EMAIL=you@example.com NAME="Your name"'; exit 1; }
 	$(API_RUN) python -m app.cli create-admin --email "$(EMAIL)" --name "$(NAME)"
+
+seed-types: migrate ## Load invoice types from schemas/types/ into the registry (safe to run again)
+	$(API_RUN) python -m app.registry
 
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
 

@@ -139,6 +139,14 @@ def _line_row(line: ExtractedLine, line_no: int) -> dict[str, Any]:
     }
 
 
+def _uuid(value: Any) -> uuid.UUID | None:
+    """A UUID stored as text in the extraction, or None."""
+    try:
+        return uuid.UUID(str(value)) if value else None
+    except ValueError:
+        return None
+
+
 def save_invoice(db: Session, document: Document) -> uuid.UUID:
     """Store the document's extraction as its invoice and line items; returns the invoice id.
     Running it again updates the same invoice and replaces its line items."""
@@ -179,6 +187,7 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         ),
         "raw_extraction": data,
         "provisional": bool(extraction.get("provisional", True)),
+        "type_version_id": _uuid(extraction.get("type_version_id")),
     }
     statement = insert(Invoice).values(user_id=document.user_id, document_id=document.id, **values)
     invoice_id: uuid.UUID = db.scalars(

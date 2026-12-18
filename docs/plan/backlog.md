@@ -63,3 +63,5 @@ comes up during a story that's outside its scope.
 | Reprocess from the detail page | S-8.3 offers "Reprocess with…" only in the review queue and only for extraction; the detail page and other stages (triage) could use the same `llm_override` |
 | Parallel eval runs | S-9.1 runs samples one after another; a `--workers N` option would cut a 150-sample run from tens of minutes to a few |
 | Price for every deployment | S-9.1's first run showed the configured triage deployment has no `LLM_PRICES` entry, so its cost shows as "unpriced"; `make check-config` could warn about configured deployments without a price |
+| Seed types at start | S-10.1 seeds the registry only with `make seed-types`; the api container could run it after migrations, so a fresh `make up` has types without an extra step |
+| Fallbacks for other countries | S-10.1 seeds `generic.{ae,in}.*` only; a document from another country has no fallback type (its invoice's `type_version_id` stays empty). S-10.2 needs a `generic.xx.*` or similar |
