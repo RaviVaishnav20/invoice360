@@ -38,6 +38,14 @@ Never change a version that has been used. Add a new version instead. There are 
     `extras`.
   Seeded: `amazon.in.tax_invoice`, `amazon.ae.tax_invoice`, `flipkart.in.tax_invoice`,
   `myntra.in.tax_invoice` (first drafts; S-10.4 tunes them with `make eval`).
+- **Which type reads an invoice** (S-10.2, `app.registry.resolve`): from triage's merchant,
+  platform, country and doc kind, in order: the exact key (`amazon.ae.tax_invoice` from platform
+  "Amazon"), an alias, a fuzzy merchant match (rapidfuzz `token_sort_ratio` ≥ 90), then
+  `generic.{country}.{category}`. The first three need the same country and doc kind. The active
+  version's `prompt.md` and `schema.ext.json` are used; the logged prompt version is the version
+  folder (`types/<key>/v<n>`). Invoices read with a fallback are `provisional`. With no fallback
+  (another country, or `make seed-types` not run), the generic prompt file is used and no version
+  is recorded.
 - **Generic fallbacks:** `make seed-types` also creates `generic.{ae,in}.{category}` for each
   category layer plus `general` (18 types). They share `types/generic/v<n>/`: version n of each is
   that folder, and the newest is active.

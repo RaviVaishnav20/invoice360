@@ -44,10 +44,10 @@ has an active v1.
 **Story:** As a user, I want each invoice read by the extractor made for it.
 
 **Tasks**
-- [ ] Resolver order: exact key → alias → fuzzy merchant (rapidfuzz ≥ 90, same country and kind) →
+- [x] Resolver order: exact key → alias → fuzzy merchant (rapidfuzz ≥ 90, same country and kind) →
   `generic.{country}.{category}`.
-- [ ] The extract stage uses the resolved active version (prompt + composed schema).
-- [ ] Fallback documents are marked `provisional = true`.
+- [x] The extract stage uses the resolved active version (prompt + composed schema).
+- [x] Fallback documents are marked `provisional = true`.
 
 **Acceptance criteria:** "Amazon.ae" and "AMAZON UAE" both resolve to `amazon.ae.tax_invoice`, and
 an unknown store resolves to generic and is marked provisional.
