@@ -125,6 +125,8 @@ class Invoice(Base):
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     # The extraction answer this invoice was saved from. Document content: never log it.
     raw_extraction: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # The validators' results (`app.validation`, S-7.4): checks run and failures per field path.
+    validation: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Read with the generic fallback, not a type of its own (§5.4).
     provisional: Mapped[bool] = mapped_column(default=True, server_default="true")
     created_at: Mapped[dt.datetime] = _created_at()

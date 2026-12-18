@@ -242,12 +242,12 @@ charted.
 **Story:** As a user, I want obvious mistakes caught and pointed out, not silently saved.
 
 **Tasks**
-- [ ] Totals check (§6.3 tolerance) and line-sum check.
-- [ ] Dated tax-rate table: UAE VAT 5%; India GST 5/12/18/28% before 22 Sep 2025, and 5/18/40%
+- [x] Totals check (§6.3 tolerance) and line-sum check.
+- [x] Dated tax-rate table: UAE VAT 5%; India GST 5/12/18/28% before 22 Sep 2025, and 5/18/40%
   from that date; special rates listed.
-- [ ] Date checks, and currency vs country.
-- [ ] GSTIN format + checksum; UAE TRN as 15 digits.
-- [ ] Results go to `invoices.validation` per field. Any failure → `needs_review`, otherwise
+- [x] Date checks, and currency vs country.
+- [x] GSTIN format + checksum; UAE TRN as 15 digits.
+- [x] Results go to `invoices.validation` per field. Any failure → `needs_review`, otherwise
   `processed`.
 
 **Acceptance criteria:** a sample with a deliberately wrong total is flagged on `grand_total`, and

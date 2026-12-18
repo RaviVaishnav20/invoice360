@@ -2,7 +2,7 @@
 
 Upload calls `start_pipeline`, which queues the first stage; each stage queues the next:
 
-    preprocess → quality → triage → extract → validate → processed
+    preprocess → quality → triage → extract → validate → processed | needs_review
 
 A stage moves the document into its own status, does its work (`STAGE_WORK`; stages without
 real work yet run a stub), commits, and queues the next stage. Work that moves the document itself
@@ -39,6 +39,7 @@ from app.pipeline.extract import extract_document
 from app.pipeline.preprocess import preprocess_document
 from app.pipeline.quality import quality_document
 from app.pipeline.triage import triage_document
+from app.pipeline.validate import validate_document
 from app.worker import celery_app
 
 log = logging.getLogger(__name__)
@@ -127,6 +128,7 @@ STAGE_WORK: dict[str, StageWork] = {
     "quality": lambda db, stage, document: quality_document(db, document),
     "triage": lambda db, stage, document: triage_document(db, document),
     "extract": lambda db, stage, document: extract_document(db, document),
+    "validate": lambda db, stage, document: validate_document(db, document),
 }
 
 
