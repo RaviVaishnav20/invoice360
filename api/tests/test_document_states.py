@@ -119,10 +119,14 @@ def test_a_user_edit_moves_between_processed_and_needs_review(asha: User) -> Non
 
 
 def test_reprocess_moves_needs_review_back_to_triage(asha: User) -> None:
-    """An admin's "reprocess with…" (S-8.3) re-runs extraction from triage; processed can't."""
+    """An admin's "reprocess with…" (S-8.3) re-runs extraction from triage."""
     document = make_document(asha.id, S.NEEDS_REVIEW)
     move(asha.id, document.id, S.TRIAGE)
     assert status_of(asha.id, document.id) == S.TRIAGE
+
+
+def test_a_new_type_moves_processed_back_to_triage(asha: User) -> None:
+    """A generated type switched on (S-11.3): its provisional documents are read again."""
     done = make_document(asha.id, S.PROCESSED)
-    with pytest.raises(InvalidTransition):
-        move(asha.id, done.id, S.TRIAGE)
+    move(asha.id, done.id, S.TRIAGE)
+    assert status_of(asha.id, done.id) == S.TRIAGE

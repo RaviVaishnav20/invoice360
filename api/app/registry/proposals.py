@@ -18,8 +18,12 @@ adds the document to it. Samples are counted across all users; once a proposal h
   of the same key at once, never duplicates a sample or a proposal.
 - **Generation** (S-11.2): `claim_for_generation` moves a `collecting` proposal with enough samples
   to `generating` in one conditional update, so only one caller queues the type generator.
-- **Status:** a new proposal is `collecting`. Samples are still added in any later status: a
-  `failed` proposal retries generation when new samples arrive (§5.4 step 5).
+- **Status:** a new proposal is `collecting`. Samples are still added in any later status.
+- **Failures** (S-11.3, `count_failure`): a draft that fails its checks (S-11.2) or its background
+  test (`app.registry.shadow`) counts one attempt and sends the proposal back to `collecting`, so
+  the next sample retries (§5.4 step 5). After `TYPE_MAX_ATTEMPTS` (default 3) the proposal is
+  `failed` for good: it stops spending on generation, the admin is notified, and its documents keep
+  the generic fallback. The admin can still make the type by hand (S-10.3).
 
 The registry tables accept writes only from an unscoped session, while the extract stage runs as
 the document's user, so the sample is written in a separate system session and committed at once.
@@ -39,6 +43,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import InvoiceType, ProposalStatus, TypeProposal
 from app.models.type_registry import TYPE_KEY_PATTERN
+from app.notifications.service import notify_admins
 from app.pipeline.save import country_of, normalise_merchant_name
 from app.registry.admin import system_session
 
@@ -150,6 +155,61 @@ def claim_for_generation(db: Session, proposal_id: uuid.UUID) -> bool:
         .returning(TypeProposal.id)
     )
     return claimed is not None
+
+
+COUNTRY_NAMES = {"AE": "UAE", "IN": "India"}
+FAILED_LINK = "/invoice-types"
+
+
+def count_failure(proposal_id: uuid.UUID, from_status: ProposalStatus) -> ProposalStatus | None:
+    """Count one failed attempt for a proposal in `from_status` (`generating` or `testing`): back
+    to `collecting`, or to `failed` once it has `TYPE_MAX_ATTEMPTS`, which notifies the admins.
+    Returns the new status, or None when the proposal wasn't in `from_status` (a message delivered
+    again), so an attempt is never counted twice."""
+    limit = get_settings().type_max_attempts
+    with system_session() as db:
+        row = db.execute(
+            update(TypeProposal)
+            .where(TypeProposal.id == proposal_id, TypeProposal.status == from_status.value)
+            .values(
+                attempts=TypeProposal.attempts + 1,
+                status=case(
+                    (TypeProposal.attempts + 1 >= limit, ProposalStatus.FAILED.value),
+                    else_=ProposalStatus.COLLECTING.value,
+                ),
+                updated_at=func.now(),
+            )
+            .returning(
+                TypeProposal.status,
+                TypeProposal.attempts,
+                TypeProposal.merchant,
+                TypeProposal.country,
+                TypeProposal.key,
+            )
+        ).one_or_none()
+        db.commit()
+    if row is None:
+        return None
+    status = ProposalStatus(row.status)
+    log.info("proposals: %s attempt %d failed; now %s", row.key, row.attempts, status)
+    if status == ProposalStatus.FAILED:
+        name = " · ".join(
+            part
+            for part in (row.merchant, COUNTRY_NAMES.get(row.country or "", row.country))
+            if part
+        )
+        try:
+            notify_admins(
+                f"New invoice type failed: {name or row.key}"[:200],
+                body=f"Tried {row.attempts} times. Its invoices keep using the generic extractor.",
+                link=FAILED_LINK,
+                type="warning",
+            )
+        except Exception as exc:  # noqa: BLE001 - the status is saved; the notice is best effort
+            log.error(
+                "proposals: could not notify admins about %s (%s)", row.key, type(exc).__name__
+            )
+    return status
 
 
 def _append_once(samples: Any, document_id: uuid.UUID) -> Any:

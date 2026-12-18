@@ -10,6 +10,7 @@ S-6.3 adds the user's fixes: replacing a file or page (→ queued) and "process 
 S-8.2 adds invoice editing: processed ↔ needs_review, as the validators decide after a save.
 S-8.3 adds the review queue: "approve as is" (needs_review → processed) and an admin's
 "reprocess with…" (needs_review → triage, then extraction again).
+S-11.3 adds re-extraction once a generated type switches on (processed or needs_review → triage).
 """
 
 import json
@@ -46,8 +47,9 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.NOT_A_BILL: frozenset({S.QUEUED, S.TRIAGE}),
     # A user saved the invoice (S-8.2): its status follows the validators run again on it.
     # → triage: an admin re-runs extraction on another provider (S-8.3).
+    # → triage: also when a type of its own switched on, to read it again with it (S-11.3).
     S.NEEDS_REVIEW: frozenset({S.PROCESSED, S.TRIAGE}),
-    S.PROCESSED: frozenset({S.NEEDS_REVIEW}),
+    S.PROCESSED: frozenset({S.NEEDS_REVIEW, S.TRIAGE}),
 }
 
 # Statuses a user can fix by replacing the file or a page (S-6.3).

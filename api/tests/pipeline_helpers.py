@@ -214,6 +214,7 @@ def fake_extract(
     """Make the extract stage answer with a fixture name, a dict, an error, or a list of them in
     turn (for the repair path)."""
     from app.pipeline import extract
+    from app.registry import shadow
 
     router = FakeRouter(extract_fixture(answer) if isinstance(answer, str) else answer)
 
@@ -222,6 +223,7 @@ def fake_extract(
         return router
 
     monkeypatch.setattr(extract, "get_provider", get_provider)
+    monkeypatch.setattr(shadow, "get_provider", get_provider)  # the background test (S-11.3)
     return router
 
 

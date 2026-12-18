@@ -2,10 +2,11 @@
 
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import scoped_user_id
-from app.models import Notification
+from app.db import get_sessionmaker, scoped_user_id, user_session
+from app.models import Notification, User, UserRole, UserStatus
 
 MAX_TITLE_LENGTH = 200
 MAX_LINK_LENGTH = 500
@@ -58,3 +59,21 @@ def notify(
     )
     db.add(notification)
     return notification
+
+
+def notify_admins(
+    title: str, body: str | None = None, link: str | None = None, type: str = "info"
+) -> int:
+    """Notify every active admin, each in a session scoped to that admin, and commit. For
+    background jobs that run as the system. Returns how many admins were notified."""
+    with get_sessionmaker()() as db:
+        admins = list(
+            db.scalars(
+                select(User.id).where(User.role == UserRole.ADMIN, User.status == UserStatus.ACTIVE)
+            )
+        )
+    for admin_id in admins:
+        with user_session(admin_id) as db:
+            notify(db, admin_id, title, body=body, link=link, type=type)
+            db.commit()
+    return len(admins)

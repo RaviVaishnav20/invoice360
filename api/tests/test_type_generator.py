@@ -61,6 +61,16 @@ PII = ("Asha Rao", "Villa 12, Al Barsha", "+971 50 123 4567", "0501234567", "ash
 CARD = "4111111111111111"
 
 
+@pytest.fixture(autouse=True)
+def queued_tests(monkeypatch: pytest.MonkeyPatch) -> list[tuple[uuid.UUID, uuid.UUID]]:
+    """The background test (S-11.3) is queued, not run: these tests stop at the draft."""
+    from app.registry import shadow
+
+    calls: list[tuple[uuid.UUID, uuid.UUID]] = []
+    monkeypatch.setattr(shadow, "queue_test", lambda *args: calls.append(args))
+    return calls
+
+
 @pytest.fixture
 def seeded(db: Session) -> Session:
     seed_types(db, SCHEMAS)
@@ -325,7 +335,10 @@ def test_redact_does_not_change_its_input() -> None:
 
 
 def test_two_samples_from_two_users_make_a_switched_off_draft(
-    monkeypatch: pytest.MonkeyPatch, two_users: tuple[User, User], seeded: Session
+    monkeypatch: pytest.MonkeyPatch,
+    two_users: tuple[User, User],
+    seeded: Session,
+    queued_tests: list[tuple[uuid.UUID, uuid.UUID]],
 ) -> None:
     router = fake_generate(monkeypatch)
     for user in two_users:
@@ -362,6 +375,7 @@ def test_two_samples_from_two_users_make_a_switched_off_draft(
         assert value not in stored
     assert "****1111" in stored
     assert version.few_shots[0]["extraction"]["grand_total"] == "21.00"
+    assert queued_tests == [(proposal.id, version.id)]  # S-11.3: tested in the background
 
 
 def test_the_request_holds_redacted_answers_and_labelled_images(
