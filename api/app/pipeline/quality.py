@@ -10,7 +10,10 @@ Each page image is measured in grayscale, scaled so its longer side is at most
 
 Each check is pass, borderline or fail against the `QUALITY_*` settings, with a reason code, in
 this order: `too_small`, `too_dark`, `too_bright`, `blurry`. Low contrast counts as too dark when
-the page is darker than mid-grey, else too bright. A page's grade is its worst check, and its
+the page is darker than mid-grey, else too bright. A very bright page that is still sharp and has
+normal contrast (blur and contrast at or above their borderline values) is only borderline, not
+failed: it is a clean white page, such as a scan saved as an image-only PDF, not glare, which
+washes the text out. A page's grade is its worst check, and its
 reason the first code at that grade. Lighting comes before blur because a dark or washed-out photo
 also has weak edges: "add light" is the advice that helps, not "hold steady".
 
@@ -173,6 +176,8 @@ def grade(metrics: Metrics, settings: Settings, *, rendered: bool = False) -> Pa
         )
         dark = _below(metrics.brightness, s.quality_dark_fail, s.quality_dark_borderline)
         bright = _above(metrics.brightness, s.quality_bright_fail, s.quality_bright_borderline)
+        if bright == Grade.FAIL and _is_crisp(metrics, s):
+            bright = Grade.BORDERLINE  # a clean white page, not glare
         if metrics.brightness < 128:
             dark = _worse(dark, low_contrast)
         else:
@@ -183,6 +188,13 @@ def grade(metrics: Metrics, settings: Settings, *, rendered: bool = False) -> Pa
 
     worst = max(issues.values(), key=RANK.__getitem__, default=Grade.PASS)
     return PageGrade(worst, issues, metrics, skipped)
+
+
+def _is_crisp(metrics: Metrics, s: Settings) -> bool:
+    """Sharp, with normal contrast: the text is intact, whatever the page's brightness."""
+    return metrics.blur >= s.quality_blur_borderline and (
+        metrics.contrast >= s.quality_contrast_borderline
+    )
 
 
 def is_rendered(page: DocumentPage) -> bool:

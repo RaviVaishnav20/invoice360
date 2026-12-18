@@ -95,7 +95,9 @@ def test_blur_does_not_depend_on_the_photo_size() -> None:
         ({"blur": 99}, BLURRY, Grade.BORDERLINE),
         ({"brightness": 39}, TOO_DARK, Grade.FAIL),
         ({"brightness": 69}, TOO_DARK, Grade.BORDERLINE),
-        ({"brightness": 246}, TOO_BRIGHT, Grade.FAIL),
+        ({"brightness": 246}, TOO_BRIGHT, Grade.BORDERLINE),  # sharp, normal contrast
+        ({"brightness": 246, "blur": 99}, TOO_BRIGHT, Grade.FAIL),
+        ({"brightness": 246, "contrast": 19}, TOO_BRIGHT, Grade.FAIL),
         ({"brightness": 231}, TOO_BRIGHT, Grade.BORDERLINE),
         ({"contrast": 9, "brightness": 100}, TOO_DARK, Grade.FAIL),
         ({"contrast": 9, "brightness": 200}, TOO_BRIGHT, Grade.FAIL),
@@ -107,6 +109,19 @@ def test_each_check_has_a_fail_and_a_borderline_level(
 ) -> None:
     result = grade(ok_metrics(**changes), settings)
     assert (result.grade, result.reason) == (expected, code)
+
+
+def test_a_clean_white_scan_is_not_rejected_as_too_bright(settings: Settings) -> None:
+    # A clean A4 invoice saved as an image-only PDF: mostly white, very sharp, normal contrast.
+    clean = Metrics(blur=3253.6, brightness=248.6, contrast=25.8, short_edge=1653)
+    result = grade(clean, settings)
+    assert (result.grade, result.reason) == (Grade.BORDERLINE, TOO_BRIGHT)
+    # The same brightness washed out (glare): low contrast and soft edges still fail.
+    glare = Metrics(blur=60.0, brightness=248.6, contrast=12.0, short_edge=1653)
+    assert (grade(glare, settings).grade, grade(glare, settings).reason) == (
+        Grade.FAIL,
+        TOO_BRIGHT,
+    )
 
 
 def test_the_first_failing_check_is_the_reason_and_all_are_recorded(settings: Settings) -> None:
