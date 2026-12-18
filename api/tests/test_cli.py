@@ -159,7 +159,7 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     assert cli.main(["seed-e2e"]) == 0
     assert cli.main(["seed-e2e"]) == 0
     assert invoice_nos("e2e-user@example.com") == ["E2E-1", "E2E-2", "E2E-3", "E2E-R1"]
-    assert invoice_nos("e2e-admin@example.com") == []
+    assert invoice_nos("e2e-admin@example.com") == ["E2E-R1"]  # the review queue test (S-8.3)
 
     # The invoice the editing test fixes (S-8.2) is flagged on its total.
     user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()

@@ -131,6 +131,9 @@ class Document(Base):
     # The extract stage's answer and how it was asked for (S-7.2). Document content: never log it.
     extraction: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     rejection_reason: Mapped[str | None] = mapped_column(Text)
+    # Stage → provider for that stage's next run, set by "Reprocess with…" (S-8.3). The stage
+    # takes it out when it runs, so it applies once.
+    llm_override: Mapped[dict[str, str] | None] = mapped_column(JSONB)
     # The first upload of the same bytes. Kept null if that document is deleted.
     duplicate_of: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("documents.id", ondelete="SET NULL")

@@ -13,6 +13,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { StatusChip } from "@/components/upload/status-chip";
 import { callApi } from "@/lib/api";
 import { detailHref } from "@/lib/invoice-detail";
+import { REVIEW_HREF } from "@/lib/review";
 import {
   DEFAULT_FILTERS,
   categoryLabel,
@@ -115,17 +116,13 @@ export function InvoiceList() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Invoices</h1>
         {needsReview > 0 && (
-          <button
-            type="button"
+          <Link
+            href={REVIEW_HREF}
             data-testid="needs-review-badge"
-            onClick={() => {
-              setSearch("");
-              go(withFilter(DEFAULT_FILTERS, { status: "needs_review" }));
-            }}
             className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200"
           >
             {needsReview} need{needsReview === 1 ? "s" : ""} review
-          </button>
+          </Link>
         )}
       </div>
 

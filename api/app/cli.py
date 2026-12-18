@@ -130,6 +130,10 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
+            else:
+                # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
+                _delete_e2e_seed(scoped, user.id)
+                _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
             scoped.commit()
     return users
 
@@ -145,14 +149,18 @@ def _e2e_merchant(db: Session, name: str) -> Merchant:
     return merchant
 
 
-def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
-    """Replace the user's seeded invoices (their documents carry `E2E_SEED_FILENAME`; deleting
-    a document deletes its invoice). The documents have no file: they exist only as rows."""
+def _delete_e2e_seed(db: Session, user_id: uuid.UUID) -> None:
     db.execute(
         delete(Document).where(
             Document.user_id == user_id, Document.original_filename == E2E_SEED_FILENAME
         )
     )
+
+
+def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+    """Replace the user's seeded invoices (their documents carry `E2E_SEED_FILENAME`; deleting
+    a document deletes its invoice). The documents have no file: they exist only as rows."""
+    _delete_e2e_seed(db, user_id)
     for date, category, total, status, invoice_no in E2E_INVOICES:
         document = Document(
             user_id=user_id,

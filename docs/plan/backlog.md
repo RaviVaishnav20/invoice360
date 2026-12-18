@@ -59,3 +59,5 @@ comes up during a story that's outside its scope.
 | Unsaved changes on the detail page | S-8.2 doesn't warn when leaving an invoice with unsaved edits; a "Leave without saving?" prompt would stop lost fixes |
 | Corrections history | S-8.2 records every correction but shows only a count; a small "Changes" list on the detail page (field, old → new, when) would help users and the admin's improvement loop |
 | Edit extras | S-8.2 shows category and type fields read-only; editing them (GSTIN, TRN, service charge) would let users fix tax-ID and restaurant-charge failures from the page |
+| Live review queue | S-8.3 loads the queue once; an invoice that comes back to `needs_review` after "Reprocess with…" shows only after a reload. Listen on `GET /events` and reload the queue |
+| Reprocess from the detail page | S-8.3 offers "Reprocess with…" only in the review queue and only for extraction; the detail page and other stages (triage) could use the same `llm_override` |

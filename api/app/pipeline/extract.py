@@ -23,12 +23,12 @@ import logging
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast, get_args
 
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.config import Stage, get_settings
+from app.config import Provider, Stage, get_settings
 from app.extraction.models import InvoiceExtraction
 from app.extraction.schema import (
     BASE_VERSION,
@@ -177,6 +177,21 @@ def repair_message(prompt: Prompt, error: SchemaValidationError) -> ChatMessage:
     return {"role": "user", "content": prompt.repair.replace("{errors}", lines)}
 
 
+def take_override(document: Document, stage: Stage) -> Provider | None:
+    """The provider an admin picked for this stage's run (S-8.3), taken off the document so it
+    applies once. Saved with the stage's commit: a retried task still finds it."""
+    overrides = dict(document.llm_override or {})
+    provider = overrides.pop(stage.value, None)
+    if provider is None:
+        return None
+    document.llm_override = overrides or None
+    if provider not in get_args(Provider):
+        log.warning("extract: ignoring unknown provider override on document %s", document.id)
+        return None
+    log.info("extract: document %s runs on %s, as an admin asked", document.id, provider)
+    return cast(Provider, provider)
+
+
 def extract_document(db: Session, document: Document, storage: Storage | None = None) -> None:
     """The extract stage's work for one document: read it into JSON and store it."""
     storage = storage or get_storage()
@@ -184,7 +199,7 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
     prompt = load_prompt(schemas_path)
     plan = plan_for(schemas_path, prompt, document.triage or {})
     messages, images = build_request(prompt, load_pages(db, document), storage)
-    router = get_provider(Stage.EXTRACT)
+    router = get_provider(Stage.EXTRACT, override=take_override(document, Stage.EXTRACT))
     context = CallContext(
         user_id=document.user_id, document_id=document.id, prompt_version=PROMPT_VERSION
     )
