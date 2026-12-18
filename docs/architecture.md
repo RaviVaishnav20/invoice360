@@ -179,6 +179,7 @@ Triage gives merchant, platform, country and kind. Resolution then tries, in ord
    failures the admin is notified.
 6. **Watchdog** (runs hourly): if more than 20% of a version's last 20 documents fail validation
    or need review, it rolls back to the previous version (or generic) and alerts the admin.
+   It watches versions that switched on automatically; versions a person chose are left alone.
 7. **Improvements:** after K user corrections (default 5), version n+1 is generated. It switches on
    only if it beats the current version on that type's corrected documents.
 

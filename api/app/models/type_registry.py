@@ -171,6 +171,8 @@ class InvoiceTypeVersion(Base):
     is_active: Mapped[bool] = mapped_column(server_default="false")
     activated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     rolled_back_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Who rolled it back and why (S-11.4): {"by": "admin"} or {"by": "watchdog", "bad", "window"}.
+    rollback_reason: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[dt.datetime] = _now()
 
 

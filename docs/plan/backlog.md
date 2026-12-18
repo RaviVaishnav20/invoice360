@@ -70,3 +70,5 @@ comes up during a story that's outside its scope.
 | Enable or disable a type | S-10.3 shows a type's status but can't change it; a Disable / Enable button would let the admin stop a bad type without rolling back every version |
 | Edit hints and examples | S-10.3's editor changes the prompt and extension schema only; detection hints, few-shot examples and the model preference are copied from the base version |
 | Upload e2e on real triage | `upload.spec.ts` "status chip moves … to Processed" uploads random noise; since triage calls a real model in the dev stack it ends `not_a_bill`, so the test fails. Upload a made-up receipt or stub triage for e2e |
+| Re-read after a rollback | S-11.4 rolls a bad type version back for new documents only; invoices already read with it (provisional, untouched) could be re-extracted with the version now in use, as S-11.3 does on switch-on |
+| Notification actions | S-11.4's switch-on notice links to the type page for Roll back; notifications could carry an action button that calls the API directly |

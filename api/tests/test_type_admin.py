@@ -289,7 +289,7 @@ def test_activating_any_version_keeps_exactly_one_active(
     assert active_of(seeded) == [3]
 
 
-def test_rollback_skips_rolled_back_versions_and_stops_at_the_first(
+def test_rollback_skips_rolled_back_versions_then_goes_to_generic(
     admin_client: TestClient, seeded: Session
 ) -> None:
     new_version(admin_client)
@@ -299,9 +299,10 @@ def test_rollback_skips_rolled_back_versions_and_stops_at_the_first(
     admin_client.post(f"{BASE}/versions/3/activate")
     response = admin_client.post(f"{BASE}/rollback")  # 3 → 1, skipping 2
     assert response.json() == {"previous_version": 3, "active_version": 1}
-    response = admin_client.post(f"{BASE}/rollback")
-    assert response.status_code == 409
-    assert active_of(seeded) == [1]
+    response = admin_client.post(f"{BASE}/rollback")  # 1 → generic (S-11.4)
+    assert response.json() == {"previous_version": 1, "active_version": None}
+    assert active_of(seeded) == []
+    assert admin_client.post(f"{BASE}/rollback").status_code == 409  # nothing is active
     # Activating a rolled-back version by hand clears its mark.
     admin_client.post(f"{BASE}/versions/2/activate")
     assert version_row(seeded, 2).rolled_back_at is None

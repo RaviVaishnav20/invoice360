@@ -121,7 +121,11 @@ export function describeAudit(entry: AuditEntry): string {
     case "type.activate":
       return `${who} activated ${typeVersion(entry, "to_version")}`;
     case "type.rollback":
-      return `${who} rolled back ${typeVersion(entry, "from_version")} to v${entry.details.to_version}`;
+      return `${who} rolled back ${typeVersion(entry, "from_version")} to ${rollbackTo(entry)}`;
+    case "type.auto_activate":
+      return `${who} switched on ${typeVersion(entry, "to_version")} after its background test`;
+    case "type.auto_rollback":
+      return `${who} rolled back ${typeVersion(entry, "from_version")} to ${rollbackTo(entry)}: ${entry.details.bad} of ${entry.details.window} documents needed review`;
     case "type.alias_add":
       return `${who} added the alias “${entry.details.alias}” to ${entry.details.key}`;
     case "type.alias_remove":
@@ -134,6 +138,12 @@ export function describeAudit(entry: AuditEntry): string {
 /** "amazon.ae.tax_invoice v2" from an audit entry of the Invoice types tab. */
 function typeVersion(entry: AuditEntry, field: string): string {
   return `${entry.details.key} v${entry.details[field]}`;
+}
+
+/** "v2", or "generic" when no version stayed active (S-11.4). */
+function rollbackTo(entry: AuditEntry): string {
+  const to = entry.details.to_version;
+  return typeof to === "number" ? `v${to}` : "generic";
 }
 
 /** "17 Dec 2026, 14:05" in the browser's time zone. */

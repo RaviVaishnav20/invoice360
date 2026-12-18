@@ -4,11 +4,14 @@
 
 Redis is the broker. Results aren't kept: tasks record their outcome in the database. Queues:
 `pipeline` (local document work), `llm` (stages that call a model) and `maintenance` (scheduled
-jobs, later). Messages are acknowledged after the task finishes, so a worker that dies mid-task
-leaves the message to be delivered again; stages are idempotent.
+jobs). Celery beat (`celery -A app.worker beat`, its own container) sends the scheduled jobs in
+`beat_schedule`: the hourly type watchdog (S-11.4). Messages are acknowledged after the task
+finishes, so a worker that dies mid-task leaves the message to be delivered again; stages are
+idempotent.
 """
 
 from celery import Celery
+from celery.schedules import crontab
 from kombu import Exchange, Queue
 
 from app.config import get_settings
@@ -23,6 +26,7 @@ def create_celery() -> Celery:
         "app.registry.testing",
         "app.registry.generator",
         "app.registry.shadow",
+        "app.registry.watchdog",
     ]
     app = Celery("invoice360", broker=broker, include=tasks)
     app.conf.update(
@@ -42,6 +46,13 @@ def create_celery() -> Celery:
         broker_connection_retry_on_startup=True,
         enable_utc=True,
         timezone="UTC",
+        beat_schedule={
+            "type-watchdog": {
+                "task": "registry.watchdog",
+                "schedule": crontab(minute=7),  # hourly, off the top of the hour
+                "options": {"queue": "maintenance"},
+            },
+        },
     )
     return app
 

@@ -69,6 +69,23 @@ services:
       api:
         condition: service_started
 
+  beat:
+    build: ./api
+    # Celery beat: sends the scheduled jobs (the hourly type watchdog, S-11.4) to the worker. One
+    # instance only. Its schedule state lives in /tmp, out of the mounted source.
+    command:
+      - watchfiles
+      - --filter
+      - python
+      - celery -A app.worker beat -l info --schedule /tmp/celerybeat-schedule
+      - app
+    env_file: .env
+    volumes:
+      - ./api:/app
+    depends_on:
+      redis:
+        condition: service_healthy
+
   web:
     build: ./web
     environment:

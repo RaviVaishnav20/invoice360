@@ -89,6 +89,12 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   (default 2) is how many a proposal needs before a type is generated for it. The draft is then
   tested in the background on every sample and switches on by itself only if it passes; after
   `TYPE_MAX_ATTEMPTS` (default 3) failures the proposal is `failed` and admins are notified.
+  When a type switches on, admins get a notification linking to its page (with Roll back).
+- **Type watchdog:** every hour (Celery beat), a type version that switched on automatically is
+  rolled back when, with at least `TYPE_WATCHDOG_MIN_DOCS` (10) documents, more than
+  `TYPE_WATCHDOG_MAX_BAD_PCT` (20) % of its last `TYPE_WATCHDOG_WINDOW` (20) need review or fail a
+  check. It goes back to the previous version, or to the generic extractor; the rollback is in the
+  version history and the audit log (actor "System"), and admins are notified.
 - **Prompts and schemas** are files in `schemas/`, mounted read-only in the api container at
   `SCHEMAS_PATH` (`/schemas`).
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the
@@ -255,6 +261,7 @@ can retry them. `make logs` shows the worker's messages. In tests, tasks run inl
 | `api` | 8000 | FastAPI with uvicorn `--reload`; source in `api/` is mounted; uploaded files in the `file-data` volume at `/data/files` |
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
 | `worker` | — | Celery worker for the document pipeline (queues `pipeline`, `llm`, `maintenance`); same code and settings as `api`; restarts when a Python file in `api/app/` changes |
+| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if

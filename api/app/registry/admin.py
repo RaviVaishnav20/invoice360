@@ -5,7 +5,8 @@
   database trigger refuses it), so every edit is a new version.
 - **Activate:** any version becomes the type's one active version (`activation = manual`).
 - **Roll back:** the active version is switched off and marked rolled back, and the newest earlier
-  version that was never rolled back becomes active (`activation = rollback`).
+  version that was never rolled back becomes active (`activation = rollback`). With none, the type
+  is left with no active version, so its documents use the generic extractor (S-11.4).
 - **Aliases:** added and removed; resolution matches them by normalised form.
 
 The registry tables accept writes only from an unscoped (system) session
@@ -37,6 +38,7 @@ from app.llm.base import LLMConfigError
 from app.llm.schema_adapter import to_strict
 from app.models import Activation, InvoiceType, InvoiceTypeAlias, InvoiceTypeVersion
 from app.pipeline.save import normalise_merchant_name
+from app.registry.seed import GENERIC_MERCHANT
 
 MAX_PROMPT_LENGTH = 50_000
 PLACEHOLDERS = ("{category}", "{region_rules}")
@@ -184,7 +186,7 @@ class Switch:
     """Which version was active before a change, and which is now."""
 
     previous: int | None
-    current: int
+    current: int | None  # None: no version is active, so the type's documents use generic
 
 
 def _switch_off(db: Session, version: InvoiceTypeVersion | None) -> None:
@@ -216,26 +218,30 @@ def activate(
     return Switch(previous=active.version if active else None, current=number)
 
 
-def rollback(db: Session, key: str) -> Switch:
+def rollback(db: Session, key: str, reason: dict[str, Any] | None = None) -> Switch:
     """Switch the active version off for good and go back to the newest earlier version that
-    was never rolled back. The caller commits."""
+    was never rolled back. With none, no version stays active and the type's documents use the
+    generic extractor (S-11.4); a generic type itself always keeps a version. `reason` records who
+    rolled it back (default `{"by": "admin"}`). The caller commits."""
     type_ = get_type(db, key, lock=True)
     versions = versions_of(db, type_)
     active = next((v for v in versions if v.is_active), None)
     if active is None:
         raise Conflict("No version is active, so there is nothing to roll back.")
     earlier = [v for v in versions if v.version < active.version and v.rolled_back_at is None]
-    if not earlier:
+    if not earlier and type_.merchant_or_bank == GENERIC_MERCHANT:
         raise Conflict(f"Version {active.version} has no earlier version to roll back to.")
-    target = earlier[-1]
+    target = earlier[-1] if earlier else None
     now = db.scalar(select(func.now()))
     _switch_off(db, active)
     active.rolled_back_at = now
-    target.is_active = True
-    target.activation = Activation.ROLLBACK.value
-    target.activated_at = now
+    active.rollback_reason = reason or {"by": "admin"}
+    if target is not None:
+        target.is_active = True
+        target.activation = Activation.ROLLBACK.value
+        target.activated_at = now
     db.flush()
-    return Switch(previous=active.version, current=target.version)
+    return Switch(previous=active.version, current=target.version if target else None)
 
 
 # --- Aliases ---
