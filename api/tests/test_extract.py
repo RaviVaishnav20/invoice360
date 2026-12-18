@@ -202,13 +202,16 @@ def test_an_invoice_is_extracted_and_stored(
         "schema": {"base": 1, "category": "grocery", "region": "AE"},
         "repaired": False,
         "provisional": True,
-        "type_version_id": None,  # the registry hasn't been seeded in this test
+        # The registry hasn't been seeded in this test: no type resolves.
+        "type_key": None,
+        "type_version_id": None,
+        "resolved_by": None,
     }
     assert stored["data"]["payment_method"] == "card"
     assert stored["data"]["card_last4"] == "9876"
 
 
-def test_the_invoice_records_the_generic_fallback_version(
+def test_an_unknown_store_records_the_generic_fallback_version(
     monkeypatch: pytest.MonkeyPatch, db: Session, asha: User, asha_client: TestClient
 ) -> None:
     seed_types(db, SCHEMAS)
@@ -218,7 +221,10 @@ def test_the_invoice_records_the_generic_fallback_version(
         .join(InvoiceType, InvoiceType.id == InvoiceTypeVersion.type_id)
         .where(InvoiceType.key == "generic.ae.grocery", InvoiceTypeVersion.version == 2)
     )
-    fake_triage(monkeypatch, triage_for("grocery"))
+    # A store with no type of its own (S-10.2 resolves Amazon to its own type).
+    fake_triage(
+        monkeypatch, {**triage_for("grocery"), "merchant_name": "Corner Grocery", "platform": None}
+    )
     fake_extract(monkeypatch, "grocery_ae")
     document_id = upload(asha_client, receipt())
 
