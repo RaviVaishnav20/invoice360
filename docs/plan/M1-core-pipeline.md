@@ -263,10 +263,10 @@ correct samples pass.
 any line twice.
 
 **Tasks**
-- [ ] Pages are labelled "part i of n; parts may overlap". The prompt says not to repeat
+- [x] Pages are labelled "part i of n; parts may overlap". The prompt says not to repeat
   overlapping lines.
-- [ ] The totals validator catches double counting.
-- [ ] A per-page quality failure marks only that page for retake (uses S-6.3).
+- [x] The totals validator catches double counting.
+- [x] A per-page quality failure marks only that page for retake (uses S-6.3).
 
 **Acceptance criteria:** a long receipt shot in 3 overlapping parts gives the right line count and
 total.

@@ -69,10 +69,15 @@ class ChatMessage(TypedDict):
 
 @dataclass(frozen=True)
 class ImageInput:
-    """One image to send with the last user message. `data` is the raw file bytes."""
+    """One image to send with the last user message. `data` is the raw file bytes.
+
+    `label`, when given, is sent as a text block just before the image (e.g. "Part 2 of 3"), so
+    the model knows which image is which.
+    """
 
     data: bytes
     media_type: ImageMediaType
+    label: str | None = None
 
 
 @dataclass(frozen=True)

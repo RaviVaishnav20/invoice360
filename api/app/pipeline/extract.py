@@ -1,15 +1,17 @@
 """Extract: an invoice read into structured JSON by the mid-tier model (S-7.2, §4.1 stage 6, §5).
 
 Until types have their own extractors (M2), every invoice uses the generic prompt in
-`schemas/types/generic/v1/`. Its system prompt is filled with the triage category's description
+`schemas/types/generic/v2/`. Its system prompt is filled with the triage category's description
 and the region rules of the document's country. The schema is the base layer joined with the
 category layer when the category has one (`compose_schema`).
 
 The call gets every page image in page order, plus the text layer of digital PDF pages, wrapped
-as document data. The answer must match the schema (checked by the provider layer) and load into
-`InvoiceExtraction` (real dates, amounts that fit NUMERIC(14,2)). If it doesn't, one repair call
-is made with the failing paths and rule names (never the values). A second failure propagates, so
-the stage gives up and the document becomes `failed`.
+as document data. Each image is labelled (S-7.5): photos combined into one document, and tiles of a
+tall image, are "Part i of n; parts may overlap", and the prompt says to copy overlapping lines
+once; PDF pages are "Page i of n". The answer must match the schema (checked by the provider
+layer) and load into `InvoiceExtraction` (real dates, amounts that fit NUMERIC(14,2)). If it
+doesn't, one repair call is made with the failing paths and rule names (never the values). A
+second failure propagates, so the stage gives up and the document becomes `failed`.
 
 The answer is stored whole in `documents.extraction`, with how it was asked for, and saved as the
 document's invoice and line items (`app.pipeline.save`, S-7.3) in the same transaction. Running the
@@ -40,14 +42,14 @@ from app.extraction.schema import (
 from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError, SchemaValidationError
 from app.llm.router import CallContext, get_provider
 from app.models import Document, DocumentPage
-from app.pipeline.pages import document_text, load_pages, page_images
+from app.pipeline.pages import document_text, load_pages, page_images, page_labels
 from app.pipeline.save import save_invoice
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("types") / "generic" / "v1"
-PROMPT_VERSION = "types/generic/v1"
+PROMPT_DIR = Path("types") / "generic" / "v2"
+PROMPT_VERSION = "types/generic/v2"
 SCHEMA_NAME = "invoice"
 
 # Text-layer caps: higher than triage's, because every line item is needed.
@@ -70,6 +72,8 @@ class Prompt:
     document_text: str
     repair: str
     no_region: str  # stands in for region rules when the country has none
+    part_label: str  # before each image of photos or tiles that may overlap
+    page_label: str  # before each PDF page, or a single image
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,7 @@ class Plan:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The generic prompt files in `<schemas_path>/types/generic/v1/`."""
+    """The generic prompt files in `<schemas_path>/types/generic/v2/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(
@@ -93,6 +97,8 @@ def load_prompt(schemas_path: Path) -> Prompt:
             document_text=(folder / "document_text.md").read_text(encoding="utf-8").strip(),
             repair=(folder / "repair.md").read_text(encoding="utf-8").strip(),
             no_region=(folder / "no_region.md").read_text(encoding="utf-8").strip(),
+            part_label=(folder / "part_label.md").read_text(encoding="utf-8").strip(),
+            page_label=(folder / "page_label.md").read_text(encoding="utf-8").strip(),
         )
     except OSError as exc:
         raise LLMConfigError(
@@ -139,8 +145,8 @@ def plan_for(schemas_path: Path, prompt: Prompt, triage: dict[str, Any]) -> Plan
 def build_request(
     prompt: Prompt, pages: list[DocumentPage], storage: Storage
 ) -> tuple[list[ChatMessage], list[ImageInput]]:
-    """The user message and page images for one document."""
-    images = page_images(pages, storage)
+    """The user message and the page images, each after its label, for one document."""
+    images = page_images(pages, storage, page_labels(pages, prompt.part_label, prompt.page_label))
     content = prompt.user.replace("{page_count}", str(len(pages)))
     text = document_text(
         pages, prompt.document_text, page_limit=PAGE_TEXT_LIMIT, total_limit=TOTAL_TEXT_LIMIT

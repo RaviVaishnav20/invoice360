@@ -150,24 +150,28 @@ class GptFoundryProvider(LLMProvider):
 def _to_api_messages(
     system: str, messages: Sequence[ChatMessage], images: Sequence[ImageInput]
 ) -> list[ChatCompletionMessageParam]:
-    """System prompt first; images go into the last user message, before its text."""
+    """System prompt first; images go into the last user message, before its text, each after
+    its label when it has one."""
     result: list[ChatCompletionMessageParam] = [{"role": "system", "content": system}]
     for m in messages[:-1]:
         if m["role"] == "user":
             result.append({"role": "user", "content": m["content"]})
         else:
             result.append({"role": "assistant", "content": m["content"]})
-    content: list[ChatCompletionContentPartParam] = [
-        {
-            "type": "image_url",
-            "image_url": {
-                "url": f"data:{image.media_type};base64,"
-                + base64.b64encode(image.data).decode("ascii"),
-                "detail": IMAGE_DETAIL,
-            },
-        }
-        for image in images
-    ]
+    content: list[ChatCompletionContentPartParam] = []
+    for image in images:
+        if image.label:
+            content.append({"type": "text", "text": image.label})
+        content.append(
+            {
+                "type": "image_url",
+                "image_url": {
+                    "url": f"data:{image.media_type};base64,"
+                    + base64.b64encode(image.data).decode("ascii"),
+                    "detail": IMAGE_DETAIL,
+                },
+            }
+        )
     content.append({"type": "text", "text": messages[-1]["content"]})
     result.append({"role": "user", "content": content})
     return result

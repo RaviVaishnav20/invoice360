@@ -1,0 +1,111 @@
+{
+  "merchant": "Example Mart",
+  "invoice_no": "2087",
+  "order_no": null,
+  "date": "2025-05-14",
+  "currency": "AED",
+  "subtotal": "120.00",
+  "tax_total": "6.00",
+  "discount": null,
+  "shipping": null,
+  "grand_total": "126.00",
+  "payment_method": "card",
+  "card_last4": "9876",
+  "line_items": [
+    {
+      "description": "BANANA",
+      "qty": "1.250",
+      "unit": "kg",
+      "unit_price": "8.00",
+      "line_total": "10.00",
+      "tax_rate": "5.00",
+      "tax_amount": "0.50",
+      "weighed": true
+    },
+    {
+      "description": "MILK 1L",
+      "qty": "2",
+      "unit": null,
+      "unit_price": "5.00",
+      "line_total": "10.00",
+      "tax_rate": "5.00",
+      "tax_amount": "0.50",
+      "weighed": false
+    },
+    {
+      "description": "ARABIC BREAD",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "4.50",
+      "line_total": "4.50",
+      "tax_rate": "5.00",
+      "tax_amount": "0.23",
+      "weighed": false
+    },
+    {
+      "description": "EGGS 30 PCS",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "18.00",
+      "line_total": "18.00",
+      "tax_rate": "5.00",
+      "tax_amount": "0.90",
+      "weighed": false
+    },
+    {
+      "description": "APPLE RED",
+      "qty": "0.850",
+      "unit": "kg",
+      "unit_price": "9.00",
+      "line_total": "7.65",
+      "tax_rate": "5.00",
+      "tax_amount": "0.38",
+      "weighed": true
+    },
+    {
+      "description": "BASMATI RICE 5KG",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "32.00",
+      "line_total": "32.00",
+      "tax_rate": "5.00",
+      "tax_amount": "1.60",
+      "weighed": false
+    },
+    {
+      "description": "WATER 6X1.5L",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "9.75",
+      "line_total": "9.75",
+      "tax_rate": "5.00",
+      "tax_amount": "0.49",
+      "weighed": false
+    },
+    {
+      "description": "YOGHURT 500G",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "3.25",
+      "line_total": "3.25",
+      "tax_rate": "5.00",
+      "tax_amount": "0.16",
+      "weighed": false
+    },
+    {
+      "description": "CHICKEN WHOLE 1KG",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "24.85",
+      "line_total": "24.85",
+      "tax_rate": "5.00",
+      "tax_amount": "1.24",
+      "weighed": false
+    }
+  ],
+  "category_fields": {
+    "items_count": 10,
+    "savings": null,
+    "loyalty_points": null
+  }
+}

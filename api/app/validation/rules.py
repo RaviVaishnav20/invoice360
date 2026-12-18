@@ -14,6 +14,10 @@ A validator that has nothing to check (no total printed, a country without a rat
      "checks": {"totals": "fail", "line_sum": "pass", "tax_rates": "skip", …},
      "fields": {"grand_total": [{"check": "totals", "message": "…"}]}}
 
+When the lines add up to more than they should and leaving out lines that repeat a nearby line
+makes them match, `totals` or `line_sum` also flags each repeat (`line_items/5`): a receipt read
+from overlapping photos may have lines counted twice (S-7.5).
+
 Messages are short and shown to the user; they may quote amounts, so never log them.
 """
 
@@ -46,6 +50,9 @@ ADDED_CHARGES = ("service_charge", "municipality_fee")
 OPTIONAL_CHARGES = ("tip",)
 # Paid by someone else: the printed total may be before or after it (pharmacy layer).
 PAID_BY_OTHERS = ("insurance_covered",)
+
+# A line repeating one at most this many lines before it may come from overlapping photos.
+REPEAT_WINDOW = 5
 
 Status = Literal["pass", "fail", "skip"]
 CENT = Decimal("0.01")
@@ -142,6 +149,45 @@ def _line_sum(lines: Sequence[LineItem]) -> Decimal | None:
     return sum((line.line_total for line in lines if line.line_total is not None), Decimal(0))
 
 
+def _line_key(line: LineItem) -> tuple[str, Decimal | None, Decimal | None]:
+    return (" ".join(line.description_raw.split()).casefold(), line.qty, line.line_total)
+
+
+def repeated_lines(lines: Sequence[LineItem]) -> list[tuple[int, int]]:
+    """(index, index of the earlier line it repeats) for every line equal (same description,
+    quantity and total) to one at most `REPEAT_WINDOW` lines before it.
+
+    A receipt photographed in overlapping parts (S-7.5) can have the lines at the bottom of one
+    part read again at the top of the next. Only nearby lines count, as an overlap is short."""
+    found: list[tuple[int, int]] = []
+    for i, line in enumerate(lines):
+        key = _line_key(line)
+        for j in range(i - 1, max(-1, i - 1 - REPEAT_WINDOW), -1):
+            if _line_key(lines[j]) == key:
+                found.append((i, j))
+                break
+    return found
+
+
+def double_counted(lines: Sequence[LineItem], targets: Iterable[Decimal]) -> list[Problem]:
+    """When the lines add up to more than every target, and leaving out the lines that repeat an
+    earlier one makes them match one, a problem for each repeated line; otherwise none."""
+    total = _line_sum(lines)
+    repeats = repeated_lines(lines)
+    if total is None or not repeats:
+        return []
+    targets = list(targets)
+    extra = sum((lines[i].line_total or Decimal(0) for i, _ in repeats), Decimal(0))
+    if not all(total > target for target in targets):
+        return []
+    if not any(close_enough(total - extra, target) for target in targets):
+        return []  # something else is wrong too: don't point at the repeats
+    return [
+        Problem(f"line_items/{i}", f"Looks counted twice: same as line {j + 1}.")
+        for i, j in repeats
+    ]
+
+
 def check_totals(invoice: Invoice, lines: Sequence[LineItem], context: Context) -> Outcome:
     """Subtotal + tax + shipping + charges - discount = grand total (§6.3). Uses the sum of the
     lines when no subtotal is printed."""
@@ -153,12 +199,20 @@ def check_totals(invoice: Invoice, lines: Sequence[LineItem], context: Context) 
     totals = expected_totals(invoice, base)
     if any(close_enough(total, invoice.grand_total) for total in totals):
         return PASS
+    repeats: list[Problem] = []
+    if invoice.subtotal is None:
+        # The base is the line sum: the line sums that would give the printed total, one per
+        # variant, and whether leaving out repeated lines reaches one.
+        wanted = [invoice.grand_total - (total - base) for total in totals]
+        repeats = double_counted(lines, wanted)
     return _fail(
         Problem(
             "grand_total",
             f"Total doesn't add up: the parts come to {_money(totals[0])}, "
-            f"but {_money(invoice.grand_total)} is printed.",
-        )
+            f"but {_money(invoice.grand_total)} is printed."
+            + (" Some lines look counted twice." if repeats else ""),
+        ),
+        *repeats,
     )
 
 
@@ -175,11 +229,14 @@ def check_line_sum(invoice: Invoice, lines: Sequence[LineItem], context: Context
     ]
     if any(close_enough(total, candidate) for candidate in candidates):
         return PASS
+    repeats = double_counted(lines, candidates)
     return _fail(
         Problem(
             "line_items",
-            f"Lines add up to {_money(total)}, but the subtotal is {_money(invoice.subtotal)}.",
-        )
+            f"Lines add up to {_money(total)}, but the subtotal is {_money(invoice.subtotal)}."
+            + (" Some lines look counted twice." if repeats else ""),
+        ),
+        *repeats,
     )
 
 

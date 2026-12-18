@@ -142,6 +142,22 @@ def test_success_returns_data_and_usage(settings: Settings) -> None:
     assert text_block == {"type": "text", "text": "Read this receipt."}
 
 
+def test_labelled_images_each_follow_their_label(settings: Settings) -> None:
+    mock = Recorder(_tool_reply(GOOD))
+    images = [
+        ImageInput(data=PNG, media_type="image/png", label="Part 1 of 2"),
+        ImageInput(data=PNG, media_type="image/png", label="Part 2 of 2"),
+    ]
+
+    _call(_provider(settings, mock), images)
+
+    blocks = mock.body()["messages"][-1]["content"]
+    assert [b["type"] for b in blocks] == ["text", "image", "text", "image", "text"]
+    assert blocks[0] == {"type": "text", "text": "Part 1 of 2"}
+    assert blocks[2] == {"type": "text", "text": "Part 2 of 2"}
+    assert blocks[4] == {"type": "text", "text": "Read this receipt."}
+
+
 LAYERED: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "title": "receipt",

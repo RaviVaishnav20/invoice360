@@ -16,6 +16,7 @@ from app.validation.rules import (
     check_tax_rates,
     check_totals,
     close_enough,
+    repeated_lines,
     validate_invoice,
 )
 from app.validation.tax_ids import gstin_check_char, gstin_problem, trn_problem
@@ -40,9 +41,12 @@ def invoice(**values: Any) -> Invoice:
     return Invoice(**{**defaults, **values})
 
 
-def line(total: str | None, rate: str | None = None) -> LineItem:
+def line(
+    total: str | None, rate: str | None = None, description: str = "Item", qty: str | None = None
+) -> LineItem:
     return LineItem(
-        description_raw="Item",
+        description_raw=description,
+        qty=D(qty) if qty is not None else None,
         line_total=D(total) if total is not None else None,
         tax_rate=D(rate) if rate is not None else None,
     )
@@ -153,6 +157,75 @@ def test_lines_that_dont_add_up_are_flagged() -> None:
 def test_line_sum_is_skipped_when_a_line_has_no_total() -> None:
     assert check_line_sum(invoice(), [line("10.00"), line(None)], CONTEXT).status == "skip"
     assert check_line_sum(invoice(subtotal=None), TWO_LINES, CONTEXT).status == "skip"
+
+
+# --- Double counting (S-7.5) ---
+
+# A receipt read from 3 overlapping photos: milk and bread were read at the bottom of part 1 and
+# again at the top of part 2; eggs at the bottom of part 2 and the top of part 3.
+RECEIPT = [
+    line("6.50", description="Milk 1L", qty="1"),
+    line("4.25", description="Bread", qty="1"),
+    line("12.00", description="Eggs 12", qty="1"),
+    line("8.75", description="Apples", qty="0.85"),
+]
+DOUBLED = [
+    RECEIPT[0],
+    RECEIPT[1],
+    line("6.50", description="MILK  1l", qty="1.000"),  # same line, read again
+    line("4.25", description="Bread", qty="1"),
+    RECEIPT[2],
+    line("12.00", description="Eggs 12", qty="1"),
+    RECEIPT[3],
+]  # 4 real lines, 3 read twice: 54.25 instead of 31.50
+
+
+def test_repeats_are_lines_equal_to_a_nearby_line() -> None:
+    assert repeated_lines(RECEIPT) == []
+    assert repeated_lines(DOUBLED) == [(2, 0), (3, 1), (5, 4)]
+
+
+def test_a_repeat_far_from_its_twin_is_not_an_overlap() -> None:
+    far = [RECEIPT[0], *[line("1.00", description=f"Item {i}") for i in range(6)], RECEIPT[0]]
+    assert repeated_lines(far) == []
+
+
+def test_lines_counted_twice_are_flagged_against_the_subtotal() -> None:
+    outcome = check_line_sum(invoice(subtotal=D("31.50"), grand_total=D("31.50")), DOUBLED, CONTEXT)
+    assert outcome.status == "fail"
+    assert fields_of(outcome) == ["line_items", "line_items/2", "line_items/3", "line_items/5"]
+    assert "counted twice" in outcome.problems[0].message
+    assert outcome.problems[1].message == "Looks counted twice: same as line 1."
+
+
+def test_lines_counted_twice_are_flagged_against_the_total_without_a_subtotal() -> None:
+    bill = invoice(subtotal=None, tax_total=D("1.50"), grand_total=D("33.00"))
+    outcome = check_totals(bill, DOUBLED, CONTEXT)
+    assert outcome.status == "fail"
+    assert fields_of(outcome) == ["grand_total", "line_items/2", "line_items/3", "line_items/5"]
+    assert "counted twice" in outcome.problems[0].message
+
+
+def test_the_same_item_bought_twice_passes() -> None:
+    twice = [*RECEIPT, line("6.50", description="Milk 1L", qty="1")]
+    bill = invoice(subtotal=D("38.00"), tax_total=None, grand_total=D("38.00"))
+    assert check_line_sum(bill, twice, CONTEXT).status == "pass"
+    assert check_totals(bill, twice, CONTEXT).status == "pass"
+
+
+def test_repeats_are_not_blamed_when_they_dont_explain_the_gap() -> None:
+    bill = invoice(subtotal=D("20.00"), tax_total=None, grand_total=D("20.00"))
+    outcome = check_line_sum(bill, DOUBLED, CONTEXT)
+    assert outcome.status == "fail"
+    assert fields_of(outcome) == ["line_items"]
+    assert "counted twice" not in outcome.problems[0].message
+
+
+def test_a_three_part_receipt_read_once_passes_every_check() -> None:
+    bill = invoice(subtotal=D("30.00"), tax_total=D("1.50"), grand_total=D("31.50"))
+    result = validate_invoice(bill, RECEIPT, CONTEXT)
+    assert result["checks"]["totals"] == "pass"
+    assert result["checks"]["line_sum"] == "pass"
 
 
 # --- Tax rates ---
