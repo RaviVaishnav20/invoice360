@@ -163,11 +163,11 @@ invoices are classified with the right merchant and country.
 **Story:** As a user, I want to know why a file was rejected and fix it in one step.
 
 **Tasks**
-- [ ] Friendly messages for each reason code and for `not_a_bill` reasons.
-- [ ] "Replace file" on rejected documents. It uploads a new file for the same document and runs
+- [x] Friendly messages for each reason code and for `not_a_bill` reasons.
+- [x] "Replace file" on rejected documents. It uploads a new file for the same document and runs
   the pipeline again.
-- [ ] "It is a bill — process anyway" on `not_a_bill`.
-- [ ] For a multi-page document, "Retake page N" replaces only that page.
+- [x] "It is a bill — process anyway" on `not_a_bill`.
+- [x] For a multi-page document, "Retake page N" replaces only that page.
 
 **Acceptance criteria:** replacing a blurry photo with a sharp one finishes processing on the same
 document.

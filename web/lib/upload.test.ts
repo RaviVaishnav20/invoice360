@@ -8,6 +8,7 @@ import {
   TOO_MANY,
   TOO_LARGE,
   formatSize,
+  canReplace,
   hasReason,
   parseDocumentList,
   parseUploadResponse,
@@ -19,6 +20,7 @@ import {
   shownReason,
   statusChip,
   thumbnailUrl,
+  versioned,
   type RecentDocument,
 } from "./upload";
 
@@ -159,6 +161,7 @@ describe("documents list", () => {
     hasFile: true,
     createdAt: "2026-12-17T10:00:00Z",
     reason: null,
+    version: "",
     ...over,
   });
 
@@ -192,9 +195,41 @@ describe("documents list", () => {
     expect(shownReason(doc({ status: "unclear_image", reason }))).toBe(reason);
     expect(shownReason(doc({ status: "failed", reason }))).toBe(reason);
     expect(shownReason(doc({ status: "queued", reason }))).toBeNull(); // retried
-    expect(shownReason(doc({ status: "unclear_image" }))).toBeNull();
     expect(hasReason("unclear_image")).toBe(true);
+    expect(hasReason("not_a_bill")).toBe(true);
     expect(hasReason("triage")).toBe(false);
+  });
+
+  it("shows the model's reason for not a bill, and the note for several receipts", () => {
+    const reason = "Restaurant menu, no purchase";
+    expect(shownReason(doc({ status: "not_a_bill", reason }))).toBe(reason);
+    const several = "Several receipts in one photo — please photograph separately";
+    expect(shownReason(doc({ status: "needs_review", reason: several }))).toBe(several);
+  });
+
+  it("falls back to a friendly message when no reason was stored", () => {
+    expect(shownReason(doc({ status: "failed" }))).toBe(
+      "Something went wrong while processing — replace the file to try again",
+    );
+    expect(shownReason(doc({ status: "not_a_bill" }))).toBe("This doesn't look like a bill");
+    expect(shownReason(doc({ status: "unclear_image" }))).toMatch(/^The photo isn't clear/);
+    expect(shownReason(doc({ status: "needs_review" }))).toBeNull();
+  });
+
+  it("offers replace only for documents the user can fix", () => {
+    for (const status of ["unclear_image", "not_a_bill", "failed", "password_needed"])
+      expect(canReplace(status)).toBe(true);
+    for (const status of ["queued", "triage", "processed", "needs_review", "duplicate"])
+      expect(canReplace(status)).toBe(false);
+  });
+
+  it("versions file URLs by the file's hash, so a replaced file isn't served from cache", () => {
+    const body = { items: [{ id: "d1", sha256: "ab".repeat(32) }] };
+    expect(parseDocumentList(body)[0].version).toBe("abababababab");
+    expect(thumbnailUrl(doc({ version: "abababababab" }))).toBe(
+      "/api/documents/d1/file?v=abababababab",
+    );
+    expect(versioned("/x", "")).toBe("/x");
   });
 
   it("picks a thumbnail only for images a browser can show", () => {

@@ -19,7 +19,9 @@ from app.db import user_session
 from app.models import Document, DocumentPage, DocumentStatus, User
 from app.pipeline.preprocess import (
     DIGITAL,
+    PASSWORD_PROTECTED,
     PDF_UNREADABLE,
+    REASONS,
     SCANNED,
     TOO_MANY_PAGES,
     PdfLocked,
@@ -281,7 +283,7 @@ def test_a_protected_pdf_stops_at_password_needed(asha: User, asha_client: TestC
     assert status_of(asha.id, document_id) == DocumentStatus.PASSWORD_NEEDED
 
     detail = asha_client.get(f"/documents/{document_id}").json()
-    assert detail["rejection_reason"] == "Password protected"
+    assert detail["rejection_reason"] == PASSWORD_PROTECTED
     assert detail["pages"] == []
     last = events_of(asha.id, document_id)[-1]
     assert (last.from_status, last.to_status) == ("preprocessing", "password_needed")
@@ -293,7 +295,7 @@ def test_a_pdf_over_the_page_limit_fails_with_a_reason(asha: User, asha_client: 
     document_id = upload(asha_client, blank_pdf(31), "long.pdf")
     assert status_of(asha.id, document_id) == DocumentStatus.FAILED
     detail = asha_client.get(f"/documents/{document_id}").json()
-    assert detail["rejection_reason"] == "PDF has too many pages to process."
+    assert detail["rejection_reason"] == REASONS[TOO_MANY_PAGES]
     last = events_of(asha.id, document_id)[-1]
     assert last.details == {"stage": "preprocess", "error": "PdfRejected", "reason": TOO_MANY_PAGES}
     assert pages_of(asha.id, document_id) == []

@@ -69,7 +69,7 @@ def test_an_invalid_transition_raises_is_logged_and_changes_nothing(
     )
 
 
-@pytest.mark.parametrize("terminal", [S.PROCESSED, S.DUPLICATE, S.NOT_A_BILL])
+@pytest.mark.parametrize("terminal", [S.PROCESSED, S.DUPLICATE, S.NEEDS_REVIEW])
 def test_finished_documents_dont_move(asha: User, terminal: DocumentStatus) -> None:
     document = make_document(asha.id, terminal)
     with pytest.raises(InvalidTransition):

@@ -63,13 +63,15 @@ TOO_LARGE = "too_large"
 UNREADABLE = "unreadable"
 TOO_MANY_PAGES = "too_many_pages"
 PDF_UNREADABLE = "pdf_unreadable"
+# What the user reads: the problem, then what to do (S-6.3).
 REASONS = {
-    TOO_LARGE: "Image is too large to process.",
-    UNREADABLE: "Image could not be read.",
-    TOO_MANY_PAGES: "PDF has too many pages to process.",
-    PDF_UNREADABLE: "PDF could not be read.",
+    TOO_LARGE: "Image is too large — upload a smaller photo or screenshot",
+    UNREADABLE: "Image can't be opened — it may be damaged; replace the file",
+    TOO_MANY_PAGES: "PDF has too many pages — upload only the pages of the bill",
+    PDF_UNREADABLE: "PDF can't be opened — it may be damaged; replace the file",
 }
-PASSWORD_PROTECTED = "Password protected"  # noqa: S105 - a reason shown to the user
+# Unlocking with a password arrives with statements (M6).
+PASSWORD_PROTECTED = "Password protected — upload a copy without a password"  # noqa: S105
 
 DIGITAL = "digital"
 SCANNED = "scanned"

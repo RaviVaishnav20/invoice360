@@ -165,3 +165,39 @@ test("a picture too small to read stops with a reason the user can act on", asyn
     "Too small — move closer or upload a larger image",
   );
 });
+
+test("an unclear photo can be replaced from the document panel, keeping the document", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/upload");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+
+  const name = `tiny-${tag()}.png`;
+  await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(16) });
+  const row = page.getByTestId("recent-document").filter({ hasText: name });
+  await expect(row.getByTestId("status-chip")).toHaveText("Unclear image", { timeout: 30_000 });
+
+  await row.click();
+  const panel = page.getByTestId("document-panel");
+  await expect(panel.getByTestId("fix-reason")).toHaveText(
+    "Too small — move closer or upload a larger image",
+  );
+  await expect(panel.getByRole("button", { name: "Replace file" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /process anyway/ })).toHaveCount(0);
+
+  // Another picture that is still too small: the same document runs again and stops again, so
+  // this needs no AI call. A sharp photo would go on to triage.
+  const replacement = `replacement-${tag()}.png`;
+  await panel.getByTestId("fix-file").setInputFiles({
+    name: replacement,
+    mimeType: "image/png",
+    buffer: randomPng(20),
+  });
+  await expect(panel.getByTestId("document-panel-title")).toHaveText(replacement);
+  const replaced = page.getByTestId("recent-document").filter({ hasText: replacement });
+  await expect(replaced.getByTestId("status-chip")).toHaveText("Unclear image", {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("recent-document").filter({ hasText: name })).toHaveCount(0);
+});

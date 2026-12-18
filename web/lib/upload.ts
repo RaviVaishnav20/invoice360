@@ -177,6 +177,8 @@ export type RecentDocument = {
   createdAt: string;
   /** Why the document stopped (`rejection_reason`), e.g. "Too blurry — hold steady and retake". */
   reason: string | null;
+  /** Changes when the file is replaced (S-6.3), so a stale thumbnail isn't shown. */
+  version: string;
 };
 
 /** `GET /documents` → its items; rows that don't fit are dropped. */
@@ -197,26 +199,55 @@ export function parseDocumentList(body: unknown): RecentDocument[] {
         hasFile: d.has_file === true,
         createdAt: text(d.created_at) ?? "",
         reason: text(d.rejection_reason),
+        version: fileVersion(d.sha256),
       },
     ];
   });
 }
 
-/** Statuses where the pipeline stopped with a reason the user can act on. */
-const STOPPED_WITH_REASON: ReadonlySet<string> = new Set([
-  "unclear_image",
-  "password_needed",
-  "failed",
-]);
+/** A short tag for the file's bytes, from its SHA-256: it changes when the file is replaced. */
+export function fileVersion(sha256: unknown): string {
+  return typeof sha256 === "string" ? sha256.slice(0, 12) : "";
+}
+
+/** `url` with `?v=version`, so the browser doesn't show a replaced file from its cache. */
+export function versioned(url: string, version: string): string {
+  return version ? `${url}?v=${encodeURIComponent(version)}` : url;
+}
+
+/**
+ * Statuses where the pipeline stopped with a reason the user can act on, and what to show when
+ * the API sent none (a stage that gave up records only its error type).
+ */
+const STOPPED_WITH_REASON: Readonly<Record<string, string | null>> = {
+  unclear_image: "The photo isn't clear enough to read — replace it with a sharper one",
+  not_a_bill: "This doesn't look like a bill",
+  password_needed: "Password protected — upload a copy without a password",
+  failed: "Something went wrong while processing — replace the file to try again",
+  needs_review: null,
+};
 
 /** Whether a document that just moved to `status` has a new reason to load. */
 export function hasReason(status: string): boolean {
-  return STOPPED_WITH_REASON.has(status);
+  return status in STOPPED_WITH_REASON;
 }
 
 /** The reason to show under a document, or null: only while it is stopped with one. */
 export function shownReason(doc: Pick<RecentDocument, "status" | "reason">): string | null {
-  return hasReason(doc.status) ? doc.reason : null;
+  if (!hasReason(doc.status)) return null;
+  return doc.reason ?? STOPPED_WITH_REASON[doc.status];
+}
+
+/** Statuses whose file the user can replace (S-6.3; same as the API's `REPLACEABLE`). */
+const REPLACEABLE: ReadonlySet<string> = new Set([
+  "unclear_image",
+  "not_a_bill",
+  "failed",
+  "password_needed",
+]);
+
+export function canReplace(status: string): boolean {
+  return REPLACEABLE.has(status);
 }
 
 export type ChipTone = "neutral" | "info" | "ok" | "warn" | "error";
@@ -263,6 +294,11 @@ const PREPROCESSED = new Set([
 
 /** A URL for the document's thumbnail, or null to show an icon. */
 export function thumbnailUrl(doc: RecentDocument): string | null {
+  const url = unversionedThumbnail(doc);
+  return url && versioned(url, doc.version);
+}
+
+function unversionedThumbnail(doc: RecentDocument): string | null {
   const id = encodeURIComponent(doc.id);
   // Once preprocessed, page 1 is upright and viewable whatever was uploaded (HEIC too).
   if (doc.pageCount > 0 && PREPROCESSED.has(doc.status)) return `/api/documents/${id}/pages/1`;
