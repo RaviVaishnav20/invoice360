@@ -6,7 +6,8 @@
   (`E2E_USERS`). Only these accounts take their password from the environment (`E2E_PASSWORD`),
   so `make e2e` can run without a prompt. Their notifications are reset too: the user gets one
   unread notification (`E2E_NOTIFICATION`), the admin none. The user also gets the invoices in
-  `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed.
+  `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed, and
+  one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2).
 """
 
 import argparse
@@ -31,6 +32,7 @@ from app.models import (
     Document,
     DocumentStatus,
     Invoice,
+    LineItem,
     Merchant,
     Notification,
     User,
@@ -39,6 +41,7 @@ from app.models import (
 )
 from app.notifications.service import notify
 from app.redis_client import get_redis
+from app.validation.rules import Context, validate_invoice
 
 E2E_PASSWORD_ENV = "E2E_PASSWORD"  # noqa: S105 - name of the variable, not a password
 
@@ -59,6 +62,10 @@ E2E_INVOICES: tuple[tuple[dt.date, str, Decimal, DocumentStatus, str], ...] = (
     (dt.date(2026, 2, 14), "dining", Decimal("118.00"), DocumentStatus.NEEDS_REVIEW, "E2E-2"),
     (dt.date(2026, 3, 3), "grocery", Decimal("7.25"), DocumentStatus.PROCESSED, "E2E-3"),
 )
+
+# The invoice the editing test fixes: subtotal 100 + tax 5 printed as a total of 150.
+E2E_REVIEW_MERCHANT = "E2E Review Shop"
+E2E_REVIEW_INVOICE = "E2E-R1"
 
 
 class CliError(Exception):
@@ -121,19 +128,18 @@ def seed_e2e(db: Session, password: str) -> list[User]:
             scoped.execute(delete(Notification).where(Notification.user_id == user.id))
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
-                _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db))
+                _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
+                _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
             scoped.commit()
     return users
 
 
-def _e2e_merchant(db: Session) -> Merchant:
+def _e2e_merchant(db: Session, name: str) -> Merchant:
     merchant = db.scalar(
-        select(Merchant).where(
-            Merchant.normalised_name == E2E_MERCHANT.lower(), Merchant.country == "AE"
-        )
+        select(Merchant).where(Merchant.normalised_name == name.lower(), Merchant.country == "AE")
     )
     if merchant is None:
-        merchant = Merchant(name=E2E_MERCHANT, normalised_name=E2E_MERCHANT.lower(), country="AE")
+        merchant = Merchant(name=name, normalised_name=name.lower(), country="AE")
         db.add(merchant)
         db.commit()
     return merchant
@@ -174,6 +180,53 @@ def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> N
                 extras={"category": category},
             )
         )
+
+
+def _seed_e2e_review_invoice(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+    """One `needs_review` invoice whose total is wrong, validated as the pipeline would. Its
+    document carries `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier one."""
+    document = Document(
+        user_id=user_id,
+        source_channel="upload",
+        original_filename=E2E_SEED_FILENAME,
+        mime="image/jpeg",
+        size_bytes=1,
+        sha256=hashlib.sha256(f"{user_id}:{E2E_REVIEW_INVOICE}".encode()).hexdigest(),
+        status=DocumentStatus.NEEDS_REVIEW,
+        doc_kind="receipt",
+    )
+    db.add(document)
+    db.flush()
+    invoice = Invoice(
+        user_id=user_id,
+        document_id=document.id,
+        merchant_id=merchant.id,
+        doc_kind="receipt",
+        invoice_no=E2E_REVIEW_INVOICE,
+        date=dt.date(2026, 4, 1),
+        country="AE",
+        currency="AED",
+        subtotal=Decimal("100.00"),
+        tax_total=Decimal("5.00"),
+        grand_total=Decimal("150.00"),
+        extras={"category": "grocery"},
+    )
+    db.add(invoice)
+    db.flush()
+    line = LineItem(
+        user_id=user_id,
+        invoice_id=invoice.id,
+        line_no=1,
+        description_raw="RICE 5KG",
+        qty=Decimal("1"),
+        unit_price=Decimal("100.00"),
+        line_total=Decimal("100.00"),
+        tax_rate=Decimal("5.00"),
+        tax_amount=Decimal("5.00"),
+    )
+    db.add(line)
+    db.flush()
+    invoice.validation = validate_invoice(invoice, [line], Context(received_on=dt.date.today()))
 
 
 def _clear_e2e_lockouts() -> None:

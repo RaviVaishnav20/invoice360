@@ -56,3 +56,6 @@ comes up during a story that's outside its scope.
 | Search line items | S-8.1 searches merchant name, invoice number and order number; searching line-item descriptions ("milk") would need a join or a trigram index |
 | Upload e2e expects Processed | `upload.spec.ts` "moves through the stages to Processed" uploads a random-noise PNG, which real triage now (correctly) calls `not_a_bill`; it fails on a stack with a live AI key. Use a fake-AI mode for e2e, or assert on a stopping status |
 | TanStack Query | The stack lists TanStack Query but the web app fetches with `callApi` + `useEffect` (S-8.1 follows that); adopt it in one pass if caching or refetching becomes needed |
+| Unsaved changes on the detail page | S-8.2 doesn't warn when leaving an invoice with unsaved edits; a "Leave without saving?" prompt would stop lost fixes |
+| Corrections history | S-8.2 records every correction but shows only a count; a small "Changes" list on the detail page (field, old → new, when) would help users and the admin's improvement loop |
+| Edit extras | S-8.2 shows category and type fields read-only; editing them (GSTIN, TRN, service charge) would let users fix tax-ID and restaurant-charge failures from the page |

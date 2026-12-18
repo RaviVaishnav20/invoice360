@@ -158,5 +158,12 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
     assert cli.main(["seed-e2e"]) == 0
     assert cli.main(["seed-e2e"]) == 0
-    assert invoice_nos("e2e-user@example.com") == ["E2E-1", "E2E-2", "E2E-3"]
+    assert invoice_nos("e2e-user@example.com") == ["E2E-1", "E2E-2", "E2E-3", "E2E-R1"]
     assert invoice_nos("e2e-admin@example.com") == []
+
+    # The invoice the editing test fixes (S-8.2) is flagged on its total.
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    with user_session(user.id) as scoped:
+        review = scoped.scalars(select(Invoice).where(Invoice.invoice_no == "E2E-R1")).one()
+        assert review.validation is not None
+        assert list(review.validation["fields"]) == ["grand_total"]

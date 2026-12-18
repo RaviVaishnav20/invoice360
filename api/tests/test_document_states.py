@@ -105,3 +105,14 @@ def test_changes_are_published_only_after_commit(asha: User) -> None:
         assert message["user_id"] == str(asha.id)
     finally:
         listener.close()
+
+
+def test_a_user_edit_moves_between_processed_and_needs_review(asha: User) -> None:
+    """Saving an invoice (S-8.2): the status follows the validators run again."""
+    document = make_document(asha.id, S.NEEDS_REVIEW)
+    move(asha.id, document.id, S.PROCESSED)
+    move(asha.id, document.id, S.NEEDS_REVIEW)
+    assert [(e.from_status, e.to_status) for e in events_of(asha.id, document.id)] == [
+        (S.NEEDS_REVIEW, S.PROCESSED),
+        (S.PROCESSED, S.NEEDS_REVIEW),
+    ]

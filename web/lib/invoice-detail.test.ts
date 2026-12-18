@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  allProblems,
+  backHref,
+  cellProblems,
+  detailHref,
+  emptyLine,
+  extrasRows,
+  formFromDetail,
+  isDirty,
+  lineProblems,
+  parseInvoiceDetail,
+  pathLabel,
+  problemsAt,
+  toEditBody,
+  trimDecimals,
+} from "./invoice-detail";
+
+const BODY = {
+  id: "inv-1",
+  document_id: "doc-1",
+  status: "needs_review",
+  review_status: "unreviewed",
+  doc_kind: "receipt",
+  merchant: "Example Mart",
+  invoice_no: "1042",
+  order_no: null,
+  date: "2025-04-03",
+  country: "AE",
+  currency: "AED",
+  subtotal: "20.00",
+  tax_total: "1.00",
+  discount: null,
+  shipping: null,
+  grand_total: "31.00",
+  payment_method: "card",
+  card_last4: "9876",
+  extras: { category: "grocery", category_fields: { items_count: 3, savings: null } },
+  line_items: [
+    {
+      id: "l1",
+      line_no: 1,
+      description: "BANANA",
+      qty: "1.2500",
+      unit: "kg",
+      unit_price: "8.0000",
+      line_total: "10.00",
+      tax_rate: "5.00",
+      tax_amount: "0.50",
+      hsn_code: null,
+      extras: {},
+    },
+    { id: "l2", line_no: 2, description: "MILK 1L", qty: "2.0000", extras: {} },
+  ],
+  validation: {
+    passed: false,
+    checks: { totals: "fail" },
+    fields: {
+      grand_total: [{ check: "totals", message: "Doesn't add up." }],
+      "line_items/1": [{ check: "line_sum", message: "Repeats line 1." }],
+      "line_items/0/tax_rate": [{ check: "tax_rates", message: "Not 5%." }],
+    },
+  },
+  corrections_count: 2,
+};
+
+describe("parseInvoiceDetail", () => {
+  it("reads fields, lines, extras and problems", () => {
+    const detail = parseInvoiceDetail(BODY);
+    expect(detail).not.toBeNull();
+    expect(detail?.header.grand_total).toBe("31.00");
+    expect(detail?.header.order_no).toBeNull();
+    expect(detail?.lines.map((l) => l.description)).toEqual(["BANANA", "MILK 1L"]);
+    expect(detail?.lines[1].unit).toBeNull();
+    expect(detail?.validation?.passed).toBe(false);
+    expect(Object.keys(detail?.validation?.fields ?? {})).toHaveLength(3);
+    expect(detail?.correctionsCount).toBe(2);
+  });
+
+  it("refuses a body without ids", () => {
+    expect(parseInvoiceDetail({})).toBeNull();
+    expect(parseInvoiceDetail(null)).toBeNull();
+  });
+
+  it("keeps a missing validation as null", () => {
+    expect(parseInvoiceDetail({ ...BODY, validation: null })?.validation).toBeNull();
+  });
+});
+
+describe("the form", () => {
+  const detail = parseInvoiceDetail(BODY)!;
+
+  it("turns blanks into null and upper-cases codes", () => {
+    const form = formFromDetail(detail);
+    form.header.grand_total = " 21.00 ";
+    form.header.currency = "aed";
+    form.header.invoice_no = "";
+    const body = toEditBody(form);
+    expect(body.grand_total).toBe("21.00");
+    expect(body.currency).toBe("AED");
+    expect(body.invoice_no).toBeNull();
+    expect(body.order_no).toBeNull();
+    const lines = body.line_items as Record<string, unknown>[];
+    expect(lines[0]).toMatchObject({ id: "l1", description: "BANANA", qty: "1.25" });
+    expect(lines[1].unit).toBeNull();
+  });
+
+  it("sends added lines without an id, in form order", () => {
+    const form = formFromDetail(detail);
+    form.lines = [form.lines[1], { ...emptyLine("new-1"), description: "BREAD" }];
+    const lines = toEditBody(form).line_items as Record<string, unknown>[];
+    expect(lines.map((l) => l.id)).toEqual(["l2", null]);
+    expect(lines[1].description).toBe("BREAD");
+  });
+
+  it("is dirty only when a value changes", () => {
+    const saved = formFromDetail(detail);
+    const form = formFromDetail(detail);
+    expect(isDirty(form, saved)).toBe(false);
+    form.header.grand_total = "31.00 ";
+    expect(isDirty(form, saved)).toBe(false);
+    form.header.grand_total = "21.00";
+    expect(isDirty(form, saved)).toBe(true);
+    const removed = { ...saved, lines: saved.lines.slice(1) };
+    expect(isDirty(removed, saved)).toBe(true);
+  });
+});
+
+describe("problems", () => {
+  const detail = parseInvoiceDetail(BODY)!;
+  const form = formFromDetail(detail);
+
+  it("finds a header field's problems", () => {
+    expect(problemsAt(detail.validation, "grand_total")[0].message).toBe("Doesn't add up.");
+    expect(problemsAt(detail.validation, "date")).toEqual([]);
+    expect(problemsAt(null, "grand_total")).toEqual([]);
+  });
+
+  it("follows a line by where it was when loaded", () => {
+    const [banana, milk] = form.lines;
+    expect(cellProblems(detail.validation, banana, "tax_rate")).toHaveLength(1);
+    expect(lineProblems(detail.validation, milk)[0].message).toBe("Repeats line 1.");
+    // Banana deleted: milk is now first, but its problem stays with it.
+    expect(lineProblems(detail.validation, { ...milk })).toHaveLength(1);
+    expect(lineProblems(detail.validation, emptyLine("x"))).toEqual([]);
+  });
+
+  it("lists every problem with a label", () => {
+    expect(allProblems(detail.validation)).toHaveLength(3);
+    expect(pathLabel("grand_total")).toBe("Total");
+    expect(pathLabel("line_items/1")).toBe("Line 2");
+    expect(pathLabel("line_items/0/tax_rate")).toBe("Line 1 tax %");
+    expect(pathLabel("extras/type_fields/gstin")).toBe("Gstin");
+  });
+});
+
+describe("extrasRows", () => {
+  it("flattens category and type fields and drops empty values", () => {
+    expect(
+      extrasRows({
+        category: "grocery",
+        category_fields: { items_count: 3, savings: null },
+        type_fields: { trn: "100000000000003" },
+      }),
+    ).toEqual([
+      { label: "Category", value: "grocery" },
+      { label: "Items count", value: "3" },
+      { label: "Trn", value: "100000000000003" },
+    ]);
+  });
+});
+
+describe("links", () => {
+  it("carries the list's filters to the detail page and back", () => {
+    const href = detailHref("inv 1", "status=needs_review&page=2");
+    expect(href).toBe("/invoices/inv%201?from=status%3Dneeds_review%26page%3D2");
+    const from = new URL(href, "http://x").searchParams.get("from");
+    expect(backHref(from)).toBe("/invoices?status=needs_review&page=2");
+  });
+
+  it("goes back to the plain list without filters", () => {
+    expect(detailHref("a", "")).toBe("/invoices/a");
+    expect(backHref(null)).toBe("/invoices");
+    expect(backHref("")).toBe("/invoices");
+  });
+
+  it("never leaves the invoices page", () => {
+    expect(backHref("//evil.example/x")).toMatch(/^\/invoices\?/);
+  });
+});
+
+describe("trimDecimals", () => {
+  it("keeps two decimals and any that matter", () => {
+    expect(trimDecimals("100.0000")).toBe("100.00");
+    expect(trimDecimals("1.2500")).toBe("1.25");
+    expect(trimDecimals("1.2350")).toBe("1.235");
+    expect(trimDecimals("0.0001")).toBe("0.0001");
+    expect(trimDecimals("5")).toBe("5");
+    expect(trimDecimals("")).toBe("");
+  });
+});

@@ -61,3 +61,55 @@ test("lists, searches, filters and sorts invoices", async ({ page }) => {
   await expect(page.getByLabel("Search")).toHaveValue("corner shop");
   await expect(rows.first()).toContainText("AED 118.00");
 });
+
+// Invoice detail and editing (S-8.2). `make e2e` seeds "E2E Review Shop" invoice E2E-R1: subtotal
+// 100 + tax 5, but a printed total of 150, so it needs review. Only the desktop run edits it: the
+// projects share the seeded data and may run at the same time.
+test("fixes a flagged total and the invoice is processed", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "edits shared seed data; desktop only");
+  await signIn(page);
+  await page.goto("/invoices?q=review+shop");
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(1);
+  await rows.first().getByTestId("invoice-link").click();
+
+  await expect(page).toHaveURL(/\/invoices\/[0-9a-f-]+\?from=/);
+  await expect(page.getByTestId("invoice-title")).toHaveText("E2E Review Shop");
+  const form = page.getByTestId("invoice-form");
+  await expect(form.getByTestId("status-chip")).toHaveText("Needs review");
+  await expect(page.getByTestId("invoice-problems")).toContainText("Total");
+  const total = page.getByLabel("Total", { exact: true });
+  await expect(total).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Line 1 description")).toHaveValue("RICE 5KG");
+
+  const save = page.getByTestId("invoice-save");
+  await expect(save).toBeDisabled();
+  await total.fill("105.00");
+  await save.click();
+
+  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(form.getByTestId("status-chip")).toHaveText("Processed");
+  await expect(page.getByTestId("invoice-problems")).toHaveCount(0);
+  await expect(page.getByLabel("Total", { exact: true })).not.toHaveAttribute("aria-invalid");
+  await expect(form).toContainText("Reviewed");
+
+  // Back to the list, with its search.
+  await page.getByRole("link", { name: "Back to invoices" }).click();
+  await expect(page).toHaveURL(/\/invoices\?q=review\+shop/);
+  await expect(rows.first()).toContainText("Processed");
+});
+
+test("the detail page shows the document and the form on a phone", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "phone layout only");
+  await signIn(page);
+  await page.goto("/invoices?q=corner+shop");
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(3);
+  await rows.first().getByTestId("invoice-link").click();
+
+  await expect(page.getByTestId("invoice-title")).toHaveText("E2E Corner Shop");
+  await expect(page.getByRole("region", { name: "Document" })).toBeVisible();
+  await expect(page.getByLabel("Invoice number")).toHaveValue("E2E-3");
+  await expect(page.getByTestId("invoice-save")).toBeDisabled();
+  await expect(page.getByText("No line items.")).toBeVisible();
+});

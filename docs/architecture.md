@@ -98,6 +98,10 @@ not_a_bill, unclear_image, duplicate, password_needed, failed`
 Every change is recorded in `document_events`. Transitions are guarded, so a document can't jump
 to an invalid state.
 
+When a user saves an invoice from its detail page, the validators run again and the document
+moves between `processed` and `needs_review` to match; every changed value is written to
+`corrections`, and the invoice's `review_status` becomes `reviewed`.
+
 A user can fix a stopped document (`unclear_image`, `not_a_bill`, `failed`, `password_needed`)
 without making a new one: **Replace file**, or **Retake page N** on a document combined from
 several photos, puts it back to `queued` with the same ID. **It is a bill — process anyway** moves a

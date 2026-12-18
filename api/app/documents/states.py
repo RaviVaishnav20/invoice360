@@ -7,6 +7,7 @@ back.
 
 Later stories add their own edges here (statement route, password given, review).
 S-6.3 adds the user's fixes: replacing a file or page (→ queued) and "process anyway" (→ triage).
+S-8.2 adds invoice editing: processed ↔ needs_review, as the validators decide after a save.
 """
 
 import json
@@ -41,6 +42,9 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.PASSWORD_NEEDED: frozenset({S.QUEUED}),
     # → triage: "It is a bill — process anyway" goes on to extraction (S-6.3).
     S.NOT_A_BILL: frozenset({S.QUEUED, S.TRIAGE}),
+    # A user saved the invoice (S-8.2): its status follows the validators run again on it.
+    S.NEEDS_REVIEW: frozenset({S.PROCESSED}),
+    S.PROCESSED: frozenset({S.NEEDS_REVIEW}),
 }
 
 # Statuses a user can fix by replacing the file or a page (S-6.3).

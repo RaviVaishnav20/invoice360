@@ -40,6 +40,9 @@ from app.db import Base
 MONEY = Numeric(14, 2)
 FINE = Numeric(16, 4)  # quantities and unit prices (a price per kg, a weight)
 
+REVIEW_UNREVIEWED = "unreviewed"
+REVIEW_REVIEWED = "reviewed"
+
 
 def _uuid_pk() -> Mapped[uuid.UUID]:
     return mapped_column(
@@ -98,6 +101,7 @@ class Invoice(Base):
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
         CheckConstraint("country ~ '^[A-Z]{2}$'", name="country"),
         CheckConstraint("card_last4 ~ '^[0-9]{4}$'", name="card_last4"),
+        CheckConstraint("review_status IN ('unreviewed', 'reviewed')", name="review_status"),
         Index("ix_invoices_user_id_date", "user_id", "date"),
         Index("ix_invoices_merchant_id", "merchant_id"),
     )
@@ -129,6 +133,11 @@ class Invoice(Base):
     validation: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # Read with the generic fallback, not a type of its own (§5.4).
     provisional: Mapped[bool] = mapped_column(default=True, server_default="true")
+    # `reviewed` once a user has saved the invoice from its detail page (S-8.2).
+    review_status: Mapped[str] = mapped_column(
+        String(16), default=REVIEW_UNREVIEWED, server_default=REVIEW_UNREVIEWED
+    )
+    reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
