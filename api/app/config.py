@@ -171,6 +171,8 @@ class Settings(BaseSettings):
     # --- Type registry (S-11.1, architecture §5.4) ---
     # Samples of an unknown type, counted across all users, before the generator drafts one.
     type_min_samples: int = Field(default=2, ge=1)
+    # Failed generations or background tests before a proposal gives up (S-11.3).
+    type_max_attempts: int = Field(default=3, ge=1)
 
     # Prices per deployment name, in USD per million tokens, as JSON:
     # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with

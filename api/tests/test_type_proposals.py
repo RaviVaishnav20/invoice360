@@ -215,13 +215,15 @@ def test_two_users_spinneys_invoices_make_one_proposal_with_two_samples(
     for user in (asha, ravi):
         with signed_in(user.email) as client:
             document_id = upload(client, receipt())
-        assert path_of(user.id, document_id) == FULL_PATH
+        # Read once with the fallback (then again with the new type, S-11.3).
+        assert path_of(user.id, document_id)[: len(FULL_PATH)] == FULL_PATH
         documents.append(document_id)
 
     [proposal] = proposals(seeded)
     assert proposal.key == "spinneysae.ae.tax_invoice"
-    # The second sample made it ready, so the type generator (S-11.2) drafted a type.
-    assert proposal.status == ProposalStatus.TESTING.value
+    # The second sample made it ready: the type generator (S-11.2) drafted a type, and it passed
+    # its background test (S-11.3).
+    assert proposal.status == ProposalStatus.ACTIVE.value
     assert sorted(proposal.sample_documents) == sorted(documents)
     assert ready_for_generation(proposal)
 

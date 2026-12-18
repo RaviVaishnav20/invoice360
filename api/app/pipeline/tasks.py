@@ -14,6 +14,9 @@ Every task runs as the document's user: its database session is scoped to that u
 
 A stage only acts on a document in the status it expects (the previous stage's, or its own when a
 message is delivered again after a crash), so a repeated message never moves a document twice.
+When the last stage finishes, a document read with a generic fallback is read again if a type of
+its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`).
+
 Database and Redis connection errors are retried with backoff; when a stage gives up, the document
 becomes `failed` with the stage and the error's class name (never its message, which may quote
 document content).
@@ -154,13 +157,29 @@ def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | No
         (work or STAGE_WORK.get(stage.name) or _stub_work)(db, stage, document)
         db.commit()
         if document.status != stage.status:  # the work ended the pipeline (failed, …)
+            if stage.next is None:
+                _finished(user_id, document_id)
             return True
         if stage.next is None:
             transition(db, document, S.PROCESSED)
             db.commit()
+            _finished(user_id, document_id)
             return True
     queue_stage(stage.next, user_id, document_id)
     return True
+
+
+def _finished(user_id: str, document_id: str) -> None:
+    """A document finished the pipeline: read it again if a type of its own switched on while it
+    was in the pipeline (S-11.3). Never fails the stage, which is already committed."""
+    from app.registry.shadow import catch_up  # the registry imports the pipeline
+
+    try:
+        catch_up(uuid.UUID(user_id), uuid.UUID(document_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error(
+            "could not check document %s for a new type (%s)", document_id, type(exc).__name__
+        )
 
 
 def _make_task(stage: Stage) -> Task[Any, Any]:

@@ -193,8 +193,11 @@ def _switch_off(db: Session, version: InvoiceTypeVersion | None) -> None:
         db.flush()  # one active version per type: switch the old one off first
 
 
-def activate(db: Session, key: str, number: int) -> Switch:
-    """Make version `number` the type's active version. The caller commits."""
+def activate(
+    db: Session, key: str, number: int, activation: Activation = Activation.MANUAL
+) -> Switch:
+    """Make version `number` the type's active version, recording how (`manual` by the admin,
+    `auto` after the background test, S-11.3). The caller commits."""
     type_ = get_type(db, key, lock=True)
     versions = versions_of(db, type_)
     target = next((v for v in versions if v.version == number), None)
@@ -206,7 +209,7 @@ def activate(db: Session, key: str, number: int) -> Switch:
     now = db.scalar(select(func.now()))
     _switch_off(db, active)
     target.is_active = True
-    target.activation = Activation.MANUAL.value
+    target.activation = activation.value
     target.activated_at = now
     target.rolled_back_at = None
     db.flush()

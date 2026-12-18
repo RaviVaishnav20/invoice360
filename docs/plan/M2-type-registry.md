@@ -142,16 +142,16 @@ contain no customer personal details.
 proven on real samples.
 
 **Tasks**
-- [ ] Run the draft on every proposal sample and store `shadow_results`.
-- [ ] Gates:
+- [x] Run the draft on every proposal sample and store `shadow_results`.
+- [x] Gates:
   - all validators pass on every sample
   - base-field agreement with the generic extraction is ≥ generic, or the differences fix
     validator failures
-- [ ] Pass:
+- [x] Pass:
   - activate as v1 (`activation = auto`)
   - re-extract the provisional documents
   - proposal → active
-- [ ] Fail:
+- [x] Fail:
   - increment `attempts`
   - retry when a new sample arrives
   - after 3 failures → proposal failed, notify the admin

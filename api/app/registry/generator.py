@@ -21,12 +21,13 @@ queue. The task:
    and category fields unchanged once the layers are merged; the prompt keeps its placeholders.
 5. **Saves it**, in one transaction: the `invoice_types` row (`origin = generated`) if it doesn't
    exist, the type's next version, switched **off**, with the redacted extractions as few-shot
-   examples (never images), and the proposal moves to `testing` for the background test (S-11.3).
+   examples (never images), and the proposal moves to `testing`; the background test is queued
+   (S-11.3, `app.registry.shadow`).
 
-A failure (the model, a check, no readable sample) moves the proposal back to `collecting` with
-`attempts + 1`, so the next sample retries; only the error's class name is logged. A message that
-is delivered again finds the proposal no longer `generating` and does nothing, so a version is
-never saved twice.
+A failure (the model, a check, no readable sample) counts an attempt (`count_failure`): back to
+`collecting`, so the next sample retries, or `failed` after `TYPE_MAX_ATTEMPTS`; only the error's
+class name is logged. A message that is delivered again finds the proposal no longer
+`generating` and does nothing, so a version is never saved twice.
 """
 
 import json
@@ -67,7 +68,7 @@ from app.models import (
 )
 from app.pipeline.pages import load_pages, page_images
 from app.registry.admin import Invalid, check_prompt, check_schema_ext, system_session
-from app.registry.proposals import claim_for_generation
+from app.registry.proposals import claim_for_generation, count_failure
 from app.registry.redact import is_pii_key, redact
 from app.storage import Storage, get_storage
 from app.worker import celery_app
@@ -571,32 +572,26 @@ def save_draft(
 
 
 def record_failure(proposal_id: uuid.UUID) -> None:
-    """Back to `collecting` with one more attempt, so a new sample retries generation."""
-    with system_session() as db:
-        db.execute(
-            update(TypeProposal)
-            .where(
-                TypeProposal.id == proposal_id,
-                TypeProposal.status == ProposalStatus.GENERATING.value,
-            )
-            .values(
-                status=ProposalStatus.COLLECTING.value,
-                attempts=TypeProposal.attempts + 1,
-                updated_at=func.now(),
-            )
-        )
-        db.commit()
+    """One more attempt: back to `collecting`, so a new sample retries generation, or `failed`
+    after `TYPE_MAX_ATTEMPTS` (`count_failure`)."""
+    count_failure(proposal_id, ProposalStatus.GENERATING)
 
 
 @celery_app.task(name="registry.generate_type")
 def generate_type(proposal_id: str) -> None:
-    """The `generate_type` stage for one claimed proposal."""
+    """The `generate_type` stage for one claimed proposal; a saved draft is then tested in the
+    background (S-11.3)."""
     pid = uuid.UUID(proposal_id)
     try:
-        generate(pid)
+        version = generate(pid)
     except Exception as exc:  # noqa: BLE001 - recorded by class name only (may quote content)
         log.warning("generator: proposal %s failed (%s)", proposal_id, type(exc).__name__)
         record_failure(pid)
+        return
+    if version is not None:
+        from app.registry.shadow import queue_test  # imports this module
+
+        queue_test(pid, version.id)
 
 
 # --- Queueing ---
