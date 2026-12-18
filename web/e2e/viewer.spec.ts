@@ -121,7 +121,7 @@ test("a 3-page PDF opens in the side panel and moves between pages", async ({ pa
   const name = `statement-${tag()}.pdf`;
   await upload(page, [{ name, mimeType: "application/pdf", buffer: pdf(3) }]);
 
-  const fileRequest = page.waitForRequest(/\/api\/documents\/[^/]+\/file$/);
+  const fileRequest = page.waitForRequest(/\/api\/documents\/[^/]+\/file(\?v=\w+)?$/);
   const panel = await open(page, name);
   await fileRequest;
 
@@ -156,7 +156,7 @@ test("an image can be zoomed and rotated", async ({ page }) => {
   const image = panel.getByRole("img", { name: "Page 1" });
   await expect(image).toHaveJSProperty("complete", true);
   // The page image (the processed page once preprocessed), not the original file.
-  await expect(image).toHaveAttribute("src", /\/api\/documents\/[^/]+\/pages\/1$/);
+  await expect(image).toHaveAttribute("src", /\/api\/documents\/[^/]+\/pages\/1(\?v=\w+)?$/);
   await expect(panel.getByTestId("page-indicator")).toHaveText("Page 1 of 1");
 
   const stage = panel.getByTestId("viewer-page");
@@ -184,8 +184,11 @@ test("a combined document shows each photo as a page", async ({ page }) => {
   await expect(panel.getByTestId("page-indicator")).toHaveText("Page 1 of 2");
   await expect(panel.getByRole("img", { name: "Page 1" })).toHaveAttribute(
     "src",
-    /\/api\/documents\/[^/]+\/pages\/1$/,
+    /\/api\/documents\/[^/]+\/pages\/1(\?v=\w+)?$/,
   );
   await panel.getByRole("button", { name: "Next page" }).click();
-  await expect(panel.getByRole("img", { name: "Page 2" })).toHaveAttribute("src", /\/pages\/2$/);
+  await expect(panel.getByRole("img", { name: "Page 2" })).toHaveAttribute(
+    "src",
+    /\/pages\/2(\?v=\w+)?$/,
+  );
 });

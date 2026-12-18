@@ -198,7 +198,7 @@ A PDF gets one page image per page, rendered at `PDF_RENDER_DPI` (200), and each
 text is stored in `document_pages.text`. A page with at least `PDF_TEXT_MIN_CHARS` (20) characters
 of text is marked `digital` (saved as PNG), otherwise `scanned` (saved as JPEG), in
 `document_pages.pdf_kind`. A password-protected PDF stops at `password_needed` with the reason
-"Password protected" (unlocking comes in M6). A PDF with more than `PDF_MAX_PAGES` (30) pages, or one
+"Password protected — upload a copy without a password" (unlocking comes in M6). A PDF with more than `PDF_MAX_PAGES` (30) pages, or one
 that can't be read, becomes `failed` with a `rejection_reason`.
 
 **Quality** (`api/app/pipeline/quality.py`) checks every page without AI: size (shorter side),
@@ -209,6 +209,14 @@ page numbers in `documents.quality`; borderline pages continue, flagged. Screens
 PDF pages skip the blur and lighting checks. Each page's scores are in `document_pages.quality`.
 `make tune-quality` grades the samples in `evals/private/` and prints a confusion table to help
 set the thresholds.
+
+**Fixing a stopped document** (S-6.3, `api/app/documents/fixes.py`): the document panel shows
+why a document stopped and what to do. **Replace file** (`POST /documents/{id}/replace`) puts a new
+upload in place of the file of an `unclear_image`, `not_a_bill`, `failed` or `password_needed`
+document, keeps its ID and runs the pipeline again. **Retake page N**
+(`POST /documents/{id}/pages/{n}/replace`) replaces one photo of a document combined from several.
+**It is a bill — process anyway** (`POST /documents/{id}/process-anyway`) sends a `not_a_bill`
+document on to extraction. A replacement with the same bytes as a file already uploaded is refused.
 
 Every status change goes through the
 state machine in `api/app/documents/states.py`. It refuses invalid moves, writes a `document_events`

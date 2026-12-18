@@ -283,7 +283,7 @@ def test_a_huge_image_fails_cleanly_with_a_reason(asha: User, asha_client: TestC
     assert status_of(asha.id, document_id) == DocumentStatus.FAILED
 
     detail = asha_client.get(f"/documents/{document_id}").json()
-    assert detail["rejection_reason"] == "Image is too large to process."
+    assert detail["rejection_reason"] == "Image is too large — upload a smaller photo or screenshot"
     last = events_of(asha.id, document_id)[-1]
     assert (last.from_status, last.to_status) == ("preprocessing", "failed")
     assert last.details == {

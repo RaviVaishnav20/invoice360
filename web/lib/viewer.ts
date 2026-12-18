@@ -1,7 +1,16 @@
 // What the document viewer shows and how it moves (S-3.3). Every file is fetched through the
 // API's access-checked endpoints: /documents/{id}/file and /documents/{id}/pages/{n}.
 
-import { VIEWABLE_IMAGES } from "@/lib/upload";
+import { apiErrorMessage, type ApiResult } from "@/lib/api";
+import {
+  TOO_LARGE,
+  VIEWABLE_IMAGES,
+  canReplace,
+  fileVersion,
+  precheck,
+  shownReason,
+  versioned,
+} from "@/lib/upload";
 
 export type ViewerPage = { pageNo: number; mime: string };
 
@@ -12,6 +21,12 @@ export type ViewerDocument = {
   status: string;
   hasFile: boolean;
   pages: ViewerPage[];
+  /** Why it stopped (`rejection_reason`), or null. */
+  reason: string | null;
+  /** Pages that failed the quality check, while the document is an unclear image (S-6.3). */
+  failedPages: number[];
+  /** Changes when the file is replaced, so the browser doesn't show the old one from cache. */
+  version: string;
 };
 
 /** What to draw: a PDF (with pdf.js), a list of images (one per page), or nothing to show. */
@@ -45,6 +60,11 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     status: text(d.status) ?? "queued",
     hasFile: d.has_file === true,
     pages,
+    reason: text(d.rejection_reason),
+    failedPages: Array.isArray(d.failed_pages)
+      ? d.failed_pages.filter((n): n is number => typeof n === "number" && n >= 1)
+      : [],
+    version: fileVersion(d.sha256),
   };
 }
 
@@ -59,22 +79,53 @@ export const pageUrl = (id: string, pageNo: number) =>
  * else has nothing to show.
  */
 export function viewSource(doc: ViewerDocument): ViewSource {
-  const pageUrls = (pages: ViewerPage[]) => pages.map((p) => pageUrl(doc.id, p.pageNo));
-  if (doc.hasFile && doc.mime === PDF) return { kind: "pdf", url: fileUrl(doc.id) };
+  const file = versioned(fileUrl(doc.id), doc.version);
+  const pageUrls = (pages: ViewerPage[]) =>
+    pages.map((p) => versioned(pageUrl(doc.id, p.pageNo), doc.version));
+  if (doc.hasFile && doc.mime === PDF) return { kind: "pdf", url: file };
   if (doc.pages.length > 0 && doc.pages.every((p) => VIEWABLE_IMAGES.has(p.mime)))
     return { kind: "images", urls: pageUrls(doc.pages) };
-  if (doc.hasFile && doc.mime.startsWith("image/"))
-    return { kind: "images", urls: [fileUrl(doc.id)] };
+  if (doc.hasFile && doc.mime.startsWith("image/")) return { kind: "images", urls: [file] };
   const images = doc.pages.filter((p) => p.mime.startsWith("image/"));
-  if (images.length > 0)
-    return { kind: "images", urls: images.map((p) => pageUrl(doc.id, p.pageNo)) };
+  if (images.length > 0) return { kind: "images", urls: pageUrls(images) };
   return { kind: "none" };
 }
 
 /** The link to open the file in a new tab, when there is a single file. */
 export function openUrl(doc: ViewerDocument): string | null {
-  return doc.hasFile ? fileUrl(doc.id) : null;
+  return doc.hasFile ? versioned(fileUrl(doc.id), doc.version) : null;
 }
+
+// --- Fixing a stopped document (S-6.3) ---
+
+export type Fixes = {
+  /** Why it stopped, in words the user can act on; null when it hasn't. */
+  reason: string | null;
+  /** "Replace file": upload a new file for the same document. */
+  replace: boolean;
+  /** "It is a bill — process anyway". */
+  processAnyway: boolean;
+  /** "Retake page N", for a document combined from several photos: the pages that failed. */
+  retakePages: number[];
+};
+
+/** What the document panel offers for `doc`. */
+export function fixesFor(doc: ViewerDocument): Fixes {
+  const replace = canReplace(doc.status);
+  const combined = !doc.hasFile && doc.pages.length > 1;
+  return {
+    reason: shownReason(doc),
+    replace,
+    processAnyway: doc.status === "not_a_bill",
+    retakePages: replace && combined ? doc.failedPages : [],
+  };
+}
+
+export const replaceUrl = (id: string) => `/documents/${encodeURIComponent(id)}/replace`;
+export const retakeUrl = (id: string, pageNo: number) =>
+  `/documents/${encodeURIComponent(id)}/pages/${pageNo}/replace`;
+export const processAnywayUrl = (id: string) =>
+  `/documents/${encodeURIComponent(id)}/process-anyway`;
 
 // --- Page, zoom and rotation ---
 
@@ -114,4 +165,44 @@ export const INITIAL_VIEW: View = { zoom: 1, rotation: 0, x: 0, y: 0 };
 /** The CSS transform for a view: pan, then zoom, then rotate, about the stage's centre. */
 export function viewTransform(view: View): string {
   return `translate(${view.x}px, ${view.y}px) scale(${view.zoom}) rotate(${view.rotation}deg)`;
+}
+
+/** Turn the API's reply to a fix into the document as it now is, or a message to show. */
+export function readFixReply(status: number, body: unknown): ApiResult<ViewerDocument> {
+  if (status === 200) {
+    const doc = parseDocumentDetail(body);
+    if (doc) return { ok: true, data: doc };
+  }
+  // A refused file (wrong type, too large) is a 422 whose detail is written for the user.
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (status === 422 && typeof detail === "string" && detail)
+    return { ok: false, status, message: detail };
+  if (status === 413) return { ok: false, status, message: TOO_LARGE };
+  return { ok: false, status, message: apiErrorMessage(status, body) };
+}
+
+/**
+ * Send a fix: `POST /api{path}`, with `file` as the new file when given. Resolves to the document
+ * as it now is (the pipeline may already have moved it on), or a message to show.
+ */
+export async function sendFix(path: string, file?: File): Promise<ApiResult<ViewerDocument>> {
+  const tooBig = file ? precheck(file) : null;
+  if (tooBig) return { ok: false, status: 0, message: tooBig };
+  let body: FormData | undefined;
+  if (file) {
+    body = new FormData();
+    body.append("file", file, file.name);
+  }
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method: "POST", body, cache: "no-store" });
+  } catch {
+    return { ok: false, status: 0, message: apiErrorMessage(0, null) };
+  }
+  if (res.status === 401) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign("/sign-in");
+    return { ok: false, status: 401, message: "Signed out." };
+  }
+  return readFixReply(res.status, await res.json().catch(() => null));
 }

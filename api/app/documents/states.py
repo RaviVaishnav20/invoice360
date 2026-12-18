@@ -6,6 +6,7 @@ change to the user's live channel (`GET /events`). Nothing is published if the t
 back.
 
 Later stories add their own edges here (statement route, password given, review).
+S-6.3 adds the user's fixes: replacing a file or page (→ queued) and "process anyway" (→ triage).
 """
 
 import json
@@ -34,8 +35,16 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.TRIAGE: frozenset({S.EXTRACTING, S.NOT_A_BILL, S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
     S.EXTRACTING: frozenset({S.VALIDATING, S.FAILED}),
     S.VALIDATING: frozenset({S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
+    # → queued: the file (or one page) was replaced, or an admin retried (S-6.3, S-5.1).
     S.FAILED: frozenset({S.QUEUED}),
+    S.UNCLEAR_IMAGE: frozenset({S.QUEUED}),
+    S.PASSWORD_NEEDED: frozenset({S.QUEUED}),
+    # → triage: "It is a bill — process anyway" goes on to extraction (S-6.3).
+    S.NOT_A_BILL: frozenset({S.QUEUED, S.TRIAGE}),
 }
+
+# Statuses a user can fix by replacing the file or a page (S-6.3).
+REPLACEABLE: frozenset[S] = frozenset({S.UNCLEAR_IMAGE, S.NOT_A_BILL, S.FAILED, S.PASSWORD_NEEDED})
 
 _PENDING_KEY = "pending_status_events"
 

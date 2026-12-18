@@ -6,6 +6,9 @@
     GET    /documents/{id}/file       the file as uploaded
     GET    /documents/{id}/pages/{n}  one page image
     DELETE /documents/{id}            the document and its files
+    POST   /documents/{id}/replace           replace the file of a stopped document (S-6.3)
+    POST   /documents/{id}/pages/{n}/replace replace one photo of a combined document (S-6.3)
+    POST   /documents/{id}/process-anyway    a `not_a_bill` document is a bill after all (S-6.3)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their documents; the explicit `user_id` filters are a second layer. Another user's
@@ -36,6 +39,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, UserDB
+from app.documents.fixes import (
+    BadFile,
+    Conflict,
+    FixError,
+    PageMissing,
+    process_anyway,
+    replace_file,
+    replace_page,
+)
 from app.documents.service import (
     MAX_FILES,
     BatchNotFound,
@@ -44,6 +56,7 @@ from app.documents.service import (
     delete_document,
     upload_documents,
 )
+from app.documents.states import InvalidTransition
 from app.models import Document, DocumentEvent, DocumentPage, DocumentStatus
 from app.storage import Storage, get_storage
 
@@ -115,6 +128,8 @@ class EventOut(BaseModel):
 class DocumentDetail(DocumentOut):
     pages: list[PageOut]
     events: list[EventOut]
+    # Pages that failed the quality check while the document is `unclear_image` (S-6.3).
+    failed_pages: list[int]
 
 
 class DocumentList(BaseModel):
@@ -215,17 +230,22 @@ def list_documents(
     return DocumentList(items=[_out(d) for d in items], total=total, limit=limit, offset=offset)
 
 
-@router.get("/{document_id}", response_model=DocumentDetail, responses={404: {}})
-def get_document(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
-    document = _get_document(db, user.id, document_id)
+def _failed_pages(document: Document) -> list[int]:
+    if document.status != DocumentStatus.UNCLEAR_IMAGE or not document.quality:
+        return []
+    pages = document.quality.get("failed_pages")
+    return [p for p in pages if isinstance(p, int)] if isinstance(pages, list) else []
+
+
+def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDetail:
     pages = db.scalars(
         select(DocumentPage)
-        .where(DocumentPage.document_id == document.id, DocumentPage.user_id == user.id)
+        .where(DocumentPage.document_id == document.id, DocumentPage.user_id == user_id)
         .order_by(DocumentPage.page_no)
     ).all()
     events = db.scalars(
         select(DocumentEvent)
-        .where(DocumentEvent.document_id == document.id, DocumentEvent.user_id == user.id)
+        .where(DocumentEvent.document_id == document.id, DocumentEvent.user_id == user_id)
         .order_by(DocumentEvent.at, DocumentEvent.id)
     ).all()
     return DocumentDetail.model_validate(
@@ -233,8 +253,14 @@ def get_document(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Docum
             **_out(document).model_dump(),
             "pages": [PageOut.model_validate(p) for p in pages],
             "events": [EventOut.model_validate(e) for e in events],
+            "failed_pages": _failed_pages(document),
         }
     )
+
+
+@router.get("/{document_id}", response_model=DocumentDetail, responses={404: {}})
+def get_document(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
+    return _detail(db, user.id, _get_document(db, user.id, document_id))
 
 
 @router.get("/{document_id}/file", responses={404: {}})
@@ -280,3 +306,89 @@ def remove_document(
     linked."""
     document = _get_document(db, user.id, document_id)
     delete_document(db, storage, document)
+
+
+# --- Fixing a stopped document (S-6.3) ---
+
+FIX_ERRORS: dict[type[FixError], int] = {
+    BadFile: http.HTTP_422_UNPROCESSABLE_CONTENT,
+    Conflict: http.HTTP_409_CONFLICT,
+    PageMissing: http.HTTP_404_NOT_FOUND,
+}
+CHANGED_MEANWHILE = "This document changed meanwhile. Reload and try again."
+
+
+def _fresh_detail(db: Session, user_id: uuid.UUID, document_id: uuid.UUID) -> DocumentDetail:
+    """The document as stored now: the pipeline may already have moved it (sessions here keep
+    loaded objects after a commit)."""
+    db.expire_all()
+    return _detail(db, user_id, _get_document(db, user_id, document_id))
+
+
+def _fix_failed(exc: FixError | InvalidTransition) -> HTTPException:
+    if isinstance(exc, InvalidTransition):  # its status moved after we read it
+        return HTTPException(http.HTTP_409_CONFLICT, CHANGED_MEANWHILE)
+    return HTTPException(FIX_ERRORS[type(exc)], str(exc))
+
+
+@router.post(
+    "/{document_id}/replace",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}, 422: {}},
+)
+def replace_document_file(
+    document_id: uuid.UUID,
+    user: CurrentUser,
+    db: UserDB,
+    storage: StorageDep,
+    file: Annotated[UploadFile, File(description="The new file")],
+) -> DocumentDetail:
+    """Replace the file of a document that stopped (unclear image, not a bill, failed, password
+    needed), keeping its ID, and process it again."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        replace_file(db, storage, document, IncomingFile(file.filename or "", file.file))
+    except (FixError, InvalidTransition) as exc:
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/pages/{page_no}/replace",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}, 422: {}},
+)
+def replace_document_page(
+    document_id: uuid.UUID,
+    page_no: Annotated[int, Path(ge=1)],
+    user: CurrentUser,
+    db: UserDB,
+    storage: StorageDep,
+    file: Annotated[UploadFile, File(description="The new photo")],
+) -> DocumentDetail:
+    """Replace the photo page `page_no` came from, in a document combined from several photos,
+    and process it again."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        replace_page(db, storage, document, page_no, IncomingFile(file.filename or "", file.file))
+    except (FixError, InvalidTransition) as exc:
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/process-anyway",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}},
+)
+def process_document_anyway(
+    document_id: uuid.UUID, user: CurrentUser, db: UserDB
+) -> DocumentDetail:
+    """The user says a document marked `not_a_bill` is a bill: go on to extraction."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        process_anyway(db, document)
+    except (FixError, InvalidTransition) as exc:
+        db.rollback()
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)

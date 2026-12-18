@@ -1,27 +1,46 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
-import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@/lib/viewer";
+import { ACCEPT_ATTR } from "@/lib/upload";
+import {
+  fixesFor,
+  openUrl,
+  parseDocumentDetail,
+  processAnywayUrl,
+  replaceUrl,
+  retakeUrl,
+  sendFix,
+  viewSource,
+  type ViewerDocument,
+} from "@/lib/viewer";
 
 type Loaded = { id: string; doc: ViewerDocument | null; error: string | null };
 
+/** Photos only: a page of a combined document can't be a PDF. */
+const PHOTO_ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif,image/*";
+
 /**
  * A side panel showing the document `documentId`; closed when it is null. `liveStatus`, when
- * given, is the document's latest status, newer than the one loaded with it.
+ * given, is the document's latest status, newer than the one loaded with it: the panel loads the
+ * document again when it changes, for its reason and pages. A stopped document shows why, with
+ * its fixes (S-6.3); `onChanged` is called after one is made.
  */
 export function DocumentPanel({
   documentId,
   liveStatus,
   onClose,
+  onChanged,
 }: {
   documentId: string | null;
   liveStatus?: string;
   onClose: () => void;
+  onChanged?: () => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
@@ -40,35 +59,148 @@ export function DocumentPanel({
     return () => {
       live = false;
     };
-  }, [documentId]);
+  }, [documentId, liveStatus]);
 
   // Until the new document arrives, don't show the one opened before.
   const current = loaded?.id === documentId ? loaded : null;
+  const doc = current?.doc ?? null;
+
+  const changed = (next: ViewerDocument) => {
+    setLoaded({ id: next.id, doc: next, error: null });
+    onChanged?.();
+  };
 
   return (
     <Sheet open={documentId !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent data-testid="document-panel">
         <div className="flex items-center gap-2 border-b py-3 pr-12 pl-4">
-          <SheetTitle className="min-w-0 truncate">
-            {current?.doc?.filename ?? "Document"}
+          <SheetTitle className="min-w-0 truncate" data-testid="document-panel-title">
+            {doc?.filename ?? "Document"}
           </SheetTitle>
-          {current?.doc && <StatusChip status={liveStatus ?? current.doc.status} />}
+          {doc && <StatusChip status={liveStatus ?? doc.status} />}
         </div>
         <SheetDescription className="sr-only">Preview of the uploaded file</SheetDescription>
         {current?.error ? (
           <p role="alert" className="p-4 text-sm text-destructive">
             {current.error}
           </p>
-        ) : current?.doc ? (
-          <DocumentViewer
-            key={current.doc.id}
-            source={viewSource(current.doc)}
-            openUrl={openUrl(current.doc)}
-          />
+        ) : doc ? (
+          <>
+            <FixBar key={`${doc.id}:${doc.version}`} doc={doc} onChanged={changed} />
+            <DocumentViewer
+              key={`${doc.id}:${doc.version}`}
+              source={viewSource(doc)}
+              openUrl={openUrl(doc)}
+            />
+          </>
         ) : (
           <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+type Target = { kind: "replace" } | { kind: "retake"; pageNo: number };
+
+/** Why the document stopped, and the ways to fix it: replace, retake a page, process anyway. */
+function FixBar({
+  doc,
+  onChanged,
+}: {
+  doc: ViewerDocument;
+  onChanged: (doc: ViewerDocument) => void;
+}) {
+  const fixes = fixesFor(doc);
+  const input = useRef<HTMLInputElement>(null);
+  const [target, setTarget] = useState<Target>({ kind: "replace" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!fixes.reason && !fixes.replace && !fixes.processAnyway) return null;
+
+  const run = async (path: string, file?: File) => {
+    setBusy(true);
+    setError(null);
+    const result = await sendFix(path, file);
+    setBusy(false);
+    if (result.ok) onChanged(result.data);
+    else setError(result.message);
+  };
+
+  const pick = (next: Target) => {
+    setTarget(next);
+    const el = input.current;
+    if (!el) return;
+    el.accept = next.kind === "retake" ? PHOTO_ACCEPT : ACCEPT_ATTR;
+    el.value = "";
+    el.click();
+  };
+
+  const onFile = (file: File | undefined) => {
+    if (!file) return;
+    const path = target.kind === "retake" ? retakeUrl(doc.id, target.pageNo) : replaceUrl(doc.id);
+    void run(path, file);
+  };
+
+  return (
+    <div data-testid="fix-bar" className="flex flex-col gap-2 border-b px-4 py-3">
+      {fixes.reason && (
+        <p data-testid="fix-reason" className="text-sm text-amber-700 dark:text-amber-300">
+          {fixes.reason}
+        </p>
+      )}
+      {(fixes.replace || fixes.processAnyway) && (
+        <div className="flex flex-wrap gap-2">
+          {fixes.retakePages.map((pageNo) => (
+            <Button
+              key={pageNo}
+              size="sm"
+              disabled={busy}
+              onClick={() => pick({ kind: "retake", pageNo })}
+            >
+              Retake page {pageNo}
+            </Button>
+          ))}
+          {fixes.replace && (
+            <Button
+              size="sm"
+              variant={fixes.retakePages.length > 0 ? "outline" : "default"}
+              disabled={busy}
+              onClick={() => pick({ kind: "replace" })}
+            >
+              Replace file
+            </Button>
+          )}
+          {fixes.processAnyway && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void run(processAnywayUrl(doc.id))}
+            >
+              It is a bill — process anyway
+            </Button>
+          )}
+          <input
+            ref={input}
+            type="file"
+            hidden
+            data-testid="fix-file"
+            onChange={(e) => onFile(e.target.files?.[0])}
+          />
+        </div>
+      )}
+      {busy && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Sending…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

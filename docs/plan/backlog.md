@@ -42,3 +42,5 @@ comes up during a story that's outside its scope.
 | Page limit for statements | S-5.3 refuses PDFs over `PDF_MAX_PAGES` (30) before the route is known; statements can be longer, so M6 needs its own limit (or the check moves after triage) |
 | Tile count limit | S-5.4 tiles any tall image within `IMAGE_MAX_PIXELS`, so a 1080×90000 screenshot would become about 40 pages; a cap (or refusal) would bound triage and extraction cost |
 | Show source kind in the API | S-5.4 stores `document_pages.source_kind` but `GET /documents/{id}` doesn't return it yet |
+| E2E "Processed" test needs a bill | Since S-6.2 triage is a real AI call in `make e2e`, so `upload.spec.ts` "moves through the stages to Processed" sees its random-pixel PNG become "Not a bill"; upload a made-up receipt image instead (seen in S-6.3) |
+| Retake from a needs-review document | S-6.3 offers Replace file only on stopped documents; a `needs_review` "several receipts in one photo" could offer "Split into separate uploads" |

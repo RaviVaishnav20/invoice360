@@ -98,7 +98,7 @@ def clean_filename(name: str | None) -> str:
     return base[-MAX_FILENAME:] or "upload"
 
 
-def _check_type(incoming: IncomingFile) -> FileType | None:
+def check_type(incoming: IncomingFile) -> FileType | None:
     head = incoming.stream.read(SNIFF_BYTES)
     incoming.stream.seek(0)
     return sniff(head)
@@ -200,7 +200,7 @@ class _Upload:
 
     def single(self, incoming: IncomingFile) -> FileResult:
         filename = clean_filename(incoming.filename)
-        file_type = _check_type(incoming)
+        file_type = check_type(incoming)
         if file_type is None:
             return FileResult(filename, "rejected", reason=UNSUPPORTED_TYPE)
         document_id = uuid.uuid4()
@@ -228,7 +228,7 @@ class _Upload:
         checked: list[_Checked] = []
         reasons: dict[int, str] = {}
         for index, incoming in enumerate(files):
-            file_type = _check_type(incoming)
+            file_type = check_type(incoming)
             if file_type is None:
                 reasons[index] = UNSUPPORTED_TYPE
             elif file_type == PDF:

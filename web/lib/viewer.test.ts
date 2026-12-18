@@ -7,9 +7,11 @@ import {
   clampPage,
   clampZoom,
   fileUrl,
+  fixesFor,
   openUrl,
   pageUrl,
   parseDocumentDetail,
+  readFixReply,
   rotateRight,
   viewSource,
   viewTransform,
@@ -26,6 +28,9 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   status: "queued",
   hasFile: true,
   pages: [],
+  reason: null,
+  failedPages: [],
+  version: "",
   ...over,
 });
 
@@ -54,7 +59,23 @@ describe("parseDocumentDetail", () => {
         { pageNo: 1, mime: "image/jpeg" },
         { pageNo: 2, mime: "image/png" },
       ],
+      reason: null,
+      failedPages: [],
+      version: "",
     });
+  });
+
+  it("reads the reason, the failed pages and the file's version", () => {
+    const parsed = parseDocumentDetail({
+      id: "d1",
+      status: "unclear_image",
+      rejection_reason: "Too blurry — hold steady and retake (page 2)",
+      failed_pages: [2, "x", 0],
+      sha256: "0123456789abcdef",
+    });
+    expect(parsed?.reason).toBe("Too blurry — hold steady and retake (page 2)");
+    expect(parsed?.failedPages).toEqual([2]);
+    expect(parsed?.version).toBe("0123456789ab");
   });
 
   it("returns null without an id", () => {
@@ -98,6 +119,20 @@ describe("viewSource", () => {
     expect(viewSource(doc({ mime: "text/plain" }))).toEqual({ kind: "none" });
   });
 
+  it("adds the file's version to every URL, so a replaced file isn't shown from cache", () => {
+    expect(viewSource(doc({ version: "v1" }))).toEqual({
+      kind: "pdf",
+      url: "/api/documents/d1/file?v=v1",
+    });
+    const pages = doc({
+      mime: "image/jpeg",
+      version: "v1",
+      pages: [{ pageNo: 1, mime: "image/jpeg" }],
+    });
+    expect(viewSource(pages)).toEqual({ kind: "images", urls: ["/api/documents/d1/pages/1?v=v1"] });
+    expect(openUrl(doc({ version: "v1" }))).toBe("/api/documents/d1/file?v=v1");
+  });
+
   it("escapes the id in URLs", () => {
     expect(fileUrl("a/b")).toBe("/api/documents/a%2Fb/file");
     expect(pageUrl("a/b", 3)).toBe("/api/documents/a%2Fb/pages/3");
@@ -136,5 +171,70 @@ describe("page, zoom and rotation", () => {
     expect(viewTransform({ zoom: 2, rotation: 90, x: 10, y: -5 })).toBe(
       "translate(10px, -5px) scale(2) rotate(90deg)",
     );
+  });
+});
+
+describe("fixesFor", () => {
+  const photos = [
+    { pageNo: 1, mime: "image/jpeg" },
+    { pageNo: 2, mime: "image/jpeg" },
+  ];
+
+  it("offers nothing for a document on its way or done", () => {
+    expect(fixesFor(doc({ status: "triage" }))).toEqual({
+      reason: null,
+      replace: false,
+      processAnyway: false,
+      retakePages: [],
+    });
+    expect(fixesFor(doc({ status: "processed" })).replace).toBe(false);
+  });
+
+  it("offers replace for an unclear photo, with its reason", () => {
+    const reason = "Too blurry — hold steady and retake";
+    const fixes = fixesFor(doc({ status: "unclear_image", reason, mime: "image/jpeg" }));
+    expect(fixes).toEqual({ reason, replace: true, processAnyway: false, retakePages: [] });
+  });
+
+  it("offers 'Retake page N' for the failed pages of a combined document", () => {
+    const combined = doc({ status: "unclear_image", hasFile: false, pages: photos });
+    expect(fixesFor({ ...combined, failedPages: [2] }).retakePages).toEqual([2]);
+    // A single file that was cut into tiles is replaced whole.
+    const tiles = doc({ status: "unclear_image", hasFile: true, pages: photos, failedPages: [2] });
+    expect(fixesFor(tiles).retakePages).toEqual([]);
+  });
+
+  it("offers 'process anyway' and replace for not a bill", () => {
+    const reason = "Photo of a person";
+    const fixes = fixesFor(doc({ status: "not_a_bill", reason }));
+    expect(fixes).toEqual({ reason, replace: true, processAnyway: true, retakePages: [] });
+  });
+
+  it("explains a failure that has no stored reason", () => {
+    expect(fixesFor(doc({ status: "failed" })).reason).toBe(
+      "Something went wrong while processing — replace the file to try again",
+    );
+  });
+});
+
+describe("readFixReply", () => {
+  it("returns the document as it now is", () => {
+    const result = readFixReply(200, { id: "d1", status: "processed" });
+    expect(result.ok && result.data.status).toBe("processed");
+  });
+
+  it("shows the API's message for a refused file or a conflict", () => {
+    expect(readFixReply(422, { detail: "Larger than 25 MB." })).toEqual({
+      ok: false,
+      status: 422,
+      message: "Larger than 25 MB.",
+    });
+    const conflict = readFixReply(409, { detail: "You already uploaded this file." });
+    expect(!conflict.ok && conflict.message).toBe("You already uploaded this file.");
+  });
+
+  it("hides anything else behind a generic message", () => {
+    const result = readFixReply(500, { detail: "Traceback …" });
+    expect(!result.ok && result.message).toBe("Something went wrong. Try again in a moment.");
   });
 });

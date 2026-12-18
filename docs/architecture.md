@@ -98,6 +98,12 @@ not_a_bill, unclear_image, duplicate, password_needed, failed`
 Every change is recorded in `document_events`. Transitions are guarded, so a document can't jump
 to an invalid state.
 
+A user can fix a stopped document (`unclear_image`, `not_a_bill`, `failed`, `password_needed`)
+without making a new one: **Replace file**, or **Retake page N** on a document combined from
+several photos, puts it back to `queued` with the same ID. **It is a bill — process anyway** moves a
+`not_a_bill` document to `triage`, so it goes on to extraction; the model's answer is kept,
+marked `user_says_bill`.
+
 ### 4.3 Document kinds
 
 `tax_invoice, receipt, order_confirmation, order_screenshot, payment_proof, flight_ticket,

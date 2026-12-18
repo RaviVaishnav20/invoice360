@@ -23,7 +23,7 @@ const RECENT_LIMIT = 20;
  * The newest documents. Loads again whenever `refreshKey` changes (after each upload). Status
  * chips update live from server-sent events; a document not in the list, a dropped connection, or
  * a document that stopped with a reason (e.g. an unclear photo) loads the list again. Clicking one
- * opens it in a side panel.
+ * opens it in a side panel, where a stopped document can be fixed (S-6.3).
  */
 export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
   const [docs, setDocs] = useState<RecentDocument[] | null>(null);
@@ -97,6 +97,7 @@ export function RecentDocuments({ refreshKey }: { refreshKey: number }) {
         documentId={openId}
         liveStatus={docs?.find((d) => d.id === openId)?.status}
         onClose={() => setOpenId(null)}
+        onChanged={reload}
       />
     </section>
   );
