@@ -1,7 +1,8 @@
 # evals
 
 Real documents with hand-checked answers, used to measure triage and extraction from the start.
-The runner (`make eval`) comes in S-9.1; this guide is for collecting and labelling samples now.
+Collect and label samples with this guide, then measure them with `make eval` (see
+[Running evaluations](#running-evaluations)).
 See architecture §17 for the metrics.
 
 ## Privacy first
@@ -31,7 +32,7 @@ evals/
       <sample>/
         <original file>     exactly as received: PDF, JPG, HEIC, PNG, CSV, XLSX…
         expected.json       hand-checked answer
-  reports/                  scores from make eval (*.json git-ignored)
+  reports/                  scores from make eval: <timestamp>.md (+ .json, git-ignored)
 ```
 
 - **One document per sample folder.** A multi-page document (several photos of one receipt, or a
@@ -152,6 +153,53 @@ A field you set to `null` is scored too: the model must also return `null` there
   }
 }
 ```
+
+## Running evaluations
+
+Both commands make **real AI calls** (they cost money) and run in a temporary database
+(`invoice360_eval_<timestamp>`) that is dropped afterwards; the dev database is never touched.
+
+```sh
+make eval-draft-labels SET=amazon_in
+```
+
+Runs the full pipeline on the set's samples that have **no** `expected.json` and writes
+`expected.draft.json` next to each. Open each draft beside its document, correct every value
+using the labelling rules above, pick `triage.reason` for non-bills, and rename it to
+`expected.json`. A draft never overwrites an `expected.json`; running it again overwrites drafts.
+
+```sh
+make eval                                # every set, full pipeline
+make eval SET=amazon_in                  # one set
+make eval SET=non_bills STAGE=triage     # triage only (cheaper)
+make eval SET=amazon_in PROVIDER=gpt     # pin triage and extraction to one provider
+```
+
+- `STAGE`: `triage` (stops after triage), `extract` (adds extraction, no validation) or `all`
+  (default; adds validation and scores the final status).
+- `PROVIDER`: `claude` or `gpt` (`openai` also works). Turns the fallback off so the scores
+  belong to that provider. Without it, the configured routing in `.env` is used.
+- Only samples with an `expected.json` are scored; the others are counted as skipped.
+
+It prints a table per set and writes `evals/reports/<timestamp>.md` (and `.json` with the same
+numbers):
+
+| Column | Meaning |
+|---|---|
+| Status | final status equals `expected_status` (`STAGE=all` only) |
+| Triage | `doc_kind` right |
+| NAB P / NAB R | not-a-bill precision and recall |
+| Fields | labelled extraction fields right (see "How fields are scored") |
+| Lines F1 | line items matched one to one: description fuzzy, line total within ±0.01 |
+| Cost/doc, Cost | from the `llm_calls` rows; `unpriced` counts calls whose deployment has no `LLM_PRICES` entry |
+| Latency p50 / p90 | seconds spent in AI calls per document |
+
+The report also lists accuracy per field and per triage field, and one row per sample with the
+**names** of the fields it got wrong. Reports never contain values from documents, so the `.md`
+can be kept in git to compare runs. A sample whose run broke (AI error, refused at upload, same
+bytes as another sample) is shown with the error's class name and counts as wrong everywhere.
+
+Statement metrics (transaction recall/precision, balance check) arrive with M6.
 
 ## What to collect (user task)
 

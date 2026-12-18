@@ -338,11 +338,11 @@ to Processed.
 are based on numbers.
 
 **Tasks**
-- [ ] `make eval [SET=…] [STAGE=triage|extract|all] [PROVIDER=…]` runs the stages on
+- [x] `make eval [SET=…] [STAGE=triage|extract|all] [PROVIDER=…]` runs the stages on
   `evals/private`, using a temporary database.
-- [ ] Metrics from §17. Reports go to `evals/reports/<timestamp>.md` with scores only, no values
+- [x] Metrics from §17. Reports go to `evals/reports/<timestamp>.md` with scores only, no values
   from documents.
-- [ ] `make eval-draft-labels SET=…` writes `expected.draft.json` from the current extraction. You
+- [x] `make eval-draft-labels SET=…` writes `expected.draft.json` from the current extraction. You
   check it and rename it to `expected.json`, which saves typing.
 
 **Acceptance criteria:** running on the collected samples prints a per-set table of the metrics,
