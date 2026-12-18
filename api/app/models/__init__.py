@@ -12,9 +12,21 @@ from app.models.document import (
 from app.models.invoice import Correction, Invoice, LineItem, Merchant
 from app.models.llm_call import LLMCall, LLMCallStatus
 from app.models.notification import Notification
+from app.models.type_registry import (
+    Activation,
+    InvoiceType,
+    InvoiceTypeAlias,
+    InvoiceTypeVersion,
+    ProposalStatus,
+    TypeFamily,
+    TypeOrigin,
+    TypeProposal,
+    TypeStatus,
+)
 from app.models.user import User, UserRole, UserStatus
 
 __all__ = [
+    "Activation",
     "AuditAction",
     "AuditLog",
     "Batch",
@@ -24,12 +36,20 @@ __all__ = [
     "DocumentPage",
     "DocumentStatus",
     "Invoice",
+    "InvoiceType",
+    "InvoiceTypeAlias",
+    "InvoiceTypeVersion",
     "LLMCall",
     "LLMCallStatus",
     "LineItem",
     "Merchant",
     "Notification",
+    "ProposalStatus",
     "SourceChannel",
+    "TypeFamily",
+    "TypeOrigin",
+    "TypeProposal",
+    "TypeStatus",
     "User",
     "UserRole",
     "UserStatus",

@@ -1,0 +1,22 @@
+{
+  "display_name": "Flipkart tax invoice",
+  "merchant": "Flipkart",
+  "platform": "Flipkart",
+  "category": "ecommerce",
+  "aliases": [
+    "Flipkart",
+    "Flipkart.com",
+    "Flipkart Internet",
+    "Flipkart India"
+  ],
+  "keywords": [
+    "Tax Invoice",
+    "Flipkart",
+    "Sold By",
+    "Order ID",
+    "Invoice No"
+  ],
+  "tax_ids": [
+    "GSTIN"
+  ]
+}

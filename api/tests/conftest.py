@@ -104,9 +104,9 @@ def clean_state(owner_engine: Engine) -> Iterator[None]:
         assert client.connection_pool.connection_kwargs.get("db") == TEST_REDIS_DB
         client.flushdb()
         # As app_owner: app_user may not TRUNCATE (it ignores row-level security). CASCADE
-        # empties every table that references users; merchants are global, so named too.
+        # empties every table that references users; global tables are named too.
         with owner_engine.begin() as conn:
-            conn.execute(text("TRUNCATE users, merchants CASCADE"))
+            conn.execute(text("TRUNCATE users, merchants, invoice_types, type_proposals CASCADE"))
         for child in TEST_STORAGE_PATH.iterdir():
             if child.is_dir():
                 shutil.rmtree(child)

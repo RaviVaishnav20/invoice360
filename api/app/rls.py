@@ -88,3 +88,24 @@ def disable_user_rls(table: str) -> None:
     for command in _POLICIES:
         op.execute(f'DROP POLICY IF EXISTS "{table}_{command}" ON {name}')
     op.execute(f"ALTER TABLE {name} DISABLE ROW LEVEL SECURITY")
+
+
+# Global tables written only by the system (an unscoped session) and read by everyone.
+_NO_USER = f"{CURRENT_USER_ID} IS NULL"
+_SYSTEM_WRITE_POLICIES: dict[str, str] = {
+    "select": "FOR SELECT USING (true)",
+    "insert": f"FOR INSERT WITH CHECK ({_NO_USER})",
+    "update": f"FOR UPDATE USING ({_NO_USER}) WITH CHECK ({_NO_USER})",
+    "delete": f"FOR DELETE USING ({_NO_USER})",
+}
+
+
+def enable_system_write_only(table: str) -> None:
+    """For a global table (no `user_id`) that only the system and the admin change (S-10.1): every
+    session reads every row, but only an unscoped session (`app.user_id` unset: the worker, the
+    seeder, admin endpoints that open a system session) may insert, update or delete. A request
+    scoped to a user can't change it, whatever the API does. Undo it with `disable_user_rls`."""
+    name = _quote(table)
+    op.execute(f"ALTER TABLE {name} ENABLE ROW LEVEL SECURITY")
+    for command, rule in _SYSTEM_WRITE_POLICIES.items():
+        op.execute(f'CREATE POLICY "{table}_{command}" ON {name} {rule}')

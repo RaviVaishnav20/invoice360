@@ -104,6 +104,7 @@ class Invoice(Base):
         CheckConstraint("review_status IN ('unreviewed', 'reviewed')", name="review_status"),
         Index("ix_invoices_user_id_date", "user_id", "date"),
         Index("ix_invoices_merchant_id", "merchant_id"),
+        Index("ix_invoices_type_version_id", "type_version_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -111,6 +112,10 @@ class Invoice(Base):
     document_id: Mapped[uuid.UUID] = mapped_column()
     merchant_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("merchants.id", ondelete="SET NULL")
+    )
+    # The type version that extracted it (S-10.1); None when no registry version matched.
+    type_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoice_type_versions.id", ondelete="SET NULL")
     )
     doc_kind: Mapped[str | None] = mapped_column(String(32))
     invoice_no: Mapped[str | None] = mapped_column(Text)

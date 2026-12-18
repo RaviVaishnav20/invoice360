@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "type amazon.ae.tax_invoice v1",
+  "description": "Type extension layer for amazon.ae.tax_invoice. Joined to the base and category layers with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "extras": {
+      "type": "object",
+      "description": "Fields specific to amazon.ae.tax_invoice.",
+      "properties": {
+        "seller_trn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Seller's 15-digit Tax Registration Number (TRN) as printed. Null if not shown.",
+          "pattern": "^[0-9]{15}$"
+        },
+        "buyer_trn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Buyer's TRN, only if printed. Null otherwise.",
+          "pattern": "^[0-9]{15}$"
+        }
+      }
+    },
+    "line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "extras": {
+            "type": "object",
+            "description": "Line fields specific to this type.",
+            "properties": {
+              "asin": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Amazon item code (ASIN) printed on the line. Null if not shown.",
+                "pattern": "^[A-Z0-9]{10}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

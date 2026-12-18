@@ -1,0 +1,25 @@
+{
+  "display_name": "Amazon.ae tax invoice",
+  "merchant": "Amazon.ae",
+  "platform": "Amazon",
+  "category": "ecommerce",
+  "aliases": [
+    "Amazon",
+    "Amazon.ae",
+    "Amazon UAE",
+    "Amazon AE",
+    "Amazon.ae FZ LLC",
+    "Souq",
+    "Souq.com"
+  ],
+  "keywords": [
+    "Tax Invoice",
+    "Amazon.ae",
+    "TRN",
+    "Sold by",
+    "Order number"
+  ],
+  "tax_ids": [
+    "TRN"
+  ]
+}

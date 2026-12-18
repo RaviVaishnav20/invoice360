@@ -1,0 +1,24 @@
+{
+  "display_name": "Amazon.in tax invoice",
+  "merchant": "Amazon.in",
+  "platform": "Amazon",
+  "category": "ecommerce",
+  "aliases": [
+    "Amazon",
+    "Amazon.in",
+    "Amazon India",
+    "Amazon Seller Services",
+    "Amazon Seller Services Private Limited",
+    "Amazon Retail India"
+  ],
+  "keywords": [
+    "Tax Invoice/Bill of Supply/Cash Memo",
+    "Amazon.in",
+    "Sold By",
+    "Order Number",
+    "Invoice Number"
+  ],
+  "tax_ids": [
+    "GSTIN"
+  ]
+}
