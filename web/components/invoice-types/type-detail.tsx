@@ -24,6 +24,8 @@ import {
   parseSchemaInput,
   parseTestResult,
   parseTypeDetail,
+  rollbackTarget,
+  rolledBackLabel,
   showValue,
   type Sample,
   type TestResult,
@@ -101,9 +103,7 @@ export function TypeDetailView() {
   }
 
   const active = detail.versions.find((v) => v.isActive) ?? null;
-  const canRollBack =
-    active !== null &&
-    detail.versions.some((v) => v.version < active.version && v.rolledBackAt === null);
+  const back = rollbackTarget(detail);
   const shown = detail.versions.find((v) => v.version === viewing) ?? null;
 
   return (
@@ -128,15 +128,17 @@ export function TypeDetailView() {
               .join(" · ")}
           </p>
         </div>
-        {canRollBack && active && (
+        {back && (
           <Button
             variant="outline"
             disabled={busy}
             onClick={() =>
               void change(
                 () => callApi("POST", `${base}/rollback`),
-                `Rolled back from v${active.version}.`,
-                `Roll back from v${active.version}? It is switched off and won't be switched on again automatically.`,
+                back.to === null
+                  ? `Rolled back from v${back.from}. New documents use the generic extractor.`
+                  : `Rolled back from v${back.from} to v${back.to}.`,
+                `Roll back from v${back.from} to ${back.to === null ? "the generic extractor" : `v${back.to}`}? It is switched off and won't be switched on again automatically.`,
               )
             }
           >
@@ -188,7 +190,9 @@ export function TypeDetailView() {
                     </span>
                   )}
                   {v.rolledBackAt && (
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">Rolled back</span>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                      {rolledBackLabel(v.rolledBackBy)}
+                    </span>
                   )}
                 </span>
                 <span className="text-xs text-muted-foreground">

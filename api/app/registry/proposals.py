@@ -158,6 +158,13 @@ def claim_for_generation(db: Session, proposal_id: uuid.UUID) -> bool:
 
 
 COUNTRY_NAMES = {"AE": "UAE", "IN": "India"}
+
+
+def type_label(name: str | None, country: str | None) -> str:
+    """How notifications name a type: "Spinneys · UAE"."""
+    return " · ".join(part for part in (name, COUNTRY_NAMES.get(country or "", country)) if part)
+
+
 FAILED_LINK = "/invoice-types"
 
 
@@ -193,11 +200,7 @@ def count_failure(proposal_id: uuid.UUID, from_status: ProposalStatus) -> Propos
     status = ProposalStatus(row.status)
     log.info("proposals: %s attempt %d failed; now %s", row.key, row.attempts, status)
     if status == ProposalStatus.FAILED:
-        name = " · ".join(
-            part
-            for part in (row.merchant, COUNTRY_NAMES.get(row.country or "", row.country))
-            if part
-        )
+        name = type_label(row.merchant, row.country)
         try:
             notify_admins(
                 f"New invoice type failed: {name or row.key}"[:200],

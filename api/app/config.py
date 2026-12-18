@@ -173,6 +173,12 @@ class Settings(BaseSettings):
     type_min_samples: int = Field(default=2, ge=1)
     # Failed generations or background tests before a proposal gives up (S-11.3).
     type_max_attempts: int = Field(default=3, ge=1)
+    # Watchdog (S-11.4): hourly, an automatically switched-on version with at least MIN_DOCS
+    # documents is rolled back when more than MAX_BAD_PCT % of its last WINDOW need review or fail
+    # a validator.
+    type_watchdog_min_docs: int = Field(default=10, ge=1)
+    type_watchdog_window: int = Field(default=20, ge=1)
+    type_watchdog_max_bad_pct: int = Field(default=20, ge=0, le=100)
 
     # Prices per deployment name, in USD per million tokens, as JSON:
     # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with

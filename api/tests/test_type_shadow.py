@@ -18,6 +18,7 @@ from app.db import user_session
 from app.llm.base import LLMProviderError
 from app.models import (
     Activation,
+    AuditLog,
     Document,
     Invoice,
     InvoiceType,
@@ -38,6 +39,7 @@ from app.registry.shadow import (
     NO_SAMPLES,
     SAMPLE_ERROR,
     VALIDATORS,
+    GateOutcome,
     SampleResult,
     compare,
     evaluate_gates,
@@ -476,3 +478,55 @@ def test_a_failed_proposal_is_not_generated_again(
     assert proposal.id == proposal_id and proposal.status == ProposalStatus.FAILED.value
     assert len(proposal.sample_documents) == 2  # samples are still collected
     assert queued == []
+
+
+# --- Switch-on notice and audit entry (S-11.4) ---
+
+
+def draft_for(proposal_id: uuid.UUID) -> uuid.UUID:
+    """A generated Spinneys type with v1 saved switched off, as the generator leaves it."""
+    from app.models import TypeFamily, TypeOrigin
+    from app.registry.admin import system_session
+
+    with system_session() as db:
+        type_ = InvoiceType(
+            key=KEY,
+            family=TypeFamily.INVOICE.value,
+            display_name="Spinneys",
+            merchant_or_bank="spinneysae",
+            country="AE",
+            category_or_account_type="grocery",
+            doc_kind="tax_invoice",
+            origin=TypeOrigin.GENERATED.value,
+        )
+        db.add(type_)
+        db.flush()
+        version = InvoiceTypeVersion(type_id=type_.id, version=1, prompt="Read it.", source=None)
+        db.add(version)
+        db.commit()
+        return version.id
+
+
+def test_a_switch_on_notifies_admins_and_is_audited(db: Session, people: tuple[User, User]) -> None:
+    admin, user = people
+    proposal_id = make_proposal(db, ProposalStatus.TESTING, 0)
+    version_id = draft_for(proposal_id)
+    assert shadow.save_outcome(proposal_id, version_id, GateOutcome(True, []), [])
+
+    [notice] = notifications_of(admin)
+    assert notice.title == "New invoice type active: Spinneys AE · UAE (v1)"
+    assert notice.body == "It passed its background test. Open it to roll it back."
+    assert (notice.link, notice.type) == (f"/invoice-types/{KEY}", "info")
+    assert notifications_of(user) == []
+
+    db.expire_all()
+    [entry] = db.scalars(select(AuditLog).where(AuditLog.action == "type.auto_activate")).all()
+    assert entry.actor_id is None
+    assert entry.details == {"key": KEY, "from_version": None, "to_version": 1}
+
+
+def test_a_failed_test_sends_no_switch_on_notice(db: Session, people: tuple[User, User]) -> None:
+    proposal_id = make_proposal(db, ProposalStatus.TESTING, 0)
+    version_id = draft_for(proposal_id)
+    assert shadow.save_outcome(proposal_id, version_id, GateOutcome(False, [VALIDATORS]), [])
+    assert notifications_of(people[0]) == []

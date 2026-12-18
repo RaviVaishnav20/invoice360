@@ -168,12 +168,19 @@ with it; a broken draft stays off.
 back without me.
 
 **Tasks**
-- [ ] On automatic switch-on, notify the admin: "New invoice type active: Spinneys · UAE (v1)",
+- [x] On automatic switch-on, notify the admin: "New invoice type active: Spinneys · UAE (v1)",
   with a Rollback button.
-- [ ] Hourly watchdog: for each active version with ≥ 10 documents, if more than 20% of the last 20
+- [x] Hourly watchdog: for each active version with ≥ 10 documents, if more than 20% of the last 20
   are `needs_review` or failed validation, roll back to the previous version (or generic) and
   notify. Thresholds are settings.
-- [ ] Rollbacks are recorded in the version history and the audit log.
+- [x] Rollbacks are recorded in the version history and the audit log.
+
+**Decisions (agreed when planning):** the Rollback "button" is the notification's link to the
+type page, which has Roll back. The watchdog watches versions switched on automatically
+(`activation = auto`) and leaves seeded, admin-activated and rollback versions alone. A version
+with nothing earlier rolls back to the generic extractor (also from the admin's Roll back; a
+generic type always keeps a version). System audit entries have no actor. Documents already read
+with a rolled-back version are not re-read (backlog).
 
 **Acceptance criteria:** simulated failures trigger an automatic rollback and a notification.
 

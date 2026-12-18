@@ -5,7 +5,13 @@ import Link from "next/link";
 
 import { formatWhen } from "@/lib/admin";
 import { callApi } from "@/lib/api";
-import { formatPct, originLabel, parseTypes, type TypeRow } from "@/lib/invoice-types";
+import {
+  activeVersionLabel,
+  formatPct,
+  originLabel,
+  parseTypes,
+  type TypeRow,
+} from "@/lib/invoice-types";
 
 /** The Invoice types tab (S-10.3): every registry type, its active version and how it is doing. */
 export function TypeList() {
@@ -69,9 +75,7 @@ export function TypeList() {
                 <td className="px-3 py-2 capitalize">{t.family}</td>
                 <td className="px-3 py-2">{originLabel(t.origin)}</td>
                 <td className="px-3 py-2 capitalize">{t.status}</td>
-                <td className="px-3 py-2 text-right tabular-nums">
-                  {t.activeVersion === null ? "None" : `v${t.activeVersion}`}
-                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{activeVersionLabel(t)}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{t.documentsProcessed}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{formatPct(t.needsReviewPct)}</td>
                 <td className="px-3 py-2 whitespace-nowrap">

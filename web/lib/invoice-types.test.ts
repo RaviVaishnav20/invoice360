@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  activeVersionLabel,
   changedFields,
   diffLineKind,
   flatten,
@@ -11,7 +12,10 @@ import {
   parseTestResult,
   parseTypeDetail,
   parseTypes,
+  rollbackTarget,
+  rolledBackLabel,
   showValue,
+  type TypeVersion,
 } from "@/lib/invoice-types";
 
 const row = {
@@ -182,5 +186,61 @@ describe("flatten and changedFields", () => {
     expect(showValue(null)).toBe("—");
     expect(showValue("x")).toBe("x");
     expect(showValue(2)).toBe("2");
+  });
+});
+
+describe("rollback (S-11.4)", () => {
+  const version = (n: number, extra: Partial<TypeVersion> = {}): TypeVersion => ({
+    id: `v${n}`,
+    version: n,
+    prompt: "",
+    schemaExt: null,
+    source: null,
+    evalScores: null,
+    shadowResults: null,
+    activation: null,
+    isActive: false,
+    activatedAt: null,
+    rolledBackAt: null,
+    rolledBackBy: null,
+    createdAt: "",
+    ...extra,
+  });
+  const key = "spinneysae.ae.tax_invoice";
+
+  it("goes back to the newest earlier version not rolled back", () => {
+    const versions = [
+      version(1),
+      version(2, { rolledBackAt: "2026-12-18" }),
+      version(3, { isActive: true }),
+    ];
+    expect(rollbackTarget({ key, versions })).toEqual({ from: 3, to: 1 });
+  });
+
+  it("goes back to generic when nothing is earlier, except for a generic type", () => {
+    const versions = [version(1, { isActive: true })];
+    expect(rollbackTarget({ key, versions })).toEqual({ from: 1, to: null });
+    expect(rollbackTarget({ key: "generic.ae.grocery", versions })).toBeNull();
+    expect(rollbackTarget({ key, versions: [version(1)] })).toBeNull();
+  });
+
+  it("labels the list and the history", () => {
+    expect(activeVersionLabel({ key, activeVersion: 2 })).toBe("v2");
+    expect(activeVersionLabel({ key, activeVersion: null })).toBe("Generic");
+    expect(activeVersionLabel({ key: "generic.ae.grocery", activeVersion: null })).toBe("None");
+    expect(rolledBackLabel("watchdog")).toBe("Rolled back by the watchdog");
+    expect(rolledBackLabel("admin")).toBe("Rolled back");
+    expect(rolledBackLabel(null)).toBe("Rolled back");
+  });
+
+  it("reads who rolled a version back", () => {
+    const detail = parseTypeDetail({
+      ...row,
+      versions: [
+        { id: "a", version: 1, rollback_reason: { by: "watchdog", bad: 6, window: 20 } },
+        { id: "b", version: 2 },
+      ],
+    });
+    expect(detail?.versions.map((v) => v.rolledBackBy)).toEqual(["watchdog", null]);
   });
 });

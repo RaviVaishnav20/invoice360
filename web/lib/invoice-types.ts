@@ -26,6 +26,8 @@ export type TypeVersion = {
   isActive: boolean;
   activatedAt: string | null;
   rolledBackAt: string | null;
+  /** Who rolled it back: "admin" or "watchdog" (S-11.4); null for older rollbacks. */
+  rolledBackBy: string | null;
   createdAt: string;
 };
 
@@ -113,6 +115,7 @@ function toVersion(v: unknown): TypeVersion[] {
       isActive: v.is_active === true,
       activatedAt: str(v.activated_at),
       rolledBackAt: str(v.rolled_back_at),
+      rolledBackBy: isObj(v.rollback_reason) ? str(v.rollback_reason.by) : null,
       createdAt: String(v.created_at ?? ""),
     },
   ];
@@ -204,6 +207,36 @@ const ORIGIN_LABELS: Record<string, string> = {
   generated: "Generated",
   manual: "Manual",
 };
+
+/** A generic fallback type (`generic.ae.grocery`): it always keeps an active version. */
+export function isGenericType(key: string): boolean {
+  return key.startsWith("generic.");
+}
+
+/** The list's "Active" column: a merchant type with no active version uses the generic one. */
+export function activeVersionLabel(row: Pick<TypeRow, "key" | "activeVersion">): string {
+  if (row.activeVersion !== null) return `v${row.activeVersion}`;
+  return isGenericType(row.key) ? "None" : "Generic";
+}
+
+/** What a version's rollback looks like after it: "Rolled back" or "Rolled back by the watchdog". */
+export function rolledBackLabel(by: string | null): string {
+  return by === "watchdog" ? "Rolled back by the watchdog" : "Rolled back";
+}
+
+/** Whether the detail page offers Roll back, and what it goes back to. */
+export function rollbackTarget(
+  detail: Pick<TypeDetail, "key" | "versions">,
+): { from: number; to: number | null } | null {
+  const active = detail.versions.find((v) => v.isActive);
+  if (!active) return null;
+  const earlier = detail.versions.filter(
+    (v) => v.version < active.version && v.rolledBackAt === null,
+  );
+  const to = earlier.at(-1)?.version ?? null;
+  if (to === null && isGenericType(detail.key)) return null;
+  return { from: active.version, to };
+}
 
 export function originLabel(origin: string): string {
   return ORIGIN_LABELS[origin] ?? origin;

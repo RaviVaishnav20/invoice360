@@ -27,6 +27,8 @@ class AuditAction(StrEnum):
     TYPE_VERSION_CREATE = "type.version_create"
     TYPE_ACTIVATE = "type.activate"
     TYPE_ROLLBACK = "type.rollback"
+    TYPE_AUTO_ACTIVATE = "type.auto_activate"  # the background test switched a version on
+    TYPE_AUTO_ROLLBACK = "type.auto_rollback"  # the watchdog rolled a version back
     TYPE_ALIAS_ADD = "type.alias_add"
     TYPE_ALIAS_REMOVE = "type.alias_remove"
 
@@ -38,7 +40,8 @@ class AuditLog(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
     )
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # NULL: the system (the type watchdog, the background test), S-11.4.
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     action: Mapped[str] = mapped_column(String(64))
     target_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     details: Mapped[dict[str, Any]] = mapped_column(

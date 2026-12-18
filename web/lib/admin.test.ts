@@ -99,6 +99,28 @@ describe("describeAudit", () => {
       "Root rolled back amazon.ae.tax_invoice v2 to v1",
     ],
     [
+      entry("type.rollback", {
+        key: "spinneysae.ae.tax_invoice",
+        from_version: 1,
+        to_version: null,
+      }),
+      "Root rolled back spinneysae.ae.tax_invoice v1 to generic",
+    ],
+    [
+      entry("type.auto_activate", { key: "spinneysae.ae.tax_invoice", to_version: 1 }),
+      "Root switched on spinneysae.ae.tax_invoice v1 after its background test",
+    ],
+    [
+      entry("type.auto_rollback", {
+        key: "spinneysae.ae.tax_invoice",
+        from_version: 1,
+        to_version: null,
+        bad: 6,
+        window: 20,
+      }),
+      "Root rolled back spinneysae.ae.tax_invoice v1 to generic: 6 of 20 documents needed review",
+    ],
+    [
       entry("type.alias_add", { key: "amazon.ae.tax_invoice", alias: "Souq" }),
       "Root added the alias “Souq” to amazon.ae.tax_invoice",
     ],

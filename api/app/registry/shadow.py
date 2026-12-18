@@ -18,9 +18,11 @@ and queues `run_background_test` on the `llm` queue. The task:
      corrections, and its stored validation.
 3. **Stores the results** in `invoice_type_versions.shadow_results`: per sample, the field names
    and paths that failed or differed, never their values.
-4. **Pass:** in one transaction, the version becomes active (`activation = auto`) and the proposal
-   `active`. Then the provisional samples are read again with it (`reextract`): each goes back to
-   `triage` and its `extract` stage is queued. An invoice the user has reviewed or corrected is
+4. **Pass:** in one transaction, the version becomes active (`activation = auto`), the proposal
+   `active`, and a system audit entry is written; then the admins are notified ("New invoice type
+   active: Spinneys · UAE (v1)", linking to the type's page with its Rollback button, S-11.4).
+   Then the provisional samples are read again with it (`reextract`): each goes back to `triage`
+   and its `extract` stage is queued. An invoice the user has reviewed or corrected is
    left alone, so their edits are never overwritten. A sample still in the pipeline then (often
    the one whose extraction queued the generator, or one that arrived during the test) is caught
    when it finishes: the pipeline calls `catch_up`, which re-extracts a provisional document once
@@ -39,16 +41,19 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
+from app.audit import record
 from app.config import Stage, get_settings
 from app.db import user_session
 from app.documents.states import transition
 from app.llm.router import CallContext, get_provider
 from app.models import (
     Activation,
+    AuditAction,
     Correction,
     Document,
     DocumentStatus,
@@ -60,13 +65,14 @@ from app.models import (
     TypeProposal,
 )
 from app.models.invoice import REVIEW_UNREVIEWED
+from app.notifications.service import notify_admins
 from app.pipeline import extract
 from app.pipeline.pages import load_pages
 from app.pipeline.save import save_invoice
 from app.pipeline.validate import revalidate
 from app.registry.admin import activate, system_session
 from app.registry.generator import sample_owners
-from app.registry.proposals import count_failure
+from app.registry.proposals import count_failure, type_label
 from app.registry.resolve import Resolution, resolution_of, resolve_type
 from app.storage import Storage, get_storage
 from app.worker import celery_app
@@ -338,10 +344,43 @@ def save_outcome(
         }
         if outcome.passed:
             type_ = db.get_one(InvoiceType, version.type_id)
-            activate(db, type_.key, version.version, Activation.AUTO)
+            switch = activate(db, type_.key, version.version, Activation.AUTO)
             proposal.status = ProposalStatus.ACTIVE.value
+            record(
+                db,
+                None,
+                AuditAction.TYPE_AUTO_ACTIVATE,
+                details={
+                    "key": type_.key,
+                    "from_version": switch.previous,
+                    "to_version": switch.current,
+                },
+            )
+            name = type_label(proposal.merchant or type_.display_name, type_.country)
+            key, number = type_.key, version.version
         db.commit()
+    if outcome.passed:
+        notify_switch_on(key, name, number)
     return True
+
+
+def notify_switch_on(key: str, name: str, number: int) -> None:
+    """Tell the admins a type switched on, linking to its page, which has the Rollback button.
+    Best effort: the switch-on is already saved."""
+    try:
+        notify_admins(
+            f"New invoice type active: {name} (v{number})"[:200],
+            body="It passed its background test. Open it to roll it back.",
+            link=type_link(key),
+            type="info",
+        )
+    except Exception as exc:  # noqa: BLE001 - the version is active; the notice is best effort
+        log.error("shadow: could not notify admins about %s (%s)", key, type(exc).__name__)
+
+
+def type_link(key: str) -> str:
+    """The type's page in the Invoice types tab."""
+    return f"/invoice-types/{quote(key, safe='')}"
 
 
 def reextract(owners: list[tuple[uuid.UUID, uuid.UUID]]) -> int:

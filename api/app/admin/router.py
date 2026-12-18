@@ -66,12 +66,15 @@ class RoleRequest(BaseModel):
     role: UserRole
 
 
+SYSTEM_ACTOR = "System"
+
+
 class AuditEntryOut(BaseModel):
     id: uuid.UUID
     at: datetime
     action: str
-    actor_name: str
-    actor_email: str
+    actor_name: str  # "System" for an automatic change (S-11.4)
+    actor_email: str | None
     target_name: str | None
     target_email: str | None
     details: dict[str, Any]
@@ -206,7 +209,7 @@ def list_audit(
     target = aliased(User)
     rows = db.execute(
         select(AuditLog, actor, target)
-        .join(actor, AuditLog.actor_id == actor.id)
+        .outerjoin(actor, AuditLog.actor_id == actor.id)
         .outerjoin(target, AuditLog.target_user_id == target.id)
         .order_by(AuditLog.at.desc(), AuditLog.id)
         .limit(limit)
@@ -216,8 +219,8 @@ def list_audit(
             id=entry.id,
             at=entry.at,
             action=entry.action,
-            actor_name=a.display_name,
-            actor_email=a.email,
+            actor_name=a.display_name if a else SYSTEM_ACTOR,
+            actor_email=a.email if a else None,
             target_name=t.display_name if t else None,
             target_email=t.email if t else None,
             details=entry.details,

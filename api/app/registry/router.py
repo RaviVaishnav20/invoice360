@@ -6,7 +6,7 @@
     GET    /admin/types/{key}/diff?from=&to=          what changed between two versions
     POST   /admin/types/{key}/versions                save an edit as a new version
     POST   /admin/types/{key}/versions/{n}/activate   make a version the active one
-    POST   /admin/types/{key}/rollback                go back to the previous version
+    POST   /admin/types/{key}/rollback                go back to the previous version (or generic)
     POST   /admin/types/{key}/versions/{n}/test       test a version on one of your invoices
     POST   /admin/types/{key}/aliases                 add an alias
     DELETE /admin/types/{key}/aliases/{alias_id}      remove an alias
@@ -83,6 +83,7 @@ class VersionOut(BaseModel):
     is_active: bool
     activated_at: datetime | None
     rolled_back_at: datetime | None
+    rollback_reason: dict[str, Any] | None
     created_at: datetime
 
 
@@ -115,7 +116,7 @@ class NewVersionRequest(BaseModel):
 
 class SwitchOut(BaseModel):
     previous_version: int | None
-    active_version: int
+    active_version: int | None  # None: rolled back to the generic extractor (S-11.4)
 
 
 class AliasRequest(BaseModel):
