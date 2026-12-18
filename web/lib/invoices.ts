@@ -1,0 +1,264 @@
+// The invoice list (S-8.1): filters kept in the URL, the API query, and parsing its answers.
+
+export const SORT_KEYS = [
+  "date",
+  "merchant",
+  "country",
+  "category",
+  "total",
+  "status",
+  "source",
+] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
+export type SortOrder = "asc" | "desc";
+
+/** Statuses a saved invoice's document can have; the others never reach this list. */
+export const INVOICE_STATUSES = ["processed", "needs_review"] as const;
+
+export const PAGE_SIZE = 50;
+
+export type InvoiceFilters = {
+  dateFrom: string; // YYYY-MM-DD or ""
+  dateTo: string;
+  merchantId: string;
+  country: string;
+  category: string;
+  status: string;
+  q: string;
+  sort: SortKey;
+  order: SortOrder;
+  page: number; // from 1
+};
+
+export const DEFAULT_FILTERS: InvoiceFilters = {
+  dateFrom: "",
+  dateTo: "",
+  merchantId: "",
+  country: "",
+  category: "",
+  status: "",
+  q: "",
+  sort: "date",
+  order: "desc",
+  page: 1,
+};
+
+export type InvoiceRow = {
+  id: string;
+  documentId: string;
+  date: string | null;
+  merchant: string | null;
+  country: string | null;
+  category: string | null;
+  currency: string | null;
+  grandTotal: string | null; // a decimal string, never a float
+  status: string;
+  source: string;
+  invoiceNo: string | null;
+};
+
+export type InvoicePage = {
+  items: InvoiceRow[];
+  total: number;
+  needsReviewCount: number;
+};
+
+export type InvoiceFacets = {
+  merchants: { id: string; name: string }[];
+  countries: string[];
+  categories: string[];
+};
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
+const record = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
+
+/** Filters from the page URL; anything missing or invalid takes its default. */
+export function filtersFromParams(params: URLSearchParams): InvoiceFilters {
+  const date = (key: string) => {
+    const value = params.get(key) ?? "";
+    return ISO_DATE.test(value) ? value : "";
+  };
+  const sort = params.get("sort") ?? "";
+  const page = Number.parseInt(params.get("page") ?? "", 10);
+  return {
+    dateFrom: date("from"),
+    dateTo: date("to"),
+    merchantId: params.get("merchant") ?? "",
+    country: params.get("country") ?? "",
+    category: params.get("category") ?? "",
+    status: params.get("status") ?? "",
+    q: params.get("q") ?? "",
+    sort: (SORT_KEYS as readonly string[]).includes(sort) ? (sort as SortKey) : "date",
+    order: params.get("order") === "asc" ? "asc" : "desc",
+    page: Number.isFinite(page) && page > 1 ? page : 1,
+  };
+}
+
+/** The page URL's query for `filters`, leaving out defaults so a clean list has a clean URL. */
+export function filtersToParams(filters: InvoiceFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  const put = (key: string, value: string) => {
+    if (value) params.set(key, value);
+  };
+  put("from", filters.dateFrom);
+  put("to", filters.dateTo);
+  put("merchant", filters.merchantId);
+  put("country", filters.country);
+  put("category", filters.category);
+  put("status", filters.status);
+  put("q", filters.q.trim());
+  if (filters.sort !== "date") params.set("sort", filters.sort);
+  if (filters.order !== "desc") params.set("order", filters.order);
+  if (filters.page > 1) params.set("page", String(filters.page));
+  return params;
+}
+
+/** The `GET /invoices` path for `filters`. */
+export function invoiceListPath(filters: InvoiceFilters): string {
+  const params = new URLSearchParams();
+  const put = (key: string, value: string) => {
+    if (value) params.set(key, value);
+  };
+  put("date_from", filters.dateFrom);
+  put("date_to", filters.dateTo);
+  put("merchant_id", filters.merchantId);
+  put("country", filters.country);
+  put("category", filters.category);
+  put("status", filters.status);
+  put("q", filters.q.trim());
+  params.set("sort", filters.sort);
+  params.set("order", filters.order);
+  params.set("limit", String(PAGE_SIZE));
+  params.set("offset", String((filters.page - 1) * PAGE_SIZE));
+  return `/invoices?${params.toString()}`;
+}
+
+/** True when any filter or search narrows the list. */
+export function isFiltered(filters: InvoiceFilters): boolean {
+  return Boolean(
+    filters.dateFrom ||
+    filters.dateTo ||
+    filters.merchantId ||
+    filters.country ||
+    filters.category ||
+    filters.status ||
+    filters.q.trim(),
+  );
+}
+
+/** A filter change goes back to page 1; paging keeps everything else. */
+export function withFilter(
+  filters: InvoiceFilters,
+  change: Partial<InvoiceFilters>,
+): InvoiceFilters {
+  return { ...filters, page: 1, ...change };
+}
+
+/** Clicking a column header: the same column flips the order; a new one starts with its natural
+ * order (newest dates and largest totals first, names A to Z). */
+export function nextSort(filters: InvoiceFilters, key: SortKey): InvoiceFilters {
+  if (filters.sort === key) {
+    return { ...filters, order: filters.order === "asc" ? "desc" : "asc", page: 1 };
+  }
+  const order: SortOrder = key === "date" || key === "total" ? "desc" : "asc";
+  return { ...filters, sort: key, order, page: 1 };
+}
+
+export function pageCount(total: number): number {
+  return Math.max(1, Math.ceil(total / PAGE_SIZE));
+}
+
+/** `GET /invoices` → rows, total and the needs-review count; rows that don't fit are dropped. */
+export function parseInvoicePage(body: unknown): InvoicePage {
+  const b = record(body);
+  const items = Array.isArray(b.items) ? b.items : [];
+  return {
+    items: items.flatMap((row: unknown): InvoiceRow[] => {
+      const r = record(row);
+      const id = text(r.id);
+      if (!id) return [];
+      return [
+        {
+          id,
+          documentId: text(r.document_id) ?? "",
+          date: text(r.date),
+          merchant: text(r.merchant),
+          country: text(r.country),
+          category: text(r.category),
+          currency: text(r.currency),
+          grandTotal: text(r.grand_total),
+          status: text(r.status) ?? "processed",
+          source: text(r.source) ?? "",
+          invoiceNo: text(r.invoice_no),
+        },
+      ];
+    }),
+    total: count(b.total),
+    needsReviewCount: count(b.needs_review_count),
+  };
+}
+
+/** `GET /invoices/facets` → the filter menus' options. */
+export function parseFacets(body: unknown): InvoiceFacets {
+  const b = record(body);
+  const strings = (value: unknown) =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && !!v) : [];
+  const merchants = Array.isArray(b.merchants) ? b.merchants : [];
+  return {
+    merchants: merchants.flatMap((m: unknown) => {
+      const r = record(m);
+      const id = text(r.id);
+      const name = text(r.name);
+      return id && name ? [{ id, name }] : [];
+    }),
+    countries: strings(b.countries),
+    categories: strings(b.categories),
+  };
+}
+
+/** "1234.5" in AED → "AED 1,234.50". Works on the decimal string, so no float rounding. */
+export function formatMoney(amount: string | null, currency: string | null): string {
+  if (amount === null) return "—";
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(amount.trim());
+  if (!match) return currency ? `${currency} ${amount}` : amount;
+  const [, sign, whole, fraction = ""] = match;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const cents = fraction.padEnd(2, "0").slice(0, 2);
+  const value = `${sign}${grouped}.${cents}`;
+  return currency ? `${currency} ${value}` : value;
+}
+
+/** "2026-03-01" → "1 Mar 2026", read as a calendar date (no time zone shift). */
+export function formatInvoiceDate(date: string | null): string {
+  if (!date || !ISO_DATE.test(date)) return "—";
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  upload: "Upload",
+  gmail: "Gmail",
+  phone: "Phone",
+  shortcut: "Shortcut",
+};
+
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? (source ? source[0].toUpperCase() + source.slice(1) : "—");
+}
+
+/** "home_improvement" → "Home improvement". */
+export function categoryLabel(category: string | null): string {
+  if (!category) return "—";
+  const words = category.replace(/[_-]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : "—";
+}

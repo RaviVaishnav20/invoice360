@@ -1,0 +1,302 @@
+"""The invoice list API: filters, search, sorting, pagination, the review count, isolation (S-8.1).
+
+Invoices are inserted directly as rows; no pipeline or AI service is involved.
+"""
+
+import datetime as dt
+import time
+import uuid
+from collections.abc import Iterator
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.db import user_session
+from app.models import Document, DocumentStatus, Invoice, Merchant, User
+from tests.helpers import make_user, signed_in
+
+S = DocumentStatus
+
+
+@pytest.fixture
+def asha(db: Session) -> User:
+    return make_user(db)
+
+
+@pytest.fixture
+def client(asha: User) -> Iterator[TestClient]:
+    with signed_in(asha.email) as c:
+        yield c
+
+
+def merchant(db: Session, name: str, country: str | None = "AE") -> uuid.UUID:
+    row = Merchant(name=name, normalised_name=name.lower(), country=country)
+    db.add(row)
+    db.commit()
+    return row.id
+
+
+def add_invoices(user_id: uuid.UUID, rows: list[dict[str, Any]]) -> list[uuid.UUID]:
+    """One document + invoice per row, inserted as the user in one transaction."""
+    ids: list[uuid.UUID] = []
+    with user_session(user_id) as db:
+        for row in rows:
+            document = Document(
+                user_id=user_id,
+                source_channel=row.get("source", "upload"),
+                original_filename="bill.jpg",
+                mime="image/jpeg",
+                size_bytes=1,
+                sha256=uuid.uuid4().hex * 2,
+                status=row.get("status", S.PROCESSED),
+            )
+            db.add(document)
+            db.flush()
+            invoice = Invoice(
+                user_id=user_id,
+                document_id=document.id,
+                merchant_id=row.get("merchant_id"),
+                date=row.get("date"),
+                country=row.get("country", "AE"),
+                currency=row.get("currency", "AED"),
+                grand_total=row.get("total"),
+                invoice_no=row.get("invoice_no"),
+                order_no=row.get("order_no"),
+                extras={"category": row["category"]} if row.get("category") else {},
+            )
+            db.add(invoice)
+            db.flush()
+            ids.append(invoice.id)
+        db.commit()
+    return ids
+
+
+@pytest.fixture
+def sample(db: Session, asha: User) -> dict[str, uuid.UUID]:
+    """Five invoices across merchants, countries, categories and statuses."""
+    carrefour = merchant(db, "Carrefour")
+    lulu = merchant(db, "Lulu Hypermarket")
+    bigbasket = merchant(db, "BigBasket", "IN")
+    ids = add_invoices(
+        asha.id,
+        [
+            {
+                "merchant_id": carrefour,
+                "date": dt.date(2026, 1, 5),
+                "total": Decimal("120.50"),
+                "category": "grocery",
+                "invoice_no": "INV-100",
+            },
+            {
+                "merchant_id": carrefour,
+                "date": dt.date(2026, 2, 10),
+                "total": Decimal("80.00"),
+                "category": "grocery",
+                "status": S.NEEDS_REVIEW,
+            },
+            {
+                "merchant_id": lulu,
+                "date": dt.date(2026, 3, 1),
+                "total": Decimal("999.99"),
+                "category": "electronics",
+                "order_no": "ORD-7_7",
+            },
+            {
+                "merchant_id": bigbasket,
+                "date": dt.date(2026, 2, 20),
+                "total": Decimal("1500.00"),
+                "country": "IN",
+                "currency": "INR",
+                "category": "grocery",
+                "status": S.NEEDS_REVIEW,
+            },
+            {"date": None, "total": None, "category": None},
+        ],
+    )
+    return {
+        "carrefour": carrefour,
+        "lulu": lulu,
+        "bigbasket": bigbasket,
+        "jan": ids[0],
+        "feb": ids[1],
+        "mar": ids[2],
+        "inr": ids[3],
+        "blank": ids[4],
+    }
+
+
+def ids_of(response: Any) -> list[str]:
+    assert response.status_code == 200, response.text
+    return [item["id"] for item in response.json()["items"]]
+
+
+def test_lists_newest_date_first_with_columns(
+    client: TestClient, sample: dict[str, uuid.UUID]
+) -> None:
+    response = client.get("/invoices")
+    body = response.json()
+    assert ids_of(response) == [
+        str(sample[k]) for k in ("mar", "inr", "feb", "jan", "blank")
+    ]  # no date: last
+    assert body["total"] == 5
+    assert body["needs_review_count"] == 2
+    first = body["items"][0]
+    assert first["merchant"] == "Lulu Hypermarket"
+    assert first["country"] == "AE"
+    assert first["category"] == "electronics"
+    assert first["currency"] == "AED"
+    assert first["grand_total"] == "999.99"  # a string, never a float
+    assert first["status"] == "processed"
+    assert first["source"] == "upload"
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"date_from": "2026-02-01"}, ["mar", "inr", "feb"]),
+        ({"date_to": "2026-02-10"}, ["feb", "jan"]),
+        ({"date_from": "2026-02-01", "date_to": "2026-02-28"}, ["inr", "feb"]),
+        ({"country": "in"}, ["inr"]),
+        ({"category": "grocery"}, ["inr", "feb", "jan"]),
+        ({"category": ["grocery", "electronics"]}, ["mar", "inr", "feb", "jan"]),
+        ({"status": "needs_review"}, ["inr", "feb"]),
+        ({"q": "carre"}, ["feb", "jan"]),
+        ({"q": "inv-100"}, ["jan"]),
+        ({"q": "7_7"}, ["mar"]),
+        ({"q": "7%7"}, []),  # wildcards are literal
+        ({"q": "   "}, ["mar", "inr", "feb", "jan", "blank"]),
+        # Filters combine with AND.
+        ({"category": "grocery", "status": "needs_review", "country": "AE"}, ["feb"]),
+        ({"q": "carrefour", "date_from": "2026-02-01"}, ["feb"]),
+        ({"category": "electronics", "status": "needs_review"}, []),
+    ],
+)
+def test_filters(
+    client: TestClient,
+    sample: dict[str, uuid.UUID],
+    params: dict[str, Any],
+    expected: list[str],
+) -> None:
+    response = client.get("/invoices", params=params)
+    assert ids_of(response) == [str(sample[k]) for k in expected]
+    assert response.json()["total"] == len(expected)
+    assert response.json()["needs_review_count"] == 2  # not narrowed by filters
+
+
+def test_merchant_filter(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
+    one = client.get("/invoices", params={"merchant_id": str(sample["carrefour"])})
+    assert ids_of(one) == [str(sample["feb"]), str(sample["jan"])]
+    two = client.get(
+        "/invoices",
+        params={"merchant_id": [str(sample["carrefour"]), str(sample["bigbasket"])]},
+    )
+    assert ids_of(two) == [str(sample[k]) for k in ("inr", "feb", "jan")]
+
+
+@pytest.mark.parametrize(
+    ("sort", "order", "expected"),
+    [
+        ("date", "asc", ["jan", "feb", "inr", "mar", "blank"]),
+        ("total", "desc", ["inr", "mar", "jan", "feb", "blank"]),
+        ("total", "asc", ["feb", "jan", "mar", "inr", "blank"]),
+        ("merchant", "asc", ["inr", "feb", "jan", "mar", "blank"]),
+    ],
+)
+def test_sorting(
+    client: TestClient,
+    sample: dict[str, uuid.UUID],
+    sort: str,
+    order: str,
+    expected: list[str],
+) -> None:
+    response = client.get("/invoices", params={"sort": sort, "order": order})
+    ids = ids_of(response)
+    # Ties (same merchant) fall back to newest saved; compare the deterministic part.
+    if sort == "merchant":
+        assert ids[0] == str(sample["inr"])
+        assert set(ids[1:3]) == {str(sample["feb"]), str(sample["jan"])}
+        assert ids[3:] == [str(sample["mar"]), str(sample["blank"])]
+    else:
+        assert ids == [str(sample[k]) for k in expected]
+
+
+def test_pagination(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
+    page1 = client.get("/invoices", params={"limit": 2, "offset": 0}).json()
+    page2 = client.get("/invoices", params={"limit": 2, "offset": 2}).json()
+    page3 = client.get("/invoices", params={"limit": 2, "offset": 4}).json()
+    assert page1["total"] == page2["total"] == page3["total"] == 5
+    seen = [i["id"] for p in (page1, page2, page3) for i in p["items"]]
+    assert len(seen) == 5 and len(set(seen)) == 5
+
+
+@pytest.mark.parametrize(
+    "params",
+    [{"sort": "secret"}, {"limit": 0}, {"limit": 101}, {"status": "nope"}, {"date_from": "x"}],
+)
+def test_rejects_bad_parameters(client: TestClient, params: dict[str, Any]) -> None:
+    assert client.get("/invoices", params=params).status_code == 422
+
+
+def test_facets(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
+    body = client.get("/invoices/facets").json()
+    assert [m["name"] for m in body["merchants"]] == ["BigBasket", "Carrefour", "Lulu Hypermarket"]
+    assert body["countries"] == ["AE", "IN"]
+    assert body["categories"] == ["electronics", "grocery"]
+
+
+def test_requires_sign_in() -> None:
+    from app.main import app
+
+    with TestClient(app) as anonymous:
+        assert anonymous.get("/invoices").status_code == 401
+        assert anonymous.get("/invoices/facets").status_code == 401
+
+
+def test_another_users_invoices_are_invisible(
+    db: Session, client: TestClient, sample: dict[str, uuid.UUID]
+) -> None:
+    bilal = make_user(db, email="bilal@example.com", name="Bilal")
+    spar = merchant(db, "Spar")
+    add_invoices(
+        bilal.id,
+        [{"merchant_id": spar, "date": dt.date(2026, 1, 1), "status": S.NEEDS_REVIEW}],
+    )
+    body = client.get("/invoices").json()
+    assert body["total"] == 5
+    assert body["needs_review_count"] == 2
+    assert "Spar" not in [m["name"] for m in client.get("/invoices/facets").json()["merchants"]]
+    assert client.get("/invoices", params={"merchant_id": str(spar)}).json()["total"] == 0
+    with signed_in(bilal.email) as bilal_client:
+        theirs = bilal_client.get("/invoices").json()
+        assert theirs["total"] == 1
+        assert theirs["items"][0]["merchant"] == "Spar"
+
+
+def test_500_invoices_load_fast(db: Session, asha: User, client: TestClient) -> None:
+    merchants = [merchant(db, f"Shop {n}") for n in range(25)]
+    add_invoices(
+        asha.id,
+        [
+            {
+                "merchant_id": merchants[n % 25],
+                "date": dt.date(2026, 1, 1) + dt.timedelta(days=n % 365),
+                "total": Decimal(n) + Decimal("0.99"),
+                "category": ("grocery", "dining", "fuel")[n % 3],
+                "status": S.NEEDS_REVIEW if n % 10 == 0 else S.PROCESSED,
+            }
+            for n in range(500)
+        ],
+    )
+    client.get("/invoices")  # warm up
+    started = time.perf_counter()
+    response = client.get(
+        "/invoices", params={"category": "grocery", "q": "shop", "sort": "total", "limit": 100}
+    )
+    elapsed = time.perf_counter() - started
+    assert response.status_code == 200
+    assert response.json()["total"] == 167
+    assert response.json()["needs_review_count"] == 50
+    assert elapsed < 1.0, f"took {elapsed:.3f}s"

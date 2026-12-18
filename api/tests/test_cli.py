@@ -141,3 +141,22 @@ def test_seed_e2e_resets_notifications(db: Session, monkeypatch: pytest.MonkeyPa
         scoped.commit()
     assert cli.main(["seed-e2e"]) == 0
     assert titles("e2e-user@example.com") == [(cli.E2E_NOTIFICATION, True)]
+
+
+def test_seed_e2e_invoices_replace_earlier_ones(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The E2E user gets the seeded invoices (S-8.1); seeding again doesn't duplicate them."""
+    from app.db import user_session
+    from app.models import Invoice
+
+    def invoice_nos(email: str) -> list[str]:
+        user = db.scalars(select(User).where(User.email == email)).one()
+        with user_session(user.id) as scoped:
+            return sorted(i.invoice_no or "" for i in scoped.scalars(select(Invoice)))
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    assert cli.main(["seed-e2e"]) == 0
+    assert invoice_nos("e2e-user@example.com") == ["E2E-1", "E2E-2", "E2E-3"]
+    assert invoice_nos("e2e-admin@example.com") == []

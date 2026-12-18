@@ -284,11 +284,11 @@ one invoice", and compare the total.
 **Story:** As a user, I want to see all my invoices and find one quickly.
 
 **Tasks**
-- [ ] Table with columns: date, merchant, country, category, total (original currency; AED arrives
+- [x] Table with columns: date, merchant, country, category, total (original currency; AED arrives
   in M3), status, source.
-- [ ] Filters: date range, merchant, country, category, status. Text search. Sorting and
+- [x] Filters: date range, merchant, country, category, status. Text search. Sorting and
   pagination.
-- [ ] A needs-review count badge.
+- [x] A needs-review count badge.
 
 **Acceptance criteria:** filters combine correctly, and 500 demo rows load fast (<1s).
 
