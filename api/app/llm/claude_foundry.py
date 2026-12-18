@@ -151,24 +151,28 @@ class ClaudeFoundryProvider(LLMProvider):
 def _to_api_messages(
     messages: Sequence[ChatMessage], images: Sequence[ImageInput]
 ) -> list[MessageParam]:
-    """Text messages as they are; images go into the last user message, before its text."""
+    """Text messages as they are; images go into the last user message, before its text, each
+    after its label when it has one."""
     result: list[MessageParam] = []
     for m in messages[:-1]:
         if m["role"] == "user":
             result.append(UserMessageParam(role="user", content=m["content"]))
         else:
             result.append(AssistantMessageParam(role="assistant", content=m["content"]))
-    content: list[ImageBlockParam | TextBlockParam] = [
-        {
-            "type": "image",
-            "source": {
-                "type": "base64",
-                "media_type": image.media_type,
-                "data": base64.b64encode(image.data).decode("ascii"),
-            },
-        }
-        for image in images
-    ]
+    content: list[ImageBlockParam | TextBlockParam] = []
+    for image in images:
+        if image.label:
+            content.append({"type": "text", "text": image.label})
+        content.append(
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": image.media_type,
+                    "data": base64.b64encode(image.data).decode("ascii"),
+                },
+            }
+        )
     content.append({"type": "text", "text": messages[-1]["content"]})
     result.append(UserMessageParam(role="user", content=content))
     return result

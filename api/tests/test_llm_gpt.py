@@ -170,6 +170,22 @@ def test_success_returns_data_and_usage(settings: Settings) -> None:
     assert text_part == {"type": "text", "text": "Read this receipt."}
 
 
+def test_labelled_images_each_follow_their_label(settings: Settings) -> None:
+    mock = Recorder(json_reply({**GOOD, "tip": None}))
+    images = [
+        ImageInput(data=PNG, media_type="image/png", label="Page 1 of 2"),
+        ImageInput(data=PNG, media_type="image/png", label="Page 2 of 2"),
+    ]
+
+    _call(_provider(settings, mock), images)
+
+    parts = mock.body()["messages"][-1]["content"]
+    assert [p["type"] for p in parts] == ["text", "image_url", "text", "image_url", "text"]
+    assert parts[0] == {"type": "text", "text": "Page 1 of 2"}
+    assert parts[2] == {"type": "text", "text": "Page 2 of 2"}
+    assert parts[4] == {"type": "text", "text": "Read this receipt."}
+
+
 def test_optional_field_with_a_value_is_kept(settings: Settings) -> None:
     data, _ = _call(_provider(settings, Recorder(json_reply({**GOOD, "tip": 5.0}))))
     assert data == {**GOOD, "tip": 5.0}

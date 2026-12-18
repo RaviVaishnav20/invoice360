@@ -57,7 +57,12 @@ from tests.test_preprocess_pdf import digital_pdf
 S = DocumentStatus
 SCHEMAS = get_settings().schemas_path
 # Each recorded answer and the triage category it was read under.
-FIXTURES = {"amazon_ae": "ecommerce", "grocery_ae": "grocery", "restaurant_ae": "restaurant"}
+FIXTURES = {
+    "amazon_ae": "ecommerce",
+    "grocery_ae": "grocery",
+    "grocery_long_ae": "grocery",
+    "restaurant_ae": "restaurant",
+}
 
 
 @pytest.fixture
@@ -202,7 +207,7 @@ def test_every_page_and_the_pdf_text_are_sent(
     [request] = router.requests
     assert len(request["images"]) == 2
     content = request["messages"][-1]["content"]
-    assert "2 page(s)" in content
+    assert "2 image(s)" in content
     assert '<page number="1">' in content and '<page number="2">' in content
     assert "Order number 171-1234567-7654321" in content
 
