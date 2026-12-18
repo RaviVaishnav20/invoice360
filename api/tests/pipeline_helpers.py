@@ -159,6 +159,7 @@ class FakeRouter:
     def __init__(self, answer: Answer | list[Answer]) -> None:
         self.answers = list(answer) if isinstance(answer, list) else [answer]
         self.requests: list[dict[str, Any]] = []
+        self.overrides: list[str | None] = []  # the provider each run was asked for (S-8.3)
 
     def complete_structured(
         self,
@@ -215,5 +216,10 @@ def fake_extract(
     from app.pipeline import extract
 
     router = FakeRouter(extract_fixture(answer) if isinstance(answer, str) else answer)
-    monkeypatch.setattr(extract, "get_provider", lambda stage: router)
+
+    def get_provider(stage: Any, override: Any = None) -> FakeRouter:
+        router.overrides.append(override)
+        return router
+
+    monkeypatch.setattr(extract, "get_provider", get_provider)
     return router

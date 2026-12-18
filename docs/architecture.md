@@ -102,6 +102,12 @@ When a user saves an invoice from its detail page, the validators run again and 
 moves between `processed` and `needs_review` to match; every changed value is written to
 `corrections`, and the invoice's `review_status` becomes `reviewed`.
 
+The review queue walks through every `needs_review` invoice. **Approve as is** marks it `reviewed`
+and moves the document to `processed` without changing a value; the failing checks stay in
+`invoices.validation`. For admins, **Reprocess with…** runs extraction again on the provider they
+pick (Claude or GPT): the document goes back to `triage`, the pick is kept in
+`documents.llm_override` for that one run, the fallback is off, and the same invoice is updated.
+
 A user can fix a stopped document (`unclear_image`, `not_a_bill`, `failed`, `password_needed`)
 without making a new one: **Replace file**, or **Retake page N** on a document combined from
 several photos, puts it back to `queued` with the same ID. **It is a bill — process anyway** moves a

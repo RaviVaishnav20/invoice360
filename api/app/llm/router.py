@@ -13,6 +13,9 @@ connection, timeout), refuses, or returns output that fails the schema, the stag
 (`LLM_<STAGE>_FALLBACK_PROVIDER`, optional) is called once. Configuration problems (a missing key,
 401, 404, any other 4xx) never fall back: another model would not fix them.
 
+An admin's "reprocess with…" (S-8.3) passes `override`, a provider for one run: it replaces the
+primary and turns the fallback off, so the answer comes from the model that was asked for.
+
 Every attempt writes one `llm_calls` row, in its own transaction, with its status, tokens,
 latency and cost in USD and AED. The row never holds the prompt, the output or error text from
 the model, only names, counts and our own error messages.
@@ -98,18 +101,24 @@ class StageRouter:
         settings: Settings | None = None,
         providers: ProviderFactory | None = None,
         sessions: SessionFactory | None = None,
+        override: Provider | None = None,
     ) -> None:
         self.stage = stage
+        self.override = override
         self._settings = settings or get_settings()
         self._providers = providers or _default_provider
         self._sessions = sessions or call_log_session
 
     @property
     def primary(self) -> Route:
+        if self.override is not None:
+            return self.override, self._settings.deployment(self.override, self.stage)
         return self._settings.stage_model(self.stage)
 
     @property
     def fallback(self) -> Route | None:
+        if self.override is not None:
+            return None
         return self._settings.stage_fallback(self.stage)
 
     def complete_structured(
@@ -212,9 +221,10 @@ class StageRouter:
             )
 
 
-def get_provider(stage: Stage) -> StageRouter:
-    """The router for a stage, with the provider and deployments configured in settings."""
-    return StageRouter(stage)
+def get_provider(stage: Stage, override: Provider | None = None) -> StageRouter:
+    """The router for a stage, with the provider and deployments configured in settings, or with
+    `override` as its only provider."""
+    return StageRouter(stage, override=override)
 
 
 @contextmanager

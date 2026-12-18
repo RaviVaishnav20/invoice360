@@ -547,3 +547,32 @@ def test_a_row_cannot_point_at_another_users_document(
         )
         with pytest.raises(Exception, match="fk_llm_calls_document_id_documents"):
             session.commit()
+
+
+def test_an_override_replaces_the_primary_and_skips_the_fallback(
+    settings: Settings, user_id: uuid.UUID, owner_engine: Engine
+) -> None:
+    """ "Reprocess with…" (S-8.3): the chosen provider answers alone, even when it fails."""
+    claude, gpt = FakeProvider("claude", (1000, 20)), FakeProvider("gpt", (1200, 30))
+    router = StageRouter(
+        Stage.EXTRACT,
+        settings=settings,
+        providers=lambda name: claude if name == "claude" else gpt,
+        override="gpt",
+    )
+    assert (router.primary, router.fallback) == (("gpt", "gpt-t"), None)
+    data, usage = _call(router, CallContext(user_id))
+    assert (data, usage.provider, claude.models) == (GOOD, "gpt", [])
+    [row] = _rows(owner_engine)
+    assert (row.provider, row.model, row.is_fallback) == ("gpt", "gpt-t", False)
+
+    failing = FakeProvider("gpt", LLMProviderError("GPT returned HTTP 503", status_code=503))
+    router = StageRouter(
+        Stage.EXTRACT,
+        settings=settings,
+        providers=lambda name: claude if name == "claude" else failing,
+        override="gpt",
+    )
+    with pytest.raises(LLMProviderError):
+        _call(router, CallContext(user_id))
+    assert claude.models == []

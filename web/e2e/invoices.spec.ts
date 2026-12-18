@@ -113,3 +113,43 @@ test("the detail page shows the document and the form on a phone", async ({ page
   await expect(page.getByTestId("invoice-save")).toBeDisabled();
   await expect(page.getByText("No line items.")).toBeVisible();
 });
+
+// The review queue (S-8.3). `make e2e` seeds the E2E admin with one invoice in review
+// ("E2E Review Shop", E2E-R1); approving it empties their queue.
+test("an admin approves the last invoice in review", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "approves shared seed data; desktop only");
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("e2e-admin@example.com");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+
+  await page.goto("/invoices");
+  await page.getByTestId("needs-review-badge").click();
+  await expect(page).toHaveURL(/\/invoices\/review$/);
+  await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
+  await expect(page.getByTestId("review-position")).toHaveText("1 of 1");
+  await expect(page.getByTestId("invoice-title")).toHaveText("E2E Review Shop");
+  await expect(page.getByTestId("invoice-problems")).toContainText("Total");
+
+  // Admins can read it again with another provider (not clicked: tests never call AI).
+  await page.getByTestId("review-reprocess").click();
+  await expect(page.getByRole("menuitem", { name: "GPT" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Claude" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.getByTestId("review-approve").click();
+  await expect(page.getByTestId("review-done")).toContainText("All caught up");
+  await page.goto("/invoices");
+  await expect(page.getByTestId("needs-review-badge")).toHaveCount(0);
+});
+
+test("a user goes through the queue without the reprocess menu", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/invoices/review");
+  await expect(page.getByTestId("review-toolbar")).toBeVisible();
+  await expect(page.getByTestId("review-position")).toHaveText(/^1 of \d+$/);
+  await expect(page.getByTestId("review-approve")).toBeVisible();
+  await expect(page.getByTestId("review-reprocess")).toHaveCount(0);
+});

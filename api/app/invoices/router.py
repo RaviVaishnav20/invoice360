@@ -4,6 +4,8 @@
     GET /invoices/facets   the merchants, countries and categories found in the user's invoices
     GET /invoices/{id}     one invoice with its line items, extras and validation (S-8.2)
     PUT /invoices/{id}     save the detail form: corrections, validators again, status (S-8.2)
+    POST /invoices/{id}/approve     accept a needs_review invoice as it is (S-8.3)
+    POST /invoices/{id}/reprocess   admins: read it again with a chosen provider (S-8.3)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their invoices; the explicit `user_id` filters are a second layer.
@@ -24,8 +26,10 @@ from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Select, String, and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.auth.deps import CurrentUser, UserDB
+from app.auth.deps import AdminUser, CurrentUser, UserDB
+from app.config import Provider
 from app.invoices.editing import BadEdit, InvoiceEdit, NotEditable, apply_edit
+from app.invoices.review import NotInReview, approve, reprocess
 from app.models import Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
 
 router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
@@ -127,6 +131,11 @@ class InvoiceDetail(BaseModel):
 
 NOT_FOUND = "Invoice not found."
 NOT_EDITABLE = "This invoice can't be edited while its document is being processed."
+NOT_IN_REVIEW = "This invoice isn't waiting for review."
+
+
+class ReprocessRequest(BaseModel):
+    provider: Provider
 
 
 # --- Queries ---
@@ -356,3 +365,38 @@ def save_invoice_edit(
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     db.commit()
     return invoice_detail(db, user.id, invoice_id)
+
+
+@router.post("/{invoice_id}/approve", response_model=InvoiceDetail, responses={404: {}, 409: {}})
+def approve_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> InvoiceDetail:
+    """Approve as is: the invoice is `reviewed` and its document `processed`; no value changes."""
+    try:
+        approve(db, user.id, invoice_id)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except NotInReview:
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, NOT_IN_REVIEW) from None
+    db.commit()
+    return invoice_detail(db, user.id, invoice_id)
+
+
+@router.post(
+    "/{invoice_id}/reprocess",
+    status_code=http.HTTP_202_ACCEPTED,
+    responses={403: {}, 404: {}, 409: {}},
+)
+def reprocess_invoice(
+    invoice_id: uuid.UUID, body: ReprocessRequest, user: AdminUser, db: UserDB
+) -> None:
+    """Admins: run extraction again on `provider`, with no fallback. The document leaves the queue
+    and comes back as `processed` or `needs_review`; follow it on `GET /events`."""
+    try:
+        reprocess(db, user.id, invoice_id, body.provider)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except NotInReview:
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, NOT_IN_REVIEW) from None

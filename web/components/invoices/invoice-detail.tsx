@@ -59,6 +59,33 @@ export function InvoiceDetail() {
   const searchParams = useSearchParams();
   const back = backHref(searchParams.get("from"));
 
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <Link
+          href={back}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ChevronLeft className="size-4" aria-hidden />
+          Back to invoices
+        </Link>
+      </div>
+      <InvoiceView invoiceId={invoiceId} />
+    </div>
+  );
+}
+
+/**
+ * The document and the form for one invoice, loaded by id. Used by the detail page and the review
+ * queue (S-8.3), which passes `onSaved` to follow the status after a save.
+ */
+export function InvoiceView({
+  invoiceId,
+  onSaved,
+}: {
+  invoiceId: string;
+  onSaved?: (detail: Detail) => void;
+}) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [doc, setDoc] = useState<ViewerDocument | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -93,50 +120,39 @@ export function InvoiceDetail() {
     };
   }, [invoiceId]);
 
+  if (loadError) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {loadError}
+      </p>
+    );
+  }
+  if (!detail) return <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />;
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <Link
-          href={back}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ChevronLeft className="size-4" aria-hidden />
-          Back to invoices
-        </Link>
-      </div>
-
-      {loadError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {loadError}
-        </p>
-      ) : !detail ? (
-        <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section
-            aria-label="Document"
-            className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
-          >
-            {doc ? (
-              <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} />
-            ) : (
-              <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
-            )}
-          </section>
-          <InvoiceEditor
-            key={`${detail.id}:${version}`}
-            detail={detail}
-            notice={notice}
-            onSaved={(next) => {
-              setDetail(next);
-              setVersion((v) => v + 1);
-              setNotice(
-                next.validation?.passed === false ? "Saved. Some checks still fail." : "Saved.",
-              );
-            }}
-          />
-        </div>
-      )}
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section
+        aria-label="Document"
+        className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
+      >
+        {doc ? (
+          <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} />
+        ) : (
+          <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
+        )}
+      </section>
+      <InvoiceEditor
+        key={`${detail.id}:${version}`}
+        detail={detail}
+        notice={notice}
+        onSaved={(next) => {
+          setDetail(next);
+          setVersion((v) => v + 1);
+          setNotice(
+            next.validation?.passed === false ? "Saved. Some checks still fail." : "Saved.",
+          );
+          onSaved?.(next);
+        }}
+      />
     </div>
   );
 }

@@ -321,9 +321,9 @@ to Processed.
 **Story:** As a user, I want to go through everything that needs review, one after another.
 
 **Tasks**
-- [ ] A "Review" view with next / previous through `needs_review` items.
-- [ ] "Approve as is".
-- [ ] For admins: "Reprocess with…", which picks a provider for that stage.
+- [x] A "Review" view with next / previous through `needs_review` items.
+- [x] "Approve as is".
+- [x] For admins: "Reprocess with…", which picks a provider for that stage.
 
 **Acceptance criteria:** approving the last item shows "All caught up".
 

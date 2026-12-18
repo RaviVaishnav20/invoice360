@@ -349,7 +349,9 @@ def test_the_call_is_logged_in_llm_calls(
     monkeypatch.setattr(
         extract,
         "get_provider",
-        lambda stage: StageRouter(stage, settings=settings, providers=providers),
+        lambda stage, override=None: StageRouter(
+            stage, settings=settings, providers=providers, override=override
+        ),
     )
     document_id = upload(asha_client, receipt())
 
