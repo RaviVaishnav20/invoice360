@@ -101,7 +101,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-8.2 | [Invoice detail and editing](M1-core-pipeline.md) | E8 | S-8.1, S-3.3 | L | Done |
 | S-8.3 | [Review queue](M1-core-pipeline.md) | E8 | S-8.2 | S | Done |
 | S-9.1 | [Evaluation runner and metrics](M1-core-pipeline.md) | E9 | S-7.4, S-1.4 | L | Done |
-| S-9.2 | [Provider comparison](M1-core-pipeline.md) | E9 | S-9.1 | S | Ready for test |
+| S-9.2 | [Provider comparison](M1-core-pipeline.md) | E9 | S-9.1 | S | Done |
 
 ### M2
 
