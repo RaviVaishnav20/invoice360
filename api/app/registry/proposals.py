@@ -11,9 +11,13 @@ adds the document to it. Samples are counted across all users; once a proposal h
   only, so "Spinneys AE" and "SPINNEYS A.E." are both `spinneysae.ae.tax_invoice`.
 - **No proposal** for a document without a doc kind, a country or a usable name, or whose key is
   already a registry type (one the admin disabled, or that has no active version, stays as it is).
+  The exception is a type the generator drafted from this proposal (S-11.2): its proposal keeps
+  collecting samples, so a draft that fails its test can be retried with them (S-11.3).
 - **Idempotent and safe under concurrency:** one `INSERT … ON CONFLICT (key) DO UPDATE` that appends
   the document only if it isn't there yet, so re-running the stage, or two workers adding samples
   of the same key at once, never duplicates a sample or a proposal.
+- **Generation** (S-11.2): `claim_for_generation` moves a `collecting` proposal with enough samples
+  to `generating` in one conditional update, so only one caller queues the type generator.
 - **Status:** a new proposal is `collecting`. Samples are still added in any later status: a
   `failed` proposal retries generation when new samples arrive (§5.4 step 5).
 
@@ -28,7 +32,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Uuid, any_, case, func, literal, select
+from sqlalchemy import Uuid, any_, case, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -86,8 +90,12 @@ def record_sample(triage: dict[str, Any], document_id: uuid.UUID) -> TypeProposa
 
 def add_sample(db: Session, intended: IntendedType, document_id: uuid.UUID) -> TypeProposal | None:
     """Create or update the proposal for `intended` with `document_id` (an unscoped session; the
-    caller commits). None when the key is already a registry type."""
-    if db.scalar(select(InvoiceType.id).where(InvoiceType.key == intended.key)) is not None:
+    caller commits). None when the key is already a registry type with no proposal."""
+    is_type = db.scalar(select(InvoiceType.id).where(InvoiceType.key == intended.key)) is not None
+    has_proposal = (
+        db.scalar(select(TypeProposal.id).where(TypeProposal.key == intended.key)) is not None
+    )
+    if is_type and not has_proposal:
         log.info("proposals: %s is already a registry type; no proposal", intended.key)
         return None
     samples = TypeProposal.__table__.c.sample_documents
@@ -125,6 +133,23 @@ def add_sample(db: Session, intended: IntendedType, document_id: uuid.UUID) -> T
 def ready_for_generation(proposal: TypeProposal) -> bool:
     """True once the proposal has at least `TYPE_MIN_SAMPLES` samples (§5.4 step 2)."""
     return len(proposal.sample_documents) >= get_settings().type_min_samples
+
+
+def claim_for_generation(db: Session, proposal_id: uuid.UUID) -> bool:
+    """Move a `collecting` proposal with enough samples to `generating`. True for the one caller
+    that made the move; False when it isn't ready, or another caller already claimed it. The
+    caller commits."""
+    claimed = db.scalar(
+        update(TypeProposal)
+        .where(
+            TypeProposal.id == proposal_id,
+            TypeProposal.status == ProposalStatus.COLLECTING.value,
+            func.cardinality(TypeProposal.sample_documents) >= get_settings().type_min_samples,
+        )
+        .values(status=ProposalStatus.GENERATING.value, updated_at=func.now())
+        .returning(TypeProposal.id)
+    )
+    return claimed is not None
 
 
 def _append_once(samples: Any, document_id: uuid.UUID) -> Any:

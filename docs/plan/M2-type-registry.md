@@ -119,16 +119,16 @@ with 2 samples.
 **Story:** As the system, I want to draft a prompt and schema for a new merchant from its samples.
 
 **Tasks**
-- [ ] `schemas/generator/v1/prompt.md`. Inputs: the base + category schemas, region rules, a
+- [x] `schemas/generator/v1/prompt.md`. Inputs: the base + category schemas, region rules, a
   style guide, the sample images, and their generic extractions.
-- [ ] Output: prompt text, extension schema, detection hints, field mapping notes.
-- [ ] Structural checks:
+- [x] Output: prompt text, extension schema, detection hints, field mapping notes.
+- [x] Structural checks:
   - the JSON Schema is valid
   - no field names collide with the base
   - the base fields aren't changed
-- [ ] Few-shot examples are stored as **redacted** extracted JSON (customer name, address, phone
+- [x] Few-shot examples are stored as **redacted** extracted JSON (customer name, address, phone
   and email removed), never as images.
-- [ ] Runs when a proposal reaches the threshold, on the `generate_type` stage.
+- [x] Runs when a proposal reaches the threshold, on the `generate_type` stage.
 
 **Acceptance criteria:** a draft version is created with a valid schema and stored examples that
 contain no customer personal details.

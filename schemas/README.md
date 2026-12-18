@@ -55,6 +55,22 @@ Never change a version that has been used. Add a new version instead. There are 
   the type's next number. A version folder added later must use a number above every saved
   version, or `make seed-types` skips it with a warning. Seeding never switches on a file version
   over one the admin activated, nor a version that was rolled back.
+- `generator/v1/`: the type generator (S-11.2, `app.registry.generator`), run when a type proposal
+  reaches `TYPE_MIN_SAMPLES` samples:
+  - `prompt.md` (system): code fills in `{merchant}`, `{country}`, `{doc_kind}`, `{category}`,
+    `{shared_schema}` (the base + category layers), `{region_rules}` and `{style_guide}`
+    (`style.md`).
+  - `user.md`, `sample.md` and `image_label.md`: the user message, with each sample's redacted
+    generic extraction and the labels of its first 2 page images (up to 5 samples).
+  - `schema.json`: the draft the model returns: merchant rules, extra fields as specs (name,
+    level, kind, pattern, enum values), detection hints and field-mapping notes. Code builds the
+    extension schema from the field specs, only under `extras` and `line_items[].extras`.
+  - `type_prompt.md`: the generated version's system prompt: the generic rules with
+    `{display_name}` and `{merchant_rules}` filled in, keeping `{category}` and `{region_rules}`
+    for the extract stage.
+  Drafts are saved as an `origin = generated` type's next version, switched off, with few-shot
+  examples stored as redacted extracted JSON (customer names, addresses, phones, emails and long
+  digit runs removed), never images.
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
 - `categories/*.v1.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
   `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5.

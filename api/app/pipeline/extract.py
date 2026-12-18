@@ -19,7 +19,9 @@ second failure propagates, so the stage gives up and the document becomes `faile
 
 The invoice records the version used (`type_version_id`), and is `provisional` unless it was
 read with a type of its own (§5.4). A document read with a generic fallback is added to the
-`type_proposal` for its intended key (S-11.1, `app.registry.proposals`).
+`type_proposal` for its intended key (S-11.1, `app.registry.proposals`). Once that proposal has
+enough samples, the type generator is queued after this stage commits (S-11.2,
+`app.registry.generator`).
 
 The answer is stored whole in `documents.extraction`, with how it was asked for, and saved as the
 document's invoice and line items (`app.pipeline.save`, S-7.3) in the same transaction. Running the
@@ -53,7 +55,7 @@ from app.llm.router import CallContext, StageRouter, get_provider
 from app.models import Document, DocumentPage
 from app.pipeline.pages import document_text, load_pages, page_images, page_labels
 from app.pipeline.save import save_invoice
-from app.registry.proposals import record_sample
+from app.registry.proposals import ready_for_generation, record_sample
 from app.registry.resolve import Resolution, resolve_type
 from app.storage import Storage, get_storage
 
@@ -283,7 +285,11 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
     db.flush()
     save_invoice(db, document)
     if resolution is not None and resolution.provisional:
-        record_sample(triage, document.id)  # §5.4: collect samples for a type of its own
+        proposal = record_sample(triage, document.id)  # §5.4: samples for a type of its own
+        if proposal is not None and ready_for_generation(proposal):
+            from app.registry.generator import queue_after_commit  # imports this module
+
+            queue_after_commit(db, proposal.id)  # S-11.2: once this stage commits
     log.info(
         "extract: document %s read (type=%s by %s, category=%s, region=%s, repaired=%s)",
         document.id,

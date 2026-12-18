@@ -223,3 +223,23 @@ def fake_extract(
 
     monkeypatch.setattr(extract, "get_provider", get_provider)
     return router
+
+
+GENERATOR_FIXTURES = Path(__file__).parent / "fixtures" / "generator"
+
+
+def generator_fixture(name: str = "draft") -> dict[str, Any]:
+    """A recorded type generator answer from `fixtures/generator/<name>.json`."""
+    data: dict[str, Any] = json.loads((GENERATOR_FIXTURES / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+def fake_generate(
+    monkeypatch: pytest.MonkeyPatch, answer: str | Answer | list[Answer] = "draft"
+) -> FakeRouter:
+    """Make the type generator (S-11.2) answer with a fixture name, a dict or an error."""
+    from app.registry import generator
+
+    router = FakeRouter(generator_fixture(answer) if isinstance(answer, str) else answer)
+    monkeypatch.setattr(generator, "get_provider", lambda stage: router)
+    return router

@@ -1,0 +1,51 @@
+{
+  "display_name": "Spinneys tax invoice",
+  "aliases": ["Spinneys", "Spinneys Dubai LLC"],
+  "keywords": ["Spinneys", "Tax Invoice", "TRN"],
+  "tax_ids": ["TRN"],
+  "merchant_rules": [
+    "merchant is \"Spinneys\". The legal name printed at the top (Spinneys Dubai LLC) is not the merchant.",
+    "invoice_no is the 'Receipt No' under the store address; the date is the 'Date' beside it.",
+    "Weighed lines print the weight and the price per kg on the line below the description: put them in qty, unit and unit_price.",
+    "The store's 15-digit TRN goes in extras.store_trn. The 'Till' number goes in extras.till_no."
+  ],
+  "fields": [
+    {
+      "name": "store_trn",
+      "level": "invoice",
+      "kind": "string",
+      "enum_values": null,
+      "pattern": "^[0-9]{15}$",
+      "description": "The store's 15-digit TRN printed under its address. Null if not printed."
+    },
+    {
+      "name": "till_no",
+      "level": "invoice",
+      "kind": "string",
+      "enum_values": null,
+      "pattern": null,
+      "description": "Till or counter number printed at the top. Null if not printed."
+    },
+    {
+      "name": "vat_exempt_total",
+      "level": "invoice",
+      "kind": "amount",
+      "enum_values": null,
+      "pattern": null,
+      "description": "Total of zero-rated or exempt items, if printed. Null if not printed."
+    },
+    {
+      "name": "barcode",
+      "level": "line",
+      "kind": "string",
+      "enum_values": null,
+      "pattern": "^[0-9]{8,14}$",
+      "description": "Barcode printed before the line's description. Null if not printed."
+    }
+  ],
+  "field_mapping": [
+    {"printed_label": "Receipt No", "field": "invoice_no", "note": "Top left, under the address."},
+    {"printed_label": "TRN", "field": "extras.store_trn", "note": "The store's, not the customer's."},
+    {"printed_label": "Till", "field": "extras.till_no", "note": "Next to the cashier's name."}
+  ]
+}
