@@ -1,0 +1,22 @@
+{
+  "sample": { "set": "uae_supermarket", "file": "receipt.jpg", "pages": 1,
+              "labelled_by": "synthetic", "labelled_on": "2026-12-18", "notes": "Synthetic, from evals/README.md" },
+  "expected_status": "processed",
+  "triage": { "is_bill": true, "doc_kind": "receipt", "merchant": "Example Mart",
+              "platform": null, "country": "AE", "currency": "AED", "language": "en",
+              "category": "grocery", "receipt_count": 1, "source_kind": "photo" },
+  "extraction": {
+    "merchant": "Example Mart", "invoice_no": "1042", "order_no": null,
+    "date": "2025-04-03", "currency": "AED",
+    "subtotal": "20.00", "tax_total": "1.00", "discount": null, "shipping": null,
+    "grand_total": "21.00", "payment_method": "card", "card_last4": "4321",
+    "line_items": [
+      { "description": "BANANA", "qty": "1.250", "unit": "kg", "unit_price": "8.00",
+        "line_total": "10.00", "tax_rate": "5.00", "tax_amount": "0.50", "weighed": true, "extras": {} },
+      { "description": "MILK 1L", "qty": "2", "unit": null, "unit_price": "5.00",
+        "line_total": "10.00", "tax_rate": "5.00", "tax_amount": "0.50", "extras": {} }
+    ],
+    "category_fields": { "items_count": 3, "savings": null },
+    "extras": { "trn": "100000000000003" }
+  }
+}

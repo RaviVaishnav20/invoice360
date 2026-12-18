@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "category fuel v1",
+  "description": "Category layer: Fuel stations. Joined to the invoice base with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "category_fields": {
+      "type": "object",
+      "description": "Fields for the fuel category.",
+      "properties": {
+        "fuel_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 50,
+          "description": "Fuel grade as printed, e.g. Super 98, Special 95, Diesel, Petrol."
+        },
+        "volume_litres": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+(\\.[0-9]{1,4})?$",
+          "description": "Litres of fuel bought, if printed."
+        },
+        "price_per_litre": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]{2,3}$",
+          "description": "Price per litre as printed."
+        },
+        "pump_no": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 10,
+          "description": "Pump number, if printed."
+        }
+      }
+    }
+  }
+}

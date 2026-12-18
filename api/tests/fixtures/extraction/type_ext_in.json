@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Test stand-in for an M2 type extension (e.g. a merchant in India): GST fields under extras.",
+  "title": "test type extension in",
+  "type": "object",
+  "properties": {
+    "extras": {
+      "type": "object",
+      "properties": {
+        "gstin": { "type": ["string", "null"], "pattern": "^[0-9]{2}[A-Z0-9]{13}$" },
+        "cgst": { "type": ["string", "null"], "pattern": "^[0-9]+\\.[0-9]{2}$" },
+        "sgst": { "type": ["string", "null"], "pattern": "^[0-9]+\\.[0-9]{2}$" },
+        "igst": { "type": ["string", "null"], "pattern": "^[0-9]+\\.[0-9]{2}$" }
+      },
+      "required": ["gstin", "cgst", "sgst", "igst"]
+    },
+    "line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "extras": {
+            "type": "object",
+            "properties": {
+              "hsn_code": { "type": ["string", "null"], "pattern": "^[0-9]{4,8}$" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "required": ["extras"]
+}

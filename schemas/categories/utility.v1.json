@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "category utility v1",
+  "description": "Category layer: Electricity, water, gas, district cooling, internet and phone bills. Joined to the invoice base with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "category_fields": {
+      "type": "object",
+      "description": "Fields for the utility category.",
+      "properties": {
+        "service": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "electricity",
+            "water",
+            "gas",
+            "district_cooling",
+            "internet",
+            "mobile",
+            "landline",
+            "tv",
+            "other",
+            null
+          ],
+          "description": "The main service billed."
+        },
+        "account_last4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9A-Za-z]{4}$",
+          "description": "Last 4 characters of the customer or account number. Never more than 4."
+        },
+        "period_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "First day of the billing period as YYYY-MM-DD."
+        },
+        "period_end": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Last day of the billing period as YYYY-MM-DD."
+        },
+        "due_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Payment due date as YYYY-MM-DD."
+        },
+        "consumption": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+(\\.[0-9]{1,4})?$",
+          "description": "Amount used in the period, e.g. kWh or cubic metres, if printed."
+        },
+        "consumption_unit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 20,
+          "description": "Unit of consumption as printed, e.g. kWh, m3, IG, GB."
+        }
+      }
+    }
+  }
+}

@@ -185,14 +185,14 @@ document.
 so every extractor fills the same core fields.
 
 **Tasks**
-- [ ] `schemas/base/invoice.v1.json` with the fields from §5.1.
-- [ ] Category files: `schemas/categories/{ecommerce,grocery,restaurant,retail,fuel,pharmacy,utility,services}.v1.json`.
+- [x] `schemas/base/invoice.v1.json` with the fields from §5.1.
+- [x] Category files: `schemas/categories/{ecommerce,grocery,restaurant,retail,fuel,pharmacy,utility,services}.v1.json`.
   Travel and subscription come in M5.
-- [ ] Region rules: `schemas/regions/ae.md` and `in.md`.
-- [ ] `compose_schema(base, category, type_ext)` joins the layers with `allOf`. The strict adapter
+- [x] Region rules: `schemas/regions/ae.md` and `in.md`.
+- [x] `compose_schema(base, category, type_ext)` joins the layers with `allOf`. The strict adapter
   (S-4.2) works on its output.
-- [ ] A Pydantic model for the canonical part.
-- [ ] `schemas/README.md` describes every field.
+- [x] A Pydantic model for the canonical part.
+- [x] `schemas/README.md` describes every field.
 
 **Acceptance criteria:** the composed schemas validate the sample `expected.json` files and pass
 the strict adapter.

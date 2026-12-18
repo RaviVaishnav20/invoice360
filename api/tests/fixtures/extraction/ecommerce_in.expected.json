@@ -1,0 +1,23 @@
+{
+  "sample": { "set": "amazon_in", "file": "invoice.pdf", "pages": 1,
+              "labelled_by": "synthetic", "labelled_on": "2026-12-18", "notes": "Synthetic" },
+  "expected_status": "processed",
+  "triage": { "is_bill": true, "doc_kind": "tax_invoice", "merchant": "Example Shop",
+              "platform": "Example Marketplace", "country": "IN", "currency": "INR", "language": "en",
+              "category": "ecommerce", "receipt_count": 1, "source_kind": "pdf" },
+  "extraction": {
+    "merchant": "Example Shop", "invoice_no": "IN-0001", "order_no": "000-0000000-0000000",
+    "date": "2025-10-01", "currency": "INR",
+    "subtotal": "100000.00", "tax_total": "18000.00", "discount": "500.00", "shipping": "0.00",
+    "grand_total": "117500.00", "payment_method": "upi", "card_last4": null,
+    "line_items": [
+      { "description": "Example Phone 128GB", "qty": "1", "unit": null, "unit_price": "100000.00",
+        "line_total": "100000.00", "tax_rate": "18.00", "tax_amount": "18000.00",
+        "extras": { "hsn_code": "85171300" } },
+      { "description": "Coupon", "qty": null, "unit": null, "unit_price": null,
+        "line_total": "-500.00", "tax_rate": null, "tax_amount": null, "extras": {} }
+    ],
+    "category_fields": { "seller": "Example Retail Pvt Ltd", "warranty": "1 year", "imei": "000000000000000" },
+    "extras": { "gstin": "27AAAPA1234A1Z5", "cgst": "9000.00", "sgst": "9000.00", "igst": null }
+  }
+}

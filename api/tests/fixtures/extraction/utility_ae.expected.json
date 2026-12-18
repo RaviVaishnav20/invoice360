@@ -1,0 +1,19 @@
+{
+  "sample": { "set": "utilities", "file": "bill.pdf", "pages": 2,
+              "labelled_by": "synthetic", "labelled_on": "2026-12-18", "notes": "Synthetic" },
+  "expected_status": "processed",
+  "triage": { "is_bill": true, "doc_kind": "tax_invoice", "merchant": "Example Power",
+              "platform": null, "country": "AE", "currency": "AED", "language": "en",
+              "category": "utility", "receipt_count": 1, "source_kind": "pdf" },
+  "extraction": {
+    "merchant": "Example Power", "invoice_no": "EP-2025-11", "order_no": null,
+    "date": "2025-12-02", "currency": "AED",
+    "subtotal": "400.00", "tax_total": "20.00", "discount": null, "shipping": null,
+    "grand_total": "420.00", "payment_method": null, "card_last4": null,
+    "line_items": [],
+    "category_fields": { "service": "electricity", "account_last4": "0042",
+                         "period_start": "2025-11-01", "period_end": "2025-11-30",
+                         "due_date": "2025-12-20", "consumption": "950", "consumption_unit": "kWh" },
+    "extras": {}
+  }
+}
