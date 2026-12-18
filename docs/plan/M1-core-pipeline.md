@@ -359,8 +359,8 @@ plus cost.
 with evidence.
 
 **Tasks**
-- [ ] `make eval-compare` runs both providers on the same sets.
-- [ ] It writes a side-by-side report (accuracy, cost, latency per stage) with a suggested setting
+- [x] `make eval-compare` runs both providers on the same sets.
+- [x] It writes a side-by-side report (accuracy, cost, latency per stage) with a suggested setting
   for each stage.
 
 **Acceptance criteria:** the report shows both providers for triage and extraction.

@@ -15,7 +15,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-draft-labels
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -93,6 +93,10 @@ tune-quality: .env ## Grade evals/private samples with the quality checks; print
 eval: .env ## Real AI calls: score evals/private samples: make eval [SET=amazon_in] [STAGE=triage|extract|all] [PROVIDER=claude|gpt]
 	$(EVAL_RUN) python -m app.evaluation run --root /evals/private --reports /evals/reports \
 		--stage "$(STAGE)" $(if $(SET),--set "$(SET)") $(if $(filter-out all,$(PROVIDER)),--provider "$(PROVIDER)")
+
+eval-compare: .env ## Real AI calls, once per provider: Claude against GPT on the same samples: make eval-compare [SET=amazon_in] [STAGE=triage|extract|all]
+	$(EVAL_RUN) python -m app.evaluation compare --root /evals/private --reports /evals/reports \
+		--stage "$(STAGE)" $(if $(SET),--set "$(SET)")
 
 eval-draft-labels: .env ## Real AI calls: write expected.draft.json for a set's unlabelled samples: make eval-draft-labels SET=amazon_in
 	@test -n "$(SET)" || { echo 'Usage: make eval-draft-labels SET=amazon_in [PROVIDER=claude|gpt]'; exit 1; }
