@@ -61,3 +61,5 @@ comes up during a story that's outside its scope.
 | Edit extras | S-8.2 shows category and type fields read-only; editing them (GSTIN, TRN, service charge) would let users fix tax-ID and restaurant-charge failures from the page |
 | Live review queue | S-8.3 loads the queue once; an invoice that comes back to `needs_review` after "Reprocess with…" shows only after a reload. Listen on `GET /events` and reload the queue |
 | Reprocess from the detail page | S-8.3 offers "Reprocess with…" only in the review queue and only for extraction; the detail page and other stages (triage) could use the same `llm_override` |
+| Parallel eval runs | S-9.1 runs samples one after another; a `--workers N` option would cut a 150-sample run from tens of minutes to a few |
+| Price for every deployment | S-9.1's first run showed the configured triage deployment has no `LLM_PRICES` entry, so its cost shows as "unpriced"; `make check-config` could warn about configured deployments without a price |

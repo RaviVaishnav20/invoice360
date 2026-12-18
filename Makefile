@@ -9,8 +9,13 @@ PROVIDER ?= all
 CLASS ?=
 # Password of the two end-to-end test accounts (seeded by `make e2e`; local only).
 E2E_PASSWORD ?= e2e-local-password
+# make eval: which set (default: every set) and how far to run (triage, extract or all).
+SET ?=
+STAGE ?= all
+# One-off api container with the eval samples mounted (read-write: reports and draft labels).
+EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-draft-labels
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -84,3 +89,12 @@ smoke-llm: .env ## Real AI call: send a sample receipt to Foundry: make smoke-ll
 tune-quality: .env ## Grade evals/private samples with the quality checks; prints a confusion table
 	$(COMPOSE) run --rm --build --quiet-build --no-deps -v "$(CURDIR)/evals:/evals:ro" api \
 		python -m app.pipeline.quality_tune /evals/private
+
+eval: .env ## Real AI calls: score evals/private samples: make eval [SET=amazon_in] [STAGE=triage|extract|all] [PROVIDER=claude|gpt]
+	$(EVAL_RUN) python -m app.evaluation run --root /evals/private --reports /evals/reports \
+		--stage "$(STAGE)" $(if $(SET),--set "$(SET)") $(if $(filter-out all,$(PROVIDER)),--provider "$(PROVIDER)")
+
+eval-draft-labels: .env ## Real AI calls: write expected.draft.json for a set's unlabelled samples: make eval-draft-labels SET=amazon_in
+	@test -n "$(SET)" || { echo 'Usage: make eval-draft-labels SET=amazon_in [PROVIDER=claude|gpt]'; exit 1; }
+	$(EVAL_RUN) python -m app.evaluation draft-labels --root /evals/private --set "$(SET)" \
+		$(if $(filter-out all,$(PROVIDER)),--provider "$(PROVIDER)")
