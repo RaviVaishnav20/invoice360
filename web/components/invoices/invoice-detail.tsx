@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
@@ -54,7 +54,8 @@ const NUMERIC: ReadonlySet<string> = new Set([
  * One invoice (S-8.2): its document on the left, and a form on the right to check and fix the
  * extracted values. Saving records each change, runs the checks again and updates the status.
  */
-export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
+export function InvoiceDetail() {
+  const { id: invoiceId } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const back = backHref(searchParams.get("from"));
 
