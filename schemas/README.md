@@ -17,6 +17,11 @@ Never change a version that has been used. Add a new version instead. There are 
 
 - `triage/v1/`: the triage stage (S-6.2): `prompt.md` (system), `user.md` and `document_text.md`
   (the user message; code fills in `{page_count}` and `{pages}`) and `schema.json`.
+- `types/generic/v1/`: the generic extraction prompt (S-7.2), used for every invoice until its
+  type has its own: `prompt.md` (system; code fills in `{category}` with the category layer's
+  description and `{region_rules}` with `regions/<cc>.md`, or `no_region.md` when no rules apply),
+  `user.md` and `document_text.md` (the user message; `{page_count}`, `{pages}`) and `repair.md`
+  (the one repair retry; `{errors}` lists failing paths and rule names, never values).
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
 - `categories/*.v1.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
   `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5.

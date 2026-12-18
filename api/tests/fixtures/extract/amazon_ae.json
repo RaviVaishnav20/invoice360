@@ -1,0 +1,41 @@
+{
+  "merchant": "Amazon.ae",
+  "invoice_no": "AE-INV-2025-000123",
+  "order_no": "404-1234567-1234567",
+  "date": "2025-04-03",
+  "currency": "AED",
+  "subtotal": "190.48",
+  "tax_total": "9.52",
+  "discount": null,
+  "shipping": null,
+  "grand_total": "200.00",
+  "payment_method": "card",
+  "card_last4": "4321",
+  "line_items": [
+    {
+      "description": "USB-C charging cable, 2 m",
+      "qty": "2",
+      "unit": null,
+      "unit_price": "47.62",
+      "line_total": "95.24",
+      "tax_rate": "5.00",
+      "tax_amount": "4.76"
+    },
+    {
+      "description": "Wireless mouse",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "95.24",
+      "line_total": "95.24",
+      "tax_rate": "5.00",
+      "tax_amount": "4.76"
+    }
+  ],
+  "category_fields": {
+    "seller": "Example Trading LLC",
+    "delivery_date": null,
+    "warranty": null,
+    "serial_no": null,
+    "imei": null
+  }
+}

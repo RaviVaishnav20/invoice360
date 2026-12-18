@@ -206,12 +206,12 @@ the strict adapter.
 extractor.
 
 **Tasks**
-- [ ] A generic prompt template in `schemas/types/generic/v1/prompt.md`, filled with the category
+- [x] A generic prompt template in `schemas/types/generic/v1/prompt.md`, filled with the category
   and region rules. Rules: null when not visible, never guess, amounts as printed.
-- [ ] The extract stage sends every page image + text layer with the composed schema.
-- [ ] One repair retry with the validation errors.
-- [ ] The raw JSON is saved on the document.
-- [ ] `payment_method` and `card_last4` are extracted when printed.
+- [x] The extract stage sends every page image + text layer with the composed schema.
+- [x] One repair retry with the validation errors.
+- [x] The raw JSON is saved on the document.
+- [x] `payment_method` and `card_last4` are extracted when printed.
 
 **Acceptance criteria:** the Amazon, grocery and restaurant samples produce complete JSON with no
 invented values.

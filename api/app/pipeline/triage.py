@@ -22,17 +22,17 @@ import logging
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
 from app.documents.states import transition
-from app.llm.base import ChatMessage, ImageInput, ImageMediaType, JsonSchema, LLMConfigError
+from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError
 from app.llm.router import CallContext, get_provider
 from app.models import Document, DocumentPage, DocumentStatus
-from app.pipeline.preprocess import DIGITAL
+from app.pipeline.pages import document_text as pages_text
+from app.pipeline.pages import load_pages, page_images
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -52,9 +52,6 @@ TOTAL_TEXT_LIMIT = 16_000
 NOT_A_BILL_DEFAULT = "This doesn't look like a bill"
 STATEMENT_PARKED = "Statements supported in M6"
 SEVERAL_RECEIPTS = "Several receipts in one photo — please photograph separately"
-
-_IMAGE_TYPES: frozenset[str] = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
-_TEXT_END = "</document_text>"
 
 
 @dataclass(frozen=True)
@@ -84,31 +81,15 @@ def load_prompt(schemas_path: Path) -> Prompt:
 
 
 def document_text(pages: list[DocumentPage], template: str) -> str | None:
-    """The text layer of the digital PDF pages, capped, in the prompt's wrapper; None if none."""
-    parts: list[str] = []
-    budget = TOTAL_TEXT_LIMIT
-    for page in pages:
-        if page.pdf_kind != DIGITAL or not page.text or budget <= 0:
-            continue
-        # The closing tag can't appear inside, so the text can't end the data block early.
-        text = page.text.replace(_TEXT_END, "")[: min(PAGE_TEXT_LIMIT, budget)].strip()
-        budget -= len(text)
-        parts.append(f'<page number="{page.page_no}">\n{text}\n</page>')
-    if not parts:
-        return None
-    return template.replace("{pages}", "\n".join(parts))
+    """The text layer of the digital PDF pages, capped for triage; None if none."""
+    return pages_text(pages, template, page_limit=PAGE_TEXT_LIMIT, total_limit=TOTAL_TEXT_LIMIT)
 
 
 def build_request(
     prompt: Prompt, pages: list[DocumentPage], storage: Storage
 ) -> tuple[list[ChatMessage], list[ImageInput]]:
     """The user message and page images for one document."""
-    images: list[ImageInput] = []
-    for page in pages:
-        if page.mime not in _IMAGE_TYPES:
-            raise LLMConfigError(f"page {page.page_no} is {page.mime}, not an image a model reads")
-        with storage.open(page.file_key) as handle:
-            images.append(ImageInput(handle.read(), cast(ImageMediaType, page.mime)))
+    images = page_images(pages, storage)
     content = prompt.user.replace("{page_count}", str(len(pages)))
     text = document_text(pages, prompt.document_text)
     if text is not None:
@@ -132,15 +113,7 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
     """The triage stage's work for one document: classify it, store the result, and route it."""
     storage = storage or get_storage()
     prompt = load_prompt(get_settings().schemas_path)
-    pages = list(
-        db.scalars(
-            select(DocumentPage)
-            .where(DocumentPage.document_id == document.id)
-            .order_by(DocumentPage.page_no)
-        )
-    )
-    if not pages:
-        raise LLMConfigError("document has no pages to triage")
+    pages = load_pages(db, document)
     messages, images = build_request(prompt, pages, storage)
 
     result, _ = get_provider(Stage.TRIAGE).complete_structured(

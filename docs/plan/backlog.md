@@ -46,3 +46,4 @@ comes up during a story that's outside its scope.
 | Retake from a needs-review document | S-6.3 offers Replace file only on stopped documents; a `needs_review` "several receipts in one photo" could offer "Split into separate uploads" |
 | Triage categories vs category layers | Triage v1 can return `other` but not `retail` or `services`, which have layers since S-7.1; a triage v2 could add them (until then `other` gets no category layer) |
 | Private samples in tests | S-7.1's `test_private_eval_samples_validate` skips in Docker because `evals/` isn't mounted in the api container; S-9.1 could mount it read-only |
+| Retry extraction | S-7.2 fails a document whose extraction fails the schema after the repair retry; `failed` offers only Replace file, so a "Try again" that re-queues `extract` with the same pages would help |
