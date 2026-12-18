@@ -192,11 +192,18 @@ with a rolled-back version are not re-read (backlog).
 **Story:** As a user, I want my corrections to make the extractor better over time.
 
 **Tasks**
-- [ ] When a type has ≥ K new corrections (setting, default 5), generate version n+1 with the
+- [x] When a type has ≥ K new corrections (setting, default 5), generate version n+1 with the
   corrected, redacted documents as examples.
-- [ ] Evaluate it against the current version on that type's corrected documents. Switch it on
+- [x] Evaluate it against the current version on that type's corrected documents. Switch it on
   only if it scores better; otherwise keep it as a draft.
-- [ ] Notify the admin either way.
+- [x] Notify the admin either way.
+
+**Decisions (agreed when planning):** only generated types are improved (seeded types are kept by
+hand, generic fallbacks never). K counts corrected *documents*, not correction rows, and is
+checked after each invoice edit that writes corrections. Both versions read the corrected
+documents; the score is base fields plus line count and total right against the corrected
+invoice, and the draft switches on (as `auto`) only with more fields right and no fewer documents
+passing the validators. Showing the scores in the UI is in the backlog.
 
 **Acceptance criteria:** after 5 corrections a new version is generated and switches on only when
 it scores better.

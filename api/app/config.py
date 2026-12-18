@@ -179,6 +179,9 @@ class Settings(BaseSettings):
     type_watchdog_min_docs: int = Field(default=10, ge=1)
     type_watchdog_window: int = Field(default=20, ge=1)
     type_watchdog_max_bad_pct: int = Field(default=20, ge=0, le=100)
+    # Improvements (S-11.5): documents of a generated type that users corrected since the last
+    # attempt before version n+1 is drafted and compared with the current version.
+    type_improve_min_corrections: int = Field(default=5, ge=1)
 
     # Prices per deployment name, in USD per million tokens, as JSON:
     # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with

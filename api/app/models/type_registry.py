@@ -111,6 +111,10 @@ class InvoiceType(Base):
     doc_kind: Mapped[str | None] = mapped_column(String(64))  # None for the generic fallbacks
     status: Mapped[str] = mapped_column(String(16), server_default=TypeStatus.ACTIVE.value)
     origin: Mapped[str] = mapped_column(String(16))
+    # Improvements from corrections (S-11.5): corrections up to this time were already used, and
+    # the claim held while an improvement runs.
+    corrections_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    improving_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _now()
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

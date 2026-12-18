@@ -209,14 +209,29 @@ def _invoice(db: Session, document_id: uuid.UUID) -> Invoice | None:
     ).one_or_none()
 
 
-def run_sample(
+@dataclass(frozen=True)
+class TrialRead:
+    """One document read with a version, without saving: its saved invoice (the baseline) and
+    what the version read, as `comparable` values. Never logged or stored: these are values."""
+
+    saved: dict[str, str | None]
+    saved_failures: list[str]  # the saved invoice's validator failure paths
+    read: dict[str, str | None] | None = None  # None when the model call failed
+    validation_passed: bool = False
+    failed_fields: list[str] = field(default_factory=list)
+    repaired: bool = False
+    error: str | None = None  # the error's class name
+
+
+def trial_read(
     owner_id: uuid.UUID,
     document_id: uuid.UUID,
     resolution: Resolution,
     storage: Storage,
-) -> SampleResult | None:
-    """Read one sample with the draft and compare it with its saved invoice. None when the sample
-    has no invoice to compare with. Writes nothing but `llm_calls`."""
+) -> TrialRead | None:
+    """Read one document with `resolution`'s version, save and validate it as the pipeline would,
+    then undo every write. None when the document has no invoice to compare with. Writes nothing
+    but `llm_calls`, logged under the document's owner. Also used by improvements (S-11.5)."""
     schemas_path = get_settings().schemas_path
     prompt = extract.load_prompt(schemas_path)
     with user_session(owner_id) as db:
@@ -225,8 +240,8 @@ def run_sample(
         if document is None or invoice is None or not document.extraction:
             log.info("shadow: sample %s has no invoice yet; skipped", document_id)
             return None
-        baseline = comparable(invoice, _lines(db, invoice.id))
-        baseline_failures = list((invoice.validation or {}).get("fields") or {})
+        saved = comparable(invoice, _lines(db, invoice.id))
+        saved_failures = list((invoice.validation or {}).get("fields") or {})
         plan = extract.plan_for(schemas_path, prompt, dict(document.triage or {}), resolution)
         messages, images = extract.build_request(prompt, load_pages(db, document), storage)
         db.commit()  # nothing was written: end the read transaction before the model call
@@ -237,9 +252,9 @@ def run_sample(
                 user_id=owner_id, document_id=document_id, prompt_version=plan.prompt_version
             )
             data, repaired = extract.read_with_plan(router, prompt, plan, messages, images, context)
-        except Exception as exc:  # noqa: BLE001 - the sample fails; class name only
+        except Exception as exc:  # noqa: BLE001 - the read fails; class name only
             log.info("shadow: sample %s could not be read (%s)", document_id, type(exc).__name__)
-            return SampleResult(document_id=document_id, error=type(exc).__name__)
+            return TrialRead(saved, saved_failures, error=type(exc).__name__)
 
         # Save and validate as the pipeline would, then undo every write.
         try:
@@ -251,24 +266,47 @@ def run_sample(
             }
             db.flush()
             save_invoice(db, document)
-            draft_invoice = db.scalars(
+            read_invoice = db.scalars(
                 select(Invoice)
                 .where(Invoice.document_id == document_id)
                 .execution_options(populate_existing=True)
             ).one()  # save_invoice just wrote it
-            validation = revalidate(db, document, draft_invoice)
-            draft = comparable(draft_invoice, _lines(db, draft_invoice.id))
+            validation = revalidate(db, document, read_invoice)
+            read = comparable(read_invoice, _lines(db, read_invoice.id))
         finally:
             db.rollback()
 
-    changed, unexplained = compare(baseline, draft, baseline_failures)
-    return SampleResult(
-        document_id=document_id,
+    return TrialRead(
+        saved=saved,
+        saved_failures=saved_failures,
+        read=read,
         validation_passed=bool(validation["passed"]),
         failed_fields=sorted(validation.get("fields") or {}),
+        repaired=repaired,
+    )
+
+
+def run_sample(
+    owner_id: uuid.UUID,
+    document_id: uuid.UUID,
+    resolution: Resolution,
+    storage: Storage,
+) -> SampleResult | None:
+    """Read one sample with the draft and compare it with its saved invoice. None when the sample
+    has no invoice to compare with. Writes nothing but `llm_calls`."""
+    trial = trial_read(owner_id, document_id, resolution, storage)
+    if trial is None:
+        return None
+    if trial.read is None:
+        return SampleResult(document_id=document_id, error=trial.error)
+    changed, unexplained = compare(trial.saved, trial.read, trial.saved_failures)
+    return SampleResult(
+        document_id=document_id,
+        validation_passed=trial.validation_passed,
+        failed_fields=trial.failed_fields,
         changed=changed,
         unexplained=unexplained,
-        repaired=repaired,
+        repaired=trial.repaired,
     )
 
 

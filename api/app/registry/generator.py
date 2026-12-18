@@ -35,11 +35,12 @@ import logging
 import re
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from sqlalchemy import event, func, select, text, update
 from sqlalchemy.orm import Session
@@ -107,6 +108,20 @@ class GeneratorPrompt:
     type_prompt: str
     no_region: str
     schema: JsonSchema
+
+
+class Subject(Protocol):
+    """What the generator drafts for: a proposal (S-11.2), or an existing type being improved
+    (S-11.5)."""
+
+    @property
+    def key(self) -> str: ...
+    @property
+    def merchant(self) -> str | None: ...
+    @property
+    def country(self) -> str | None: ...
+    @property
+    def doc_kind(self) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -348,7 +363,7 @@ def build_prompt(prompt: GeneratorPrompt, display_name: str, rules: list[str]) -
         raise DraftError(str(exc)) from None
 
 
-def build_hints(draft: dict[str, Any], proposal: TypeProposal, category: str) -> dict[str, Any]:
+def build_hints(draft: dict[str, Any], proposal: Subject, category: str) -> dict[str, Any]:
     """Detection hints in the seeded `hints.json` shape, plus the draft's field-mapping notes."""
 
     def names(values: list[str], limit: int) -> list[str]:
@@ -378,19 +393,41 @@ def sample_owners(db: Session, proposal_id: uuid.UUID) -> list[tuple[uuid.UUID, 
     return [(row.document_id, row.user_id) for row in rows]
 
 
+# Reads a sample's answer for the generator: the generic extraction (S-11.2), or the extraction
+# with the user's corrections (S-11.5). None skips the sample.
+AnswerOf = Callable[[Session, Document], dict[str, Any] | None]
+
+
+def extracted_answer(db: Session, document: Document) -> dict[str, Any] | None:
+    data = (document.extraction or {}).get("data")
+    return data if isinstance(data, dict) else None
+
+
 def load_samples(proposal_id: uuid.UUID, storage: Storage) -> list[Sample]:
-    """Up to `MAX_SAMPLES` readable samples, each read in its owner's session."""
+    """Up to `MAX_SAMPLES` readable samples of a proposal, each read in its owner's session."""
     with system_session() as db:
         owners = sample_owners(db, proposal_id)
+    return read_samples(owners, storage)
+
+
+def read_samples(
+    owners: list[tuple[uuid.UUID, uuid.UUID]],
+    storage: Storage,
+    answer_of: AnswerOf = extracted_answer,
+) -> list[Sample]:
+    """Up to `MAX_SAMPLES` readable samples from (document id, owner id) pairs, each read in its
+    owner's session, with its answer redacted."""
     samples: list[Sample] = []
     for document_id, user_id in owners:
         if len(samples) >= MAX_SAMPLES:
             break
         with user_session(user_id) as db:
             document = db.get(Document, document_id)
-            extraction = (document.extraction or {}) if document is not None else {}
-            data = extraction.get("data")
-            if document is None or not isinstance(data, dict):
+            if document is None:
+                continue
+            extraction = document.extraction or {}
+            data = answer_of(db, document)
+            if data is None:
                 continue
             try:
                 pages = load_pages(db, document)[:MAX_PAGES]
@@ -417,7 +454,7 @@ def common_category(samples: list[Sample]) -> str:
 
 
 def build_request(
-    prompt: GeneratorPrompt, proposal: TypeProposal, category: str, samples: list[Sample]
+    prompt: GeneratorPrompt, proposal: Subject, category: str, samples: list[Sample]
 ) -> tuple[str, str, list[ImageInput]]:
     """The system prompt, the user message and the labelled images for the generator."""
     schemas_path = get_settings().schemas_path
@@ -485,16 +522,50 @@ def generate(
             return None
         db.expunge(proposal)
 
-    schemas_path = get_settings().schemas_path
-    prompt = load_generator_prompt(schemas_path)
     samples = load_samples(proposal_id, storage or get_storage())
+    built = draft_version(proposal, samples, router or get_provider(Stage.GENERATE_TYPE))
+    return save_draft(
+        proposal_id, built.category, built.prompt, built.schema_ext, built.hints, built.few_shots
+    )
+
+
+def generator_router() -> StageRouter:
+    """The `generate_type` stage's router (tests replace `get_provider` here)."""
+    return get_provider(Stage.GENERATE_TYPE)
+
+
+@dataclass(frozen=True)
+class Built:
+    """A version built from a draft and checked, ready to save."""
+
+    category: str
+    prompt: str
+    schema_ext: JsonSchema | None
+    hints: dict[str, Any]
+    few_shots: list[dict[str, Any]]
+
+
+def draft_version(
+    subject: Subject,
+    samples: list[Sample],
+    router: StageRouter,
+    *,
+    category: str | None = None,
+    note: str | None = None,
+    prompt_version: str = PROMPT_VERSION,
+) -> Built:
+    """Ask the generator model for a draft from the samples, then build and check the version.
+    `category` defaults to the one most samples were read with; `note` is added to the user
+    message (S-11.5). Raises on failure."""
     if not samples:
         raise DraftError("No sample could be read.")
-    category = common_category(samples)
-    system, user, images = build_request(prompt, proposal, category, samples)
+    prompt = load_generator_prompt(get_settings().schemas_path)
+    category = category or common_category(samples)
+    system, user, images = build_request(prompt, subject, category, samples)
+    if note:
+        user = f"{user}\n\n{note}"
 
-    router = router or get_provider(Stage.GENERATE_TYPE)
-    context = CallContext(user_id=None, document_id=None, prompt_version=PROMPT_VERSION)
+    context = CallContext(user_id=None, document_id=None, prompt_version=prompt_version)
     draft, _ = router.complete_structured(
         system,
         [{"role": "user", "content": user}],
@@ -504,12 +575,15 @@ def generate(
         context=context,
     )
 
-    schema_ext = build_extension(proposal.key, draft["fields"])
+    schema_ext = build_extension(subject.key, draft["fields"])
     check_extension(category, schema_ext)
-    version_prompt = build_prompt(prompt, draft["display_name"], draft["merchant_rules"])
-    hints = build_hints(draft, proposal, category)
-    few_shots = [{"category": s.category, "extraction": s.extraction} for s in samples]
-    return save_draft(proposal_id, category, version_prompt, schema_ext, hints, few_shots)
+    return Built(
+        category=category,
+        prompt=build_prompt(prompt, draft["display_name"], draft["merchant_rules"]),
+        schema_ext=schema_ext,
+        hints=build_hints(draft, subject, category),
+        few_shots=[{"category": s.category, "extraction": s.extraction} for s in samples],
+    )
 
 
 def save_draft(
@@ -545,29 +619,45 @@ def save_draft(
             )
             db.add(type_)
             db.flush()
-        number = (
-            db.scalar(
-                select(func.max(InvoiceTypeVersion.version)).where(
-                    InvoiceTypeVersion.type_id == type_.id
-                )
-            )
-            or 0
-        ) + 1
-        version = InvoiceTypeVersion(
-            type_id=type_.id,
-            version=number,
-            prompt=prompt,
-            schema_ext=schema_ext,
-            detection_hints=hints,
-            few_shots=few_shots,
-            source=None,
-        )
-        db.add(version)
+        version = add_version(db, type_, prompt, schema_ext, hints, few_shots)
+        number = version.version
         proposal.status = ProposalStatus.TESTING.value
         db.commit()
         db.refresh(version)
         db.expunge(version)
     log.info("generator: %s v%d drafted (switched off)", key, number)
+    return version
+
+
+def add_version(
+    db: Session,
+    type_: InvoiceType,
+    prompt: str,
+    schema_ext: JsonSchema | None,
+    hints: dict[str, Any],
+    few_shots: list[dict[str, Any]],
+) -> InvoiceTypeVersion:
+    """Add the type's next version, switched off. The caller holds the type's row lock and
+    commits."""
+    number = (
+        db.scalar(
+            select(func.max(InvoiceTypeVersion.version)).where(
+                InvoiceTypeVersion.type_id == type_.id
+            )
+        )
+        or 0
+    ) + 1
+    version = InvoiceTypeVersion(
+        type_id=type_.id,
+        version=number,
+        prompt=prompt,
+        schema_ext=schema_ext,
+        detection_hints=hints,
+        few_shots=few_shots,
+        source=None,
+    )
+    db.add(version)
+    db.flush()
     return version
 
 

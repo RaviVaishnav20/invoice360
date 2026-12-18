@@ -115,7 +115,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-11.2 | [Type generator](M2-type-registry.md) | E11 | S-11.1 | L | Done |
 | S-11.3 | [Background test and automatic switch-on](M2-type-registry.md) | E11 | S-11.2 | M | Done |
 | S-11.4 | [Notifications and automatic rollback](M2-type-registry.md) | E11 | S-11.3, S-2.4 | M | Done |
-| S-11.5 | [Improvements from corrections](M2-type-registry.md) | E11 | S-11.4, S-8.2 | M | To do |
+| S-11.5 | [Improvements from corrections](M2-type-registry.md) | E11 | S-11.4, S-8.2 | M | Ready for test |
 
 ### M3
 

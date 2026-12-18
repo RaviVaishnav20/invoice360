@@ -182,6 +182,18 @@ Triage gives merchant, platform, country and kind. Resolution then tries, in ord
    It watches versions that switched on automatically; versions a person chose are left alone.
 7. **Improvements:** after K user corrections (default 5), version n+1 is generated. It switches on
    only if it beats the current version on that type's corrected documents.
+   - **Counted:** documents of a *generated* type (any of its versions) corrected since the last
+     attempt. Seeded types are kept by hand, and generic fallbacks are never improved. The check
+     runs after each invoice edit that writes corrections; the corrections counted are used once,
+     whatever the outcome.
+   - **Drafted** by the generator from the newest corrected documents (their corrected values,
+     redacted), with the current merchant rules and the corrected field names
+     (`schemas/generator/improve/v1/`).
+   - **Compared** on the newest 10 corrected documents, each read with both versions without
+     saving: base fields plus line count and line total, against the corrected invoice. "Better"
+     means more fields right and validators passing on at least as many documents. The draft then
+     switches on as `auto` (so the watchdog guards it); otherwise it stays a draft. Scores go in
+     `eval_scores` (counts and field names only), and the admin is notified either way.
 
 Statement types follow the same flow, with the statement checks from §9.3 as the validators.
 
