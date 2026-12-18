@@ -148,6 +148,27 @@ def test_samples_are_still_added_after_generation_failed(db: Session) -> None:
     assert (proposal.status, proposal.attempts) == (ProposalStatus.FAILED.value, 1)
 
 
+def test_samples_still_reach_a_type_drafted_from_the_proposal(db: Session) -> None:
+    add_sample(db, SPINNEYS, uuid.uuid4())
+    db.add(
+        InvoiceType(
+            key=SPINNEYS.key,
+            family="invoice",
+            display_name="Spinneys tax invoice",
+            merchant_or_bank="spinneysae",
+            country="AE",
+            category_or_account_type="grocery",
+            doc_kind="tax_invoice",
+            origin="generated",
+        )
+    )
+    db.flush()
+    assert add_sample(db, SPINNEYS, uuid.uuid4()) is not None
+    db.commit()
+    [proposal] = proposals(db)
+    assert len(proposal.sample_documents) == 2
+
+
 def test_no_proposal_for_a_key_that_is_already_a_type(seeded: Session) -> None:
     seeded.execute(
         update(InvoiceType)
@@ -199,7 +220,8 @@ def test_two_users_spinneys_invoices_make_one_proposal_with_two_samples(
 
     [proposal] = proposals(seeded)
     assert proposal.key == "spinneysae.ae.tax_invoice"
-    assert proposal.status == ProposalStatus.COLLECTING.value
+    # The second sample made it ready, so the type generator (S-11.2) drafted a type.
+    assert proposal.status == ProposalStatus.TESTING.value
     assert sorted(proposal.sample_documents) == sorted(documents)
     assert ready_for_generation(proposal)
 

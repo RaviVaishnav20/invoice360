@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "type_draft",
+  "description": "A draft extractor for one merchant's documents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["display_name", "aliases", "keywords", "tax_ids", "merchant_rules", "fields", "field_mapping"],
+  "properties": {
+    "display_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Merchant and document kind, e.g. 'Spinneys tax invoice'."
+    },
+    "aliases": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {"type": "string", "minLength": 1, "maxLength": 100},
+      "description": "Other names the merchant prints or is known by."
+    },
+    "keywords": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {"type": "string", "minLength": 1, "maxLength": 100},
+      "description": "Words printed on every document of this kind from this merchant."
+    },
+    "tax_ids": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {"type": "string", "minLength": 1, "maxLength": 20},
+      "description": "Labels of the tax numbers printed, e.g. TRN, GSTIN."
+    },
+    "merchant_rules": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 15,
+      "items": {"type": "string", "minLength": 1, "maxLength": 500},
+      "description": "One rule per item, without a leading dash."
+    },
+    "fields": {
+      "type": "array",
+      "maxItems": 12,
+      "description": "Extra fields this merchant prints that no shared field covers.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "level", "kind", "enum_values", "pattern", "description"],
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,39}$", "description": "snake_case field name."},
+          "level": {"type": "string", "enum": ["invoice", "line"], "description": "invoice: once per document (extras). line: on each line item (line_items[].extras)."},
+          "kind": {"type": "string", "enum": ["string", "amount", "date", "integer", "boolean", "enum"]},
+          "enum_values": {
+            "type": ["array", "null"],
+            "maxItems": 20,
+            "items": {"type": "string", "pattern": "^[a-z0-9_]{1,40}$"},
+            "description": "The allowed values when kind is enum; null otherwise."
+          },
+          "pattern": {"type": ["string", "null"], "maxLength": 200, "description": "A regular expression for a string with a fixed format; null otherwise."},
+          "description": {"type": "string", "minLength": 1, "maxLength": 300}
+        }
+      }
+    },
+    "field_mapping": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["printed_label", "field", "note"],
+        "properties": {
+          "printed_label": {"type": "string", "maxLength": 100},
+          "field": {"type": "string", "maxLength": 100},
+          "note": {"type": "string", "maxLength": 300}
+        }
+      }
+    }
+  }
+}
