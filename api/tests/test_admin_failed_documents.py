@@ -43,7 +43,7 @@ def failed_document(asha: User, monkeypatch: pytest.MonkeyPatch) -> uuid.UUID:
             raise RuntimeError("boom")
 
     with monkeypatch.context() as patch:
-        patch.setattr(tasks, "_stub_work", broken)
+        patch.setitem(tasks.STAGE_WORK, "quality", broken)
         with signed_in(asha.email) as client:
             document_id = upload(client, name="HDFC statement March.jpg")
     assert status_of(asha.id, document_id) == DocumentStatus.FAILED

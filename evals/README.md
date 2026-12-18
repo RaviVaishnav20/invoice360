@@ -38,6 +38,9 @@ evals/
   PDF) is one sample. Name extra photos `page-1.jpg`, `page-2.jpg`… and set `sample.pages`.
 - **Set names** (lower-case, underscores): `amazon_in`, `amazon_ae`, `flipkart`, `myntra`,
   `uae_supermarket`, `in_grocery`, `restaurants`, `non_bills`, later `statements_<bank>`.
+- **`negatives`**: photos the quality checks should reject as unclear (blurry, dark, glare, tiny).
+  No `expected.json` needed. `make tune-quality` grades these against the good samples (those with
+  `expected_status` `processed` or `needs_review`) to help set the `QUALITY_*` thresholds.
 - **Sample names:** `<yyyy-mm>-<nn>`, e.g. `2025-11-03`. Don't put merchants' order numbers or
   people's names in folder or file names.
 

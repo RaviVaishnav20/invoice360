@@ -26,7 +26,7 @@ from app.pipeline.preprocess import (
     tile_spans,
 )
 from tests.helpers import make_user, signed_in
-from tests.pipeline_helpers import status_of, upload
+from tests.pipeline_helpers import skip_quality_gate, status_of, upload
 
 LIMITS: dict[str, Any] = {
     "max_long_edge": 2000,
@@ -168,6 +168,13 @@ def test_other_jpegs_without_exif_are_not_screenshots(size: tuple[int, int]) -> 
 
 
 # --- The preprocess stage ---
+
+
+@pytest.fixture(autouse=True)
+def no_quality_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These fixtures are small flat-colour images: the quality gate would stop them. It has its
+    own tests (test_quality.py)."""
+    skip_quality_gate(monkeypatch)
 
 
 @pytest.fixture

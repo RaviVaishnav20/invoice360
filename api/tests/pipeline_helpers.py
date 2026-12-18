@@ -6,9 +6,10 @@ import os
 import uuid
 from typing import Any
 
+import pytest
 import redis
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from app.db import user_session
 from app.documents.states import user_channel
@@ -17,9 +18,39 @@ from app.redis_client import get_redis
 
 
 def jpeg() -> bytes:
-    """A real, small JPEG with random pixels, so each call is a different file."""
+    """A real JPEG with random pixels, so each call is a different file. Large and sharp enough to
+    pass the quality checks (S-6.1)."""
     out = io.BytesIO()
-    Image.frombytes("L", (16, 16), os.urandom(256)).save(out, "JPEG")
+    Image.frombytes("L", (640, 640), os.urandom(640 * 640)).save(out, "JPEG")
+    return out.getvalue()
+
+
+def receipt(
+    size: tuple[int, int] = (900, 1200),
+    fmt: str = "JPEG",
+    *,
+    blur: float = 0,
+    light: float = 1.0,
+    exif: Image.Exif | None = None,
+) -> bytes:
+    """A made-up receipt photo: lines of dark text on off-white paper. `blur` is a Gaussian blur
+    radius in pixels; `light` scales the brightness (0.15 is a dark room). Sharp, well-lit ones
+    pass the quality checks."""
+    width, height = size
+    image = Image.new("RGB", size, (214, 210, 200))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=max(10, width // 30))
+    line = max(14, width // 22)
+    for row, y in enumerate(range(line, height - line, line)):
+        text = f"ITEM {row:03d}  QTY {row % 7 + 1}  AED {row * 13 % 997:>4}.{row * 7 % 100:02d}"
+        draw.text((width // 15, y), text, fill=(25, 25, 30), font=font)
+    if blur:
+        image = image.filter(ImageFilter.GaussianBlur(blur))
+    if light != 1.0:
+        image = ImageEnhance.Brightness(image).enhance(light)
+    out = io.BytesIO()
+    extra = {"exif": exif.tobytes()} if exif is not None else {}
+    image.save(out, fmt, **extra)
     return out.getvalue()
 
 
@@ -94,3 +125,11 @@ FULL_PATH: list[tuple[str | None, str]] = [
     ("extracting", "validating"),
     ("validating", "processed"),
 ]
+
+
+def skip_quality_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let documents through the quality stage (S-6.1) whatever their pages look like: for tests
+    of other stages whose fixtures are tiny or flat-colour images."""
+    from app.pipeline import tasks
+
+    monkeypatch.setitem(tasks.STAGE_WORK, "quality", lambda db, stage, document: None)

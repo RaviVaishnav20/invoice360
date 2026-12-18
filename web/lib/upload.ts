@@ -175,6 +175,8 @@ export type RecentDocument = {
   pageCount: number;
   hasFile: boolean;
   createdAt: string;
+  /** Why the document stopped (`rejection_reason`), e.g. "Too blurry — hold steady and retake". */
+  reason: string | null;
 };
 
 /** `GET /documents` → its items; rows that don't fit are dropped. */
@@ -194,9 +196,27 @@ export function parseDocumentList(body: unknown): RecentDocument[] {
         pageCount: typeof d.page_count === "number" ? d.page_count : 0,
         hasFile: d.has_file === true,
         createdAt: text(d.created_at) ?? "",
+        reason: text(d.rejection_reason),
       },
     ];
   });
+}
+
+/** Statuses where the pipeline stopped with a reason the user can act on. */
+const STOPPED_WITH_REASON: ReadonlySet<string> = new Set([
+  "unclear_image",
+  "password_needed",
+  "failed",
+]);
+
+/** Whether a document that just moved to `status` has a new reason to load. */
+export function hasReason(status: string): boolean {
+  return STOPPED_WITH_REASON.has(status);
+}
+
+/** The reason to show under a document, or null: only while it is stopped with one. */
+export function shownReason(doc: Pick<RecentDocument, "status" | "reason">): string | null {
+  return hasReason(doc.status) ? doc.reason : null;
 }
 
 export type ChipTone = "neutral" | "info" | "ok" | "warn" | "error";

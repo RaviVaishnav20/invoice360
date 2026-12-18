@@ -57,6 +57,7 @@ so the session cookie belongs to the web app's address.
 | `make test-api` / `make test-web` | Run one side only |
 | `make e2e-install` | Install the Playwright browser on this machine (once) |
 | `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), and removes the `e2e-temp-…@example.com` users that earlier runs created |
+| `make tune-quality` | Grade the samples in `evals/private/` (bad photos under `negatives/`, good ones labelled `processed` or `needs_review`) with the quality checks and the current `QUALITY_*` settings. Prints a confusion table, metric ranges and the misgraded samples by folder name. No AI calls |
 | `make smoke-llm [PROVIDER=claude\|openai\|all] [CLASS=small\|mid\|strong]` | **Real AI calls.** Sends the bundled sample receipt (`schemas/smoke/v1/`) to each Foundry provider and prints the JSON, tokens, latency and cost. Uses the extract stage's model class unless `CLASS` is given. Names the `.env` variable to fix on a bad key (401/403) or a missing deployment (404). Each call is logged in `llm_calls` with prompt version `smoke/v1` |
 
 ## Configuration
@@ -199,6 +200,15 @@ of text is marked `digital` (saved as PNG), otherwise `scanned` (saved as JPEG),
 `document_pages.pdf_kind`. A password-protected PDF stops at `password_needed` with the reason
 "Password protected" (unlocking comes in M6). A PDF with more than `PDF_MAX_PAGES` (30) pages, or one
 that can't be read, becomes `failed` with a `rejection_reason`.
+
+**Quality** (`api/app/pipeline/quality.py`) checks every page without AI: size (shorter side),
+lighting (mean brightness and contrast) and blur (Laplacian variance at a 1000px long edge). Each
+check is pass, borderline or fail against the `QUALITY_*` settings. If any page fails, the document
+becomes `unclear_image` with a reason such as "Too blurry — hold steady and retake" and the failing
+page numbers in `documents.quality`; borderline pages continue, flagged. Screenshots and digital
+PDF pages skip the blur and lighting checks. Each page's scores are in `document_pages.quality`.
+`make tune-quality` grades the samples in `evals/private/` and prints a confusion table to help
+set the thresholds.
 
 Every status change goes through the
 state machine in `api/app/documents/states.py`. It refuses invalid moves, writes a `document_events`

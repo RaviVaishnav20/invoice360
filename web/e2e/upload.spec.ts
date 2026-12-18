@@ -42,9 +42,8 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, crc]);
 }
 
-/** A valid 16×16 RGB PNG with random pixels. */
-function randomPng(): Buffer {
-  const size = 16;
+/** A valid square RGB PNG with random pixels. Under 300px a side, the quality check refuses it. */
+function randomPng(size = 16): Buffer {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
@@ -99,7 +98,8 @@ test("the status chip moves through the stages to Processed without a reload", a
   await page.evaluate(() => ((window as unknown as Record<string, boolean>).__noReload = true));
 
   const name = `live-${tag()}.png`;
-  await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng() });
+  // Large enough to pass the quality check (S-6.1).
+  await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(640) });
   const chip = page
     .getByTestId("recent-document")
     .filter({ hasText: name })
@@ -150,4 +150,18 @@ test("a .docx is rejected with a friendly message", async ({ page }) => {
   await expect(row).toHaveAttribute("data-outcome", "rejected");
   await expect(row).toContainText("Not a supported file type");
   await expect(page.getByTestId("recent-document").filter({ hasText: name })).toHaveCount(0);
+});
+
+test("a picture too small to read stops with a reason the user can act on", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/upload");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+
+  const name = `tiny-${tag()}.png`;
+  await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(16) });
+  const row = page.getByTestId("recent-document").filter({ hasText: name });
+  await expect(row.getByTestId("status-chip")).toHaveText("Unclear image", { timeout: 30_000 });
+  await expect(row.getByTestId("document-reason")).toHaveText(
+    "Too small — move closer or upload a larger image",
+  );
 });
