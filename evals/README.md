@@ -201,6 +201,31 @@ bytes as another sample) is shown with the error's class name and counts as wron
 
 Statement metrics (transaction recall/precision, balance check) arrive with M6.
 
+### Comparing providers
+
+```sh
+make eval-compare                        # every set, full pipeline, Claude then GPT
+make eval-compare SET=non_bills STAGE=triage
+```
+
+Runs the labelled samples twice, once with every AI stage pinned to Claude and once pinned to GPT
+(no fallback), so it costs about two `make eval` runs. Each provider runs end to end: its
+extraction follows its own triage, as it would if `.env` named it for both stages. It writes
+`evals/reports/compare-<timestamp>.md` (and `.json`):
+
+- **Suggested setting**: per stage, a provider, a fallback and why, plus the `.env` lines
+  (`LLM_TRIAGE_PROVIDER`, `LLM_TRIAGE_FALLBACK_PROVIDER`, `LLM_EXTRACT_…`).
+- **Triage** and **Extract**: one row per provider with the models used, documents that reached
+  the stage, the headline accuracy (`doc_kind` for triage, labelled fields for extraction), the
+  other scores (triage fields, not-a-bill P/R; line-item F1), and that stage's calls, cost per
+  document and latency (p50, p90).
+- **Per set**: each provider's headline accuracy per set.
+
+The rule: the provider more accurate by more than 2 points wins. Within 2 points the cheaper one
+per document wins, or the faster one if any call is unpriced (add the deployment to
+`LLM_PRICES`). With few samples a 2-point gap is one document, so label more before switching.
+The suggestion is advice only: nothing changes until you edit `.env` and restart.
+
 ## What to collect (user task)
 
 - [ ] 10–20 each: `amazon_in`, `amazon_ae`, `flipkart`, `myntra`

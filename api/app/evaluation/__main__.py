@@ -3,10 +3,14 @@
     python -m app.evaluation run --root /evals/private --reports /evals/reports \
         [--set amazon_in] [--stage triage|extract|all] [--provider claude|gpt]
     python -m app.evaluation draft-labels --root /evals/private --set amazon_in [--provider …]
+    python -m app.evaluation compare --root /evals/private --reports /evals/reports \
+        [--set amazon_in] [--stage triage|extract|all]
 
 `run` scores the samples that have an `expected.json`, prints a per-set table with cost, and
 writes `<reports>/<timestamp>.md` and `.json`. `draft-labels` runs the full pipeline on the set's
 samples that have no `expected.json` yet and writes `expected.draft.json` next to each.
+`compare` runs the labelled samples once per provider (S-9.2) and writes
+`<reports>/compare-<timestamp>.md` and `.json` with a suggested provider per stage.
 
 Both use a temporary database that is dropped afterwards, and make real AI calls (they cost
 money). Only sample names, counts and scores are printed.
@@ -21,6 +25,7 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
+from app.evaluation import compare as comparison
 from app.evaluation import report
 from app.evaluation.drafts import write_draft
 from app.evaluation.metrics import score_sample, summarise_sets
@@ -28,6 +33,7 @@ from app.evaluation.runner import (
     STAGE_CHOICES,
     STAGE_PLANS,
     StageChoice,
+    all_providers,
     parse_provider,
     run_samples,
     use_provider,
@@ -56,6 +62,22 @@ def _find(root: Path, set_name: str | None) -> list[Sample] | None:
     return samples
 
 
+def _labelled(root: Path, set_name: str | None) -> tuple[list[Sample], int] | None:
+    """The samples with an `expected.json`, and how many were skipped without one."""
+    samples = _find(root, set_name)
+    if samples is None:
+        return None
+    labelled = [s for s in samples if s.expected_path.is_file()]
+    if not labelled:
+        print(
+            f"None of the {len(samples)} samples has an expected.json yet. Run "
+            f"`make eval-draft-labels SET=…` first, or label them by hand. {GUIDE}",
+            file=sys.stderr,
+        )
+        return None
+    return labelled, len(samples) - len(labelled)
+
+
 def evaluate(
     root: Path,
     reports: Path,
@@ -66,17 +88,10 @@ def evaluate(
     temp_db: bool = True,
 ) -> int:
     """Score the labelled samples; returns the exit code."""
-    samples = _find(root, set_name)
-    if samples is None:
+    found = _labelled(root, set_name)
+    if found is None:
         return 1
-    labelled = [s for s in samples if s.expected_path.is_file()]
-    if not labelled:
-        print(
-            f"None of the {len(samples)} samples has an expected.json yet. Run "
-            f"`make eval-draft-labels SET=…` first, or label them by hand. {GUIDE}",
-            file=sys.stderr,
-        )
-        return 1
+    labelled, unlabelled = found
     chosen = parse_provider(provider)
     use_provider(chosen)
     now = dt.datetime.now(dt.UTC)
@@ -94,12 +109,61 @@ def evaluate(
         models=tuple(sorted({m for o in outcomes for m in o.models})),
         prompt_versions=tuple(sorted({p for o in outcomes for p in o.prompt_versions})),
         samples=len(labelled),
-        unlabelled=len(samples) - len(labelled),
+        unlabelled=unlabelled,
         seconds=time.monotonic() - started,
     )
     path = report.write(reports, now.strftime("%Y%m%d-%H%M%S"), info, sets, total, scores)
     print()
     print(report.table(sets, total))
+    print(f"\nReport: {path}")
+    return 0
+
+
+def compare(
+    root: Path,
+    reports: Path,
+    *,
+    set_name: str | None = None,
+    stage: StageChoice = "all",
+    temp_db: bool = True,
+) -> int:
+    """Run the labelled samples once per provider and compare them; returns the exit code."""
+    found = _labelled(root, set_name)
+    if found is None:
+        return 1
+    labelled, unlabelled = found
+    providers = all_providers()
+    now = dt.datetime.now(dt.UTC)
+    print(
+        f"Comparing {', '.join(providers)} on {len(labelled)} samples (stage {stage}); real AI "
+        f"calls cost money, {len(providers)} times over."
+    )
+    expected = {s.id: s.expected() or {} for s in labelled}
+    runs: list[comparison.ProviderRun] = []
+    with _database(temp_db):
+        for provider in providers:
+            print(f"\n{provider}:")
+            use_provider(provider)
+            started = time.monotonic()
+            # A new eval user per provider, so the same files aren't duplicates of each other.
+            outcomes = run_samples(labelled, STAGE_PLANS[stage], progress=True)
+            scores = [score_sample(o, expected[o.sample_id]) for o in outcomes]
+            runs.append(
+                comparison.ProviderRun(provider, outcomes, scores, time.monotonic() - started)
+            )
+    comparisons = comparison.compare(runs, STAGE_PLANS[stage])
+    info = comparison.CompareInfo(
+        started=now.strftime("%Y-%m-%d %H:%M:%S"),
+        stage=stage,
+        samples=len(labelled),
+        unlabelled=unlabelled,
+        prompt_versions=tuple(
+            sorted({p for r in runs for o in r.outcomes for p in o.prompt_versions})
+        ),
+    )
+    path = comparison.write(reports, now.strftime("%Y%m%d-%H%M%S"), info, runs, comparisons)
+    print()
+    print(comparison.table(comparisons))
     print(f"\nReport: {path}")
     return 0
 
@@ -138,6 +202,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--set", dest="set_name")
     run.add_argument("--stage", choices=STAGE_CHOICES, default="all")
     run.add_argument("--provider")
+    both = commands.add_parser("compare", help="run every provider on the same samples")
+    both.add_argument("--root", type=Path, required=True)
+    both.add_argument("--reports", type=Path, required=True)
+    both.add_argument("--set", dest="set_name")
+    both.add_argument("--stage", choices=STAGE_CHOICES, default="all")
     drafts = commands.add_parser("draft-labels", help="draft expected.json from a run")
     drafts.add_argument("--root", type=Path, required=True)
     drafts.add_argument("--set", dest="set_name", required=True)
@@ -154,6 +223,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 set_name=args.set_name or None,
                 stage=args.stage,
                 provider=args.provider,
+            )
+        if args.command == "compare":
+            return compare(
+                args.root, args.reports, set_name=args.set_name or None, stage=args.stage
             )
         return draft_labels(args.root, args.set_name, provider=args.provider)
     except ValueError as exc:  # a bad --provider

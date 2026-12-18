@@ -30,7 +30,7 @@ from app.auth.passwords import hash_password
 from app.config import Provider, get_settings
 from app.db import get_sessionmaker, user_session
 from app.documents.service import IncomingFile, upload_documents
-from app.evaluation.metrics import Outcome
+from app.evaluation.metrics import Outcome, StageUsage
 from app.evaluation.samples import Sample
 from app.models import Document, LLMCall, LLMCallStatus, User, UserRole, UserStatus
 from app.pipeline import tasks
@@ -49,6 +49,11 @@ STAGE_PLANS: dict[StageChoice, tuple[str, ...]] = {
 AI_STAGES = ("triage", "extract")
 PROVIDER_ALIASES: dict[str, Provider] = {"claude": "claude", "gpt": "gpt", "openai": "gpt"}
 FAILED = "failed"
+
+
+def all_providers() -> tuple[Provider, ...]:
+    """Every provider, in a fixed order: what `make eval-compare` runs."""
+    return get_args(Provider)
 
 
 def parse_provider(value: str | None) -> Provider | None:
@@ -158,6 +163,13 @@ def _collect(outcome: Outcome, user_id: uuid.UUID, document_id: uuid.UUID) -> No
         f"{c.stage}: {c.provider} {c.model}" for c in calls if c.status == LLMCallStatus.OK
     )
     outcome.prompt_versions = frozenset(c.prompt_version for c in calls if c.prompt_version)
+    outcome.stage_usage = {}
+    for call in calls:
+        usage = outcome.stage_usage.setdefault(call.stage, StageUsage())
+        usage.calls += 1
+        usage.priced_calls += call.cost_usd is not None
+        usage.cost_usd += call.cost_usd or Decimal(0)
+        usage.latency_ms += call.latency_ms
 
 
 def run_sample(

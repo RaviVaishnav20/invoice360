@@ -51,6 +51,16 @@ _NON_WORD = re.compile(r"[^0-9a-z]+")
 
 
 @dataclass
+class StageUsage:
+    """What one document's AI calls of one stage cost (from its `llm_calls` rows)."""
+
+    calls: int = 0
+    priced_calls: int = 0
+    cost_usd: Decimal = Decimal(0)
+    latency_ms: int = 0
+
+
+@dataclass
 class Outcome:
     """What the pipeline did with one sample. Holds document values: never written to reports."""
 
@@ -71,6 +81,7 @@ class Outcome:
     models: frozenset[str] = frozenset()
     prompt_versions: frozenset[str] = frozenset()
     seconds: float = 0.0  # wall time for the whole sample
+    stage_usage: dict[str, StageUsage] = field(default_factory=dict)  # by AI stage name
 
 
 @dataclass(frozen=True)
