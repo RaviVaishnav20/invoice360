@@ -26,7 +26,7 @@ from app.llm.base import (
     validate_output,
 )
 from app.llm.router import StageRouter
-from app.llm.schema_adapter import to_strict
+from app.llm.schema_adapter import flatten, to_strict
 from app.models import Document, DocumentEvent, DocumentPage, DocumentStatus, User
 from app.pipeline import extract, tasks
 from app.pipeline.extract import (
@@ -103,6 +103,11 @@ def test_every_composed_schema_is_sendable_to_both_providers() -> None:
         plan = plan_for(SCHEMAS, prompt, triage_for(category))
         check_request([{"role": "user", "content": "x"}], plan.schema, "invoice")
         to_strict(plan.schema)
+        # Claude's tool input_schema: no combinator at the top level (HTTP 400 otherwise).
+        claude = flatten(plan.schema)
+        assert claude["type"] == "object"
+        assert not {"allOf", "anyOf", "oneOf"} & claude.keys(), category
+        assert {"merchant", "grand_total", "line_items"} <= claude["properties"].keys()
 
 
 def test_the_prompt_has_the_category_and_region_rules() -> None:

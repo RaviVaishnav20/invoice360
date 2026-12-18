@@ -54,6 +54,13 @@ _STRICT_FORMATS = frozenset(
 _ANNOTATIONS = frozenset({"description", "title", "$comment", "examples", "default"})
 
 
+def flatten(schema: JsonSchema) -> JsonSchema:
+    """`schema` with local `$ref`s inlined and `allOf` layers merged into one schema (step 1 only):
+    every other keyword is kept. Claude's tool `input_schema` rejects `allOf`, `anyOf` and `oneOf`
+    at the top level, which is where `compose_schema` puts the layers. `schema` is not changed."""
+    return _normalise(schema, schema, (), "<root>")
+
+
 def to_strict(schema: JsonSchema) -> JsonSchema:
     """The strict-mode form of `schema`. `schema` itself is not changed."""
     return _strict(_normalise(schema, schema, (), "<root>"), "<root>")

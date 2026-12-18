@@ -1,0 +1,189 @@
+"""Merchants, invoices, their line items and user corrections (S-7.3, architecture §16).
+
+`merchants` is global: one row per normalised name and country, shared by every user, found or
+created when an invoice is saved. The other three tables are user-owned with row-level security.
+
+An invoice belongs to exactly one document (`document_id` is unique), and line items and
+corrections reference their invoice by `(invoice_id, user_id)`, so a row can never point at
+another user's invoice. Saving a document again updates its invoice in place and replaces its line
+items (`app.pipeline.save`), so corrections keep their invoice.
+
+Base-layer fields have their own columns; category fields and type extras go in `extras` (JSONB).
+Amounts are NUMERIC(14,2); quantities and unit prices may carry 4 decimals.
+"""
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+MONEY = Numeric(14, 2)
+FINE = Numeric(16, 4)  # quantities and unit prices (a price per kg, a weight)
+
+
+def _uuid_pk() -> Mapped[uuid.UUID]:
+    return mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+
+
+def _user_fk() -> Mapped[uuid.UUID]:
+    return mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+
+
+def _created_at() -> Mapped[dt.datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Merchant(Base):
+    """A shop or platform, shared by all users. `normalised_name` + `country` identify it
+    (`app.pipeline.save.normalise_merchant_name`); `name` is the first printed form seen."""
+
+    __tablename__ = "merchants"
+    __table_args__ = (
+        # NULLS NOT DISTINCT: one row per name when the country is unknown, too.
+        UniqueConstraint(
+            "normalised_name",
+            "country",
+            name="uq_merchants_normalised_name_country",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint("normalised_name <> ''", name="normalised_name"),
+        CheckConstraint("country ~ '^[A-Z]{2}$'", name="country"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    name: Mapped[str] = mapped_column(String(255))
+    normalised_name: Mapped[str] = mapped_column(String(255))
+    platform: Mapped[str | None] = mapped_column(String(100))
+    country: Mapped[str | None] = mapped_column(String(2))
+    tax_id: Mapped[str | None] = mapped_column(String(64))
+    aliases: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=list, server_default="{}"
+    )
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    __table_args__ = (
+        UniqueConstraint("id", "user_id", name="uq_invoices_id_user_id"),
+        UniqueConstraint("document_id", name="uq_invoices_document_id"),
+        ForeignKeyConstraint(
+            ["document_id", "user_id"],
+            ["documents.id", "documents.user_id"],
+            name="fk_invoices_document_id_documents",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
+        CheckConstraint("country ~ '^[A-Z]{2}$'", name="country"),
+        CheckConstraint("card_last4 ~ '^[0-9]{4}$'", name="card_last4"),
+        Index("ix_invoices_user_id_date", "user_id", "date"),
+        Index("ix_invoices_merchant_id", "merchant_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    document_id: Mapped[uuid.UUID] = mapped_column()
+    merchant_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("merchants.id", ondelete="SET NULL")
+    )
+    doc_kind: Mapped[str | None] = mapped_column(String(32))
+    invoice_no: Mapped[str | None] = mapped_column(Text)
+    order_no: Mapped[str | None] = mapped_column(Text)
+    date: Mapped[dt.date | None] = mapped_column(Date)
+    country: Mapped[str | None] = mapped_column(String(2))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    subtotal: Mapped[Decimal | None] = mapped_column(MONEY)
+    tax_total: Mapped[Decimal | None] = mapped_column(MONEY)
+    discount: Mapped[Decimal | None] = mapped_column(MONEY)
+    shipping: Mapped[Decimal | None] = mapped_column(MONEY)
+    grand_total: Mapped[Decimal | None] = mapped_column(MONEY)
+    payment_method: Mapped[str | None] = mapped_column(String(32))
+    card_last4: Mapped[str | None] = mapped_column(String(4))
+    # Category fields and type extras: {"category": …, "category_fields": {…}, "type_fields": {…}}.
+    extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    # The extraction answer this invoice was saved from. Document content: never log it.
+    raw_extraction: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Read with the generic fallback, not a type of its own (§5.4).
+    provisional: Mapped[bool] = mapped_column(default=True, server_default="true")
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class LineItem(Base):
+    __tablename__ = "line_items"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["invoice_id", "user_id"],
+            ["invoices.id", "invoices.user_id"],
+            name="fk_line_items_invoice_id_invoices",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("invoice_id", "line_no", name="uq_line_items_invoice_id_line_no"),
+        CheckConstraint("line_no >= 1", name="line_no"),
+        CheckConstraint("tax_rate >= 0 AND tax_rate <= 100", name="tax_rate"),
+        CheckConstraint("hsn_code ~ '^[0-9]{4,8}$'", name="hsn_code"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    invoice_id: Mapped[uuid.UUID] = mapped_column()
+    line_no: Mapped[int] = mapped_column(Integer)  # printed order, from 1
+    description_raw: Mapped[str] = mapped_column(Text)
+    qty: Mapped[Decimal | None] = mapped_column(FINE)
+    unit: Mapped[str | None] = mapped_column(Text)
+    unit_price: Mapped[Decimal | None] = mapped_column(FINE)
+    line_total: Mapped[Decimal | None] = mapped_column(MONEY)
+    tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    tax_amount: Mapped[Decimal | None] = mapped_column(MONEY)
+    hsn_code: Mapped[str | None] = mapped_column(String(8))  # India: 4 to 8 digits
+    # Category line fields (grocery `weighed`, pharmacy `batch_no`…) and type line extras.
+    extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+class Correction(Base):
+    """A user's change to one extracted field (written by invoice editing, S-8.2)."""
+
+    __tablename__ = "corrections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["invoice_id", "user_id"],
+            ["invoices.id", "invoices.user_id"],
+            name="fk_corrections_invoice_id_invoices",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("field_path <> ''", name="field_path"),
+        Index("ix_corrections_invoice_id_at", "invoice_id", "at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    invoice_id: Mapped[uuid.UUID] = mapped_column()
+    field_path: Mapped[str] = mapped_column(String(255))  # e.g. `grand_total`, `line_items/2/qty`
+    old_value: Mapped[Any] = mapped_column(JSONB, nullable=True)
+    new_value: Mapped[Any] = mapped_column(JSONB, nullable=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
