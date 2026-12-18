@@ -44,3 +44,5 @@ comes up during a story that's outside its scope.
 | Show source kind in the API | S-5.4 stores `document_pages.source_kind` but `GET /documents/{id}` doesn't return it yet |
 | E2E "Processed" test needs a bill | Since S-6.2 triage is a real AI call in `make e2e`, so `upload.spec.ts` "moves through the stages to Processed" sees its random-pixel PNG become "Not a bill"; upload a made-up receipt image instead (seen in S-6.3) |
 | Retake from a needs-review document | S-6.3 offers Replace file only on stopped documents; a `needs_review` "several receipts in one photo" could offer "Split into separate uploads" |
+| Triage categories vs category layers | Triage v1 can return `other` but not `retail` or `services`, which have layers since S-7.1; a triage v2 could add them (until then `other` gets no category layer) |
+| Private samples in tests | S-7.1's `test_private_eval_samples_validate` skips in Docker because `evals/` isn't mounted in the api container; S-9.1 could mount it read-only |

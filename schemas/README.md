@@ -5,8 +5,194 @@ Versioned prompts and JSON schemas (`base/`, `categories/`, `regions/`, `types/`
 `docs/architecture.md`.
 
 docker compose mounts this folder read-only in the api container at `SCHEMAS_PATH` (`/schemas`).
-Each prompt set sits in a version folder (`<name>/v<n>/`); its prompt version is `<name>/v<n>`,
-which is logged with every AI call. Never change a version that has been used: add `v<n+1>`.
+Never change a version that has been used. Add a new version instead. There are two layouts:
+
+- **Prompt sets** sit in a version folder (`<name>/v<n>/`). The prompt version is `<name>/v<n>`,
+  and it is logged with every AI call.
+- **Schema layers** are single files with the version in the name (`base/invoice.v<n>.json`,
+  `categories/<category>.v<n>.json`). Type extensions from M2 use folders
+  (`types/<key>/v<n>/`), because a type also has a prompt and hints.
+
+## Contents
 
 - `triage/v1/`: the triage stage (S-6.2): `prompt.md` (system), `user.md` and `document_text.md`
-  (the user message; `{page_count}` and `{pages}` are filled in by code) and `schema.json`.
+  (the user message; code fills in `{page_count}` and `{pages}`) and `schema.json`.
+- `base/invoice.v1.json`: the invoice base layer (S-7.1).
+- `categories/*.v1.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
+  `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5.
+- `regions/ae.md`, `regions/in.md`: region rules (S-7.1), added as text to every extraction
+  prompt for a document from that country.
+- `smoke/v1/`: the `make smoke-llm` check.
+
+## Extraction schema layers (architecture §5.1)
+
+`app.extraction.schema.compose_schema(base, category, type_ext)` joins the layers it is given
+with `allOf`, base first:
+
+| Layer | Adds | File |
+|---|---|---|
+| Base | the core fields below | `base/invoice.v1.json` |
+| Category | fields under `category_fields`, and sometimes extra line-item fields | `categories/<category>.v1.json` |
+| Type extension (M2) | merchant- or region-specific fields under `extras` (e.g. `gstin`, `cgst`) and line `extras` (e.g. `hsn_code`) | `types/<key>/v<n>/` |
+
+Rules for every layer:
+
+- **Leave objects open.** Don't set `additionalProperties: false` in a layer: under `allOf`, a
+  closed base would reject the fields a category adds. The strict adapter
+  (`app.llm.schema_adapter.to_strict`) merges the layers, closes every object and makes optional
+  fields nullable for GPT. Claude gets the `allOf` form.
+- **Only local `$ref`s** (`#/...`), and no open objects. Strict mode needs every field named, so
+  `extras` only appears when a type layer names its fields.
+- **Amounts are strings** with two decimals and no separators or symbols (`"1234.50"`). They load
+  into `Decimal`, never a float. Refunds and discounts are positive, except a discount printed as
+  its own line, which has a negative `line_total`.
+- **Dates** are `YYYY-MM-DD`. **Currency** is ISO 4217, as printed; it is never converted.
+- Layers sharing a field must agree on its rules; the adapter rejects layers that disagree.
+
+The Pydantic model `app.extraction.models.InvoiceExtraction` reads the base part: amounts
+become `Decimal` and dates become `date`. `category_fields` and `extras` stay as dicts.
+
+### Base: `base/invoice.v1.json`
+
+Every field is required. A value that isn't printed is `null`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `merchant` | string | The trading name the customer knows (e.g. Carrefour, Amazon.in), not the legal entity unless only that is printed. Null if not shown. |
+| `invoice_no` | string | Invoice, bill or receipt number exactly as printed. Null if not shown. |
+| `order_no` | string | Order number exactly as printed, when it differs from the invoice number. Null if not shown. |
+| `date` | date | The invoice or receipt date (not the delivery or print date) as YYYY-MM-DD. Read printed dates with the region rules. Null if not shown. |
+| `currency` | string | ISO 4217 code of the currency printed, e.g. AED, INR. Never converted. Null if it cannot be told. |
+| `subtotal` | amount | Total before tax, as printed. Null if not printed; never calculated. |
+| `tax_total` | amount | Total tax printed (VAT, or all GST parts added). Null if not printed. |
+| `discount` | amount | Total discount printed, as a positive amount. Null if not printed. |
+| `shipping` | amount | Delivery or shipping charge printed. Null if not printed. |
+| `grand_total` | amount | The amount paid or payable, as printed. Null only if it cannot be read. |
+| `payment_method` | one of `card`, `cash`, `upi`, `cod`, `wallet`, `bank_transfer`, `other` | How it was paid, if printed. cod is cash on delivery. Null if not printed. |
+| `card_last4` | string | Last 4 digits of the card used, only if printed. Never more than 4 digits. |
+| `line_items` | array | One entry per printed line, in printed order. Empty if no lines are shown. |
+
+Line items (`description` is required, and so are the other fields, which can be null):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `description` | string | The line text as printed, spaces trimmed, spelling kept. |
+| `qty` | string | Quantity or weight as printed, e.g. "2" or "0.535". Null if not printed. |
+| `unit` | string | Unit of qty when printed, e.g. kg, g, l, pcs. Null for plain counts. |
+| `unit_price` | amount | Price of one unit as printed. Null if not printed. |
+| `line_total` | amount | Amount for the line as printed. A discount printed as its own line is negative. Null if not printed. |
+| `tax_rate` | string | Tax rate in percent, e.g. "5.00" (not 0.05). Null if not printed. |
+| `tax_amount` | amount | Tax on the line as printed. Null if not printed. |
+
+### Categories: `categories/<name>.v1.json`
+
+Every field is optional and nullable. Fields sit under `category_fields`; line-item fields sit directly on each line.
+
+#### ecommerce
+
+Category layer: Online shop orders and their tax invoices.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `seller` | string | The seller named on the invoice, when the platform sells for others (e.g. 'Sold by'). Null if not shown. |
+| `delivery_date` | date | Delivery or dispatch date as YYYY-MM-DD, if printed. |
+| `warranty` | string | Warranty as printed, e.g. '1 year manufacturer warranty'. Null if not shown. |
+| `serial_no` | string | Serial number printed for the item. Null if not shown. |
+| `imei` | string | IMEI of a phone, 15 digits, if printed. |
+
+#### fuel
+
+Category layer: Fuel stations.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `fuel_type` | string | Fuel grade as printed, e.g. Super 98, Special 95, Diesel, Petrol. |
+| `volume_litres` | string | Litres of fuel bought, if printed. |
+| `price_per_litre` | string | Price per litre as printed. |
+| `pump_no` | string | Pump number, if printed. |
+
+#### grocery
+
+Category layer: Supermarket and grocery receipts. Weighed items use the base qty and unit (e.g. qty "0.535", unit kg).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `items_count` | integer | Number of items printed on the receipt (e.g. 'Items: 12'). Null if not printed. |
+| `savings` | amount | Total savings printed (offers, loyalty discounts). Null if not printed. |
+| `loyalty_points` | string | Loyalty points earned on this receipt, if printed. |
+
+Line-item fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `weighed` | boolean | True if the line was sold by weight (a kg/g price is printed). Null if it cannot be told. |
+
+#### pharmacy
+
+Category layer: Pharmacies and chemists.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `prescription` | boolean | True if the receipt says the items were dispensed on a prescription. |
+| `insurance_covered` | amount | Amount paid by insurance, if printed. |
+| `patient_share` | amount | Amount the patient paid (co-pay), if printed separately from the total. |
+
+Line-item fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `batch_no` | string | Batch or lot number printed on the line. |
+| `expiry_date` | date | Expiry date printed on the line as YYYY-MM-DD; use the first of the month when only month and year are printed. |
+
+#### restaurant
+
+Category layer: Restaurants, cafes and food delivery.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `covers` | integer | Number of guests (covers, pax) if printed. |
+| `order_type` | one of `dine_in`, `takeaway`, `delivery` | dine_in, takeaway or delivery, if it can be told. |
+| `service_charge` | amount | Service charge printed. Null if none is printed. |
+| `municipality_fee` | amount | Municipality or tourism fee printed (common in Dubai). Null if none. |
+| `tip` | amount | Tip or gratuity printed. Null if none is printed. |
+
+#### retail
+
+Category layer: Shops selling goods in person: clothing, electronics, home, books.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `return_by` | date | Last day to return or exchange as YYYY-MM-DD, if printed. |
+| `return_days` | integer | Return or exchange window in days, if printed (e.g. '14 days'). |
+| `loyalty_points` | string | Loyalty points earned on this receipt, if printed. |
+
+Line-item fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sku` | string | Item code, SKU or barcode printed on the line. Null if not shown. |
+
+#### services
+
+Category layer: Personal and home services: salons, laundry, repairs, cleaning, clinics without medicine sales.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `service_type` | string | What the service was, in a few words, e.g. haircut, laundry, AC repair. |
+| `service_date` | date | Date the service was done as YYYY-MM-DD, if different from the invoice date. |
+| `labour_charge` | amount | Labour or service charge, if printed separately. |
+| `parts_charge` | amount | Parts or materials charge, if printed separately. |
+
+#### utility
+
+Category layer: Electricity, water, gas, district cooling, internet and phone bills.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `service` | one of `electricity`, `water`, `gas`, `district_cooling`, `internet`, `mobile`, `landline`, `tv`, `other` | The main service billed. |
+| `account_last4` | string | Last 4 characters of the customer or account number. Never more than 4. |
+| `period_start` | date | First day of the billing period as YYYY-MM-DD. |
+| `period_end` | date | Last day of the billing period as YYYY-MM-DD. |
+| `due_date` | date | Payment due date as YYYY-MM-DD. |
+| `consumption` | string | Amount used in the period, e.g. kWh or cubic metres, if printed. |
+| `consumption_unit` | string | Unit of consumption as printed, e.g. kWh, m3, IG, GB. |

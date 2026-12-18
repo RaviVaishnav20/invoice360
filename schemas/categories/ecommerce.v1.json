@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "category ecommerce v1",
+  "description": "Category layer: Online shop orders and their tax invoices. Joined to the invoice base with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "category_fields": {
+      "type": "object",
+      "description": "Fields for the ecommerce category.",
+      "properties": {
+        "seller": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200,
+          "description": "The seller named on the invoice, when the platform sells for others (e.g. 'Sold by'). Null if not shown."
+        },
+        "delivery_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Delivery or dispatch date as YYYY-MM-DD, if printed."
+        },
+        "warranty": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 300,
+          "description": "Warranty as printed, e.g. '1 year manufacturer warranty'. Null if not shown."
+        },
+        "serial_no": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "Serial number printed for the item. Null if not shown."
+        },
+        "imei": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{15}$",
+          "description": "IMEI of a phone, 15 digits, if printed."
+        }
+      }
+    }
+  }
+}

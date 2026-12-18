@@ -1,0 +1,23 @@
+{
+  "sample": { "set": "restaurants", "file": "bill.jpg", "pages": 1,
+              "labelled_by": "synthetic", "labelled_on": "2026-12-18", "notes": "Synthetic" },
+  "expected_status": "processed",
+  "triage": { "is_bill": true, "doc_kind": "receipt", "merchant": "Example Cafe",
+              "platform": null, "country": "AE", "currency": "AED", "language": "en",
+              "category": "restaurant", "receipt_count": 1, "source_kind": "photo" },
+  "extraction": {
+    "merchant": "Example Cafe", "invoice_no": "T12-88", "order_no": null,
+    "date": "2025-12-24", "currency": "AED",
+    "subtotal": "100.00", "tax_total": "5.50", "discount": null, "shipping": null,
+    "grand_total": "122.50", "payment_method": "cash", "card_last4": null,
+    "line_items": [
+      { "description": "Flat white", "qty": "2", "unit": null, "unit_price": "25.00",
+        "line_total": "50.00", "tax_rate": "5.00", "tax_amount": "2.50", "extras": {} },
+      { "description": "Club sandwich", "qty": "1", "unit": null, "unit_price": "50.00",
+        "line_total": "50.00", "tax_rate": "5.00", "tax_amount": "2.50", "extras": {} }
+    ],
+    "category_fields": { "covers": 2, "order_type": "dine_in", "service_charge": "10.00",
+                         "municipality_fee": "7.00", "tip": null },
+    "extras": {}
+  }
+}

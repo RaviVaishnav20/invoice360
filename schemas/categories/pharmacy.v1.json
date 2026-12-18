@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "category pharmacy v1",
+  "description": "Category layer: Pharmacies and chemists. Joined to the invoice base with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "category_fields": {
+      "type": "object",
+      "description": "Fields for the pharmacy category.",
+      "properties": {
+        "prescription": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True if the receipt says the items were dispensed on a prescription."
+        },
+        "insurance_covered": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Amount paid by insurance, if printed."
+        },
+        "patient_share": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Amount the patient paid (co-pay), if printed separately from the total."
+        }
+      }
+    },
+    "line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "batch_no": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50,
+            "description": "Batch or lot number printed on the line."
+          },
+          "expiry_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "Expiry date printed on the line as YYYY-MM-DD; use the first of the month when only month and year are printed."
+          }
+        }
+      }
+    }
+  }
+}
