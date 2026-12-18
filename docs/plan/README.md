@@ -111,7 +111,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-10.2 | [Type resolution](M2-type-registry.md) | E10 | S-10.1 | M | Done |
 | S-10.3 | [Invoice types tab (admin)](M2-type-registry.md) | E10 | S-10.2 | L | Done |
 | S-10.4 | [Tune the seeded types with evaluation](M2-type-registry.md) | E10 | S-10.2, S-9.1 | M | To do |
-| S-11.1 | [Proposals for unknown types](M2-type-registry.md) | E11 | S-10.2 | S | Ready for test |
+| S-11.1 | [Proposals for unknown types](M2-type-registry.md) | E11 | S-10.2 | S | Done |
 | S-11.2 | [Type generator](M2-type-registry.md) | E11 | S-11.1 | L | To do |
 | S-11.3 | [Background test and automatic switch-on](M2-type-registry.md) | E11 | S-11.2 | M | To do |
 | S-11.4 | [Notifications and automatic rollback](M2-type-registry.md) | E11 | S-11.3, S-2.4 | M | To do |
