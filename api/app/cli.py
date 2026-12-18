@@ -5,13 +5,18 @@
 - `python -m app.cli seed-e2e` creates or refreshes the two fixed end-to-end test accounts
   (`E2E_USERS`). Only these accounts take their password from the environment (`E2E_PASSWORD`),
   so `make e2e` can run without a prompt. Their notifications are reset too: the user gets one
-  unread notification (`E2E_NOTIFICATION`), the admin none.
+  unread notification (`E2E_NOTIFICATION`), the admin none. The user also gets the invoices in
+  `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed.
 """
 
 import argparse
+import datetime as dt
 import getpass
+import hashlib
 import os
 import sys
+import uuid
+from decimal import Decimal
 
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
@@ -21,7 +26,17 @@ from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
 from app.config import get_settings
 from app.db import get_sessionmaker, user_session
-from app.models import AuditLog, Notification, User, UserRole, UserStatus
+from app.models import (
+    AuditLog,
+    Document,
+    DocumentStatus,
+    Invoice,
+    Merchant,
+    Notification,
+    User,
+    UserRole,
+    UserStatus,
+)
 from app.notifications.service import notify
 from app.redis_client import get_redis
 
@@ -36,6 +51,14 @@ E2E_USERS: tuple[tuple[str, str, UserRole], ...] = (
 E2E_TEMP_EMAIL_PATTERN = "e2e-temp-%@example.com"
 # The one unread notification the E2E user starts with.
 E2E_NOTIFICATION = "Welcome to Invoice 360"
+# The E2E user's invoices for the invoice list test: (date, category, total, status, invoice_no).
+E2E_MERCHANT = "E2E Corner Shop"
+E2E_SEED_FILENAME = "e2e-seed-invoice.jpg"
+E2E_INVOICES: tuple[tuple[dt.date, str, Decimal, DocumentStatus, str], ...] = (
+    (dt.date(2026, 1, 10), "grocery", Decimal("42.50"), DocumentStatus.PROCESSED, "E2E-1"),
+    (dt.date(2026, 2, 14), "dining", Decimal("118.00"), DocumentStatus.NEEDS_REVIEW, "E2E-2"),
+    (dt.date(2026, 3, 3), "grocery", Decimal("7.25"), DocumentStatus.PROCESSED, "E2E-3"),
+)
 
 
 class CliError(Exception):
@@ -98,8 +121,59 @@ def seed_e2e(db: Session, password: str) -> list[User]:
             scoped.execute(delete(Notification).where(Notification.user_id == user.id))
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
+                _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db))
             scoped.commit()
     return users
+
+
+def _e2e_merchant(db: Session) -> Merchant:
+    merchant = db.scalar(
+        select(Merchant).where(
+            Merchant.normalised_name == E2E_MERCHANT.lower(), Merchant.country == "AE"
+        )
+    )
+    if merchant is None:
+        merchant = Merchant(name=E2E_MERCHANT, normalised_name=E2E_MERCHANT.lower(), country="AE")
+        db.add(merchant)
+        db.commit()
+    return merchant
+
+
+def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+    """Replace the user's seeded invoices (their documents carry `E2E_SEED_FILENAME`; deleting
+    a document deletes its invoice). The documents have no file: they exist only as rows."""
+    db.execute(
+        delete(Document).where(
+            Document.user_id == user_id, Document.original_filename == E2E_SEED_FILENAME
+        )
+    )
+    for date, category, total, status, invoice_no in E2E_INVOICES:
+        document = Document(
+            user_id=user_id,
+            source_channel="upload",
+            original_filename=E2E_SEED_FILENAME,
+            mime="image/jpeg",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:{invoice_no}".encode()).hexdigest(),
+            status=status,
+            doc_kind="receipt",
+        )
+        db.add(document)
+        db.flush()
+        db.add(
+            Invoice(
+                user_id=user_id,
+                document_id=document.id,
+                merchant_id=merchant.id,
+                doc_kind="receipt",
+                invoice_no=invoice_no,
+                date=date,
+                country="AE",
+                currency="AED",
+                grand_total=total,
+                extras={"category": category},
+            )
+        )
 
 
 def _clear_e2e_lockouts() -> None:

@@ -86,9 +86,9 @@ export function DocumentPanel({
           </p>
         ) : doc ? (
           <>
-            <FixBar key={`${doc.id}:${doc.version}`} doc={doc} onChanged={changed} />
+            <FixBar key={`fix:${doc.id}:${doc.version}`} doc={doc} onChanged={changed} />
             <DocumentViewer
-              key={`${doc.id}:${doc.version}`}
+              key={`view:${doc.id}:${doc.version}`}
               source={viewSource(doc)}
               openUrl={openUrl(doc)}
             />

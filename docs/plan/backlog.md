@@ -52,3 +52,7 @@ comes up during a story that's outside its scope.
 | Provider 400 reasons | S-7.3 testing hit a Claude HTTP 400 whose reason ("input_schema does not support allOf at the top level") was hidden by the provider layer; logging the API error message for 4xx (it describes the request, not the document) would make these one-step fixes |
 | Validate earlier invoices | S-7.4 validates new extractions only; invoices saved before it have no `invoices.validation` until reprocessed. A one-off `maintenance` task could validate them (and move failures to `needs_review`) |
 | Effective VAT check | S-7.4 checks printed line rates only; a UAE receipt whose `tax_total` is far above 5% of the subtotal (and prints no line rates) isn't caught |
+| Admin invoice list | §12 gives admins a read-only Invoices tab; S-8.1 lists the signed-in user's own invoices only. The admin view needs the `admin_spending_*` views (§13) |
+| Search line items | S-8.1 searches merchant name, invoice number and order number; searching line-item descriptions ("milk") would need a join or a trigram index |
+| Upload e2e expects Processed | `upload.spec.ts` "moves through the stages to Processed" uploads a random-noise PNG, which real triage now (correctly) calls `not_a_bill`; it fails on a stack with a live AI key. Use a fake-AI mode for e2e, or assert on a stopping status |
+| TanStack Query | The stack lists TanStack Query but the web app fetches with `callApi` + `useEffect` (S-8.1 follows that); adopt it in one pass if caching or refetching becomes needed |

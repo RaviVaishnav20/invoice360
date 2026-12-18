@@ -56,7 +56,7 @@ so the session cookie belongs to the web app's address.
 | `make test` | API tests (pytest) and web unit tests (Vitest) |
 | `make test-api` / `make test-web` | Run one side only |
 | `make e2e-install` | Install the Playwright browser on this machine (once) |
-| `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), and removes the `e2e-temp-…@example.com` users that earlier runs created |
+| `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), removes the `e2e-temp-…@example.com` users that earlier runs created, and gives the user three invoices from "E2E Corner Shop" (replaced on each run) |
 | `make tune-quality` | Grade the samples in `evals/private/` (bad photos under `negatives/`, good ones labelled `processed` or `needs_review`) with the quality checks and the current `QUALITY_*` settings. Prints a confusion table, metric ranges and the misgraded samples by folder name. No AI calls |
 | `make smoke-llm [PROVIDER=claude\|openai\|all] [CLASS=small\|mid\|strong]` | **Real AI calls.** Sends the bundled sample receipt (`schemas/smoke/v1/`) to each Foundry provider and prints the JSON, tokens, latency and cost. Uses the extract stage's model class unless `CLASS` is given. Names the `.env` variable to fix on a bad key (401/403) or a missing deployment (404). Each call is logged in `llm_calls` with prompt version `smoke/v1` |
 
@@ -158,6 +158,17 @@ curl -b cookies.txt -F files=@page1.jpg -F files=@page2.jpg -F combine=true http
 ```
 curl -b cookies.txt http://localhost:8000/documents
 ```
+
+Saved invoices have their own list endpoints (S-8.1):
+
+| Endpoint | What it does |
+|---|---|
+| `GET /invoices` | Filters `date_from`, `date_to`, `merchant_id`, `country`, `category`, `status` (each list filter repeatable; filters combine with AND), `q` (merchant name, invoice or order number), `sort` (`date`, `merchant`, `country`, `category`, `total`, `status`, `source`), `order` (`asc`/`desc`), `limit` (max 100), `offset`. Returns `items`, `total` and `needs_review_count` |
+| `GET /invoices/facets` | The merchants, countries and categories found in your invoices, for the filter menus |
+
+The **Invoices** tab (http://localhost:3000/invoices) shows them as a sortable, paged table. Filters
+are kept in the URL, so a filtered list survives a reload. Totals are in the original currency
+until AED arrives in M3.
 
 In the app, the **Upload** tab (http://localhost:3000/upload) takes files by drag-and-drop or the
 file picker. Each file goes up as its own request, with its own progress bar, and all of them join
