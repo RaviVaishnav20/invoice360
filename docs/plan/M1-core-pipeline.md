@@ -300,10 +300,10 @@ one invoice", and compare the total.
 **Story:** As a user, I want to check an invoice against its image and fix mistakes.
 
 **Tasks**
-- [ ] Detail page: the viewer on the left, the form on the right (header fields, editable
+- [x] Detail page: the viewer on the left, the form on the right (header fields, editable
   line-item table, extras shown read-only).
-- [ ] Validation problems are highlighted, with messages.
-- [ ] Save:
+- [x] Validation problems are highlighted, with messages.
+- [x] Save:
   - writes `corrections` rows (field path, old, new)
   - re-runs the validators
   - sets `review_status = reviewed`

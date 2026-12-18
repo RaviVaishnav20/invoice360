@@ -1,0 +1,448 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { ChevronLeft, Plus, Trash2 } from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { StatusChip } from "@/components/upload/status-chip";
+import { DocumentViewer } from "@/components/viewer/document-viewer";
+import { callApi } from "@/lib/api";
+import {
+  FIELD_LABELS,
+  HEADER_FIELDS,
+  LINE_FIELDS,
+  allProblems,
+  backHref,
+  cellProblems,
+  emptyLine,
+  extrasRows,
+  formFromDetail,
+  isDirty,
+  lineProblems,
+  parseInvoiceDetail,
+  pathLabel,
+  problemsAt,
+  toEditBody,
+  type HeaderField,
+  type InvoiceDetail as Detail,
+  type InvoiceForm,
+  type LineField,
+  type Problem,
+} from "@/lib/invoice-detail";
+import { categoryLabel } from "@/lib/invoices";
+import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@/lib/viewer";
+
+const NUMERIC: ReadonlySet<string> = new Set([
+  "subtotal",
+  "tax_total",
+  "discount",
+  "shipping",
+  "grand_total",
+  "qty",
+  "unit_price",
+  "line_total",
+  "tax_rate",
+  "tax_amount",
+]);
+
+/**
+ * One invoice (S-8.2): its document on the left, and a form on the right to check and fix the
+ * extracted values. Saving records each change, runs the checks again and updates the status.
+ */
+export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
+  const searchParams = useSearchParams();
+  const back = backHref(searchParams.get("from"));
+
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [doc, setDoc] = useState<ViewerDocument | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Bumped on every save, so the form starts again from the saved values.
+  const [version, setVersion] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void callApi<unknown>("GET", `/invoices/${encodeURIComponent(invoiceId)}`).then(
+      async (result) => {
+        if (!live) return;
+        if (!result.ok) {
+          setLoadError(result.message);
+          return;
+        }
+        const parsed = parseInvoiceDetail(result.data);
+        if (!parsed) {
+          setLoadError("Couldn't open this invoice.");
+          return;
+        }
+        setDetail(parsed);
+        const docResult = await callApi<unknown>(
+          "GET",
+          `/documents/${encodeURIComponent(parsed.documentId)}`,
+        );
+        if (live && docResult.ok) setDoc(parseDocumentDetail(docResult.data));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [invoiceId]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <Link
+          href={back}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ChevronLeft className="size-4" aria-hidden />
+          Back to invoices
+        </Link>
+      </div>
+
+      {loadError ? (
+        <p role="alert" className="text-sm text-destructive">
+          {loadError}
+        </p>
+      ) : !detail ? (
+        <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section
+            aria-label="Document"
+            className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
+          >
+            {doc ? (
+              <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} />
+            ) : (
+              <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
+            )}
+          </section>
+          <InvoiceEditor
+            key={`${detail.id}:${version}`}
+            detail={detail}
+            notice={notice}
+            onSaved={(next) => {
+              setDetail(next);
+              setVersion((v) => v + 1);
+              setNotice(
+                next.validation?.passed === false ? "Saved. Some checks still fail." : "Saved.",
+              );
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InvoiceEditor({
+  detail,
+  notice,
+  onSaved,
+}: {
+  detail: Detail;
+  notice: string | null;
+  onSaved: (detail: Detail) => void;
+}) {
+  const [saved] = useState<InvoiceForm>(() => formFromDetail(detail));
+  const [form, setForm] = useState<InvoiceForm>(saved);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const nextKey = useRef(0);
+
+  const validation = detail.validation;
+  const problems = allProblems(validation);
+  const dirty = isDirty(form, saved);
+  const merchantTitle = detail.header.merchant ?? "Unknown merchant";
+  const category = typeof detail.extras.category === "string" ? detail.extras.category : null;
+  const extras = extrasRows(
+    Object.fromEntries(Object.entries(detail.extras).filter(([key]) => key !== "category")),
+  );
+
+  const setHeader = (field: HeaderField, value: string) =>
+    setForm((f) => ({ ...f, header: { ...f.header, [field]: value } }));
+  const setCell = (key: string, field: LineField, value: string) =>
+    setForm((f) => ({
+      ...f,
+      lines: f.lines.map((line) => (line.key === key ? { ...line, [field]: value } : line)),
+    }));
+  const addLine = () => {
+    nextKey.current += 1;
+    setForm((f) => ({ ...f, lines: [...f.lines, emptyLine(`new-${nextKey.current}`)] }));
+  };
+  const removeLine = (key: string) =>
+    setForm((f) => ({ ...f, lines: f.lines.filter((line) => line.key !== key) }));
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    const result = await callApi<unknown>(
+      "PUT",
+      `/invoices/${encodeURIComponent(detail.id)}`,
+      toEditBody(form),
+    );
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    const next = parseInvoiceDetail(result.data);
+    if (!next) {
+      setError("Saved, but couldn't show the result. Reload the page.");
+      return;
+    }
+    onSaved(next);
+  };
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="flex flex-col gap-4" data-testid="invoice-form">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="min-w-0 truncate text-lg font-semibold" data-testid="invoice-title">
+          {merchantTitle}
+        </h1>
+        <StatusChip status={detail.status} />
+        {detail.reviewStatus === "reviewed" && (
+          <span className="text-xs text-muted-foreground">Reviewed</span>
+        )}
+        {category && (
+          <span className="text-xs text-muted-foreground">{categoryLabel(category)}</span>
+        )}
+      </div>
+
+      {problems.length > 0 && (
+        <div
+          role="alert"
+          data-testid="invoice-problems"
+          className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+        >
+          <p className="font-medium">Check these fields</p>
+          <ul className="mt-1 list-disc pl-5">
+            {problems.map((p, i) => (
+              <li key={`${p.path}:${i}`}>
+                {pathLabel(p.path)}: {p.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <legend className="sr-only">Details</legend>
+        {HEADER_FIELDS.map((field) => (
+          <HeaderInput
+            key={field}
+            field={field}
+            value={form.header[field]}
+            problems={problemsAt(validation, field)}
+            onChange={(v) => setHeader(field, v)}
+          />
+        ))}
+      </fieldset>
+
+      <section aria-labelledby="line-items-title" className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h2 id="line-items-title" className="text-sm font-medium">
+            Line items
+          </h2>
+          <Button type="button" size="sm" variant="outline" onClick={addLine}>
+            <Plus className="size-4" aria-hidden />
+            Add line
+          </Button>
+        </div>
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+              <tr>
+                {LINE_FIELDS.map((field) => (
+                  <th key={field} scope="col" className="px-2 py-1.5 font-medium whitespace-nowrap">
+                    {FIELD_LABELS[field]}
+                  </th>
+                ))}
+                <th scope="col" className="px-2 py-1.5">
+                  <span className="sr-only">Remove</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {form.lines.map((line, index) => {
+                const whole = lineProblems(validation, line);
+                return (
+                  <LineRow
+                    key={line.key}
+                    index={index}
+                    whole={whole}
+                    cells={Object.fromEntries(
+                      LINE_FIELDS.map((f) => [f, cellProblems(validation, line, f)]),
+                    )}
+                    values={line}
+                    onChange={(field, v) => setCell(line.key, field, v)}
+                    onRemove={() => removeLine(line.key)}
+                  />
+                );
+              })}
+              {form.lines.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={LINE_FIELDS.length + 1}
+                    className="px-2 py-4 text-center text-muted-foreground"
+                  >
+                    No line items.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {extras.length > 0 && (
+        <section aria-labelledby="extras-title" className="flex flex-col gap-1">
+          <h2 id="extras-title" className="text-sm font-medium">
+            More details
+          </h2>
+          <dl
+            className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
+            data-testid="invoice-extras"
+          >
+            {extras.map((row, i) => (
+              <div key={`${row.label}:${i}`} className="contents">
+                <dt className="text-muted-foreground">{row.label}</dt>
+                <dd className="break-all">{row.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      <div className="flex items-center gap-3 border-t pt-3">
+        <Button type="submit" disabled={!dirty || saving} data-testid="invoice-save">
+          {saving ? "Saving…" : "Save"}
+        </Button>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {notice && !dirty && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {notice}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function Messages({ id, problems }: { id: string; problems: Problem[] }) {
+  if (problems.length === 0) return null;
+  return (
+    <p id={id} className="text-xs text-destructive">
+      {problems.map((p) => p.message).join(" ")}
+    </p>
+  );
+}
+
+function HeaderInput({
+  field,
+  value,
+  problems,
+  onChange,
+}: {
+  field: HeaderField;
+  value: string;
+  problems: Problem[];
+  onChange: (value: string) => void;
+}) {
+  const id = `invoice-${field}`;
+  const invalid = problems.length > 0;
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id}>{FIELD_LABELS[field]}</Label>
+      <Input
+        id={id}
+        name={field}
+        type={field === "date" ? "date" : "text"}
+        inputMode={NUMERIC.has(field) ? "decimal" : undefined}
+        value={value}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-problem` : undefined}
+        className={cn(NUMERIC.has(field) && "tabular-nums")}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <Messages id={`${id}-problem`} problems={problems} />
+    </div>
+  );
+}
+
+function LineRow({
+  index,
+  whole,
+  cells,
+  values,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  whole: Problem[];
+  cells: Record<string, Problem[]>;
+  values: Record<LineField, string>;
+  onChange: (field: LineField, value: string) => void;
+  onRemove: () => void;
+}) {
+  const label = `Line ${index + 1}`;
+  return (
+    <>
+      <tr
+        data-testid="line-row"
+        className={cn("border-t", whole.length > 0 && "bg-amber-50 dark:bg-amber-950/40")}
+      >
+        {LINE_FIELDS.map((field) => {
+          const problems = cells[field] ?? [];
+          return (
+            <td key={field} className="px-1 py-1 align-top">
+              <Input
+                aria-label={`${label} ${FIELD_LABELS[field].toLowerCase()}`}
+                value={values[field]}
+                inputMode={NUMERIC.has(field) ? "decimal" : undefined}
+                aria-invalid={problems.length > 0 || undefined}
+                title={problems.map((p) => p.message).join(" ") || undefined}
+                className={cn(
+                  field === "description" ? "min-w-40" : "min-w-20",
+                  NUMERIC.has(field) && "text-right tabular-nums",
+                )}
+                onChange={(e) => onChange(field, e.target.value)}
+              />
+            </td>
+          );
+        })}
+        <td className="px-1 py-1 align-top">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Remove ${label.toLowerCase()}`}
+            onClick={onRemove}
+          >
+            <Trash2 className="size-4" aria-hidden />
+          </Button>
+        </td>
+      </tr>
+      {(whole.length > 0 || Object.values(cells).some((p) => p.length > 0)) && (
+        <tr>
+          <td colSpan={LINE_FIELDS.length + 1} className="px-2 pb-1">
+            <Messages
+              id={`line-${index}-problem`}
+              problems={[...whole, ...Object.values(cells).flat()]}
+            />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { cn } from "cn";
@@ -11,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { StatusChip } from "@/components/upload/status-chip";
 import { callApi } from "@/lib/api";
+import { detailHref } from "@/lib/invoice-detail";
 import {
   DEFAULT_FILTERS,
   categoryLabel,
@@ -257,7 +259,13 @@ export function InvoiceList() {
               <tr key={row.id} data-testid="invoice-row" className="border-t">
                 <td className="px-3 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
                 <td className="px-3 py-2">
-                  <div className="font-medium">{row.merchant ?? "Unknown merchant"}</div>
+                  <Link
+                    href={detailHref(row.id, searchParams.toString())}
+                    className="font-medium hover:underline"
+                    data-testid="invoice-link"
+                  >
+                    {row.merchant ?? "Unknown merchant"}
+                  </Link>
                   {row.invoiceNo && (
                     <div className="text-xs text-muted-foreground">{row.invoiceNo}</div>
                   )}
