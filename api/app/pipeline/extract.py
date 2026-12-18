@@ -18,7 +18,8 @@ doesn't, one repair call is made with the failing paths and rule names (never th
 second failure propagates, so the stage gives up and the document becomes `failed`.
 
 The invoice records the version used (`type_version_id`), and is `provisional` unless it was
-read with a type of its own (§5.4).
+read with a type of its own (§5.4). A document read with a generic fallback is added to the
+`type_proposal` for its intended key (S-11.1, `app.registry.proposals`).
 
 The answer is stored whole in `documents.extraction`, with how it was asked for, and saved as the
 document's invoice and line items (`app.pipeline.save`, S-7.3) in the same transaction. Running the
@@ -52,6 +53,7 @@ from app.llm.router import CallContext, StageRouter, get_provider
 from app.models import Document, DocumentPage
 from app.pipeline.pages import document_text, load_pages, page_images, page_labels
 from app.pipeline.save import save_invoice
+from app.registry.proposals import record_sample
 from app.registry.resolve import Resolution, resolve_type
 from app.storage import Storage, get_storage
 
@@ -258,7 +260,8 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
     schemas_path = get_settings().schemas_path
     prompt = load_prompt(schemas_path)
     triage = document.triage or {}
-    plan = plan_for(schemas_path, prompt, triage, resolve_type(db, triage))
+    resolution = resolve_type(db, triage)
+    plan = plan_for(schemas_path, prompt, triage, resolution)
     messages, images = build_request(prompt, load_pages(db, document), storage)
     router = get_provider(Stage.EXTRACT, override=take_override(document, Stage.EXTRACT))
     context = CallContext(
@@ -279,6 +282,8 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
     }
     db.flush()
     save_invoice(db, document)
+    if resolution is not None and resolution.provisional:
+        record_sample(triage, document.id)  # §5.4: collect samples for a type of its own
     log.info(
         "extract: document %s read (type=%s by %s, category=%s, region=%s, repaired=%s)",
         document.id,

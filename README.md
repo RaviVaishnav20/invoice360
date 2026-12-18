@@ -84,6 +84,9 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **AI costs:** every AI call attempt is a row in `llm_calls` (stage, provider, model, status,
   tokens, latency, cost in USD and AED). Prices come from `LLM_PRICES` (JSON, USD per million
   tokens per deployment) and `USD_AED_RATE`; a deployment without a price is logged without cost.
+- **New invoice types:** a document read with a generic fallback is added to a proposal for its
+  merchant's key (`type_proposals`, samples counted across all users). `TYPE_MIN_SAMPLES`
+  (default 2) is how many a proposal needs before a type is generated for it.
 - **Prompts and schemas** are files in `schemas/`, mounted read-only in the api container at
   `SCHEMAS_PATH` (`/schemas`).
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the
