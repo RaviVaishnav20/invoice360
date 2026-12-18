@@ -1,0 +1,137 @@
+"""Proposals for unknown types (S-11.1, architecture §5.4 step 1).
+
+When a document resolves to a generic fallback, the extract stage calls `record_sample`: it creates
+or updates the `type_proposal` for the key the document would have had if its type existed, and
+adds the document to it. Samples are counted across all users; once a proposal holds
+`TYPE_MIN_SAMPLES` of them (`ready_for_generation`), the type generator (S-11.2) can draft a type.
+
+- **Intended key:** `{slug}.{cc}.{doc_kind}`, the format of §5.2. The slug comes from the platform
+  when triage names one (a marketplace's invoices share its layout, whoever the seller is), else
+  from the merchant name: normalised (`normalise_merchant_name`), then ASCII letters and digits
+  only, so "Spinneys AE" and "SPINNEYS A.E." are both `spinneysae.ae.tax_invoice`.
+- **No proposal** for a document without a doc kind, a country or a usable name, or whose key is
+  already a registry type (one the admin disabled, or that has no active version, stays as it is).
+- **Idempotent and safe under concurrency:** one `INSERT … ON CONFLICT (key) DO UPDATE` that appends
+  the document only if it isn't there yet, so re-running the stage, or two workers adding samples
+  of the same key at once, never duplicates a sample or a proposal.
+- **Status:** a new proposal is `collecting`. Samples are still added in any later status: a
+  `failed` proposal retries generation when new samples arrive (§5.4 step 5).
+
+The registry tables accept writes only from an unscoped session, while the extract stage runs as
+the document's user, so the sample is written in a separate system session and committed at once.
+Only document ids are stored, never content.
+"""
+
+import logging
+import re
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import Uuid, any_, case, func, literal, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import InvoiceType, ProposalStatus, TypeProposal
+from app.models.type_registry import TYPE_KEY_PATTERN
+from app.pipeline.save import country_of, normalise_merchant_name
+from app.registry.admin import system_session
+
+log = logging.getLogger(__name__)
+
+_NOT_SLUG = re.compile(r"[^a-z0-9]+")
+_DOC_KIND = re.compile(r"^[a-z0-9_-]+$")
+
+
+@dataclass(frozen=True)
+class IntendedType:
+    """The type a document would use if the registry had one for it."""
+
+    key: str
+    merchant: str  # the name as triage gave it, e.g. "Spinneys AE"
+    country: str
+    doc_kind: str
+
+
+def intended_type(triage: dict[str, Any]) -> IntendedType | None:
+    """The key a document's own type would have, or None when triage doesn't say enough."""
+    doc_kind = _text(triage.get("doc_kind"))
+    country = country_of(triage, _text(triage.get("currency")))
+    if doc_kind is None or country is None or not _DOC_KIND.fullmatch(doc_kind):
+        return None
+    for value in (triage.get("platform"), triage.get("merchant_name")):
+        name = _text(value)
+        if name is None:
+            continue
+        slug = _NOT_SLUG.sub("", normalise_merchant_name(name))
+        key = f"{slug}.{country.lower()}.{doc_kind}"
+        if slug and re.fullmatch(TYPE_KEY_PATTERN, key):
+            return IntendedType(key=key, merchant=name[:255], country=country, doc_kind=doc_kind)
+    return None
+
+
+def record_sample(triage: dict[str, Any], document_id: uuid.UUID) -> TypeProposal | None:
+    """Add a document read with a generic fallback to the proposal for its intended key, in a
+    system session of its own. Returns the proposal, or None when there's nothing to propose."""
+    intended = intended_type(triage)
+    if intended is None:
+        log.info("proposals: document %s has no intended type key", document_id)
+        return None
+    with system_session() as db:
+        proposal = add_sample(db, intended, document_id)
+        db.commit()
+    return proposal
+
+
+def add_sample(db: Session, intended: IntendedType, document_id: uuid.UUID) -> TypeProposal | None:
+    """Create or update the proposal for `intended` with `document_id` (an unscoped session; the
+    caller commits). None when the key is already a registry type."""
+    if db.scalar(select(InvoiceType.id).where(InvoiceType.key == intended.key)) is not None:
+        log.info("proposals: %s is already a registry type; no proposal", intended.key)
+        return None
+    samples = TypeProposal.__table__.c.sample_documents
+    statement = (
+        insert(TypeProposal)
+        .values(
+            key=intended.key,
+            merchant=intended.merchant,
+            country=intended.country,
+            doc_kind=intended.doc_kind,
+            sample_documents=[document_id],
+            status=ProposalStatus.COLLECTING.value,
+        )
+        .on_conflict_do_update(
+            constraint="uq_type_proposals_key",
+            set_={
+                "sample_documents": _append_once(samples, document_id),
+                "updated_at": func.now(),
+            },
+        )
+        .returning(TypeProposal.id)
+    )
+    proposal_id = db.scalar(statement)
+    proposal = db.get(TypeProposal, proposal_id, populate_existing=True)
+    if proposal is not None:
+        log.info(
+            "proposals: %s has %d sample(s), status %s",
+            proposal.key,
+            len(proposal.sample_documents),
+            proposal.status,
+        )
+    return proposal
+
+
+def ready_for_generation(proposal: TypeProposal) -> bool:
+    """True once the proposal has at least `TYPE_MIN_SAMPLES` samples (§5.4 step 2)."""
+    return len(proposal.sample_documents) >= get_settings().type_min_samples
+
+
+def _append_once(samples: Any, document_id: uuid.UUID) -> Any:
+    """`sample_documents` with `document_id` appended, unless it is already there."""
+    value = literal(document_id, Uuid())
+    return case((value == any_(samples), samples), else_=func.array_append(samples, value))
+
+
+def _text(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None

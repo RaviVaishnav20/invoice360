@@ -103,10 +103,10 @@ why not.
 can be built once there's enough to learn from.
 
 **Tasks**
-- [ ] When a document resolves to generic: create or update a `type_proposal` for its intended
+- [x] When a document resolves to generic: create or update a `type_proposal` for its intended
   key, and add the document to it. Samples are counted across all users.
-- [ ] Setting: `TYPE_MIN_SAMPLES` (default 2).
-- [ ] Proposal statuses: collecting → generating → testing → active | failed.
+- [x] Setting: `TYPE_MIN_SAMPLES` (default 2).
+- [x] Proposal statuses: collecting → generating → testing → active | failed.
 
 **Acceptance criteria:** two invoices from "Spinneys AE" by two different users make one proposal
 with 2 samples.
