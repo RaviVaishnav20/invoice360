@@ -206,6 +206,14 @@ Statement types follow the same flow, with the statement checks from §9.3 as th
 - **Tax IDs:** GSTIN must be 15 characters with a valid state code and checksum. UAE TRN must be
   15 digits.
 
+The validators live in `api/app/validation/` and read the saved invoice, so they can run again
+after a correction. The totals check tries the common printed layouts: tax added or already
+included, the discount subtracted or already taken off, restaurant charges (service charge,
+municipality fee, tip) and an amount paid by insurance. A missing date or total is a failure;
+a check with nothing to check (no rate table for the country, no tax ID printed) is skipped.
+Results are stored in `invoices.validation` per field path (`grand_total`,
+`line_items/0/tax_rate`), and the dated rate table is `api/app/validation/tax_rates.py`.
+
 ## 7. Upload channels
 
 - **Laptop:**

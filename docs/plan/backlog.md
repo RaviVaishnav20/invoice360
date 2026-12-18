@@ -50,3 +50,5 @@ comes up during a story that's outside its scope.
 | Stale invoice after a reprocess stops | S-7.3 replaces a document's invoice when extraction runs again, but if a replaced file then stops (`not_a_bill`, `unclear_image`, `failed`) the earlier invoice row stays; clear it when a document leaves the invoice route |
 | Merchant name variants | S-7.3 keeps the first printed name of a merchant; recording other printed forms in `merchants.aliases` would help type resolution (§5.3) and search |
 | Provider 400 reasons | S-7.3 testing hit a Claude HTTP 400 whose reason ("input_schema does not support allOf at the top level") was hidden by the provider layer; logging the API error message for 4xx (it describes the request, not the document) would make these one-step fixes |
+| Validate earlier invoices | S-7.4 validates new extractions only; invoices saved before it have no `invoices.validation` until reprocessed. A one-off `maintenance` task could validate them (and move failures to `needs_review`) |
+| Effective VAT check | S-7.4 checks printed line rates only; a UAE receipt whose `tax_total` is far above 5% of the subtotal (and prints no line rates) isn't caught |
