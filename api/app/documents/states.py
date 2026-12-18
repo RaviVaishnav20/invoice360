@@ -30,7 +30,8 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.QUEUED: frozenset({S.PREPROCESSING, S.FAILED}),
     S.PREPROCESSING: frozenset({S.QUALITY, S.PASSWORD_NEEDED, S.FAILED}),
     S.QUALITY: frozenset({S.TRIAGE, S.UNCLEAR_IMAGE, S.FAILED}),
-    S.TRIAGE: frozenset({S.EXTRACTING, S.NOT_A_BILL, S.FAILED}),
+    # processed: a statement parked until M6; needs_review: several receipts in one photo.
+    S.TRIAGE: frozenset({S.EXTRACTING, S.NOT_A_BILL, S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
     S.EXTRACTING: frozenset({S.VALIDATING, S.FAILED}),
     S.VALIDATING: frozenset({S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
     S.FAILED: frozenset({S.QUEUED}),

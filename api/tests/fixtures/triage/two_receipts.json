@@ -1,0 +1,17 @@
+{
+  "is_bill": true,
+  "not_a_bill_reason": null,
+  "legibility": "partial",
+  "missing_parts": [
+    "page_edges"
+  ],
+  "platform": null,
+  "language": "en",
+  "receipts_in_image": 2,
+  "source_kind": "photo",
+  "doc_kind": "receipt",
+  "merchant_name": "Carrefour",
+  "country": "AE",
+  "currency": "AED",
+  "category": "grocery"
+}

@@ -1,0 +1,15 @@
+{
+  "is_bill": true,
+  "not_a_bill_reason": null,
+  "legibility": "good",
+  "missing_parts": [],
+  "platform": null,
+  "language": "en",
+  "receipts_in_image": 1,
+  "source_kind": "digital_pdf",
+  "doc_kind": "bank_statement",
+  "merchant_name": "Emirates NBD",
+  "country": "AE",
+  "currency": "AED",
+  "category": null
+}
