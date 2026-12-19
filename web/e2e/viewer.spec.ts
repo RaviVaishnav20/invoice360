@@ -148,6 +148,33 @@ test("a 3-page PDF opens in the side panel and moves between pages", async ({ pa
   await expect(panel).toBeHidden();
 });
 
+test("going back to a page with a PDF open draws it again", async ({ page }) => {
+  // With cacheComponents, a page left behind is kept hidden: its effects are cleaned up (the PDF
+  // is destroyed) but its state isn't. Coming back must not use the destroyed PDF.
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const name = `back-${tag()}.pdf`;
+  await upload(page, [{ name, mimeType: "application/pdf", buffer: pdf(2) }]);
+  const panel = await open(page, name);
+  await expect(panel.locator("canvas")).toHaveAttribute("data-rendered-page", "1");
+
+  // A client-side navigation (the open panel covers the nav links).
+  await page.evaluate(() =>
+    (window as unknown as { next: { router: { push: (href: string) => void } } }).next.router.push(
+      "/invoices",
+    ),
+  );
+  await expect(page).toHaveURL(/\/invoices/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/upload/);
+
+  await expect(page.getByTestId("document-panel").locator("canvas")).toHaveAttribute(
+    "data-rendered-page",
+    "1",
+  );
+  expect(errors).toEqual([]);
+});
+
 test("an image can be zoomed and rotated", async ({ page }) => {
   const name = `receipt-${tag()}.png`;
   await upload(page, [{ name, mimeType: "image/png", buffer: randomPng() }]);
