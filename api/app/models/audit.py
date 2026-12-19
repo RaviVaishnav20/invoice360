@@ -33,6 +33,9 @@ class AuditAction(StrEnum):
     TYPE_ALIAS_REMOVE = "type.alias_remove"
     FX_RATE_SET = "fx.rate_set"
     FX_RATE_DELETE = "fx.rate_delete"
+    CATEGORY_CREATE = "category.create"
+    CATEGORY_UPDATE = "category.update"
+    CATEGORY_DELETE = "category.delete"
 
 
 class AuditLog(Base):

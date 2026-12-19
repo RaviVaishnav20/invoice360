@@ -1,6 +1,7 @@
 """ORM models. Import every model here so Alembic sees it in Base.metadata."""
 
 from app.models.audit import AuditAction, AuditLog
+from app.models.category import Category, PurchaseNature
 from app.models.document import (
     Batch,
     Document,
@@ -31,6 +32,7 @@ __all__ = [
     "AuditAction",
     "AuditLog",
     "Batch",
+    "Category",
     "Correction",
     "Document",
     "DocumentEvent",
@@ -48,6 +50,7 @@ __all__ = [
     "Merchant",
     "Notification",
     "ProposalStatus",
+    "PurchaseNature",
     "SourceChannel",
     "TypeFamily",
     "TypeOrigin",

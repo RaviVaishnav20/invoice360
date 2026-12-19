@@ -18,7 +18,12 @@ describe("tabsFor", () => {
   });
 
   it("shows the admin tabs to an admin, last", () => {
-    expect(labels("admin").slice(-3)).toEqual(["Invoice types", "Exchange rates", "Admin"]);
+    expect(labels("admin").slice(-4)).toEqual([
+      "Invoice types",
+      "Exchange rates",
+      "Categories",
+      "Admin",
+    ]);
     expect(labels("admin")).toHaveLength(TABS.length);
   });
 });
