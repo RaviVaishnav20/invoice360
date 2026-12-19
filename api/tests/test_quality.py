@@ -11,7 +11,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -31,7 +31,7 @@ from app.pipeline.quality import (
     rejection_message,
 )
 from tests.helpers import make_user, signed_in
-from tests.pipeline_helpers import events_of, receipt, status_of, upload
+from tests.pipeline_helpers import events_of, receipt, skip_quality_gate, status_of, upload
 
 SHARP = receipt()
 BLURRED = receipt(blur=6)
@@ -308,6 +308,45 @@ def test_a_cropped_white_iphone_screenshot_is_not_too_bright(
     assert status_of(asha.id, labelled) == DocumentStatus.PROCESSED
     [page] = page_quality(asha.id, labelled)
     assert page is not None and page["skipped"] == ["blur", "lighting"]
+
+
+def test_uploading_a_stopped_file_again_runs_it_again(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    first = upload(asha_client, BLURRED, "shaky.jpg")
+    assert status_of(asha.id, first) == DocumentStatus.UNCLEAR_IMAGE
+
+    # The app changed since (here: no quality gate), and the user uploads the same file again.
+    skip_quality_gate(monkeypatch)
+    response = asha_client.post(
+        "/documents", files=[("files", ("shaky.jpg", BLURRED, "application/octet-stream"))]
+    )
+    assert response.status_code == 201, response.text
+    [result] = response.json()["results"]
+    assert result["status"] == "stored"
+    assert result["document_id"] == str(first)  # the same document, not a copy
+    assert result["duplicate_of"] is None
+
+    assert status_of(asha.id, first) == DocumentStatus.PROCESSED
+    detail = asha_client.get(f"/documents/{first}").json()
+    assert detail["rejection_reason"] is None
+    again = [e for e in detail["events"] if e["details"] == {"action": "uploaded_again"}]
+    assert [(e["from_status"], e["to_status"]) for e in again] == [("unclear_image", "queued")]
+    with user_session(asha.id) as db:
+        count = db.scalar(select(func.count()).select_from(Document))
+    assert count == 1
+
+
+def test_uploading_a_processed_file_again_is_still_a_duplicate(
+    asha: User, asha_client: TestClient
+) -> None:
+    first = upload(asha_client, SHARP, "bill.jpg")
+    assert status_of(asha.id, first) == DocumentStatus.PROCESSED
+    response = asha_client.post(
+        "/documents", files=[("files", ("bill.jpg", SHARP, "application/octet-stream"))]
+    )
+    [result] = response.json()["results"]
+    assert (result["status"], result["duplicate_of"]) == ("duplicate", str(first))
 
 
 def test_running_the_stage_again_gives_the_same_result(asha: User, asha_client: TestClient) -> None:

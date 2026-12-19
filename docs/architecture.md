@@ -60,7 +60,8 @@ ingest → preprocess → quality gate → triage → route
 
 1. **Ingest:**
    - Store the original and compute its SHA-256. An exact duplicate for the same user becomes
-     `duplicate`, linked to the original.
+     `duplicate`, linked to the original. If the original stopped as `unclear_image` or `failed`,
+     it runs through the pipeline again instead (same ID), since the app may have been fixed since.
 2. **Preprocess:**
    - Fix EXIF rotation, convert HEIC to JPEG, strip GPS data, and shrink to a long edge of
      2000px.
