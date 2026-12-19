@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.documents.states import transition
+from app.fx.convert import apply_fx
 from app.models import Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
 from app.models.invoice import REVIEW_REVIEWED
 from app.pipeline.save import find_or_create_merchant
@@ -288,6 +289,7 @@ def apply_edit(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, edit: Inv
     _edit_header(db, invoice, edit, out)
     _edit_lines(db, invoice, edit, out)
     db.add_all(out.rows)
+    apply_fx(db, invoice, document.created_at)
 
     result = revalidate(db, document, invoice)
     invoice.review_status = REVIEW_REVIEWED

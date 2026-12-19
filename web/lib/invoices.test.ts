@@ -8,6 +8,9 @@ import {
   filtersToParams,
   formatInvoiceDate,
   formatMoney,
+  formatOriginal,
+  formatRate,
+  formatTotal,
   invoiceListPath,
   isFiltered,
   nextSort,
@@ -116,6 +119,7 @@ describe("parsing", () => {
           category: "grocery",
           currency: "AED",
           grand_total: "12.50",
+          grand_total_aed: "12.50",
           status: "needs_review",
           source: "upload",
           invoice_no: null,
@@ -137,6 +141,7 @@ describe("parsing", () => {
         category: "grocery",
         currency: "AED",
         grandTotal: "12.50",
+        grandTotalAed: "12.50",
         status: "needs_review",
         source: "upload",
         invoiceNo: null,
@@ -170,6 +175,27 @@ describe("formatting", () => {
     expect(formatMoney("0.1", "INR")).toBe("INR 0.10");
     expect(formatMoney("-20", null)).toBe("-20.00");
     expect(formatMoney(null, "AED")).toBe("—");
+  });
+
+  it("shows AED first and the original amount next to it", () => {
+    expect(formatTotal("4799.00", "INR", "210.45")).toBe("AED 210.45 · ₹4,799");
+    expect(formatTotal("4799.50", "INR", "210.47")).toBe("AED 210.47 · ₹4,799.50");
+    expect(formatTotal("120", "SAR", "117.48")).toBe("AED 117.48 · SAR 120");
+    expect(formatTotal("-20", "USD", "-73.45")).toBe("AED -73.45 · -$20");
+  });
+
+  it("shows an AED invoice once, and only the original when there's no AED amount yet", () => {
+    expect(formatTotal("21", "AED", "21.00")).toBe("AED 21.00");
+    expect(formatTotal("4799", "INR", null)).toBe("INR 4,799.00");
+    expect(formatTotal(null, "INR", null)).toBe("—");
+  });
+
+  it("formats an original amount and a rate", () => {
+    expect(formatOriginal("1000.25", "EUR")).toBe("€1,000.25");
+    expect(formatOriginal(null, "EUR")).toBe("—");
+    expect(formatRate("0.044384217912")).toBe("0.044384");
+    expect(formatRate("3.672500000000")).toBe("3.6725");
+    expect(formatRate("1.000000000000")).toBe("1");
   });
 
   it("formats calendar dates without a time zone shift", () => {

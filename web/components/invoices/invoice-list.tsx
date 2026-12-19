@@ -20,7 +20,7 @@ import {
   filtersFromParams,
   filtersToParams,
   formatInvoiceDate,
-  formatMoney,
+  formatTotal,
   invoiceListPath,
   isFiltered,
   nextSort,
@@ -270,7 +270,7 @@ export function InvoiceList() {
                 <td className="px-3 py-2">{row.country ?? "—"}</td>
                 <td className="px-3 py-2">{categoryLabel(row.category)}</td>
                 <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                  {formatMoney(row.grandTotal, row.currency)}
+                  {formatTotal(row.grandTotal, row.currency, row.grandTotalAed)}
                 </td>
                 <td className="px-3 py-2">
                   <StatusChip status={row.status} />

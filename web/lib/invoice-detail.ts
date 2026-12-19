@@ -76,6 +76,9 @@ export type InvoiceDetail = {
   reviewStatus: string;
   docKind: string | null;
   header: Record<HeaderField, string | null>;
+  /** As saved (S-12.2): AED per 1 unit of the currency on the invoice date, and the total in AED. */
+  fxRate: string | null;
+  grandTotalAed: string | null;
   lines: DetailLine[];
   extras: Record<string, unknown>;
   validation: Validation | null;
@@ -127,6 +130,8 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     reviewStatus: text(b.review_status) ?? "unreviewed",
     docKind: text(b.doc_kind),
     header,
+    fxRate: text(b.fx_rate),
+    grandTotalAed: text(b.grand_total_aed),
     lines,
     extras: record(b.extras),
     validation: parseValidation(b.validation),
