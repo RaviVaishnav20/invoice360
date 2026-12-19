@@ -53,6 +53,8 @@ export type InvoiceRow = {
   currency: string | null;
   grandTotal: string | null; // a decimal string, never a float
   grandTotalAed: string | null; // null when there's no rate for the currency yet
+  /** In the page's display currency, worked out by the API for display only (S-12.3). */
+  grandTotalDisplay: string | null;
   status: string;
   source: string;
   invoiceNo: string | null;
@@ -62,6 +64,8 @@ export type InvoicePage = {
   items: InvoiceRow[];
   total: number;
   needsReviewCount: number;
+  /** The user's display currency (S-12.3); "AED" unless they chose another. */
+  displayCurrency: string;
 };
 
 export type InvoiceFacets = {
@@ -194,6 +198,7 @@ export function parseInvoicePage(body: unknown): InvoicePage {
           currency: text(r.currency),
           grandTotal: text(r.grand_total),
           grandTotalAed: text(r.grand_total_aed),
+          grandTotalDisplay: text(r.grand_total_display),
           status: text(r.status) ?? "processed",
           source: text(r.source) ?? "",
           invoiceNo: text(r.invoice_no),
@@ -202,6 +207,7 @@ export function parseInvoicePage(body: unknown): InvoicePage {
     }),
     total: count(b.total),
     needsReviewCount: count(b.needs_review_count),
+    displayCurrency: text(b.display_currency) ?? "AED",
   };
 }
 
@@ -244,14 +250,31 @@ export function formatOriginal(amount: string | null, currency: string | null): 
   return symbol && amount !== null ? value.replace(/^(-?)/, `$1${symbol}`) : value;
 }
 
+/** The total in the user's display currency, for display only (S-12.3). */
+export type DisplayTotal = { currency: string; amount: string | null };
+
 /** AED first, the original next to it: "AED 210.45 · ₹4,799". An AED invoice shows once; with no
- * AED amount yet (no rate) only the original shows. */
+ * AED amount yet (no rate) only the original shows.
+ *
+ * With a display currency other than AED (S-12.3), that amount comes first and the original next
+ * to it ("₹457.89 · AED 21.00"); an invoice already in that currency shows its AED amount next to
+ * it instead ("₹4,799 · AED 210.45"). Without a rate for the display currency, it reads as in AED. */
 export function formatTotal(
   amount: string | null,
   currency: string | null,
   aed: string | null,
+  display?: DisplayTotal,
 ): string {
   if (amount === null) return "—";
+  if (display && display.currency !== "AED" && display.amount !== null) {
+    const shown = formatOriginal(display.amount, display.currency);
+    if (currency !== display.currency) {
+      const original =
+        currency === "AED" ? formatMoney(amount, "AED") : formatOriginal(amount, currency);
+      return `${shown} · ${original}`;
+    }
+    return aed === null ? shown : `${shown} · ${formatMoney(aed, "AED")}`;
+  }
   if (currency === "AED") return formatMoney(amount, "AED");
   if (aed === null) return formatMoney(amount, currency);
   return `${formatMoney(aed, "AED")} · ${formatOriginal(amount, currency)}`;

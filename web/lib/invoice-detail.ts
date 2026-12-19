@@ -79,6 +79,9 @@ export type InvoiceDetail = {
   /** As saved (S-12.2): AED per 1 unit of the currency on the invoice date, and the total in AED. */
   fxRate: string | null;
   grandTotalAed: string | null;
+  /** The user's display currency and the total in it, for display only (S-12.3). */
+  displayCurrency: string;
+  grandTotalDisplay: string | null;
   lines: DetailLine[];
   extras: Record<string, unknown>;
   validation: Validation | null;
@@ -132,6 +135,8 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     header,
     fxRate: text(b.fx_rate),
     grandTotalAed: text(b.grand_total_aed),
+    displayCurrency: text(b.display_currency) ?? "AED",
+    grandTotalDisplay: text(b.grand_total_display),
     lines,
     extras: record(b.extras),
     validation: parseValidation(b.validation),
