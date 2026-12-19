@@ -120,6 +120,7 @@ describe("parsing", () => {
           currency: "AED",
           grand_total: "12.50",
           grand_total_aed: "12.50",
+          grand_total_display: "275.12",
           status: "needs_review",
           source: "upload",
           invoice_no: null,
@@ -128,8 +129,10 @@ describe("parsing", () => {
       ],
       total: 7,
       needs_review_count: 2,
+      display_currency: "INR",
     });
     expect(page.total).toBe(7);
+    expect(page.displayCurrency).toBe("INR");
     expect(page.needsReviewCount).toBe(2);
     expect(page.items).toEqual([
       {
@@ -142,6 +145,7 @@ describe("parsing", () => {
         currency: "AED",
         grandTotal: "12.50",
         grandTotalAed: "12.50",
+        grandTotalDisplay: "275.12",
         status: "needs_review",
         source: "upload",
         invoiceNo: null,
@@ -150,7 +154,12 @@ describe("parsing", () => {
   });
 
   it("survives a bad body", () => {
-    expect(parseInvoicePage(null)).toEqual({ items: [], total: 0, needsReviewCount: 0 });
+    expect(parseInvoicePage(null)).toEqual({
+      items: [],
+      total: 0,
+      needsReviewCount: 0,
+      displayCurrency: "AED",
+    });
     expect(parseFacets("x")).toEqual({ merchants: [], countries: [], categories: [] });
   });
 
@@ -188,6 +197,21 @@ describe("formatting", () => {
     expect(formatTotal("21", "AED", "21.00")).toBe("AED 21.00");
     expect(formatTotal("4799", "INR", null)).toBe("INR 4,799.00");
     expect(formatTotal(null, "INR", null)).toBe("—");
+  });
+
+  it("puts the display currency first when it isn't AED (S-12.3)", () => {
+    const inr = (amount: string | null) => ({ currency: "INR", amount });
+    expect(formatTotal("21", "AED", "21.00", inr("457.89"))).toBe("₹457.89 · AED 21.00");
+    expect(formatTotal("120", "SAR", "117.48", inr("2561.30"))).toBe("₹2,561.30 · SAR 120");
+    // Already in the display currency: its AED amount goes next to it.
+    expect(formatTotal("4799", "INR", "210.45", inr("4799"))).toBe("₹4,799 · AED 210.45");
+    expect(formatTotal("4799", "INR", null, inr("4799"))).toBe("₹4,799");
+    // No rate for the display currency, or AED chosen: as before.
+    expect(formatTotal("21", "AED", "21.00", inr(null))).toBe("AED 21.00");
+    expect(formatTotal("4799", "INR", "210.45", { currency: "AED", amount: "210.45" })).toBe(
+      "AED 210.45 · ₹4,799",
+    );
+    expect(formatTotal(null, "INR", null, inr(null))).toBe("—");
   });
 
   it("formats an original amount and a rate", () => {

@@ -9,6 +9,7 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
@@ -234,13 +235,19 @@ function InvoiceEditor({
       </div>
       <p className="-mt-2 text-sm" data-testid="invoice-total">
         <span className="font-medium">
-          {formatTotal(detail.header.grand_total, detail.header.currency, detail.grandTotalAed)}
+          {formatTotal(detail.header.grand_total, detail.header.currency, detail.grandTotalAed, {
+            currency: detail.displayCurrency,
+            amount: detail.grandTotalDisplay,
+          })}
         </span>
         {detail.fxRate && detail.header.currency && detail.header.currency !== "AED" && (
           <span className="ml-2 text-xs text-muted-foreground">
             1 {detail.header.currency} = {formatRate(detail.fxRate)} AED
           </span>
         )}
+        <span className="ml-2 align-middle">
+          <DisplayCurrencyBadge currency={detail.displayCurrency} />
+        </span>
       </p>
 
       {problems.length > 0 && (

@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { cn } from "cn";
 
+import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -115,6 +116,7 @@ export function InvoiceList() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Invoices</h1>
+        {page && <DisplayCurrencyBadge currency={page.displayCurrency} />}
         {needsReview > 0 && (
           <Link
             href={REVIEW_HREF}
@@ -270,7 +272,10 @@ export function InvoiceList() {
                 <td className="px-3 py-2">{row.country ?? "—"}</td>
                 <td className="px-3 py-2">{categoryLabel(row.category)}</td>
                 <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                  {formatTotal(row.grandTotal, row.currency, row.grandTotalAed)}
+                  {formatTotal(row.grandTotal, row.currency, row.grandTotalAed, {
+                    currency: page?.displayCurrency ?? "AED",
+                    amount: row.grandTotalDisplay,
+                  })}
                 </td>
                 <td className="px-3 py-2">
                   <StatusChip status={row.status} />

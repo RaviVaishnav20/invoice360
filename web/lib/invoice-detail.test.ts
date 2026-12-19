@@ -36,6 +36,8 @@ const BODY = {
   grand_total: "31.00",
   fx_rate: "1.000000000000",
   grand_total_aed: "31.00",
+  display_currency: "INR",
+  grand_total_display: "684.48",
   payment_method: "card",
   card_last4: "9876",
   extras: { category: "grocery", category_fields: { items_count: 3, savings: null } },
@@ -74,6 +76,8 @@ describe("parseInvoiceDetail", () => {
     expect(detail?.header.grand_total).toBe("31.00");
     expect(detail?.fxRate).toBe("1.000000000000");
     expect(detail?.grandTotalAed).toBe("31.00");
+    expect(detail?.displayCurrency).toBe("INR");
+    expect(detail?.grandTotalDisplay).toBe("684.48");
     expect(detail?.header.order_no).toBeNull();
     expect(detail?.lines.map((l) => l.description)).toEqual(["BANANA", "MILK 1L"]);
     expect(detail?.lines[1].unit).toBeNull();

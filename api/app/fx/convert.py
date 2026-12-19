@@ -74,6 +74,49 @@ def apply_fx(db: Session, invoice: Invoice, uploaded_at: dt.datetime) -> bool:
     return changed
 
 
+class DisplayConverter:
+    """Totals in the user's display currency, worked out when they are read (S-12.3). Display only:
+    nothing is stored. Each invoice uses the rate for the same date as its AED amount
+    (`conversion_date`), so totals don't move from one day to the next; rates are looked up once
+    per date for a request.
+
+    An amount comes back None when there's no AED amount or no rate for the display currency; the
+    UI then shows AED."""
+
+    def __init__(self, db: Session, currency: str) -> None:
+        self.db = db
+        self.currency = currency
+        self._rates: dict[dt.date, Decimal | None] = {}
+
+    def _rate(self, on: dt.date) -> Decimal | None:
+        """Units of the display currency per 1 AED on `on`."""
+        if on not in self._rates:
+            try:
+                self._rates[on] = rate(self.db, on, AED, self.currency).rate
+            except (NoRate, ValueError) as exc:
+                log.info("fx: no display rate for %s on %s: %s", self.currency, on, exc)
+                self._rates[on] = None
+        return self._rates[on]
+
+    def total(
+        self,
+        grand_total: Decimal | None,
+        currency: str | None,
+        grand_total_aed: Decimal | None,
+        on: dt.date,
+    ) -> Decimal | None:
+        if self.currency == currency and grand_total is not None:
+            return grand_total  # the invoice's own amount, without a round trip through AED
+        if grand_total_aed is None:
+            return None
+        if self.currency == AED:
+            return grand_total_aed
+        found = self._rate(on)
+        if found is None:
+            return None
+        return (grand_total_aed * found).quantize(FILS, rounding=ROUND_HALF_UP)
+
+
 @dataclass(frozen=True)
 class RecomputeResult:
     invoices: int

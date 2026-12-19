@@ -12,7 +12,8 @@ limits it to their invoices; the explicit `user_id` filters are a second layer.
 
 An invoice's status is its document's status (`processed` or `needs_review` once saved), and its
 source is the document's `source_channel`. Its category is `extras.category`, written by the save
-stage. Totals come in the original currency and in AED (S-12.2).
+stage. Totals come in the original currency, in AED (S-12.2), and in the user's display currency
+(S-12.3, worked out when read, never stored).
 """
 
 import datetime as dt
@@ -28,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import AdminUser, CurrentUser, UserDB
 from app.config import Provider
+from app.fx.convert import DisplayConverter, conversion_date
 from app.invoices.editing import BadEdit, InvoiceEdit, NotEditable, apply_edit
 from app.invoices.review import NotInReview, approve, reprocess
 from app.models import Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
@@ -64,6 +66,8 @@ class InvoiceRow(BaseModel):
     currency: str | None
     grand_total: Decimal | None
     grand_total_aed: Decimal | None
+    # The total in the user's display currency, for display only (S-12.3); None without a rate.
+    grand_total_display: Decimal | None = None
     status: DocumentStatus
     source: str
     invoice_no: str | None
@@ -71,6 +75,7 @@ class InvoiceRow(BaseModel):
 
 class InvoiceList(BaseModel):
     items: list[InvoiceRow]
+    display_currency: str
     total: int
     limit: int
     offset: int
@@ -125,6 +130,9 @@ class InvoiceDetail(BaseModel):
     # AED per 1 unit of `currency` on the invoice date, and the total in AED (S-12.2).
     fx_rate: Decimal | None
     grand_total_aed: Decimal | None
+    # The user's display currency and the total in it, for display only (S-12.3).
+    display_currency: str
+    grand_total_display: Decimal | None
     payment_method: str | None
     card_last4: str | None
     extras: dict[str, Any]
@@ -162,6 +170,7 @@ def _base(user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
             Document.status,
             Document.source_channel.label("source"),
             Invoice.invoice_no,
+            Document.created_at.label("uploaded_at"),
         )
         .select_from(Invoice)
         .join(
@@ -246,8 +255,20 @@ def list_invoices(
         .limit(limit)
         .offset(offset)
     ).all()
+    display = DisplayConverter(db, user.display_currency)
+    items = []
+    for row in rows:
+        item = InvoiceRow.model_validate(row, from_attributes=True)
+        item.grand_total_display = display.total(
+            row.grand_total,
+            row.currency,
+            row.grand_total_aed,
+            conversion_date(row.date, row.uploaded_at),
+        )
+        items.append(item)
     return InvoiceList(
-        items=[InvoiceRow.model_validate(row, from_attributes=True) for row in rows],
+        items=items,
+        display_currency=display.currency,
         total=total,
         limit=limit,
         offset=offset,
@@ -281,9 +302,13 @@ def invoice_facets(user: CurrentUser, db: UserDB) -> InvoiceFacets:
     )
 
 
-def invoice_detail(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> InvoiceDetail:
+def invoice_detail(
+    db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, display_currency: str = "AED"
+) -> InvoiceDetail:
     row = db.execute(
-        select(Invoice, Document.status, Document.source_channel, Merchant.name)
+        select(
+            Invoice, Document.status, Document.source_channel, Merchant.name, Document.created_at
+        )
         .join(
             Document,
             and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
@@ -293,7 +318,7 @@ def invoice_detail(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> In
     ).one_or_none()
     if row is None:
         raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
-    invoice, doc_status, source, merchant = row
+    invoice, doc_status, source, merchant, uploaded_at = row
     lines = db.scalars(
         select(LineItem)
         .where(LineItem.invoice_id == invoice.id, LineItem.user_id == user_id)
@@ -325,6 +350,13 @@ def invoice_detail(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> In
         grand_total=invoice.grand_total,
         fx_rate=invoice.fx_rate,
         grand_total_aed=invoice.grand_total_aed,
+        display_currency=display_currency,
+        grand_total_display=DisplayConverter(db, display_currency).total(
+            invoice.grand_total,
+            invoice.currency,
+            invoice.grand_total_aed,
+            conversion_date(invoice.date, uploaded_at),
+        ),
         payment_method=invoice.payment_method,
         card_last4=invoice.card_last4,
         extras=invoice.extras or {},
@@ -351,7 +383,7 @@ def invoice_detail(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> In
 
 @router.get("/{invoice_id}", response_model=InvoiceDetail, responses={404: {}})
 def get_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> InvoiceDetail:
-    return invoice_detail(db, user.id, invoice_id)
+    return invoice_detail(db, user.id, invoice_id, user.display_currency)
 
 
 @router.put("/{invoice_id}", response_model=InvoiceDetail, responses={404: {}, 409: {}, 422: {}})
@@ -376,7 +408,7 @@ def save_invoice_edit(
         improve.queue_check(
             db.scalar(select(Invoice.type_version_id).where(Invoice.id == invoice_id))
         )
-    return invoice_detail(db, user.id, invoice_id)
+    return invoice_detail(db, user.id, invoice_id, user.display_currency)
 
 
 @router.post("/{invoice_id}/approve", response_model=InvoiceDetail, responses={404: {}, 409: {}})
@@ -391,7 +423,7 @@ def approve_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Inv
         db.rollback()
         raise HTTPException(http.HTTP_409_CONFLICT, NOT_IN_REVIEW) from None
     db.commit()
-    return invoice_detail(db, user.id, invoice_id)
+    return invoice_detail(db, user.id, invoice_id, user.display_currency)
 
 
 @router.post(

@@ -57,8 +57,8 @@ shown.
 AED.
 
 **Tasks**
-- [ ] The display currency setting (S-2.3) converts amounts at query time for display only.
-- [ ] A badge shows the active display currency.
+- [x] The display currency setting (S-2.3) converts amounts at query time for display only.
+- [x] A badge shows the active display currency.
 
 **Acceptance criteria:** switching to INR changes every displayed total; nothing in the database
 changes.
