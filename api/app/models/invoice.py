@@ -86,6 +86,9 @@ class Merchant(Base):
     aliases: Mapped[list[str]] = mapped_column(
         ARRAY(String(255)), default=list, server_default="{}"
     )
+    # Created by `make seed-demo` (S-14.1). Cleared as soon as a real invoice uses the merchant
+    # (`find_or_create_merchant`), so `make clear-demo` deletes only merchants no real data uses.
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default="false")
     created_at: Mapped[dt.datetime] = _created_at()
 
 

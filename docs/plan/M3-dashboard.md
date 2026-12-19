@@ -126,11 +126,11 @@ cache with no AI call.
 without real invoices.
 
 **Tasks**
-- [ ] `make seed-demo` creates 2 demo users with 12 months of synthetic invoices and line items:
+- [x] `make seed-demo` creates 2 demo users with 12 months of synthetic invoices and line items:
   - AE and IN merchants, several currencies
   - groceries every 2–4 days, monthly utilities, a few durables, dining
-- [ ] Demo data is marked `is_demo` and uses no AI calls.
-- [ ] `make clear-demo` removes it.
+- [x] Demo data is marked `is_demo` and uses no AI calls.
+- [x] `make clear-demo` removes it.
 
 **Acceptance criteria:** running both commands leaves no demo rows behind.
 

@@ -1,0 +1,791 @@
+"""Demo data: two synthetic users with a year of invoices, for building and testing dashboards
+without real documents (S-14.1, architecture §17).
+
+- `python -m app.demo seed` (`make seed-demo`) creates, or re-creates, the users in `DEMO_USERS`
+  (password from `DEMO_PASSWORD`) with 12 months of invoices up to today:
+  - groceries every 2-4 days, dining, fuel, a pharmacy run now and then
+  - monthly utilities, telecom and subscriptions
+  - a few durables and one trip abroad
+  - AE and IN merchants; AED, INR, USD and EUR
+- `python -m app.demo clear` (`make clear-demo`) deletes them, and every merchant only demo data
+  uses.
+
+Everything is made up and deterministic (a fixed random seed per user and the day it runs), and no
+AI is called. Line-item categories come from the category tree by name (an item whose category
+the admin renamed or removed has none); purchase types and validation are worked out as the
+pipeline does. AED amounts use the stored exchange rate for the invoice date, or `FALLBACK_AED`
+when there is none (a fresh database), so `make recompute-fx` can correct them later.
+
+Demo rows are marked `users.is_demo` and `merchants.is_demo`. Every other row (batches, documents,
+invoices, line items) belongs to a demo user and goes with it: its documents exist only as rows,
+with no file to show.
+"""
+
+import argparse
+import datetime as dt
+import hashlib
+import os
+import random
+import sys
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
+from app.categorise.nature import CategoryNature, load_natures, purchase_nature
+from app.config import get_settings
+from app.db import get_sessionmaker, user_session
+from app.fx.convert import FILS, RATE_PLACES, to_aed
+from app.models import (
+    Batch,
+    Category,
+    CategorySource,
+    Document,
+    DocumentStatus,
+    Invoice,
+    LineItem,
+    Merchant,
+    User,
+    UserRole,
+    UserStatus,
+)
+from app.pipeline.save import normalise_merchant_name
+from app.validation.rules import Context, validate_invoice
+
+DEMO_PASSWORD_ENV = "DEMO_PASSWORD"  # noqa: S105 - name of the variable, not a password
+DEMO_FILENAME = "demo-invoice.pdf"
+DAYS = 365
+# Roughly one invoice in 40 is seeded with a wrong total, so the review queue isn't empty.
+WRONG_TOTAL_EVERY = 40
+
+# AED per unit when no rate is stored for the day: approximate 2025-26 values.
+FALLBACK_AED: dict[str, Decimal] = {
+    "AED": Decimal(1),
+    "USD": Decimal("3.6725"),
+    "INR": Decimal("0.0425"),
+    "EUR": Decimal("4.10"),
+}
+
+
+@dataclass(frozen=True)
+class DemoUser:
+    email: str
+    name: str
+    home: str  # AE or IN
+    display_currency: str
+    seed: int
+
+
+DEMO_USERS: tuple[DemoUser, ...] = (
+    DemoUser("demo-ae@example.com", "Demo user (UAE)", "AE", "AED", 14_1),
+    DemoUser("demo-in@example.com", "Demo user (India)", "IN", "INR", 14_2),
+)
+
+
+@dataclass(frozen=True)
+class Item:
+    description: str
+    category: str  # path in the category tree: "Groceries/Dairy"
+    low: Decimal
+    high: Decimal
+    tax_rate: Decimal | None = None  # None: no tax printed
+    unit: str | None = None
+    qty_range: tuple[Decimal, Decimal] | None = None  # weighed or metered items
+
+
+def _item(
+    description: str,
+    category: str,
+    low: str,
+    high: str | None = None,
+    tax: str | None = None,
+    unit: str | None = None,
+    qty: tuple[str, str] | None = None,
+) -> Item:
+    return Item(
+        description,
+        category,
+        Decimal(low),
+        Decimal(high or low),
+        Decimal(tax) if tax is not None else None,
+        unit,
+        (Decimal(qty[0]), Decimal(qty[1])) if qty else None,
+    )
+
+
+@dataclass(frozen=True)
+class Shop:
+    name: str
+    country: str
+    currency: str
+    kind: str  # invoices.extras.category: grocery, restaurant, utility…
+    doc_kind: str  # receipt or invoice
+    platform: str | None = None
+
+
+@dataclass
+class Purchase:
+    date: dt.date
+    shop: Shop
+    lines: list[tuple[Item, Decimal, Decimal]]  # item, quantity, unit price
+    payment: str
+    wrong_total: bool = False
+
+
+@dataclass
+class Plan:
+    purchases: list[Purchase] = field(default_factory=list)
+
+
+AE_VAT = "5"
+GROCERY_AE: tuple[Item, ...] = (
+    _item("ALMARAI FRESH MILK 2L", "Groceries/Dairy", "10.50", "12.50", AE_VAT),
+    _item("LABAN UP 1L", "Groceries/Dairy", "5.00", "6.25", AE_VAT),
+    _item("CHEDDAR SLICES 200G", "Groceries/Dairy", "12.00", "16.00", AE_VAT),
+    _item("BANANA", "Groceries/Produce", "5.50", "7.95", AE_VAT, "kg", ("0.6", "1.8")),
+    _item("TOMATO", "Groceries/Produce", "4.25", "6.95", AE_VAT, "kg", ("0.5", "1.5")),
+    _item("APPLE RED", "Groceries/Produce", "8.50", "12.00", AE_VAT, "kg", ("0.5", "1.5")),
+    _item("ARABIC BREAD 6PCS", "Groceries/Bakery", "2.00", "3.50", AE_VAT),
+    _item("CROISSANT 4PCS", "Groceries/Bakery", "10.00", "14.00", AE_VAT),
+    _item("TISSUE BOX 5X200", "Groceries/Household", "18.00", "25.00", AE_VAT),
+    _item("DISHWASH LIQUID 1L", "Groceries/Household", "9.00", "14.00", AE_VAT),
+    _item("BASMATI RICE 5KG", "Groceries", "45.00", "60.00", AE_VAT),
+    _item("CHICKEN BREAST 1KG", "Groceries", "28.00", "36.00", AE_VAT),
+    _item("EGGS 30PCS", "Groceries", "20.00", "26.00", AE_VAT),
+)
+GROCERY_IN: tuple[Item, ...] = (
+    _item("AMUL TAAZA MILK 1L", "Groceries/Dairy", "54", "58"),
+    _item("AMUL BUTTER 500G", "Groceries/Dairy", "270", "290", "5"),
+    _item("PANEER 200G", "Groceries/Dairy", "85", "100", "5"),
+    _item("ONION", "Groceries/Produce", "30", "50", None, "kg", ("1", "3")),
+    _item("POTATO", "Groceries/Produce", "25", "40", None, "kg", ("1", "3")),
+    _item("BANANA 1 DOZEN", "Groceries/Produce", "50", "70"),
+    _item("BROWN BREAD 400G", "Groceries/Bakery", "45", "55"),
+    _item("SURF EXCEL 1KG", "Groceries/Household", "130", "150", "18"),
+    _item("VIM BAR 3PCS", "Groceries/Household", "30", "40", "18"),
+    _item("TOOR DAL 1KG", "Groceries", "150", "180", "5"),
+    _item("ATTA 5KG", "Groceries", "230", "280", "5"),
+    _item("BASMATI RICE 5KG", "Groceries", "550", "700", "5"),
+)
+DINING_AE: tuple[Item, ...] = (
+    _item("FALAFEL WRAP", "Dining", "12.00", "16.00", AE_VAT),
+    _item("MANAKEESH ZAATAR", "Dining", "8.00", "12.00", AE_VAT),
+    _item("CAPPUCCINO", "Dining", "18.00", "22.00", AE_VAT),
+    _item("CHEESE BURGER", "Dining", "45.00", "60.00", AE_VAT),
+    _item("FRIES", "Dining", "15.00", "20.00", AE_VAT),
+    _item("FRESH ORANGE JUICE", "Dining", "15.00", "22.00", AE_VAT),
+    _item("MIXED GRILL", "Dining", "75.00", "95.00", AE_VAT),
+    _item("HUMMUS", "Dining", "22.00", "28.00", AE_VAT),
+)
+DINING_IN: tuple[Item, ...] = (
+    _item("MASALA DOSA", "Dining", "120", "160", "5"),
+    _item("PANEER TIKKA", "Dining", "280", "340", "5"),
+    _item("COLD COFFEE", "Dining", "180", "250", "5"),
+    _item("VEG THALI", "Dining", "250", "350", "5"),
+    _item("BUTTER NAAN", "Dining", "60", "80", "5"),
+    _item("DAL MAKHANI", "Dining", "280", "340", "5"),
+)
+DINING_FR: tuple[Item, ...] = (
+    _item("CROQUE MONSIEUR", "Dining", "14.00", "18.00", "10"),
+    _item("CAFE CREME", "Dining", "5.00", "6.50", "10"),
+    _item("SALADE NICOISE", "Dining", "16.00", "21.00", "10"),
+    _item("CREPE SUCREE", "Dining", "8.00", "11.00", "10"),
+)
+PHARMACY_AE: tuple[Item, ...] = (
+    _item("PANADOL EXTRA 24S", "Health and pharmacy", "15.00", "20.00", AE_VAT),
+    _item("VITAMIN D3 1000IU", "Health and pharmacy", "45.00", "70.00", AE_VAT),
+    _item("HAND SANITIZER 250ML", "Health and pharmacy", "10.00", "15.00", AE_VAT),
+)
+PHARMACY_IN: tuple[Item, ...] = (
+    _item("DOLO 650 15S", "Health and pharmacy", "30", "35", "5"),
+    _item("VITAMIN C 500MG", "Health and pharmacy", "150", "250", "5"),
+    _item("ORS SACHET 4S", "Health and pharmacy", "80", "100", "5"),
+)
+
+SHOPS = {
+    "grocery_ae": (
+        Shop("Carrefour Hypermarket", "AE", "AED", "grocery", "receipt"),
+        Shop("Lulu Hypermarket", "AE", "AED", "grocery", "receipt"),
+        Shop("Spinneys", "AE", "AED", "grocery", "receipt"),
+    ),
+    "grocery_in": (
+        Shop("DMart", "IN", "INR", "grocery", "receipt"),
+        Shop("Reliance Fresh", "IN", "INR", "grocery", "receipt"),
+        Shop("BigBasket", "IN", "INR", "grocery", "invoice", "BigBasket"),
+    ),
+    "dining_ae": (
+        Shop("Operation Falafel", "AE", "AED", "restaurant", "receipt"),
+        Shop("Al Mallah", "AE", "AED", "restaurant", "receipt"),
+        Shop("Starbucks", "AE", "AED", "restaurant", "receipt"),
+    ),
+    "dining_in": (
+        Shop("Saravana Bhavan", "IN", "INR", "restaurant", "receipt"),
+        Shop("Haldiram's", "IN", "INR", "restaurant", "receipt"),
+        Shop("Starbucks", "IN", "INR", "restaurant", "receipt"),
+    ),
+    "dining_fr": (Shop("Cafe de la Paix", "FR", "EUR", "restaurant", "receipt"),),
+    "fuel_ae": (
+        Shop("ENOC", "AE", "AED", "fuel", "receipt"),
+        Shop("ADNOC", "AE", "AED", "fuel", "receipt"),
+    ),
+    "fuel_in": (
+        Shop("Indian Oil", "IN", "INR", "fuel", "receipt"),
+        Shop("HP Petrol Pump", "IN", "INR", "fuel", "receipt"),
+    ),
+    "pharmacy_ae": (Shop("Aster Pharmacy", "AE", "AED", "pharmacy", "receipt"),),
+    "pharmacy_in": (Shop("Apollo Pharmacy", "IN", "INR", "pharmacy", "receipt"),),
+}
+
+FUEL_AE = _item("SUPER 98", "Fuel and transport", "2.60", "3.20", AE_VAT, "L", ("35", "55"))
+FUEL_IN = _item("PETROL", "Fuel and transport", "94", "106", None, "L", ("20", "35"))
+
+# Monthly bills: (shop, item, day of month, summer factor for electricity).
+_UTILITY = "Utilities and telecom"
+MONTHLY: dict[str, tuple[tuple[Shop, Item, int, bool], ...]] = {
+    "AE": (
+        (
+            Shop("DEWA", "AE", "AED", "utility", "invoice"),
+            _item("ELECTRICITY AND WATER", _UTILITY, "380", "520", AE_VAT),
+            8,
+            True,
+        ),
+        (
+            Shop("Etisalat", "AE", "AED", "utility", "invoice"),
+            _item("HOME INTERNET 500MBPS", _UTILITY, "389", None, AE_VAT),
+            12,
+            False,
+        ),
+        (
+            Shop("du", "AE", "AED", "utility", "invoice"),
+            _item("MOBILE POSTPAID PLAN", _UTILITY, "150", "210", AE_VAT),
+            20,
+            False,
+        ),
+        (
+            Shop("Netflix", "AE", "AED", "services", "invoice", "Netflix"),
+            _item("NETFLIX STANDARD", "Subscriptions", "39", None, AE_VAT),
+            3,
+            False,
+        ),
+        (
+            Shop("Dropbox", "US", "USD", "services", "invoice", "Dropbox"),
+            _item("DROPBOX PLUS MONTHLY", "Subscriptions", "11.99"),
+            15,
+            False,
+        ),
+    ),
+    "IN": (
+        (
+            Shop("Tata Power", "IN", "INR", "utility", "invoice"),
+            _item("ELECTRICITY CHARGES", _UTILITY, "1800", "2600"),
+            6,
+            True,
+        ),
+        (
+            Shop("Airtel", "IN", "INR", "utility", "invoice"),
+            _item("POSTPAID 599 PLAN", _UTILITY, "599", None, "18"),
+            10,
+            False,
+        ),
+        (
+            Shop("ACT Fibernet", "IN", "INR", "utility", "invoice"),
+            _item("BROADBAND 300MBPS", _UTILITY, "1050", None, "18"),
+            14,
+            False,
+        ),
+        (
+            Shop("Netflix", "IN", "INR", "services", "invoice", "Netflix"),
+            _item("NETFLIX STANDARD", "Subscriptions", "499", None, "18"),
+            3,
+            False,
+        ),
+        (
+            Shop("Dropbox", "US", "USD", "services", "invoice", "Dropbox"),
+            _item("DROPBOX PLUS MONTHLY", "Subscriptions", "11.99"),
+            15,
+            False,
+        ),
+    ),
+}
+
+# One-off purchases: (days before today, shop, items with quantity).
+_ONE_OFF = tuple[int, Shop, tuple[tuple[Item, str], ...]]
+DURABLES: dict[str, tuple[_ONE_OFF, ...]] = {
+    "AE": (
+        (
+            320,
+            Shop("Sharaf DG", "AE", "AED", "retail", "invoice"),
+            (
+                (_item("MACBOOK AIR 13 M3 16GB", "Electronics/Laptop", "4299", None, AE_VAT), "1"),
+                (_item("USB-C HUB 7-IN-1", "Electronics/Accessories", "149", None, AE_VAT), "1"),
+            ),
+        ),
+        (
+            240,
+            Shop("Jumbo Electronics", "AE", "AED", "retail", "invoice"),
+            ((_item('SAMSUNG 55" QLED TV', "Electronics/TV", "2499", None, AE_VAT), "1"),),
+        ),
+        (
+            150,
+            Shop("IKEA", "AE", "AED", "retail", "invoice"),
+            (
+                (_item("SOFA 3-SEAT", "Home", "2195", None, AE_VAT), "1"),
+                (_item("CUSHION COVER", "Home", "25", None, AE_VAT), "4"),
+            ),
+        ),
+        (
+            90,
+            Shop("Amazon.ae", "AE", "AED", "ecommerce", "invoice", "Amazon"),
+            (
+                (_item("IPHONE 16 128GB", "Electronics/Phone", "3399", None, AE_VAT), "1"),
+                (_item("20W USB-C CHARGER", "Electronics/Accessories", "79", None, AE_VAT), "1"),
+            ),
+        ),
+        (
+            45,
+            Shop("Sharaf DG", "AE", "AED", "retail", "invoice"),
+            ((_item("WASHING MACHINE 8KG", "Appliances", "1899", None, AE_VAT), "1"),),
+        ),
+        (
+            20,
+            Shop("Nike Dubai Mall", "AE", "AED", "retail", "receipt"),
+            ((_item("RUNNING SHOES", "Fashion", "449", None, AE_VAT), "1"),),
+        ),
+    ),
+    "IN": (
+        (
+            300,
+            Shop("Croma", "IN", "INR", "retail", "invoice"),
+            ((_item("LG 1.5 TON SPLIT AC", "Appliances", "42990", None, "18"), "1"),),
+        ),
+        (
+            210,
+            Shop("Reliance Digital", "IN", "INR", "retail", "invoice"),
+            ((_item("SAMSUNG GALAXY S24 256GB", "Electronics/Phone", "74999", None, "18"), "1"),),
+        ),
+        (
+            130,
+            Shop("Amazon.in", "IN", "INR", "ecommerce", "invoice", "Amazon"),
+            (
+                (_item("BOAT AIRDOPES 141", "Electronics/Accessories", "1299", None, "18"), "1"),
+                (_item("USB-C CABLE 1M", "Electronics/Accessories", "349", None, "18"), "2"),
+            ),
+        ),
+        (
+            75,
+            Shop("Croma", "IN", "INR", "retail", "invoice"),
+            ((_item("LENOVO THINKPAD E14", "Electronics/Laptop", "89990", None, "18"), "1"),),
+        ),
+        (
+            30,
+            Shop("Myntra", "IN", "INR", "ecommerce", "invoice", "Myntra"),
+            ((_item("COTTON KURTA SET", "Fashion", "1999", None, "5"), "2"),),
+        ),
+    ),
+}
+
+# The trip abroad: (first day as days before today, length in days, flight, places to eat).
+TRIPS: dict[str, tuple[tuple[int, int, _ONE_OFF, str], ...]] = {
+    "AE": (
+        (
+            200,
+            6,
+            (
+                0,
+                Shop("Emirates", "AE", "AED", "services", "invoice", "Emirates"),
+                ((_item("RETURN FLIGHT DXB-CDG", "Travel", "3150", None, AE_VAT), "1"),),
+            ),
+            "dining_fr",
+        ),
+        (
+            110,
+            5,
+            (
+                0,
+                Shop("flydubai", "AE", "AED", "services", "invoice", "flydubai"),
+                ((_item("RETURN FLIGHT DXB-BOM", "Travel", "1290", None, AE_VAT), "1"),),
+            ),
+            "dining_in",
+        ),
+    ),
+    "IN": (
+        (
+            160,
+            5,
+            (
+                0,
+                Shop("IndiGo", "IN", "INR", "services", "invoice", "IndiGo"),
+                ((_item("RETURN FLIGHT BOM-DXB", "Travel", "24500", None, "5"), "1"),),
+            ),
+            "dining_ae",
+        ),
+    ),
+}
+DINING_ITEMS = {"dining_ae": DINING_AE, "dining_in": DINING_IN, "dining_fr": DINING_FR}
+
+
+def _price(rng: random.Random, item: Item) -> Decimal:
+    if item.low == item.high:
+        return item.low
+    cents = rng.randint(int(item.low * 100), int(item.high * 100))
+    if item.high >= 100:  # whole amounts for larger prices
+        cents -= cents % 100
+    return Decimal(cents) / 100
+
+
+def _qty(rng: random.Random, item: Item) -> Decimal:
+    if item.qty_range is None:
+        return Decimal(rng.choice((1, 1, 1, 2)))
+    low, high = item.qty_range
+    grams = rng.randint(int(low * 1000), int(high * 1000))
+    return Decimal(grams) / 1000
+
+
+def _payment(rng: random.Random, home: str) -> str:
+    choices = ("card", "card", "card", "cash") if home == "AE" else ("upi", "upi", "card", "cash")
+    return rng.choice(choices)
+
+
+def _pick_lines(
+    rng: random.Random, items: tuple[Item, ...], low: int, high: int
+) -> list[tuple[Item, Decimal, Decimal]]:
+    chosen = rng.sample(items, k=min(len(items), rng.randint(low, high)))
+    return [(item, _qty(rng, item), _price(rng, item)) for item in chosen]
+
+
+def _days(start: dt.date, end: dt.date) -> Iterator[dt.date]:
+    day = start
+    while day <= end:
+        yield day
+        day += dt.timedelta(days=1)
+
+
+def build_plan(user: DemoUser, today: dt.date) -> Plan:
+    """Every purchase for `user` in the `DAYS` up to `today`, by date. Same input, same plan."""
+    rng = random.Random(f"{user.seed}:{today.isoformat()}")  # noqa: S311 - demo data, not secrets
+    start = today - dt.timedelta(days=DAYS - 1)
+    home = user.home.lower()
+    trips = TRIPS[user.home]
+    away = [
+        (today - dt.timedelta(days=before), length, flight, dining)
+        for before, length, flight, dining in trips
+        if before < DAYS
+    ]
+    away_days: dict[dt.date, str] = {}
+    for first, length, _, dining in away:
+        for offset in range(length):
+            away_days[first + dt.timedelta(days=offset)] = dining
+    plan = Plan()
+    add = plan.purchases.append
+
+    def one_off(when: dt.date, shop: Shop, lines: tuple[tuple[Item, str], ...]) -> None:
+        priced = [(item, Decimal(qty), _price(rng, item)) for item, qty in lines]
+        add(Purchase(when, shop, priced, "card"))
+
+    # Groceries every 2-4 days, dining every 3-6, fuel (or pharmacy) on their own rhythm; abroad,
+    # meals at the trip's places instead.
+    next_grocery, next_dining, next_fuel, next_pharmacy = (
+        start + dt.timedelta(days=rng.randint(0, 3)),
+        start + dt.timedelta(days=rng.randint(0, 5)),
+        start + dt.timedelta(days=rng.randint(0, 9)),
+        start + dt.timedelta(days=rng.randint(10, 30)),
+    )
+    for day in _days(start, today):
+        # Monthly bills come wherever the user is.
+        for shop, item, day_of_month, summer in MONTHLY[user.home]:
+            if day.day != day_of_month:
+                continue
+            price = _price(rng, item)
+            if summer and day.month in (6, 7, 8, 9):
+                price = (price * Decimal("1.8")).quantize(Decimal(1))
+            add(Purchase(day, shop, [(item, Decimal(1), price)], "card"))
+        trip_dining = away_days.get(day)
+        if trip_dining is not None:
+            for _ in range(rng.randint(1, 2)):
+                add(
+                    Purchase(
+                        day,
+                        rng.choice(SHOPS[trip_dining]),
+                        _pick_lines(rng, DINING_ITEMS[trip_dining], 1, 3),
+                        "card",
+                    )
+                )
+            continue
+        if day >= next_grocery:
+            items = GROCERY_AE if user.home == "AE" else GROCERY_IN
+            shop = rng.choice(SHOPS[f"grocery_{home}"])
+            add(Purchase(day, shop, _pick_lines(rng, items, 3, 8), _payment(rng, user.home)))
+            next_grocery = day + dt.timedelta(days=rng.randint(2, 4))
+        if day >= next_dining:
+            items = DINING_AE if user.home == "AE" else DINING_IN
+            shop = rng.choice(SHOPS[f"dining_{home}"])
+            add(Purchase(day, shop, _pick_lines(rng, items, 1, 4), _payment(rng, user.home)))
+            next_dining = day + dt.timedelta(days=rng.randint(3, 6))
+        if day >= next_fuel:
+            fuel = FUEL_AE if user.home == "AE" else FUEL_IN
+            shop = rng.choice(SHOPS[f"fuel_{home}"])
+            add(Purchase(day, shop, [(fuel, _qty(rng, fuel), _price(rng, fuel))], "card"))
+            next_fuel = day + dt.timedelta(days=rng.randint(7, 12))
+        if day >= next_pharmacy:
+            items = PHARMACY_AE if user.home == "AE" else PHARMACY_IN
+            shop = rng.choice(SHOPS[f"pharmacy_{home}"])
+            add(Purchase(day, shop, _pick_lines(rng, items, 1, 3), _payment(rng, user.home)))
+            next_pharmacy = day + dt.timedelta(days=rng.randint(20, 40))
+
+    for before, shop, lines in DURABLES[user.home]:
+        if before < DAYS:
+            one_off(today - dt.timedelta(days=before), shop, lines)
+    for first, _, flight, _ in away:
+        _, shop, lines = flight
+        booked = first - dt.timedelta(days=21)  # three weeks ahead, if inside the year
+        one_off(max(booked, start), shop, lines)
+
+    plan.purchases.sort(key=lambda p: (p.date, p.shop.name))
+    for index, purchase in enumerate(plan.purchases):
+        purchase.wrong_total = index % WRONG_TOTAL_EVERY == WRONG_TOTAL_EVERY - 1
+    return plan
+
+
+def _money(value: Decimal) -> Decimal:
+    return value.quantize(FILS, rounding=ROUND_HALF_UP)
+
+
+def _category_ids(db: Session) -> dict[str, uuid.UUID]:
+    """Category id by path ("Groceries/Dairy"), names case-folded."""
+    rows = db.execute(select(Category.id, Category.parent_id, Category.name)).all()
+    names = {row.id: row.name for row in rows}
+    parents = {row.id: row.parent_id for row in rows}
+    paths: dict[str, uuid.UUID] = {}
+    for row in rows:
+        parent = parents[row.id]
+        path = row.name if parent is None else f"{names.get(parent, '')}/{row.name}"
+        paths[path.casefold()] = row.id
+    return paths
+
+
+def _merchant(db: Session, shop: Shop, cache: dict[tuple[str, str], uuid.UUID]) -> uuid.UUID:
+    """The merchant for `shop`, created (marked demo) if new. An existing one is reused as is."""
+    normalised = normalise_merchant_name(shop.name)
+    key = (normalised, shop.country)
+    if key in cache:
+        return cache[key]
+    merchant_id = db.scalar(
+        select(Merchant.id).where(
+            Merchant.normalised_name == normalised, Merchant.country == shop.country
+        )
+    )
+    if merchant_id is None:
+        merchant = Merchant(
+            name=shop.name,
+            normalised_name=normalised,
+            country=shop.country,
+            platform=shop.platform,
+            is_demo=True,
+        )
+        db.add(merchant)
+        db.flush()
+        merchant_id = merchant.id
+    cache[key] = merchant_id
+    return merchant_id
+
+
+@dataclass
+class Seeded:
+    users: int = 0
+    invoices: int = 0
+    line_items: int = 0
+    needs_review: int = 0
+
+
+@dataclass
+class _Context:
+    categories: dict[str, uuid.UUID]
+    natures: dict[uuid.UUID, CategoryNature]
+    threshold: Decimal
+    merchants: dict[tuple[str, str], uuid.UUID] = field(default_factory=dict)
+
+
+def _aed_rate(db: Session, currency: str, on: dt.date) -> Decimal:
+    found = to_aed(db, Decimal(1), currency, on).fx_rate
+    return found if found is not None else FALLBACK_AED[currency].quantize(RATE_PLACES)
+
+
+def _save_purchase(
+    db: Session,
+    user_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    number: int,
+    purchase: Purchase,
+    ctx: _Context,
+    seeded: Seeded,
+) -> None:
+    shop = purchase.shop
+    uploaded = dt.datetime.combine(purchase.date, dt.time(12), tzinfo=dt.UTC)
+    document = Document(
+        user_id=user_id,
+        batch_id=batch_id,
+        source_channel="upload",
+        original_filename=DEMO_FILENAME,
+        mime="application/pdf",
+        size_bytes=0,
+        sha256=hashlib.sha256(f"demo:{user_id}:{number}".encode()).hexdigest(),
+        status=DocumentStatus.PROCESSED,
+        doc_kind=shop.doc_kind,
+        created_at=uploaded,
+    )
+    db.add(document)
+    db.flush()
+
+    rate = _aed_rate(db, shop.currency, purchase.date)
+    lines: list[LineItem] = []
+    for line_no, (item, qty, unit_price) in enumerate(purchase.lines, start=1):
+        line_total = _money(qty * unit_price)
+        tax = _money(line_total * item.tax_rate / 100) if item.tax_rate else None
+        category_id = ctx.categories.get(item.category.casefold())
+        nature = purchase_nature(
+            ctx.natures.get(category_id) if category_id else None,
+            line_total * rate,
+            ctx.threshold,
+        )
+        lines.append(
+            LineItem(
+                user_id=user_id,
+                line_no=line_no,
+                description_raw=item.description,
+                qty=qty,
+                unit=item.unit,
+                unit_price=unit_price,
+                line_total=line_total,
+                tax_rate=item.tax_rate,
+                tax_amount=tax,
+                category_id=category_id,
+                category_source=CategorySource.RULE.value if category_id else None,
+                purchase_nature=nature.value if nature else None,
+            )
+        )
+    subtotal = sum((line.line_total or Decimal(0) for line in lines), Decimal(0))
+    tax_total = sum((line.tax_amount or Decimal(0) for line in lines), Decimal(0))
+    grand_total = subtotal + tax_total
+    if purchase.wrong_total:
+        grand_total += Decimal(10) if shop.currency != "INR" else Decimal(100)
+    invoice = Invoice(
+        user_id=user_id,
+        document_id=document.id,
+        merchant_id=_merchant(db, shop, ctx.merchants),
+        doc_kind=shop.doc_kind,
+        invoice_no=f"DEMO-{number:05d}",
+        date=purchase.date,
+        country=shop.country,
+        currency=shop.currency,
+        subtotal=subtotal,
+        tax_total=tax_total if tax_total else None,
+        grand_total=grand_total,
+        fx_rate=rate,
+        grand_total_aed=_money(grand_total * rate),
+        payment_method=purchase.payment,
+        card_last4="4242" if purchase.payment == "card" else None,
+        extras={"category": shop.kind},
+        provisional=False,
+        created_at=uploaded,
+    )
+    db.add(invoice)
+    db.flush()
+    for line in lines:
+        line.invoice_id = invoice.id
+    db.add_all(lines)
+    invoice.validation = validate_invoice(invoice, lines, Context(received_on=purchase.date))
+    if not invoice.validation["passed"]:
+        document.status = DocumentStatus.NEEDS_REVIEW
+        seeded.needs_review += 1
+    seeded.invoices += 1
+    seeded.line_items += len(lines)
+
+
+def clear_demo(db: Session) -> int:
+    """Delete every demo user (their data goes with them) and every merchant still marked demo.
+    Returns the number of users deleted."""
+    deleted = db.execute(delete(User).where(User.is_demo.is_(True)).returning(User.id)).all()
+    db.execute(delete(Merchant).where(Merchant.is_demo.is_(True)))
+    db.commit()
+    return len(deleted)
+
+
+def seed_demo(db: Session, password: str, today: dt.date | None = None) -> Seeded:
+    """Replace the demo users and their data with a fresh year up to `today`."""
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(
+            f"{DEMO_PASSWORD_ENV} must be set and at least {MIN_PASSWORD_LENGTH} characters."
+        )
+    today = today or dt.date.today()
+    taken = db.scalar(
+        select(User.email).where(
+            User.email.in_([u.email for u in DEMO_USERS]), User.is_demo.is_(False)
+        )
+    )
+    if taken is not None:
+        raise ValueError(f"{taken} is a real account; demo data won't replace it.")
+    clear_demo(db)
+
+    seeded = Seeded()
+    password_hash = hash_password(password)
+    for spec in DEMO_USERS:
+        user = User(
+            email=spec.email,
+            display_name=spec.name,
+            password_hash=password_hash,
+            role=UserRole.USER,
+            status=UserStatus.ACTIVE,
+            display_currency=spec.display_currency,
+            home_country=spec.home,
+            is_demo=True,
+        )
+        db.add(user)
+        db.commit()
+        seeded.users += 1
+        with user_session(user.id) as scoped:
+            ctx = _Context(
+                categories=_category_ids(scoped),
+                natures=load_natures(scoped),
+                threshold=get_settings().durable_min_aed,
+            )
+            batch = Batch(user_id=user.id, source_channel="upload")
+            scoped.add(batch)
+            scoped.flush()
+            for number, purchase in enumerate(build_plan(spec, today).purchases, start=1):
+                _save_purchase(scoped, user.id, batch.id, number, purchase, ctx, seeded)
+            scoped.commit()
+    return seeded
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.demo")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser(
+        "seed", help=f"Create the demo users and a year of data ({DEMO_PASSWORD_ENV})"
+    )
+    commands.add_parser("clear", help="Delete the demo users, their data and demo-only merchants")
+    args = parser.parse_args(argv)
+
+    with get_sessionmaker()() as db:
+        if args.command == "clear":
+            print(f"Deleted {clear_demo(db)} demo users and their data.")
+            return 0
+        try:
+            seeded = seed_demo(db, os.environ.get(DEMO_PASSWORD_ENV, ""))
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+    emails = ", ".join(u.email for u in DEMO_USERS)
+    print(
+        f"Seeded {seeded.users} demo users ({emails}): {seeded.invoices} invoices, "
+        f"{seeded.line_items} line items, {seeded.needs_review} needing review."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

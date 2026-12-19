@@ -101,7 +101,13 @@ def find_or_create_merchant(
             country=country,
             platform=platform[:100] if platform else None,
         )
-        .on_conflict_do_nothing(constraint="uq_merchants_normalised_name_country")
+        # A real invoice now uses a demo merchant (S-14.1): it is no longer demo-only, so
+        # `make clear-demo` keeps it. Otherwise an existing merchant is left untouched.
+        .on_conflict_do_update(
+            constraint="uq_merchants_normalised_name_country",
+            set_={"is_demo": False},
+            where=Merchant.is_demo.is_(True),
+        )
         .returning(Merchant.id)
     )
     if merchant_id is not None:
