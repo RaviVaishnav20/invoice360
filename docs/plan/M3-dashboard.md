@@ -91,11 +91,11 @@ changes.
 **Story:** As a user, I want every item put in a category automatically, and my fixes remembered.
 
 **Tasks**
-- [ ] Keyword rules first, then the global `item_category_cache` (normalised description → category).
-- [ ] For anything not cached: a batched `item_category` call (up to 100 items per call).
-- [ ] When a user recategorises an item, it's saved to `user_category_overrides`, which take
+- [x] Keyword rules first, then the global `item_category_cache` (normalised description → category).
+- [x] For anything not cached: a batched `item_category` call (up to 100 items per call).
+- [x] When a user recategorises an item, it's saved to `user_category_overrides`, which take
   priority for that user.
-- [ ] The category can be edited on the invoice detail page.
+- [x] The category can be edited on the invoice detail page.
 
 **Acceptance criteria:** "AMUL TAAZA 1L" lands in Groceries > Dairy, and re-uploading uses the
 cache with no AI call.

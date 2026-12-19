@@ -168,6 +168,11 @@ class LineItem(Base):
         CheckConstraint("line_no >= 1", name="line_no"),
         CheckConstraint("tax_rate >= 0 AND tax_rate <= 100", name="tax_rate"),
         CheckConstraint("hsn_code ~ '^[0-9]{4,8}$'", name="hsn_code"),
+        CheckConstraint(
+            "category_source IS NULL OR category_source IN "
+            "('override', 'rule', 'cache', 'ai', 'user')",
+            name="category_source",
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -182,6 +187,11 @@ class LineItem(Base):
     tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     tax_amount: Mapped[Decimal | None] = mapped_column(MONEY)
     hsn_code: Mapped[str | None] = mapped_column(String(8))  # India: 4 to 8 digits
+    # The item's spending category and how it was chosen (S-13.2, `app.categorise`).
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"), index=True
+    )
+    category_source: Mapped[str | None] = mapped_column(String(16))
     # Category line fields (grocery `weighed`, pharmacy `batch_no`…) and type line extras.
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[dt.datetime] = _created_at()

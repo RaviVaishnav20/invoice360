@@ -6,6 +6,7 @@
     PUT /invoices/{id}     save the detail form: corrections, validators again, status (S-8.2)
     POST /invoices/{id}/approve     accept a needs_review invoice as it is (S-8.3)
     POST /invoices/{id}/reprocess   admins: read it again with a chosen provider (S-8.3)
+    PUT /invoices/{id}/lines/{line_id}/category   recategorise one item; remembered (S-13.2)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their invoices; the explicit `user_id` filters are a second layer.
@@ -28,11 +29,13 @@ from sqlalchemy import ColumnElement, Select, String, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import AdminUser, CurrentUser, UserDB
+from app.categorise.service import category_labels, set_line_category
+from app.categorise.tasks import queue_categorise
 from app.config import Provider
 from app.fx.convert import DisplayConverter, conversion_date
-from app.invoices.editing import BadEdit, InvoiceEdit, NotEditable, apply_edit
+from app.invoices.editing import EDITABLE, BadEdit, InvoiceEdit, NotEditable, apply_edit
 from app.invoices.review import NotInReview, approve, reprocess
-from app.models import Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
+from app.models import Category, Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
 from app.registry import improve
 
 router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
@@ -106,6 +109,17 @@ class LineItemOut(BaseModel):
     tax_amount: Decimal | None
     hsn_code: str | None
     extras: dict[str, Any]
+    # The item's spending category (S-13.2): its id, "Parent > Child" label, and how it was
+    # chosen (override, rule, cache, ai, user). All None while uncategorised.
+    category_id: uuid.UUID | None
+    category: str | None
+    category_source: str | None
+
+
+class LineCategory(BaseModel):
+    """The category picked for one item; null clears it."""
+
+    category_id: uuid.UUID | None
 
 
 class InvoiceDetail(BaseModel):
@@ -145,6 +159,8 @@ class InvoiceDetail(BaseModel):
 NOT_FOUND = "Invoice not found."
 NOT_EDITABLE = "This invoice can't be edited while its document is being processed."
 NOT_IN_REVIEW = "This invoice isn't waiting for review."
+LINE_NOT_FOUND = "Line item not found."
+CATEGORY_NOT_FOUND = "Category not found."
 
 
 class ReprocessRequest(BaseModel):
@@ -324,6 +340,7 @@ def invoice_detail(
         .where(LineItem.invoice_id == invoice.id, LineItem.user_id == user_id)
         .order_by(LineItem.line_no)
     ).all()
+    labels = category_labels(db, (line.category_id for line in lines))
     corrections = db.scalar(
         select(func.count())
         .select_from(Correction)
@@ -373,6 +390,9 @@ def invoice_detail(
                 tax_amount=line.tax_amount,
                 hsn_code=line.hsn_code,
                 extras=line.extras or {},
+                category_id=line.category_id,
+                category=labels.get(line.category_id) if line.category_id else None,
+                category_source=line.category_source if line.category_id else None,
             )
             for line in lines
         ],
@@ -393,7 +413,7 @@ def save_invoice_edit(
     """Save the whole form. Every changed value becomes a correction; the validators run again
     and the document moves to `processed` or `needs_review` to match. The invoice is `reviewed`."""
     try:
-        written = apply_edit(db, user.id, invoice_id, edit)
+        result = apply_edit(db, user.id, invoice_id, edit)
     except LookupError:
         db.rollback()
         raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND) from None
@@ -404,7 +424,9 @@ def save_invoice_edit(
         db.rollback()
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     db.commit()
-    if written:  # corrections improve the invoice's type over time (S-11.5)
+    if result.uncategorised:  # added or renamed items get the AI pass in the background (S-13.2)
+        queue_categorise(user.id, invoice_id)
+    if result.corrections:  # corrections improve the invoice's type over time (S-11.5)
         improve.queue_check(
             db.scalar(select(Invoice.type_version_id).where(Invoice.id == invoice_id))
         )
@@ -422,6 +444,44 @@ def approve_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Inv
     except NotInReview:
         db.rollback()
         raise HTTPException(http.HTTP_409_CONFLICT, NOT_IN_REVIEW) from None
+    db.commit()
+    return invoice_detail(db, user.id, invoice_id, user.display_currency)
+
+
+@router.put(
+    "/{invoice_id}/lines/{line_id}/category",
+    response_model=InvoiceDetail,
+    responses={404: {}, 409: {}, 422: {}},
+)
+def set_category(
+    invoice_id: uuid.UUID,
+    line_id: uuid.UUID,
+    body: LineCategory,
+    user: CurrentUser,
+    db: UserDB,
+) -> InvoiceDetail:
+    """Put one item in a category. The choice is also saved as the user's override for the
+    item's description, so their later items with it get the same category (S-13.2). It isn't a
+    correction of the extraction and doesn't change the review status."""
+    row = db.execute(
+        select(LineItem, Document.status)
+        .join(Invoice, and_(Invoice.id == LineItem.invoice_id, Invoice.user_id == user.id))
+        .join(Document, and_(Document.id == Invoice.document_id, Document.user_id == user.id))
+        .where(
+            LineItem.id == line_id,
+            LineItem.invoice_id == invoice_id,
+            LineItem.user_id == user.id,
+        )
+        .with_for_update(of=LineItem)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, LINE_NOT_FOUND)
+    line, doc_status = row
+    if doc_status not in EDITABLE:
+        raise HTTPException(http.HTTP_409_CONFLICT, NOT_EDITABLE)
+    if body.category_id is not None and db.get(Category, body.category_id) is None:
+        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, CATEGORY_NOT_FOUND)
+    set_line_category(db, user.id, line, body.category_id)
     db.commit()
     return invoice_detail(db, user.id, invoice_id, user.display_currency)
 

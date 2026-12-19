@@ -1,7 +1,13 @@
 """ORM models. Import every model here so Alembic sees it in Base.metadata."""
 
 from app.models.audit import AuditAction, AuditLog
-from app.models.category import Category, PurchaseNature
+from app.models.category import (
+    Category,
+    CategorySource,
+    ItemCategoryCache,
+    PurchaseNature,
+    UserCategoryOverride,
+)
 from app.models.document import (
     Batch,
     Document,
@@ -33,6 +39,7 @@ __all__ = [
     "AuditLog",
     "Batch",
     "Category",
+    "CategorySource",
     "Correction",
     "Document",
     "DocumentEvent",
@@ -44,6 +51,7 @@ __all__ = [
     "InvoiceType",
     "InvoiceTypeAlias",
     "InvoiceTypeVersion",
+    "ItemCategoryCache",
     "LLMCall",
     "LLMCallStatus",
     "LineItem",
@@ -57,6 +65,7 @@ __all__ = [
     "TypeProposal",
     "TypeStatus",
     "User",
+    "UserCategoryOverride",
     "UserRole",
     "UserStatus",
 ]

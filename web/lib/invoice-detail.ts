@@ -67,7 +67,20 @@ export type Validation = {
   fields: Record<string, Problem[]>;
 };
 
-export type DetailLine = { id: string; lineNo: number } & Record<LineField, string | null>;
+/** How an item's category was chosen (S-13.2). */
+export type CategorySource = "override" | "rule" | "cache" | "ai" | "user";
+const CATEGORY_SOURCES: readonly string[] = ["override", "rule", "cache", "ai", "user"];
+
+/** An item's category: its id, "Parent > Child" label and how it was chosen; all null when the
+ * item has none. */
+export type LineCategory = {
+  categoryId: string | null;
+  category: string | null;
+  categorySource: CategorySource | null;
+};
+
+export type DetailLine = { id: string; lineNo: number } & Record<LineField, string | null> &
+  LineCategory;
 
 export type InvoiceDetail = {
   id: string;
@@ -123,7 +136,14 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
         LineField,
         string | null
       >;
-      return [{ id: lineId, lineNo: typeof r.line_no === "number" ? r.line_no : 0, ...values }];
+      return [
+        {
+          id: lineId,
+          lineNo: typeof r.line_no === "number" ? r.line_no : 0,
+          ...values,
+          ...parseLineCategory(r),
+        },
+      ];
     },
   );
   return {
@@ -142,6 +162,54 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     validation: parseValidation(b.validation),
     correctionsCount: typeof b.corrections_count === "number" ? b.corrections_count : 0,
   };
+}
+
+function parseLineCategory(r: Record<string, unknown>): LineCategory {
+  const categoryId = text(r.category_id);
+  if (!categoryId) return { categoryId: null, category: null, categorySource: null };
+  const source = text(r.category_source);
+  return {
+    categoryId,
+    category: text(r.category),
+    categorySource: source && CATEGORY_SOURCES.includes(source) ? (source as CategorySource) : null,
+  };
+}
+
+// --- Item categories (S-13.2): picked one line at a time, saved at once ---
+
+/** Each saved line's category, by line id: what the category pickers show. */
+export function lineCategories(detail: InvoiceDetail): Record<string, LineCategory> {
+  return Object.fromEntries(
+    detail.lines.map((line) => [
+      line.id,
+      {
+        categoryId: line.categoryId,
+        category: line.category,
+        categorySource: line.categorySource,
+      },
+    ]),
+  );
+}
+
+/** The body of `PUT /invoices/{id}/lines/{line_id}/category`: "" clears the category. */
+export function categoryBody(categoryId: string): { category_id: string | null } {
+  return { category_id: categoryId || null };
+}
+
+/** A short note on how the category was chosen, shown under the picker. */
+export function categorySourceLabel(source: CategorySource | null): string | null {
+  switch (source) {
+    case "user":
+      return "Set by you";
+    case "override":
+      return "Your earlier choice";
+    case "rule":
+    case "cache":
+    case "ai":
+      return "Automatic";
+    default:
+      return null;
+  }
 }
 
 // --- The form: every value as the text in its input ---

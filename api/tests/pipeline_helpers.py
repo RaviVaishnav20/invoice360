@@ -245,3 +245,15 @@ def fake_generate(
     router = FakeRouter(generator_fixture(answer) if isinstance(answer, str) else answer)
     monkeypatch.setattr(generator, "get_provider", lambda stage: router)
     return router
+
+
+def fake_item_category(
+    monkeypatch: pytest.MonkeyPatch, answer: Answer | list[Answer] | None = None
+) -> FakeRouter:
+    """Make the item_category call (S-13.2) answer with a dict or an error. By default it puts
+    nothing in a category."""
+    from app.categorise import service
+
+    router = FakeRouter({"items": []} if answer is None else answer)
+    monkeypatch.setattr(service, "get_provider", lambda stage: router)
+    return router

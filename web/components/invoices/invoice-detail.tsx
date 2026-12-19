@@ -9,10 +9,12 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
+import { buildTree, flatten, parseCategories, type CategoryNode } from "@/lib/categories";
 import { formatRate, formatTotal } from "@/lib/invoices";
 import {
   FIELD_LABELS,
@@ -20,11 +22,14 @@ import {
   LINE_FIELDS,
   allProblems,
   backHref,
+  categoryBody,
+  categorySourceLabel,
   cellProblems,
   emptyLine,
   extrasRows,
   formFromDetail,
   isDirty,
+  lineCategories,
   lineProblems,
   parseInvoiceDetail,
   pathLabel,
@@ -33,6 +38,7 @@ import {
   type HeaderField,
   type InvoiceDetail as Detail,
   type InvoiceForm,
+  type LineCategory,
   type LineField,
   type Problem,
 } from "@/lib/invoice-detail";
@@ -173,6 +179,13 @@ function InvoiceEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextKey = useRef(0);
+  // Item categories (S-13.2) save on their own, at once, so they live outside the form.
+  const [categories, setCategories] = useState<Record<string, LineCategory>>(() =>
+    lineCategories(detail),
+  );
+  const [savingCategory, setSavingCategory] = useState<string | null>(null);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const choices = useCategoryChoices();
 
   const validation = detail.validation;
   const problems = allProblems(validation);
@@ -196,6 +209,28 @@ function InvoiceEditor({
   };
   const removeLine = (key: string) =>
     setForm((f) => ({ ...f, lines: f.lines.filter((line) => line.key !== key) }));
+
+  const setCategory = async (lineId: string, picked: string) => {
+    setSavingCategory(lineId);
+    setCategoryError(null);
+    const result = await callApi<unknown>(
+      "PUT",
+      `/invoices/${encodeURIComponent(detail.id)}/lines/${encodeURIComponent(lineId)}/category`,
+      categoryBody(picked),
+    );
+    setSavingCategory(null);
+    const line = result.ok
+      ? parseInvoiceDetail(result.data)?.lines.find((l) => l.id === lineId)
+      : undefined;
+    if (!line) {
+      setCategoryError(
+        result.ok ? "Couldn't show the new category. Reload the page." : result.message,
+      );
+      return;
+    }
+    const { categoryId, category, categorySource } = line;
+    setCategories((c) => ({ ...c, [lineId]: { categoryId, category, categorySource } }));
+  };
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -299,6 +334,9 @@ function InvoiceEditor({
                     {FIELD_LABELS[field]}
                   </th>
                 ))}
+                <th scope="col" className="px-2 py-1.5 font-medium">
+                  Category
+                </th>
                 <th scope="col" className="px-2 py-1.5">
                   <span className="sr-only">Remove</span>
                 </th>
@@ -307,6 +345,7 @@ function InvoiceEditor({
             <tbody>
               {form.lines.map((line, index) => {
                 const whole = lineProblems(validation, line);
+                const lineId = line.id;
                 return (
                   <LineRow
                     key={line.key}
@@ -318,13 +357,22 @@ function InvoiceEditor({
                     values={line}
                     onChange={(field, v) => setCell(line.key, field, v)}
                     onRemove={() => removeLine(line.key)}
+                    category={
+                      <CategoryPicker
+                        label={`Line ${index + 1} category`}
+                        choices={choices}
+                        value={lineId ? (categories[lineId] ?? null) : null}
+                        disabled={!lineId || savingCategory === lineId}
+                        onChange={lineId ? (v) => void setCategory(lineId, v) : undefined}
+                      />
+                    }
                   />
                 );
               })}
               {form.lines.length === 0 && (
                 <tr>
                   <td
-                    colSpan={LINE_FIELDS.length + 1}
+                    colSpan={LINE_FIELDS.length + 2}
                     className="px-2 py-4 text-center text-muted-foreground"
                   >
                     No line items.
@@ -334,6 +382,11 @@ function InvoiceEditor({
             </tbody>
           </table>
         </div>
+        {categoryError && (
+          <p role="alert" className="text-sm text-destructive">
+            {categoryError}
+          </p>
+        )}
       </section>
 
       {extras.length > 0 && (
@@ -422,6 +475,7 @@ function LineRow({
   values,
   onChange,
   onRemove,
+  category,
 }: {
   index: number;
   whole: Problem[];
@@ -429,6 +483,7 @@ function LineRow({
   values: Record<LineField, string>;
   onChange: (field: LineField, value: string) => void;
   onRemove: () => void;
+  category: React.ReactNode;
 }) {
   const label = `Line ${index + 1}`;
   return (
@@ -456,6 +511,7 @@ function LineRow({
             </td>
           );
         })}
+        <td className="px-1 py-1 align-top">{category}</td>
         <td className="px-1 py-1 align-top">
           <Button
             type="button"
@@ -470,7 +526,7 @@ function LineRow({
       </tr>
       {(whole.length > 0 || Object.values(cells).some((p) => p.length > 0)) && (
         <tr>
-          <td colSpan={LINE_FIELDS.length + 1} className="px-2 pb-1">
+          <td colSpan={LINE_FIELDS.length + 2} className="px-2 pb-1">
             <Messages
               id={`line-${index}-problem`}
               problems={[...whole, ...Object.values(cells).flat()]}
@@ -479,5 +535,61 @@ function LineRow({
         </tr>
       )}
     </>
+  );
+}
+
+/** The category tree, depth first, for the item pickers (S-13.2). Empty until it loads. */
+function useCategoryChoices(): CategoryNode[] {
+  const [choices, setChoices] = useState<CategoryNode[]>([]);
+  useEffect(() => {
+    let live = true;
+    void callApi<unknown>("GET", "/categories").then((result) => {
+      if (live && result.ok) setChoices(flatten(buildTree(parseCategories(result.data))));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return choices;
+}
+
+function CategoryPicker({
+  label,
+  choices,
+  value,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  choices: CategoryNode[];
+  value: LineCategory | null;
+  disabled: boolean;
+  onChange?: (categoryId: string) => void;
+}) {
+  if (!onChange) {
+    return <p className="px-1 py-1.5 text-xs text-muted-foreground">Save first</p>;
+  }
+  const current = value?.categoryId ?? "";
+  const known = !current || choices.some((c) => c.id === current);
+  const note = categorySourceLabel(value?.categorySource ?? null);
+  return (
+    <div className="flex min-w-40 flex-col gap-0.5">
+      <NativeSelect
+        aria-label={label}
+        data-testid="line-category"
+        value={current}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        <option value="">No category</option>
+        {!known && value?.category && <option value={current}>{value.category}</option>}
+        {choices.map((n) => (
+          <option key={n.id} value={n.id}>
+            {`${"\u00a0\u00a0".repeat(n.depth)}${n.name}`}
+          </option>
+        ))}
+      </NativeSelect>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+    </div>
   );
 }
