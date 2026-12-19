@@ -1,0 +1,11 @@
+{
+  "description": "Keyword rules tried before the cache and the AI call (S-13.2). A rule matches when every word of one of its keywords appears as a whole word in the normalised description (lower case, punctuation removed). The first matching rule wins. `category` is a path of names in the category tree; a rule whose category no longer exists is skipped.",
+  "rules": [
+    {"category": ["Groceries", "Dairy"], "keywords": ["milk", "laban", "yoghurt", "yogurt", "curd", "dahi", "paneer", "cheese", "ghee", "labneh", "buttermilk"]},
+    {"category": ["Groceries", "Bakery"], "keywords": ["bread", "bun", "croissant", "pita", "khubz", "rusk"]},
+    {"category": ["Groceries", "Produce"], "keywords": ["banana", "tomato", "onion", "potato", "cucumber", "lemon", "carrot", "spinach", "mango"]},
+    {"category": ["Groceries", "Household"], "keywords": ["detergent", "dishwash", "tissue", "toilet roll", "garbage bag", "bleach"]},
+    {"category": ["Fuel and transport"], "keywords": ["petrol", "diesel", "super 98", "special 95", "e plus 91", "salik", "parking"]},
+    {"category": ["Health and pharmacy"], "keywords": ["capsule", "capsules", "syrup", "paracetamol", "panadol"]}
+  ]
+}

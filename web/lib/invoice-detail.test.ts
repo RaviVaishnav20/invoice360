@@ -3,12 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   allProblems,
   backHref,
+  categoryBody,
+  categorySourceLabel,
   cellProblems,
   detailHref,
   emptyLine,
   extrasRows,
   formFromDetail,
   isDirty,
+  lineCategories,
   lineProblems,
   parseInvoiceDetail,
   pathLabel,
@@ -206,5 +209,59 @@ describe("trimDecimals", () => {
     expect(trimDecimals("0.0001")).toBe("0.0001");
     expect(trimDecimals("5")).toBe("5");
     expect(trimDecimals("")).toBe("");
+  });
+});
+
+describe("item categories (S-13.2)", () => {
+  const withCategories = {
+    ...BODY,
+    line_items: [
+      {
+        ...BODY.line_items[0],
+        category_id: "c-produce",
+        category: "Groceries > Produce",
+        category_source: "rule",
+      },
+      {
+        ...BODY.line_items[1],
+        category_id: "c-dairy",
+        category: "Groceries > Dairy",
+        category_source: "made-up",
+      },
+      { id: "l3", line_no: 3, description: "THING", category_id: null, category_source: "ai" },
+    ],
+  };
+
+  it("reads each line's category and how it was chosen", () => {
+    const detail = parseInvoiceDetail(withCategories)!;
+    expect(lineCategories(detail)).toEqual({
+      l1: { categoryId: "c-produce", category: "Groceries > Produce", categorySource: "rule" },
+      l2: { categoryId: "c-dairy", category: "Groceries > Dairy", categorySource: null },
+      l3: { categoryId: null, category: null, categorySource: null },
+    });
+  });
+
+  it("treats a detail without categories as uncategorised", () => {
+    const detail = parseInvoiceDetail(BODY)!;
+    expect(detail.lines[0].categoryId).toBeNull();
+  });
+
+  it("keeps categories out of the edit form's body", () => {
+    const body = toEditBody(formFromDetail(parseInvoiceDetail(withCategories)!));
+    const lines = body.line_items as Record<string, unknown>[];
+    expect(Object.keys(lines[0])).not.toContain("category_id");
+  });
+
+  it("sends an empty choice as null", () => {
+    expect(categoryBody("")).toEqual({ category_id: null });
+    expect(categoryBody("c-dairy")).toEqual({ category_id: "c-dairy" });
+  });
+
+  it("labels where a category came from", () => {
+    expect(categorySourceLabel("user")).toBe("Set by you");
+    expect(categorySourceLabel("override")).toBe("Your earlier choice");
+    expect(categorySourceLabel("ai")).toBe("Automatic");
+    expect(categorySourceLabel("cache")).toBe("Automatic");
+    expect(categorySourceLabel(null)).toBeNull();
   });
 });

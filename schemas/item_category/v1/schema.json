@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "item_category",
+  "description": "A spending category for each numbered item (architecture §11). Code fills in the allowed category numbers.",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "One entry per item number given, in any order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "integer",
+            "description": "The item's number, as given."
+          },
+          "category": {
+            "type": "integer",
+            "enum": [],
+            "description": "The number of the chosen category, from the list in the instructions."
+          }
+        },
+        "required": ["item", "category"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}

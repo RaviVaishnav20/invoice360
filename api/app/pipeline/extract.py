@@ -26,7 +26,8 @@ enough samples, the type generator is queued after this stage commits (S-11.2,
 The answer is stored whole in `documents.extraction`, with how it was asked for, and saved as the
 document's invoice and line items (`app.pipeline.save`, S-7.3) in the same transaction. Running the
 stage again makes a new call, overwrites the same column and replaces the invoice's values and line
-items; only `llm_calls` gets new rows.
+items; only `llm_calls` gets new rows. The saved line items are then categorised
+(`app.categorise`, S-13.2).
 """
 
 import logging
@@ -39,6 +40,7 @@ from typing import Any, cast, get_args
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from app.categorise.service import categorise_invoice
 from app.config import Provider, Stage, get_settings
 from app.extraction.models import InvoiceExtraction
 from app.extraction.schema import (
@@ -283,7 +285,10 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
         "provisional": plan.provisional,  # True until the type has its own version (§5.4)
     }
     db.flush()
-    save_invoice(db, document)
+    invoice_id = save_invoice(db, document)
+    # §4.1 stage 8 (enrich), first part: a category for every line item (S-13.2). Best effort:
+    # an AI failure leaves items uncategorised and never fails the stage.
+    categorise_invoice(db, document.user_id, invoice_id, document_id=document.id)
     if resolution is not None and resolution.provisional:
         proposal = record_sample(triage, document.id)  # §5.4: samples for a type of its own
         if proposal is not None and ready_for_generation(proposal):

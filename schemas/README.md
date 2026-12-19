@@ -55,6 +55,11 @@ Never change a version that has been used. Add a new version instead. There are 
   the type's next number. A version folder added later must use a number above every saved
   version, or `make seed-types` skips it with a warning. Seeding never switches on a file version
   over one the admin activated, nor a version that was rolled back.
+- `item_category/v1/`: line-item categorisation (S-13.2, `app.categorise`): `prompt.md` (system;
+  code fills in `{categories}`, the tree as numbered "Parent > Child" paths), `user.md` (`{count}`)
+  and `items.md` (`{items}`, numbered descriptions wrapped as data), `schema.json` (code fills the
+  `category` enum with the category numbers) and `rules.json`, the keyword rules tried before the
+  cache and the AI call. A rule names its category by path; one whose category is gone is skipped.
 - `generator/v1/`: the type generator (S-11.2, `app.registry.generator`), run when a type proposal
   reaches `TYPE_MIN_SAMPLES` samples:
   - `prompt.md` (system): code fills in `{merchant}`, `{country}`, `{doc_kind}`, `{category}`,

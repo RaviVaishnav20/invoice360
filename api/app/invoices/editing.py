@@ -11,7 +11,8 @@ the saved rows, and for every value that changed writes a `corrections` row (fie
 Paths use the extraction's names (`description`, not the `description_raw` column), so later
 improvements (S-11.5) can match them to the schema. Then it runs the validators again, marks the
 invoice `reviewed` and moves the document to `processed` when they pass, or `needs_review` when
-they don't. Saving the same form twice writes no new corrections.
+they don't. Saving the same form twice writes no new corrections. Added lines, and lines whose
+description changed, are categorised again (S-13.2).
 
 Values are document content: never log them, only field paths.
 """
@@ -19,6 +20,7 @@ Values are document content: never log them, only field paths.
 import datetime as dt
 import logging
 import uuid
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -26,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.categorise.service import categorise_lines, normalise
 from app.documents.states import transition
 from app.fx.convert import apply_fx
 from app.models import Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
@@ -219,7 +222,10 @@ def _edit_header(db: Session, invoice: Invoice, edit: InvoiceEdit, out: _Correct
         )
 
 
-def _edit_lines(db: Session, invoice: Invoice, edit: InvoiceEdit, out: _Corrections) -> None:
+def _edit_lines(
+    db: Session, invoice: Invoice, edit: InvoiceEdit, out: _Corrections
+) -> list[LineItem]:
+    """Apply the form's lines; returns the lines added or renamed, which need a category."""
     saved = list(
         db.scalars(
             select(LineItem).where(LineItem.invoice_id == invoice.id).order_by(LineItem.line_no)
@@ -245,33 +251,48 @@ def _edit_lines(db: Session, invoice: Invoice, edit: InvoiceEdit, out: _Correcti
         by_id[line_id].line_no += offset
     db.flush()
 
+    to_categorise: list[LineItem] = []
     for new_position, form in enumerate(edit.line_items):
         line_no = new_position + 1
         if form.id is None:
             out.add(f"line_items/{new_position}", None, _line_json(form))
-            db.add(
-                LineItem(
-                    user_id=invoice.user_id,
-                    invoice_id=invoice.id,
-                    line_no=line_no,
-                    **{column: getattr(form, name) for name, column in LINE_FIELDS.items()},
-                )
+            added = LineItem(
+                user_id=invoice.user_id,
+                invoice_id=invoice.id,
+                line_no=line_no,
+                **{column: getattr(form, name) for name, column in LINE_FIELDS.items()},
             )
+            db.add(added)
+            to_categorise.append(added)
             continue
         line = by_id[form.id]
         line.line_no = line_no
+        renamed = normalise(line.description_raw) != normalise(form.description)
         for name, column in LINE_FIELDS.items():
             old, new = getattr(line, column), getattr(form, name)
             if not _same(old, new):
                 out.add(f"line_items/{position[line.id]}/{name}", json_value(old), json_value(new))
                 setattr(line, column, new)
+        if renamed:  # a different item now: categorise it again (S-13.2)
+            line.category_id = None
+            line.category_source = None
+            to_categorise.append(line)
     db.flush()
+    return to_categorise
 
 
-def apply_edit(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, edit: InvoiceEdit) -> int:
+@dataclass(frozen=True)
+class EditResult:
+    corrections: int  # corrections written
+    uncategorised: bool  # an added or renamed item still needs the AI pass (S-13.2)
+
+
+def apply_edit(
+    db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, edit: InvoiceEdit
+) -> EditResult:
     """Save the form to the invoice, record its corrections, validate again and set the status.
-    Returns the number of corrections written. Raises `LookupError` (not the user's invoice),
-    `NotEditable` or `BadEdit`. The caller commits."""
+    Raises `LookupError` (not the user's invoice), `NotEditable` or `BadEdit`. The caller
+    commits."""
     invoice = db.scalars(
         select(Invoice)
         .where(Invoice.id == invoice_id, Invoice.user_id == user_id)
@@ -287,7 +308,10 @@ def apply_edit(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, edit: Inv
 
     out = _Corrections(invoice)
     _edit_header(db, invoice, edit, out)
-    _edit_lines(db, invoice, edit, out)
+    changed_items = _edit_lines(db, invoice, edit, out)
+    # Added and renamed items: overrides, rules and the cache now; the AI pass is queued by the
+    # caller after the commit (S-13.2). Other items keep their category, even none.
+    categorised = categorise_lines(db, user_id, changed_items, use_ai=False)
     db.add_all(out.rows)
     apply_fx(db, invoice, document.created_at)
 
@@ -306,4 +330,4 @@ def apply_edit(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, edit: Inv
         sorted({row.field_path for row in out.rows}),
         "passed" if result["passed"] else f"needs review on {failed}",
     )
-    return len(out.rows)
+    return EditResult(len(out.rows), categorised.uncategorised > 0)

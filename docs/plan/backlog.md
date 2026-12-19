@@ -76,3 +76,5 @@ comes up during a story that's outside its scope.
 | Notification actions | S-11.4's switch-on notice links to the type page for Roll back; notifications could carry an action button that calls the API directly |
 | Stale-rate warning | S-12.1 uses a rate up to `FX_MAX_AGE_DAYS` (31) old without saying so; the Exchange rates tab could flag currencies entered by hand whose newest rate is older than a week, and alert the admin when the daily ECB update hasn't run for several days |
 | Shared system session helper | S-12.1 borrows `app.registry.admin.system_session` for `fx_rates` writes; it could move to `app.db` now that two modules use it |
+| Apply a fix to past items | S-13.2 remembers a recategorised item for later uploads only; the same choice could also move the user's existing items with that description (not those they set by hand) |
+| Recategorise when the tree changes | S-13.2 leaves items uncategorised when their category is deleted, and the cache keeps answers given against the old tree; an admin action could re-run categorisation for uncategorised items, or clear the cache after a big change to the tree |
