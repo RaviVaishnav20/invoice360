@@ -71,6 +71,11 @@ Never change a version that has been used. Add a new version instead. There are 
   Drafts are saved as an `origin = generated` type's next version, switched off, with few-shot
   examples stored as redacted extracted JSON (customer names, addresses, phones, emails and long
   digit runs removed), never images.
+- `generator/improve/v1/improve.md`: added to the generator's user message when a generated type
+  is improved from user corrections (S-11.5, `app.registry.improve`). Code fills in `{version}`,
+  `{current_rules}` (the current version's merchant rules) and `{corrected_fields}` (field names
+  with how many documents each was corrected on; no values). The samples are then the corrected
+  documents, with their corrected values. Logged as prompt version `generator/improve/v1`.
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
 - `categories/*.v1.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
   `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5.

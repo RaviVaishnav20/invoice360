@@ -31,6 +31,7 @@ from app.config import Provider
 from app.invoices.editing import BadEdit, InvoiceEdit, NotEditable, apply_edit
 from app.invoices.review import NotInReview, approve, reprocess
 from app.models import Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
+from app.registry import improve
 
 router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
 
@@ -353,7 +354,7 @@ def save_invoice_edit(
     """Save the whole form. Every changed value becomes a correction; the validators run again
     and the document moves to `processed` or `needs_review` to match. The invoice is `reviewed`."""
     try:
-        apply_edit(db, user.id, invoice_id, edit)
+        written = apply_edit(db, user.id, invoice_id, edit)
     except LookupError:
         db.rollback()
         raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND) from None
@@ -364,6 +365,10 @@ def save_invoice_edit(
         db.rollback()
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     db.commit()
+    if written:  # corrections improve the invoice's type over time (S-11.5)
+        improve.queue_check(
+            db.scalar(select(Invoice.type_version_id).where(Invoice.id == invoice_id))
+        )
     return invoice_detail(db, user.id, invoice_id)
 
 

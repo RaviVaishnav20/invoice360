@@ -95,6 +95,11 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   `TYPE_WATCHDOG_MAX_BAD_PCT` (20) % of its last `TYPE_WATCHDOG_WINDOW` (20) need review or fail a
   check. It goes back to the previous version, or to the generic extractor; the rollback is in the
   version history and the audit log (actor "System"), and admins are notified.
+- **Improvements from corrections:** once users have corrected `TYPE_IMPROVE_MIN_CORRECTIONS`
+  (default 5) documents of a generated type, version n+1 is drafted from those corrected documents
+  and compared with the current version on them (both read each document; nothing is saved). It
+  switches on only if it gets more fields right and fails no more validators; otherwise it stays
+  a draft. Admins are notified either way. Seeded types are not improved this way.
 - **Prompts and schemas** are files in `schemas/`, mounted read-only in the api container at
   `SCHEMAS_PATH` (`/schemas`).
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the

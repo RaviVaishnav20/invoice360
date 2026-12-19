@@ -71,4 +71,6 @@ comes up during a story that's outside its scope.
 | Edit hints and examples | S-10.3's editor changes the prompt and extension schema only; detection hints, few-shot examples and the model preference are copied from the base version |
 | Upload e2e on real triage | `upload.spec.ts` "status chip moves … to Processed" uploads random noise; since triage calls a real model in the dev stack it ends `not_a_bill`, so the test fails. Upload a made-up receipt or stub triage for e2e |
 | Re-read after a rollback | S-11.4 rolls a bad type version back for new documents only; invoices already read with it (provisional, untouched) could be re-extracted with the version now in use, as S-11.3 does on switch-on |
+| Improvement scores in the UI | S-11.5 stores how a drafted improvement scored against the current version in `eval_scores`; the type's version page could show it (fields right, per-version) beside the background test results |
+| Improvement redelivery | S-11.5: if a worker dies after an improvement saved its draft but before it was scored, the redelivered task drafts another version. Harmless (an extra draft), but a check for an unscored newest draft could skip the second call |
 | Notification actions | S-11.4's switch-on notice links to the type page for Roll back; notifications could carry an action button that calls the API directly |

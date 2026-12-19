@@ -27,6 +27,7 @@ def create_celery() -> Celery:
         "app.registry.generator",
         "app.registry.shadow",
         "app.registry.watchdog",
+        "app.registry.improve",
     ]
     app = Celery("invoice360", broker=broker, include=tasks)
     app.conf.update(
