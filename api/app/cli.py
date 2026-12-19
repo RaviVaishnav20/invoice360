@@ -185,6 +185,8 @@ def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> N
                 country="AE",
                 currency="AED",
                 grand_total=total,
+                fx_rate=Decimal(1),  # as the save stage stores an AED total (S-12.2)
+                grand_total_aed=total,
                 extras={"category": category},
             )
         )
@@ -217,6 +219,8 @@ def _seed_e2e_review_invoice(db: Session, user_id: uuid.UUID, merchant: Merchant
         subtotal=Decimal("100.00"),
         tax_total=Decimal("5.00"),
         grand_total=Decimal("150.00"),
+        fx_rate=Decimal(1),
+        grand_total_aed=Decimal("150.00"),
         extras={"category": "grocery"},
     )
     db.add(invoice)

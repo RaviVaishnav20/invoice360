@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
+import { formatRate, formatTotal } from "@/lib/invoices";
 import {
   FIELD_LABELS,
   HEADER_FIELDS,
@@ -231,6 +232,16 @@ function InvoiceEditor({
           <span className="text-xs text-muted-foreground">{categoryLabel(category)}</span>
         )}
       </div>
+      <p className="-mt-2 text-sm" data-testid="invoice-total">
+        <span className="font-medium">
+          {formatTotal(detail.header.grand_total, detail.header.currency, detail.grandTotalAed)}
+        </span>
+        {detail.fxRate && detail.header.currency && detail.header.currency !== "AED" && (
+          <span className="ml-2 text-xs text-muted-foreground">
+            1 {detail.header.currency} = {formatRate(detail.fxRate)} AED
+          </span>
+        )}
+      </p>
 
       {problems.length > 0 && (
         <div

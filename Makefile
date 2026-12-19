@@ -15,7 +15,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update
+.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -65,6 +65,9 @@ fx-backfill: migrate ## Load ECB exchange rates from a date (downloads the ECB h
 
 fx-update: migrate ## Load the latest ECB exchange rates now (the worker does this every weekday)
 	$(API_RUN) python -m app.fx update
+
+recompute-fx: migrate ## Reconvert every invoice to AED at the rate for its date (after adding rates)
+	$(API_RUN) python -m app.fx recompute
 
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
 

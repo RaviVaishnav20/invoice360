@@ -52,6 +52,7 @@ export type InvoiceRow = {
   category: string | null;
   currency: string | null;
   grandTotal: string | null; // a decimal string, never a float
+  grandTotalAed: string | null; // null when there's no rate for the currency yet
   status: string;
   source: string;
   invoiceNo: string | null;
@@ -192,6 +193,7 @@ export function parseInvoicePage(body: unknown): InvoicePage {
           category: text(r.category),
           currency: text(r.currency),
           grandTotal: text(r.grand_total),
+          grandTotalAed: text(r.grand_total_aed),
           status: text(r.status) ?? "processed",
           source: text(r.source) ?? "",
           invoiceNo: text(r.invoice_no),
@@ -231,6 +233,36 @@ export function formatMoney(amount: string | null, currency: string | null): str
   const cents = fraction.padEnd(2, "0").slice(0, 2);
   const value = `${sign}${grouped}.${cents}`;
   return currency ? `${currency} ${value}` : value;
+}
+
+const SYMBOLS: Record<string, string> = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
+
+/** The original amount, short: "₹4,799" (no ".00"), "₹4,799.50", "SAR 120". */
+export function formatOriginal(amount: string | null, currency: string | null): string {
+  const symbol = currency ? SYMBOLS[currency] : undefined;
+  const value = formatMoney(amount, symbol ? null : currency).replace(/\.00$/, "");
+  return symbol && amount !== null ? value.replace(/^(-?)/, `$1${symbol}`) : value;
+}
+
+/** AED first, the original next to it: "AED 210.45 · ₹4,799". An AED invoice shows once; with no
+ * AED amount yet (no rate) only the original shows. */
+export function formatTotal(
+  amount: string | null,
+  currency: string | null,
+  aed: string | null,
+): string {
+  if (amount === null) return "—";
+  if (currency === "AED") return formatMoney(amount, "AED");
+  if (aed === null) return formatMoney(amount, currency);
+  return `${formatMoney(aed, "AED")} · ${formatOriginal(amount, currency)}`;
+}
+
+/** "0.044123456789" → "0.044123": a rate for display, cut (not rounded) to 6 decimals. */
+export function formatRate(rate: string): string {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(rate.trim());
+  if (!match) return rate;
+  const fraction = (match[2] ?? "").slice(0, 6).replace(/0+$/, "");
+  return fraction ? `${match[1]}.${fraction}` : match[1];
 }
 
 /** "2026-03-01" → "1 Mar 2026", read as a calendar date (no time zone shift). */

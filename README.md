@@ -61,6 +61,7 @@ so the session cookie belongs to the web app's address.
 | `make seed-types` | Loads the invoice types in `schemas/types/` into the type registry: the four seeded merchant types and the `generic.{ae,in}.{category}` fallbacks. Safe to run again: adds only what is missing, never changes a saved version, and switches on a newer version file unless the admin chose another version. See `schemas/README.md` |
 | `make fx-backfill FROM=2015-01-01` | Downloads the ECB history file and loads every reference rate from that date. Safe to run again: rates are updated in place, never duplicated. See [Exchange rates](#exchange-rates) |
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
+| `make recompute-fx` | Reconverts every invoice to AED at the rate for its date. Run it after loading older rates or entering a rate by hand |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
 | `make eval-compare [SET=…] [STAGE=triage\|extract\|all]` | **Real AI calls, once per provider.** Runs the same labelled samples with Claude and then with GPT (each pinned for every stage, no fallback) and writes `evals/reports/compare-<timestamp>.md` and `.json`: accuracy, cost per document and latency per stage side by side, with a suggested provider and fallback for each stage as `.env` lines. See `evals/README.md` |
 | `make eval-draft-labels SET=…` | **Real AI calls.** Runs the full pipeline on the set's samples that have no `expected.json` and writes `expected.draft.json` next to each, to check, fix and rename |
@@ -278,6 +279,10 @@ can retry them. `make logs` shows the worker's messages. In tests, tasks run inl
   ECB on the same date; a newer ECB rate still wins over an older one entered by hand. Changes go
   to the audit log. The tab can also check the rate for a date.
 - `fx_rates` is global: every session reads it, only the system writes it (row-level security).
+- **Invoices in AED:** when an invoice is saved or edited, its total is converted at the rate for
+  the invoice date (the upload day when it has no date). The rate used (`fx_rate`, AED per unit)
+  and `grand_total_aed` are stored next to the original total and currency. With no rate yet both
+  stay empty and only the original amount is shown; `make recompute-fx` fills them in later.
 
 From a shell (`make shell-api`):
 

@@ -7,6 +7,8 @@ It is idempotent per document. The invoice is upserted on `document_id`, so it k
 its corrections) when the document is processed again, and its line items are replaced, never
 added to.
 
+The total is converted to AED at the rate for the invoice date (`app.fx.convert`, S-12.2).
+
 The merchant is found or created in the global `merchants` table by normalised name + country
 (`normalise_merchant_name`), so "Carrefour Hypermarket L.L.C." and "CARREFOUR HYPERMARKET" are one
 merchant in the UAE and another in India.
@@ -24,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.extraction.models import InvoiceExtraction
 from app.extraction.models import LineItem as ExtractedLine
+from app.fx.convert import conversion_date, to_aed
 from app.models import Document, Invoice, LineItem, Merchant
 
 log = logging.getLogger(__name__)
@@ -165,6 +168,12 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         else None
     )
 
+    aed = to_aed(
+        db,
+        invoice.grand_total,
+        invoice.currency,
+        conversion_date(invoice.date, document.created_at),
+    )
     values: dict[str, Any] = {
         "merchant_id": merchant_id,
         "doc_kind": document.doc_kind,
@@ -178,6 +187,8 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         "discount": invoice.discount,
         "shipping": invoice.shipping,
         "grand_total": invoice.grand_total,
+        "fx_rate": aed.fx_rate,
+        "grand_total_aed": aed.grand_total_aed,
         "payment_method": invoice.payment_method,
         "card_last4": invoice.card_last4,
         "extras": _nonempty(

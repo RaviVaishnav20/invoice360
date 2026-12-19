@@ -12,7 +12,7 @@ limits it to their invoices; the explicit `user_id` filters are a second layer.
 
 An invoice's status is its document's status (`processed` or `needs_review` once saved), and its
 source is the document's `source_channel`. Its category is `extras.category`, written by the save
-stage. Totals are in the original currency; AED arrives in M3.
+stage. Totals come in the original currency and in AED (S-12.2).
 """
 
 import datetime as dt
@@ -44,7 +44,7 @@ _SORT_COLUMNS: dict[str, Any] = {
     "merchant": func.lower(Merchant.name),
     "country": Invoice.country,
     "category": CATEGORY,
-    "total": Invoice.grand_total,
+    "total": Invoice.grand_total_aed,  # mixed currencies compare only in AED
     "status": Document.status,
     "source": Document.source_channel,
 }
@@ -63,6 +63,7 @@ class InvoiceRow(BaseModel):
     category: str | None
     currency: str | None
     grand_total: Decimal | None
+    grand_total_aed: Decimal | None
     status: DocumentStatus
     source: str
     invoice_no: str | None
@@ -121,6 +122,9 @@ class InvoiceDetail(BaseModel):
     discount: Decimal | None
     shipping: Decimal | None
     grand_total: Decimal | None
+    # AED per 1 unit of `currency` on the invoice date, and the total in AED (S-12.2).
+    fx_rate: Decimal | None
+    grand_total_aed: Decimal | None
     payment_method: str | None
     card_last4: str | None
     extras: dict[str, Any]
@@ -154,6 +158,7 @@ def _base(user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
             CATEGORY.label("category"),
             Invoice.currency,
             Invoice.grand_total,
+            Invoice.grand_total_aed,
             Document.status,
             Document.source_channel.label("source"),
             Invoice.invoice_no,
@@ -318,6 +323,8 @@ def invoice_detail(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> In
         discount=invoice.discount,
         shipping=invoice.shipping,
         grand_total=invoice.grand_total,
+        fx_rate=invoice.fx_rate,
+        grand_total_aed=invoice.grand_total_aed,
         payment_method=invoice.payment_method,
         card_last4=invoice.card_last4,
         extras=invoice.extras or {},

@@ -63,6 +63,11 @@ def add_invoices(user_id: uuid.UUID, rows: list[dict[str, Any]]) -> list[uuid.UU
                 country=row.get("country", "AE"),
                 currency=row.get("currency", "AED"),
                 grand_total=row.get("total"),
+                # As the save stage stores it (S-12.2): an AED total is its own AED amount.
+                grand_total_aed=row.get(
+                    "total_aed",
+                    row.get("total") if row.get("currency", "AED") == "AED" else None,
+                ),
                 invoice_no=row.get("invoice_no"),
                 order_no=row.get("order_no"),
                 extras={"category": row["category"]} if row.get("category") else {},
@@ -108,6 +113,7 @@ def sample(db: Session, asha: User) -> dict[str, uuid.UUID]:
                 "merchant_id": bigbasket,
                 "date": dt.date(2026, 2, 20),
                 "total": Decimal("1500.00"),
+                "total_aed": Decimal("66.15"),
                 "country": "IN",
                 "currency": "INR",
                 "category": "grocery",
@@ -200,8 +206,9 @@ def test_merchant_filter(client: TestClient, sample: dict[str, uuid.UUID]) -> No
     ("sort", "order", "expected"),
     [
         ("date", "asc", ["jan", "feb", "inr", "mar", "blank"]),
-        ("total", "desc", ["inr", "mar", "jan", "feb", "blank"]),
-        ("total", "asc", ["feb", "jan", "mar", "inr", "blank"]),
+        # By the AED amount: INR 1,500 is AED 66.15, the smallest.
+        ("total", "desc", ["mar", "jan", "feb", "inr", "blank"]),
+        ("total", "asc", ["inr", "feb", "jan", "mar", "blank"]),
         ("merchant", "asc", ["inr", "feb", "jan", "mar", "blank"]),
     ],
 )

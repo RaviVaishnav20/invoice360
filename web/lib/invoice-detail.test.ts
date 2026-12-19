@@ -34,6 +34,8 @@ const BODY = {
   discount: null,
   shipping: null,
   grand_total: "31.00",
+  fx_rate: "1.000000000000",
+  grand_total_aed: "31.00",
   payment_method: "card",
   card_last4: "9876",
   extras: { category: "grocery", category_fields: { items_count: 3, savings: null } },
@@ -70,6 +72,8 @@ describe("parseInvoiceDetail", () => {
     const detail = parseInvoiceDetail(BODY);
     expect(detail).not.toBeNull();
     expect(detail?.header.grand_total).toBe("31.00");
+    expect(detail?.fxRate).toBe("1.000000000000");
+    expect(detail?.grandTotalAed).toBe("31.00");
     expect(detail?.header.order_no).toBeNull();
     expect(detail?.lines.map((l) => l.description)).toEqual(["BANANA", "MILK 1L"]);
     expect(detail?.lines[1].unit).toBeNull();

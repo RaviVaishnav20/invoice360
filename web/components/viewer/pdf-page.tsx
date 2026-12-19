@@ -12,6 +12,9 @@ export const PDF_LOCKED =
   "This PDF is password-protected. It can be opened once its password is saved.";
 export const PDF_FAILED = "Couldn't open this PDF.";
 
+/** Documents already destroyed: pdf.js throws (synchronously) on any call to one of them. */
+const closed = new WeakSet<PDFDocumentProxy>();
+
 /** pdf.js, loaded in the browser only when a PDF is opened, with its worker. */
 async function loadPdfJs() {
   const pdfjs = await import("pdfjs-dist");
@@ -49,6 +52,7 @@ export function PdfPage({
   useEffect(() => {
     let live = true;
     let destroy: (() => void) | null = null;
+    let loaded: PDFDocumentProxy | null = null;
     void loadPdfJs()
       .then((pdfjs) => {
         if (!live) return null;
@@ -58,6 +62,7 @@ export function PdfPage({
       })
       .then((doc) => {
         if (!live || !doc) return;
+        loaded = doc;
         setPdf(doc);
         onLoaded(doc.numPages);
       })
@@ -68,18 +73,23 @@ export function PdfPage({
       });
     return () => {
       live = false;
+      // The render effect may still hold this document (Fast Refresh, a new URL): mark it closed
+      // before destroying it, and drop it so the next load draws afresh.
+      if (loaded) closed.add(loaded);
       destroy?.();
+      setPdf(null);
     };
   }, [url, onLoaded]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const stage = canvas?.parentElement;
-    if (!pdf || !canvas || !stage) return;
+    if (!pdf || !canvas || !stage || closed.has(pdf)) return;
     let live = true;
     let task: RenderTask | null = null;
-    void pdf
-      .getPage(page)
+    // Inside a promise, so an error pdf.js throws synchronously is caught like any other.
+    void Promise.resolve()
+      .then(() => pdf.getPage(page))
       .then((p) => {
         if (!live) return;
         const natural = p.getViewport({ scale: 1 });
@@ -105,7 +115,9 @@ export function PdfPage({
       })
       .catch((err: unknown) => {
         const name = (err as { name?: unknown } | null)?.name;
-        if (live && name !== "RenderingCancelledException") setError(PDF_FAILED);
+        if (live && !closed.has(pdf) && name !== "RenderingCancelledException") {
+          setError(PDF_FAILED);
+        }
       });
     return () => {
       live = false;

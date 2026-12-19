@@ -39,6 +39,7 @@ from app.db import Base
 
 MONEY = Numeric(14, 2)
 FINE = Numeric(16, 4)  # quantities and unit prices (a price per kg, a weight)
+FX_RATE = Numeric(24, 12)
 
 REVIEW_UNREVIEWED = "unreviewed"
 REVIEW_REVIEWED = "reviewed"
@@ -105,6 +106,7 @@ class Invoice(Base):
         Index("ix_invoices_user_id_date", "user_id", "date"),
         Index("ix_invoices_merchant_id", "merchant_id"),
         Index("ix_invoices_type_version_id", "type_version_id"),
+        Index("ix_invoices_user_id_grand_total_aed", "user_id", "grand_total_aed"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -128,6 +130,10 @@ class Invoice(Base):
     discount: Mapped[Decimal | None] = mapped_column(MONEY)
     shipping: Mapped[Decimal | None] = mapped_column(MONEY)
     grand_total: Mapped[Decimal | None] = mapped_column(MONEY)
+    # AED per 1 unit of `currency` on the invoice date, and the total in AED (S-12.2,
+    # `app.fx.convert`). None when there is no total, no currency or no rate yet.
+    fx_rate: Mapped[Decimal | None] = mapped_column(FX_RATE)
+    grand_total_aed: Mapped[Decimal | None] = mapped_column(MONEY)
     payment_method: Mapped[str | None] = mapped_column(String(32))
     card_last4: Mapped[str | None] = mapped_column(String(4))
     # Category fields and type extras: {"category": …, "category_fields": {…}, "type_fields": {…}}.

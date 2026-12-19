@@ -42,9 +42,9 @@ dates.
 shown.
 
 **Tasks**
-- [ ] On save or update, store `fx_rate` and `grand_total_aed`.
-- [ ] `make recompute-fx` reconverts all invoices.
-- [ ] The UI shows AED first and the original amount alongside (e.g. "AED 210.45 · ₹4,799").
+- [x] On save or update, store `fx_rate` and `grand_total_aed`.
+- [x] `make recompute-fx` reconverts all invoices.
+- [x] The UI shows AED first and the original amount alongside (e.g. "AED 210.45 · ₹4,799").
 
 **Acceptance criteria:** an INR invoice dated last March shows the AED amount at that day's rate.
 
