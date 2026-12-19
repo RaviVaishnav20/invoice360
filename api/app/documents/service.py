@@ -5,7 +5,10 @@ Each file is checked (type by content, size while streaming), stored under
 row (`app.documents.states`). After the commit each new document is queued for the pipeline
 (`app.pipeline`). An exact repeat (same SHA-256, same user) is recorded as `duplicate`, pointing
 at the first document with those bytes. Its bytes are still stored, so every document owns its
-files.
+files. The exception is a repeat of a document that stopped with a problem the app may have fixed
+since (`RERUN_ON_REUPLOAD`: unclear image, failed): that document runs through the pipeline again
+from the start, with the same ID, and the repeat's files are dropped. The result names it as
+`stored`.
 
 `combine=True` makes one document from several images, each file becoming a page.
 
@@ -26,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.documents.filetypes import ALLOWED_DESCRIPTION, PDF, SNIFF_BYTES, FileType, sniff
 from app.documents.keys import document_prefix, original_key, part_key
-from app.documents.states import record_initial
+from app.documents.states import record_initial, transition
 from app.models import (
     Batch,
     Document,
@@ -38,6 +41,13 @@ from app.pipeline.tasks import start_pipeline
 from app.storage import FileTooLarge, Storage, StoredFile
 
 log = logging.getLogger(__name__)
+
+# Stopped documents that run again when the same file is uploaded again: the problem may be fixed
+# in the app since (a threshold, screenshot detection, a provider outage). Not `not_a_bill` (it
+# has "Process anyway") nor `password_needed` (the same file needs the same password).
+RERUN_ON_REUPLOAD: frozenset[DocumentStatus] = frozenset(
+    {DocumentStatus.UNCLEAR_IMAGE, DocumentStatus.FAILED}
+)
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_FILES = 50
@@ -137,10 +147,10 @@ class _Upload:
         if prefix in self.written:
             self.written.remove(prefix)
 
-    def find_original(self, sha256: str) -> uuid.UUID | None:
+    def find_original(self, sha256: str) -> Document | None:
         """The user's first non-duplicate document with these bytes."""
         return self.db.scalar(
-            select(Document.id)
+            select(Document)
             .where(
                 Document.user_id == self.user_id,
                 Document.sha256 == sha256,
@@ -161,7 +171,10 @@ class _Upload:
         key: str | None,
         pages: Sequence[tuple[str, str]],  # (file key, mime) in page order
     ) -> FileResult:
-        original = self.find_original(sha256)
+        found = self.find_original(sha256)
+        if found is not None and found.status in RERUN_ON_REUPLOAD:
+            return self.rerun(found, document_id, filename)
+        original = found.id if found is not None else None
         status = DocumentStatus.DUPLICATE if original else DocumentStatus.QUEUED
         document = Document(
             id=document_id,
@@ -197,6 +210,18 @@ class _Upload:
             document_id=document_id,
             duplicate_of=original,
         )
+
+    def rerun(self, document: Document, new_id: uuid.UUID, filename: str) -> FileResult:
+        """The same bytes as `document`, which stopped: run it again instead of keeping a copy."""
+        self.discard(new_id)
+        transition(self.db, document, DocumentStatus.QUEUED, {"action": "uploaded_again"})
+        document.doc_kind = None
+        document.triage = None
+        document.quality = None
+        document.rejection_reason = None
+        self.db.flush()
+        log.info("document %s: uploaded again after stopping; running it again", document.id)
+        return FileResult(filename=filename, status="stored", document_id=document.id)
 
     def single(self, incoming: IncomingFile) -> FileResult:
         filename = clean_filename(incoming.filename)

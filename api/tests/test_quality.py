@@ -4,12 +4,14 @@ Fixtures are generated here: a made-up receipt photo, the same one blurred, and 
 dark room (`tests.pipeline_helpers.receipt`).
 """
 
+import io
 import uuid
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from PIL import Image, ImageDraw, ImageFont
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -29,7 +31,7 @@ from app.pipeline.quality import (
     rejection_message,
 )
 from tests.helpers import make_user, signed_in
-from tests.pipeline_helpers import events_of, receipt, status_of, upload
+from tests.pipeline_helpers import events_of, receipt, skip_quality_gate, status_of, upload
 
 SHARP = receipt()
 BLURRED = receipt(blur=6)
@@ -269,6 +271,82 @@ def test_a_screenshot_skips_the_blur_check(asha: User, asha_client: TestClient) 
     assert status_of(asha.id, document_id) == DocumentStatus.PROCESSED
     [page] = page_quality(asha.id, document_id)
     assert page is not None and page["skipped"] == ["blur", "lighting"]
+
+
+def ios_screenshot_label() -> Image.Exif:
+    """What iOS writes into a screenshot, cropped or not: no camera tags, a "Screenshot" label."""
+    exif = Image.Exif()
+    exif[0x010E] = "Screenshot"  # ImageDescription
+    exif.get_ifd(0x8769)[0x9286] = b"ASCII\x00\x00\x00Screenshot"  # UserComment
+    return exif
+
+
+def sparse_invoice(exif: Image.Exif | None = None) -> bytes:
+    """A cropped iPhone screenshot of an e-invoice, saved as JPEG: 1170 wide but not a phone
+    screen's shape, mostly white, with a few short lines of crisp text."""
+    image = Image.new("RGB", (1170, 1826), (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=28)
+    for row in range(8):
+        text = f"ITEM {row:03d}   QTY 1   AED {row * 13 % 97:>3}.50"
+        draw.text((90, 400 + row * 40), text, fill=(40, 40, 40), font=font)
+    out = io.BytesIO()
+    extra = {"exif": exif.tobytes()} if exif is not None else {}
+    image.save(out, "JPEG", quality=90, **extra)
+    return out.getvalue()
+
+
+def test_a_cropped_white_iphone_screenshot_is_not_too_bright(
+    asha: User, asha_client: TestClient
+) -> None:
+    # As a photo, the white page fails as too bright (its sparse text gives low contrast).
+    unlabelled = upload(asha_client, sparse_invoice())
+    assert status_of(asha.id, unlabelled) == DocumentStatus.UNCLEAR_IMAGE
+
+    # iOS labels it "Screenshot" in its EXIF, so it's a screenshot: lighting isn't checked.
+    labelled = upload(asha_client, sparse_invoice(ios_screenshot_label()))
+    assert status_of(asha.id, labelled) == DocumentStatus.PROCESSED
+    [page] = page_quality(asha.id, labelled)
+    assert page is not None and page["skipped"] == ["blur", "lighting"]
+
+
+def test_uploading_a_stopped_file_again_runs_it_again(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    first = upload(asha_client, BLURRED, "shaky.jpg")
+    assert status_of(asha.id, first) == DocumentStatus.UNCLEAR_IMAGE
+
+    # The app changed since (here: no quality gate), and the user uploads the same file again.
+    skip_quality_gate(monkeypatch)
+    response = asha_client.post(
+        "/documents", files=[("files", ("shaky.jpg", BLURRED, "application/octet-stream"))]
+    )
+    assert response.status_code == 201, response.text
+    [result] = response.json()["results"]
+    assert result["status"] == "stored"
+    assert result["document_id"] == str(first)  # the same document, not a copy
+    assert result["duplicate_of"] is None
+
+    assert status_of(asha.id, first) == DocumentStatus.PROCESSED
+    detail = asha_client.get(f"/documents/{first}").json()
+    assert detail["rejection_reason"] is None
+    again = [e for e in detail["events"] if e["details"] == {"action": "uploaded_again"}]
+    assert [(e["from_status"], e["to_status"]) for e in again] == [("unclear_image", "queued")]
+    with user_session(asha.id) as db:
+        count = db.scalar(select(func.count()).select_from(Document))
+    assert count == 1
+
+
+def test_uploading_a_processed_file_again_is_still_a_duplicate(
+    asha: User, asha_client: TestClient
+) -> None:
+    first = upload(asha_client, SHARP, "bill.jpg")
+    assert status_of(asha.id, first) == DocumentStatus.PROCESSED
+    response = asha_client.post(
+        "/documents", files=[("files", ("bill.jpg", SHARP, "application/octet-stream"))]
+    )
+    [result] = response.json()["results"]
+    assert (result["status"], result["duplicate_of"]) == ("duplicate", str(first))
 
 
 def test_running_the_stage_again_gives_the_same_result(asha: User, asha_client: TestClient) -> None:
