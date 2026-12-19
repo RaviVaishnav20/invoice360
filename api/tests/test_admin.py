@@ -48,6 +48,15 @@ ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", f"/admin/types/{TYPE_KEY}/aliases", {"alias": "Amazon"}),
     ("DELETE", f"/admin/types/{TYPE_KEY}/aliases/{FAKE_ID}", None),
     ("GET", f"/admin/type-tests/{FAKE_ID}", None),
+    # Exchange rates (S-12.1).
+    ("GET", "/admin/fx-rates", None),
+    (
+        "POST",
+        "/admin/fx-rates",
+        {"currency": "PKR", "rate_date": "2024-03-08", "aed_per_unit": "1"},
+    ),
+    ("DELETE", f"/admin/fx-rates/{FAKE_ID}", None),
+    ("GET", "/admin/fx-rates/convert?on=2024-03-08&from=INR", None),
 ]
 
 
@@ -113,6 +122,7 @@ def test_every_admin_route_is_covered_by_the_permission_tests() -> None:
     }
     covered = {(m, p.replace(f"aliases/{FAKE_ID}", "aliases/{alias_id}")) for m, p in covered}
     covered = {(m, p.replace(f"type-tests/{FAKE_ID}", "type-tests/{test_id}")) for m, p in covered}
+    covered = {(m, p.replace(f"fx-rates/{FAKE_ID}", "fx-rates/{rate_id}")) for m, p in covered}
     covered = {
         (m, p.replace(TYPE_KEY, "{key}").replace("versions/1/", "versions/{number}/").split("?")[0])
         for m, p in covered

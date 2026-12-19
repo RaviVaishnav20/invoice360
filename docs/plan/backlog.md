@@ -74,3 +74,5 @@ comes up during a story that's outside its scope.
 | Improvement scores in the UI | S-11.5 stores how a drafted improvement scored against the current version in `eval_scores`; the type's version page could show it (fields right, per-version) beside the background test results |
 | Improvement redelivery | S-11.5: if a worker dies after an improvement saved its draft but before it was scored, the redelivered task drafts another version. Harmless (an extra draft), but a check for an unscored newest draft could skip the second call |
 | Notification actions | S-11.4's switch-on notice links to the type page for Roll back; notifications could carry an action button that calls the API directly |
+| Stale-rate warning | S-12.1 uses a rate up to `FX_MAX_AGE_DAYS` (31) old without saying so; the Exchange rates tab could flag currencies entered by hand whose newest rate is older than a week, and alert the admin when the daily ECB update hasn't run for several days |
+| Shared system session helper | S-12.1 borrows `app.registry.admin.system_session` for `fx_rates` writes; it could move to `app.db` now that two modules use it |

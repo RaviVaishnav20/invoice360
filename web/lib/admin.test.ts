@@ -128,6 +128,18 @@ describe("describeAudit", () => {
       entry("type.alias_remove", { key: "amazon.ae.tax_invoice", alias: "Souq" }),
       "Root removed the alias “Souq” from amazon.ae.tax_invoice",
     ],
+    [
+      entry("fx.rate_set", {
+        currency: "PKR",
+        rate_date: "2024-03-08",
+        aed_per_unit: "0.0132000000",
+      }),
+      "Root set 1 PKR = 0.0132 AED for 2024-03-08",
+    ],
+    [
+      entry("fx.rate_delete", { currency: "PKR", rate_date: "2024-03-08" }),
+      "Root removed the PKR rate for 2024-03-08",
+    ],
     [entry("user.something_new"), "Root: user.something_new (Test User)"],
   ])("%#", (e, text) => {
     expect(describeAudit(e)).toBe(text);

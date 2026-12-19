@@ -7,6 +7,7 @@ from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.documents.router import router as documents_router
 from app.events.router import router as events_router
+from app.fx.router import router as fx_router
 from app.health import router as health_router
 from app.invoices.router import router as invoices_router
 from app.notifications.router import router as notifications_router
@@ -20,6 +21,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(admin_router)
     app.include_router(registry_router)
+    app.include_router(fx_router)
     app.include_router(notifications_router)
     app.include_router(documents_router)
     app.include_router(invoices_router)

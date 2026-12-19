@@ -9,6 +9,7 @@ from app.models.document import (
     DocumentStatus,
     SourceChannel,
 )
+from app.models.fx_rate import FxRate, FxSource
 from app.models.invoice import Correction, Invoice, LineItem, Merchant
 from app.models.llm_call import LLMCall, LLMCallStatus
 from app.models.notification import Notification
@@ -35,6 +36,8 @@ __all__ = [
     "DocumentEvent",
     "DocumentPage",
     "DocumentStatus",
+    "FxRate",
+    "FxSource",
     "Invoice",
     "InvoiceType",
     "InvoiceTypeAlias",

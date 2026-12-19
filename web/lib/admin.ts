@@ -1,3 +1,4 @@
+import { trimRate } from "@/lib/fx-rates";
 import type { Role } from "@/lib/user";
 
 export type ManagedUser = {
@@ -130,6 +131,10 @@ export function describeAudit(entry: AuditEntry): string {
       return `${who} added the alias “${entry.details.alias}” to ${entry.details.key}`;
     case "type.alias_remove":
       return `${who} removed the alias “${entry.details.alias}” from ${entry.details.key}`;
+    case "fx.rate_set":
+      return `${who} set 1 ${entry.details.currency} = ${trimRate(String(entry.details.aed_per_unit))} AED for ${entry.details.rate_date}`;
+    case "fx.rate_delete":
+      return `${who} removed the ${entry.details.currency} rate for ${entry.details.rate_date}`;
     default:
       return `${who}: ${entry.action}${entry.targetName ? ` (${entry.targetName})` : ""}`;
   }

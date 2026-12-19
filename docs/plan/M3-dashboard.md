@@ -19,12 +19,12 @@ admin can view any user's spending.
 convert accurately to AED.
 
 **Tasks**
-- [ ] `fx_rates` table (global).
-- [ ] Daily job on the `maintenance` queue fetches the ECB daily reference rates.
-- [ ] `make fx-backfill FROM=2015-01-01` loads the ECB history file.
-- [ ] Derive AED from the USD rate (AED pegged at 3.6725 per USD).
-- [ ] `rate(date, from, to)` uses the closest earlier business day.
-- [ ] The admin can enter rates by hand for currencies ECB doesn't cover.
+- [x] `fx_rates` table (global).
+- [x] Daily job on the `maintenance` queue fetches the ECB daily reference rates.
+- [x] `make fx-backfill FROM=2015-01-01` loads the ECB history file.
+- [x] Derive AED from the USD rate (AED pegged at 3.6725 per USD).
+- [x] `rate(date, from, to)` uses the closest earlier business day.
+- [x] The admin can enter rates by hand for currencies ECB doesn't cover.
 
 **Acceptance criteria**
 - The INR→AED rate for a past date matches the ECB-derived value.
