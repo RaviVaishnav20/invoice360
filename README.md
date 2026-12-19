@@ -290,6 +290,14 @@ From a shell (`make shell-api`):
 python -m app.fx rate 2024-03-09 INR AED
 ```
 
+### Purchase type
+
+Each line item gets a `purchase_nature` (durable, consumable, dining, service, travel or fee) from
+its category's default, whenever it is categorised, recategorised or edited. An item under
+Electronics or Appliances is durable only from `DURABLE_MIN_AED` (500) in AED up; a cheaper one is
+consumable. Without a category it has none. `make recompute-fx` also updates the items of any
+invoice whose rate changes.
+
 ## Services
 
 | Service | Port | Notes |

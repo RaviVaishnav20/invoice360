@@ -1,0 +1,113 @@
+"""Purchase type of each line item, first pass (S-13.3, architecture §11).
+
+A line item's `purchase_nature` is its category's `default_purchase_nature`, with one exception:
+an item under Electronics or Appliances (the top-level category, any depth below it) is `durable`
+only when its value in AED is at least `DURABLE_MIN_AED` (default 500). A cheaper one (a cable, a
+charger) is `consumable`. When its AED value can't be worked out (no line total, or no rate for
+the invoice currency yet) it keeps the category default.
+
+An item without a category has no purchase nature. The value is worked out again whenever the
+item's category, amount or the invoice's rate may have changed; running it twice sets the same
+values.
+"""
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.fx.rates import AED
+from app.models import Category, Invoice, LineItem, PurchaseNature
+
+# Top-level categories (case ignored) whose items are durable only from the AED threshold up.
+THRESHOLD_ROOTS = frozenset({"electronics", "appliances"})
+
+
+@dataclass(frozen=True)
+class CategoryNature:
+    default: PurchaseNature
+    by_threshold: bool  # under a THRESHOLD_ROOTS top-level category
+
+
+def load_natures(db: Session) -> dict[uuid.UUID, CategoryNature]:
+    """Every category's default purchase nature, and whether the AED threshold applies to it."""
+    rows = db.execute(
+        select(Category.id, Category.parent_id, Category.name, Category.default_purchase_nature)
+    ).all()
+    parent = {row.id: row.parent_id for row in rows}
+    name = {row.id: row.name for row in rows}
+
+    def root(category_id: uuid.UUID) -> uuid.UUID:
+        seen: set[uuid.UUID] = set()
+        while (up := parent.get(category_id)) is not None and up not in seen:
+            seen.add(category_id)
+            category_id = up
+        return category_id
+
+    return {
+        row.id: CategoryNature(
+            PurchaseNature(row.default_purchase_nature),
+            name[root(row.id)].casefold() in THRESHOLD_ROOTS,
+        )
+        for row in rows
+    }
+
+
+def line_value(line: LineItem) -> Decimal | None:
+    """The item's amount in the invoice currency: its total, else quantity times unit price."""
+    if line.line_total is not None:
+        return line.line_total
+    if line.qty is not None and line.unit_price is not None:
+        return line.qty * line.unit_price
+    return None
+
+
+def aed_rate(invoice: Invoice) -> Decimal | None:
+    """AED per unit of the invoice currency: 1 for AED, else the stored rate (or None)."""
+    if invoice.currency == AED:
+        return Decimal(1)
+    return invoice.fx_rate
+
+
+def purchase_nature(
+    category: CategoryNature | None, value_aed: Decimal | None, threshold_aed: Decimal
+) -> PurchaseNature | None:
+    """The purchase nature of an item in `category` worth `value_aed` (None when unknown)."""
+    if category is None:
+        return None
+    if category.by_threshold and value_aed is not None and value_aed < threshold_aed:
+        return PurchaseNature.CONSUMABLE
+    return category.default
+
+
+def set_natures(db: Session, invoice: Invoice, lines: Sequence[LineItem]) -> None:
+    """Set `purchase_nature` on `lines` of `invoice`. The caller flushes or commits."""
+    if not lines:
+        return
+    natures = load_natures(db)
+    threshold = get_settings().durable_min_aed
+    rate = aed_rate(invoice)
+    for line in lines:
+        category = natures.get(line.category_id) if line.category_id else None
+        value = line_value(line)
+        value_aed = value * rate if value is not None and rate is not None else None
+        nature = purchase_nature(category, value_aed, threshold)
+        line.purchase_nature = nature.value if nature else None
+
+
+def refresh_invoice_natures(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> None:
+    """Set `purchase_nature` on every line item of the invoice. The caller commits."""
+    invoice = db.scalars(
+        select(Invoice).where(Invoice.id == invoice_id, Invoice.user_id == user_id)
+    ).one_or_none()
+    if invoice is None:
+        return
+    lines = db.scalars(
+        select(LineItem).where(LineItem.invoice_id == invoice_id, LineItem.user_id == user_id)
+    ).all()
+    set_natures(db, invoice, lines)
+    db.flush()

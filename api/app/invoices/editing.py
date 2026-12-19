@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.categorise.nature import refresh_invoice_natures
 from app.categorise.service import categorise_lines, normalise
 from app.documents.states import transition
 from app.fx.convert import apply_fx
@@ -314,6 +315,7 @@ def apply_edit(
     categorised = categorise_lines(db, user_id, changed_items, use_ai=False)
     db.add_all(out.rows)
     apply_fx(db, invoice, document.created_at)
+    refresh_invoice_natures(db, user_id, invoice.id)  # S-13.3: amounts, rate or categories moved
 
     result = revalidate(db, document, invoice)
     invoice.review_status = REVIEW_REVIEWED
