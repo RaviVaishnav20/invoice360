@@ -31,6 +31,8 @@ class AuditAction(StrEnum):
     TYPE_AUTO_ROLLBACK = "type.auto_rollback"  # the watchdog rolled a version back
     TYPE_ALIAS_ADD = "type.alias_add"
     TYPE_ALIAS_REMOVE = "type.alias_remove"
+    FX_RATE_SET = "fx.rate_set"
+    FX_RATE_DELETE = "fx.rate_delete"
 
 
 class AuditLog(Base):

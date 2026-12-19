@@ -1,4 +1,5 @@
 import {
+  Coins,
   FileText,
   LayoutDashboard,
   Lightbulb,
@@ -37,6 +38,13 @@ export const TABS: readonly Tab[] = [
     label: "Invoice types",
     icon: Shapes,
     milestone: "M2",
+    adminOnly: true,
+  },
+  {
+    href: "/exchange-rates",
+    label: "Exchange rates",
+    icon: Coins,
+    milestone: "M3",
     adminOnly: true,
   },
   { href: "/admin", label: "Admin", icon: ShieldCheck, milestone: "M0", adminOnly: true },

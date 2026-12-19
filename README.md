@@ -59,6 +59,8 @@ so the session cookie belongs to the web app's address.
 | `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), removes the `e2e-temp-…@example.com` users that earlier runs created, gives the user three invoices from "E2E Corner Shop" (replaced on each run), and seeds the invoice types (`make seed-types`) |
 | `make tune-quality` | Grade the samples in `evals/private/` (bad photos under `negatives/`, good ones labelled `processed` or `needs_review`) with the quality checks and the current `QUALITY_*` settings. Prints a confusion table, metric ranges and the misgraded samples by folder name. No AI calls |
 | `make seed-types` | Loads the invoice types in `schemas/types/` into the type registry: the four seeded merchant types and the `generic.{ae,in}.{category}` fallbacks. Safe to run again: adds only what is missing, never changes a saved version, and switches on a newer version file unless the admin chose another version. See `schemas/README.md` |
+| `make fx-backfill FROM=2015-01-01` | Downloads the ECB history file and loads every reference rate from that date. Safe to run again: rates are updated in place, never duplicated. See [Exchange rates](#exchange-rates) |
+| `make fx-update` | Loads the latest ECB day now, as the daily job does |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
 | `make eval-compare [SET=…] [STAGE=triage\|extract\|all]` | **Real AI calls, once per provider.** Runs the same labelled samples with Claude and then with GPT (each pinned for every stage, no fallback) and writes `evals/reports/compare-<timestamp>.md` and `.json`: accuracy, cost per document and latency per stage side by side, with a suggested provider and fallback for each stage as `.env` lines. See `evals/README.md` |
 | `make eval-draft-labels SET=…` | **Real AI calls.** Runs the full pipeline on the set's samples that have no `expected.json` and writes `expected.draft.json` next to each, to check, fix and rename |
@@ -258,6 +260,31 @@ failed documents (user, stage and error type, never the file) under Admin → Fa
 can retry them. `make logs` shows the worker's messages. In tests, tasks run inline
 (`task_always_eager`) and the stubs don't wait.
 
+## Exchange rates
+
+`api/app/fx/` keeps the rates used to turn other currencies into AED (architecture §6.2).
+
+- **Source:** the ECB euro reference rates, stored as published (units per 1 EUR) in `fx_rates`.
+  The worker loads the latest day each weekday at 16:30 UTC (`fx.update`, `maintenance` queue).
+  After a gap, or on a fresh install, it also loads the history file, so no business day is
+  missed. `make fx-backfill FROM=2015-01-01` loads older years.
+- **AED** is pegged at 3.6725 per USD, so AED rates come from each day's USD rate. AED and USD are
+  never stored.
+- **Rate used:** `rate(db, date, from, to)` in `api/app/fx/rates.py` uses the rate of the date, or
+  of the closest earlier day with one (a weekend uses Friday's), at most `FX_MAX_AGE_DAYS` (31)
+  earlier. It returns the date and source of the rate it used.
+- **Rates entered by hand:** the admin's **Exchange rates** tab (`/exchange-rates`) saves AED per
+  1 unit for a currency ECB doesn't cover (or to correct one). A rate entered by hand wins over
+  ECB on the same date; a newer ECB rate still wins over an older one entered by hand. Changes go
+  to the audit log. The tab can also check the rate for a date.
+- `fx_rates` is global: every session reads it, only the system writes it (row-level security).
+
+From a shell (`make shell-api`):
+
+```sh
+python -m app.fx rate 2024-03-09 INR AED
+```
+
 ## Services
 
 | Service | Port | Notes |
@@ -266,7 +293,7 @@ can retry them. `make logs` shows the worker's messages. In tests, tasks run inl
 | `api` | 8000 | FastAPI with uvicorn `--reload`; source in `api/` is mounted; uploaded files in the `file-data` volume at `/data/files` |
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
 | `worker` | — | Celery worker for the document pipeline (queues `pipeline`, `llm`, `maintenance`); same code and settings as `api`; restarts when a Python file in `api/app/` changes |
-| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog) to the `maintenance` queue; one instance only |
+| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if

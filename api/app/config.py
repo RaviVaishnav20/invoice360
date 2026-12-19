@@ -183,6 +183,17 @@ class Settings(BaseSettings):
     # attempt before version n+1 is drafted and compared with the current version.
     type_improve_min_corrections: int = Field(default=5, ge=1)
 
+    # --- Exchange rates (S-12.1, architecture §6.2) ---
+    # ECB reference rates: the latest day, and the full history (both zipped CSV files).
+    fx_ecb_daily_url: AnyHttpUrl = AnyHttpUrl(
+        "https://www.ecb.europa.eu/stats/eurofxref/eurofxref.zip"
+    )
+    fx_ecb_history_url: AnyHttpUrl = AnyHttpUrl(
+        "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist.zip"
+    )
+    # A rate older than this many days before the date asked for is not used (no rate instead).
+    fx_max_age_days: int = Field(default=31, ge=1)
+
     # Prices per deployment name, in USD per million tokens, as JSON:
     # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with
     # no cost.
