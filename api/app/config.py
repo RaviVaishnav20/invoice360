@@ -194,6 +194,10 @@ class Settings(BaseSettings):
     # A rate older than this many days before the date asked for is not used (no rate instead).
     fx_max_age_days: int = Field(default=31, ge=1)
 
+    # --- Purchase type (S-13.3, architecture §11) ---
+    # An Electronics or Appliances item is durable from this value in AED up; cheaper is consumable.
+    durable_min_aed: Decimal = Field(default=Decimal("500"), ge=0)
+
     # Prices per deployment name, in USD per million tokens, as JSON:
     # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with
     # no cost.

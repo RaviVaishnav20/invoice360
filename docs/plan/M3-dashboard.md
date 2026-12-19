@@ -108,10 +108,10 @@ cache with no AI call.
 **Story:** As a user, I want one-time purchases separated from everyday ones.
 
 **Tasks**
-- [ ] Set `line_items.purchase_nature` from the category default.
-- [ ] Mark an item `durable` when it's in Electronics or Appliances and at or above a threshold
+- [x] Set `line_items.purchase_nature` from the category default.
+- [x] Mark an item `durable` when it's in Electronics or Appliances and at or above a threshold
   (setting, default AED 500).
-- [ ] Values: durable, consumable, dining, service, travel, fee.
+- [x] Values: durable, consumable, dining, service, travel, fee.
 
 **Acceptance criteria:** a laptop invoice line becomes durable, and milk becomes consumable.
 

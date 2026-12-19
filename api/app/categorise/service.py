@@ -33,6 +33,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.categorise.nature import refresh_invoice_natures
 from app.config import Stage, get_settings
 from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
@@ -365,12 +366,14 @@ def categorise_invoice(
     use_ai: bool = True,
     only_missing: bool = False,
 ) -> Result:
-    """Categorise the invoice's line items (only those without a category, if `only_missing`)."""
+    """Categorise the invoice's line items (only those without a category, if `only_missing`),
+    then set the purchase nature of all of them."""
     query = select(LineItem).where(LineItem.invoice_id == invoice_id, LineItem.user_id == user_id)
     if only_missing:
         query = query.where(LineItem.category_id.is_(None))
     lines = db.scalars(query.order_by(LineItem.line_no)).all()
     result = categorise_lines(db, user_id, lines, document_id=document_id, use_ai=use_ai)
+    refresh_invoice_natures(db, user_id, invoice_id)  # S-13.3: every item, not just the new ones
     log.info(
         "categorise: invoice %s: %s, %d uncategorised, %d asked",
         invoice_id,

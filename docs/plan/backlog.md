@@ -78,3 +78,5 @@ comes up during a story that's outside its scope.
 | Shared system session helper | S-12.1 borrows `app.registry.admin.system_session` for `fx_rates` writes; it could move to `app.db` now that two modules use it |
 | Apply a fix to past items | S-13.2 remembers a recategorised item for later uploads only; the same choice could also move the user's existing items with that description (not those they set by hand) |
 | Recategorise when the tree changes | S-13.2 leaves items uncategorised when their category is deleted, and the cache keeps answers given against the old tree; an admin action could re-run categorisation for uncategorised items, or clear the cache after a big change to the tree |
+| Purchase type in the UI | S-13.3 returns `purchase_nature` on each line item, but the invoice detail page doesn't show it yet, and the user can't change it by hand |
+| Natures when a category changes | S-13.3 sets an item's purchase nature when it is categorised or edited; changing a category's default nature (or renaming Electronics or Appliances) doesn't update existing items until then |

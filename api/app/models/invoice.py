@@ -36,6 +36,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+from app.models.category import NATURE_VALUES
 
 MONEY = Numeric(14, 2)
 FINE = Numeric(16, 4)  # quantities and unit prices (a price per kg, a weight)
@@ -173,6 +174,10 @@ class LineItem(Base):
             "('override', 'rule', 'cache', 'ai', 'user')",
             name="category_source",
         ),
+        CheckConstraint(
+            f"purchase_nature IS NULL OR purchase_nature IN ({NATURE_VALUES})",
+            name="purchase_nature",
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -192,6 +197,8 @@ class LineItem(Base):
         ForeignKey("categories.id", ondelete="SET NULL"), index=True
     )
     category_source: Mapped[str | None] = mapped_column(String(16))
+    # durable, consumable… from the category and an AED threshold (S-13.3, `categorise.nature`).
+    purchase_nature: Mapped[str | None] = mapped_column(String(16))
     # Category line fields (grocery `weighed`, pharmacy `batch_no`…) and type line extras.
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[dt.datetime] = _created_at()

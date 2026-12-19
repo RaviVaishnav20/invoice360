@@ -29,6 +29,7 @@ from sqlalchemy import ColumnElement, Select, String, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import AdminUser, CurrentUser, UserDB
+from app.categorise.nature import refresh_invoice_natures
 from app.categorise.service import category_labels, set_line_category
 from app.categorise.tasks import queue_categorise
 from app.config import Provider
@@ -114,6 +115,8 @@ class LineItemOut(BaseModel):
     category_id: uuid.UUID | None
     category: str | None
     category_source: str | None
+    # durable, consumable, dining, service, travel or fee (S-13.3); None while uncategorised.
+    purchase_nature: str | None
 
 
 class LineCategory(BaseModel):
@@ -393,6 +396,7 @@ def invoice_detail(
                 category_id=line.category_id,
                 category=labels.get(line.category_id) if line.category_id else None,
                 category_source=line.category_source if line.category_id else None,
+                purchase_nature=line.purchase_nature if line.category_id else None,
             )
             for line in lines
         ],
@@ -482,6 +486,7 @@ def set_category(
     if body.category_id is not None and db.get(Category, body.category_id) is None:
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, CATEGORY_NOT_FOUND)
     set_line_category(db, user.id, line, body.category_id)
+    refresh_invoice_natures(db, user.id, invoice_id)
     db.commit()
     return invoice_detail(db, user.id, invoice_id, user.display_currency)
 

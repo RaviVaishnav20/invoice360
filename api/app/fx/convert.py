@@ -21,6 +21,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.categorise.nature import refresh_invoice_natures
 from app.db import get_sessionmaker, user_session
 from app.fx.rates import AED, NoRate, rate
 from app.models import Document, Invoice, User
@@ -135,6 +136,7 @@ def recompute_user(db: Session, user_id: uuid.UUID) -> RecomputeResult:
     for invoice, uploaded_at in rows:
         if apply_fx(db, invoice, uploaded_at):
             changed += 1
+            refresh_invoice_natures(db, user_id, invoice.id)  # the AED threshold (S-13.3)
         if invoice.grand_total_aed is None and invoice.grand_total is not None:
             without_rate += 1
     db.flush()
