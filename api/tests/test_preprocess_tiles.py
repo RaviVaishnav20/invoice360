@@ -36,6 +36,7 @@ LIMITS: dict[str, Any] = {
 }
 WHITE, RED = (255, 255, 255), (220, 30, 30)
 MAKE, MODEL, EXIF_IFD, EXPOSURE_TIME = 0x010F, 0x0110, 0x8769, 0x829A
+IMAGE_DESCRIPTION, USER_COMMENT = 0x010E, 0x9286
 
 
 def image_bytes(
@@ -158,6 +159,33 @@ def test_exposure_data_alone_counts_as_camera_exif() -> None:
     exif = Image.Exif()
     exif.get_ifd(EXIF_IFD)[EXPOSURE_TIME] = 0.01
     [page] = prepare_image(image_bytes((1170, 2532), "JPEG", exif), **LIMITS)
+    assert page.source_kind is None
+
+
+def ios_screenshot_exif(*, description: bool = True, comment: bool = True) -> Image.Exif:
+    """What iOS writes into a screenshot (also after cropping): no camera tags, just a label."""
+    exif = Image.Exif()
+    if description:
+        exif[IMAGE_DESCRIPTION] = "Screenshot"
+    if comment:
+        exif.get_ifd(EXIF_IFD)[USER_COMMENT] = b"ASCII\x00\x00\x00Screenshot"
+    return exif
+
+
+@pytest.mark.parametrize(
+    "labels", [{}, {"description": False}, {"comment": False}], ids=["both", "comment", "desc"]
+)
+def test_a_cropped_iphone_screenshot_saved_as_jpeg_is_a_screenshot(labels: dict[str, bool]) -> None:
+    # 1170 wide but cropped to 1.56:1, so not a phone screen's shape any more.
+    data = image_bytes((1170, 1826), "JPEG", ios_screenshot_exif(**labels))
+    [page] = prepare_image(data, **LIMITS)
+    assert page.source_kind == SCREENSHOT
+
+
+def test_a_screenshot_label_with_camera_exif_is_not_a_screenshot() -> None:
+    exif = camera_exif()
+    exif[IMAGE_DESCRIPTION] = "Screenshot"
+    [page] = prepare_image(image_bytes((1170, 1826), "JPEG", exif), **LIMITS)
     assert page.source_kind is None
 
 

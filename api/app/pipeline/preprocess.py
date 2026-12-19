@@ -11,8 +11,8 @@ Every uploaded image becomes one page image:
   overlapping the next by `TILE_OVERLAP` of a tile's height, stored as pages in order. Tiles are
   cut from the full-size image, so a long screenshot's text isn't shrunk away;
 - shrunk so its longer side is at most `IMAGE_MAX_LONG_EDGE` pixels;
-- marked `source_kind = screenshot` when it has no camera EXIF data and is a PNG or the size of a
-  phone screen;
+- marked `source_kind = screenshot` when it has no camera EXIF data and is a PNG, the size of a
+  phone screen, or labelled "Screenshot" in its EXIF (iOS does, also on cropped screenshots);
 - saved with no metadata at all: no EXIF (GPS, camera, times), XMP or text chunks. Only the
   colour profile is kept.
 
@@ -91,6 +91,10 @@ PHONE_SCREEN_WIDTHS = frozenset(
     {640, 720, 750, 828, 1080, 1125, 1170, 1179, 1206, 1242, 1260, 1284, 1290, 1320, 1440}
 )
 PHONE_MIN_RATIO = 1.7  # height ÷ width of a portrait phone screen (16:9 is 1.78)
+# Where phones label a screenshot: iOS writes "Screenshot" in both, also after a crop or markup.
+IMAGE_DESCRIPTION = 0x010E
+USER_COMMENT = 0x9286  # in the EXIF IFD; 8 bytes of character code, then the text
+SCREENSHOT_LABEL = b"screenshot"
 
 
 class Rejected(Exception):
@@ -160,12 +164,23 @@ def _has_camera_exif(image: Image.Image) -> bool:
     return bool(CAMERA_EXIF_TAGS & exif.get_ifd(EXIF_IFD).keys())
 
 
+def _labelled_screenshot(image: Image.Image) -> bool:
+    """The phone labelled it a screenshot in its EXIF description or user comment."""
+    exif = image.getexif()
+    for value in (exif.get(IMAGE_DESCRIPTION), exif.get_ifd(EXIF_IFD).get(USER_COMMENT)):
+        raw = value.encode("utf-8", "ignore") if isinstance(value, str) else value
+        if isinstance(raw, bytes) and SCREENSHOT_LABEL in raw.lower():
+            return True
+    return False
+
+
 def is_screenshot(image: Image.Image, source_format: str | None, width: int, height: int) -> bool:
-    """No camera EXIF data, and a PNG or a phone screen's size (`width` by `height` upright)."""
+    """No camera EXIF data, and a PNG, a phone screen's size (`width` by `height` upright), or
+    labelled a screenshot by the phone (a cropped iPhone screenshot saved as JPEG)."""
     if _has_camera_exif(image):
         return False
     phone_sized = width in PHONE_SCREEN_WIDTHS and height >= width * PHONE_MIN_RATIO
-    return source_format == "PNG" or phone_sized
+    return source_format == "PNG" or phone_sized or _labelled_screenshot(image)
 
 
 def prepare_image(
