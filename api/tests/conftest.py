@@ -107,7 +107,10 @@ def clean_state(owner_engine: Engine) -> Iterator[None]:
         # empties every table that references users; global tables are named too.
         with owner_engine.begin() as conn:
             conn.execute(
-                text("TRUNCATE users, merchants, invoice_types, type_proposals, fx_rates CASCADE")
+                text(
+                    "TRUNCATE users, merchants, invoice_types, type_proposals, fx_rates, "
+                    "categories CASCADE"
+                )
             )
         for child in TEST_STORAGE_PATH.iterdir():
             if child.is_dir():

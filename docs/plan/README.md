@@ -124,7 +124,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-12.1 | [Exchange-rate store](M3-dashboard.md) | E12 | S-5.1 | M | Done |
 | S-12.2 | [AED conversion on invoices](M3-dashboard.md) | E12 | S-12.1, S-7.3 | S | Done |
 | S-12.3 | [Display currency](M3-dashboard.md) | E12 | S-12.2 | S | Done |
-| S-13.1 | [Category tree](M3-dashboard.md) | E13 | S-7.3 | S | To do |
+| S-13.1 | [Category tree](M3-dashboard.md) | E13 | S-7.3 | S | Ready for test |
 | S-13.2 | [Line-item categorisation with a cache](M3-dashboard.md) | E13 | S-13.1, S-4.3 | M | To do |
 | S-13.3 | [Purchase type (first pass)](M3-dashboard.md) | E13 | S-13.2 | S | To do |
 | S-14.1 | [Demo data generator](M3-dashboard.md) | E14 | S-13.3, S-12.2 | M | To do |

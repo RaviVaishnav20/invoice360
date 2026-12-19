@@ -73,15 +73,15 @@ changes.
 **Story:** As a user, I want sensible categories, so my spending groups the way I think about it.
 
 **Tasks**
-- [ ] Seed `categories`. Top level, then examples of the sub-levels:
+- [x] Seed `categories`. Top level, then examples of the sub-levels:
   - Groceries (dairy, produce, bakery, household)
   - Dining
   - Electronics (TV, laptop, phone, accessories)
   - Appliances, Fashion, Health and pharmacy, Home, Fuel and transport, Travel
   - Utilities and telecom, Subscriptions, Education, Bank and transfer fees, Cash,
     Transfers to others, Other
-- [ ] Each category has a `default_purchase_nature`.
-- [ ] The admin can edit the tree.
+- [x] Each category has a `default_purchase_nature`.
+- [x] The admin can edit the tree.
 
 **Acceptance criteria:** the tree is seeded and editable by the admin.
 
