@@ -1,12 +1,24 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Camera, FolderOpen } from "lucide-react";
 
+import { CaptureTray } from "@/components/scan/capture-tray";
 import { InstallPrompt } from "@/components/scan/install-prompt";
 import { RecentScans } from "@/components/scan/recent-scans";
 import { Button } from "@/components/ui/button";
 import { UploadRow, type Row } from "@/components/upload/upload-row";
+import {
+  addPage,
+  movePage,
+  parseScanLink,
+  removePage,
+  retakePage,
+  retakeTarget,
+  uploadPlan,
+  type CapturedPage,
+} from "@/lib/capture";
 import { compressPhoto } from "@/lib/compress";
 import {
   ACCEPTED_TYPES,
@@ -21,21 +33,44 @@ import { useHydrated } from "@/lib/use-hydrated";
 
 type Item = { key: string; file: File };
 
+/** What the next camera shot is for: a new page, or in place of a page already taken. */
+type Shot = { kind: "add" } | { kind: "retake"; id: string };
+
 let nextKey = 0;
 
 /**
- * The phone's Scan tab (S-16.2): Scan opens the rear camera, Choose files picks photos, PDFs or
- * screenshots. Photos are shrunk in the browser, then go up in the background while the user
- * keeps scanning. Recent scans below show how each is getting on.
+ * The phone's Scan tab. Scan opens the rear camera; each shot joins a strip of pages for one
+ * invoice, which can be reordered, deleted or retaken, and Done sends them as one document
+ * (S-16.3). Choose files picks photos, PDFs or screenshots and sends each on its own (S-16.2).
+ * Photos are shrunk in the browser first. Recent scans below show how each is getting on; a
+ * `?document=…&retake=N` link (a failed quality check's notification) opens that document there,
+ * ready to retake page N.
  */
 export function ScanScreen() {
   const hydrated = useHydrated();
+  const router = useRouter();
+  const pathname = usePathname();
+  const link = parseScanLink(useSearchParams());
   const cameraRef = useRef<HTMLInputElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
+  const shot = useRef<Shot>({ kind: "add" });
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  const [pages, setPages] = useState<CapturedPage[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [trayError, setTrayError] = useState<string | null>(null);
+
+  // Thumbnails are blob URLs: let them go when the screen does.
+  const pagesRef = useRef(pages);
+  useEffect(() => {
+    pagesRef.current = pages;
+  });
+  useEffect(() => () => pagesRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
   const update = (keys: readonly string[], change: Partial<Row>) =>
     setRows((current) => current.map((r) => (keys.includes(r.key) ? { ...r, ...change } : r)));
@@ -67,19 +102,16 @@ export function ScanScreen() {
     return attempt;
   }
 
+  function addRow(name: string, size: number, phase: Row["phase"]): string {
+    const key = `s${nextKey++}`;
+    setRows((current) => [{ key, name, size, progress: 0, phase }, ...current]);
+    return key;
+  }
+
+  /** Choose files: each file is its own document. */
   async function start(files: File[]) {
     if (files.length === 0) return;
-    const keyed = files.map((file) => ({ key: `s${nextKey++}`, file }));
-    setRows((current) => [
-      ...keyed.map(({ key, file }) => ({
-        key,
-        name: file.name,
-        size: file.size,
-        progress: 0,
-        phase: "preparing" as const,
-      })),
-      ...current,
-    ]);
+    const keyed = files.map((file) => ({ key: addRow(file.name, file.size, "preparing"), file }));
     setBusy((n) => n + 1);
     try {
       // Shrink the photos first, one at a time: decoding several 12 MP photos at once can run a
@@ -107,26 +139,131 @@ export function ScanScreen() {
     }
   }
 
+  function openCamera(next: Shot) {
+    shot.current = next;
+    cameraRef.current?.click();
+  }
+
+  /** A camera shot: shrink it, then add it to the strip or put it in place of a page. */
+  async function captured(file: File | undefined) {
+    if (!file) return;
+    const target = shot.current;
+    setPreparing(true);
+    setTrayError(null);
+    try {
+      const { file: out, originalSize, compressed } = await compressPhoto(file);
+      const page: CapturedPage = {
+        id: `p${nextKey++}`,
+        file: out,
+        url: URL.createObjectURL(out),
+        originalSize: compressed ? originalSize : undefined,
+      };
+      if (target.kind === "retake") {
+        const old = pagesRef.current.find((p) => p.id === target.id);
+        if (old) URL.revokeObjectURL(old.url);
+        setPages((current) =>
+          current.some((p) => p.id === target.id)
+            ? retakePage(current, target.id, page)
+            : addPage(current, page),
+        );
+      } else {
+        setPages((current) => addPage(current, page));
+      }
+      setSelectedId(page.id);
+    } finally {
+      setPreparing(false);
+    }
+  }
+
+  function deletePage(id: string) {
+    const old = pages.find((p) => p.id === id);
+    if (old) URL.revokeObjectURL(old.url);
+    setPages(removePage(pages, id));
+    if (selectedId === id) setSelectedId(null);
+  }
+
+  /** Done: send the pages as one document (one photo goes as it is). */
+  async function done() {
+    const plan = uploadPlan(pages);
+    if (!plan.ok) {
+      setTrayError(plan.message);
+      return;
+    }
+    setTrayError(null);
+    setSending(true);
+    const size = plan.files.reduce((sum, f) => sum + f.size, 0);
+    const key = addRow(plan.name, size, "uploading");
+    update([key], { originalSize: plan.originalSize });
+    setBusy((n) => n + 1);
+    try {
+      const attempt = await uploadFiles(plan.files, { combine: plan.combine }, (fraction) =>
+        update([key], { progress: fraction }),
+      );
+      settle(key, attempt);
+      if (attempt.ok) {
+        pages.forEach((p) => URL.revokeObjectURL(p.url));
+        setPages([]);
+        setSelectedId(null);
+      } else {
+        // Keep the pages, so Done can be tried again.
+        setTrayError(attempt.message);
+      }
+    } finally {
+      setSending(false);
+      setBusy((n) => n - 1);
+      refresh();
+    }
+  }
+
   function picked(input: HTMLInputElement) {
     const files = Array.from(input.files ?? []);
     input.value = ""; // so the same file can be picked again
     void start(files);
   }
 
+  function shotTaken(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = "";
+    void captured(file);
+  }
+
+  const capturing = pages.length > 0;
+  const retake = retakeTarget(pages, selectedId);
+
   return (
     <div className="flex flex-col gap-6">
       <InstallPrompt />
 
       <div className="flex flex-col gap-3">
-        <Button
-          type="button"
-          disabled={!hydrated}
-          onClick={() => cameraRef.current?.click()}
-          className="h-auto flex-col gap-2 rounded-2xl py-8 text-lg"
-        >
-          <Camera className="size-10" aria-hidden />
-          Scan
-        </Button>
+        {capturing ? (
+          <CaptureTray
+            pages={pages}
+            selectedId={selectedId}
+            busy={preparing || sending}
+            error={trayError}
+            onSelect={setSelectedId}
+            onMove={(id, overId) => setPages((current) => movePage(current, id, overId))}
+            onDelete={deletePage}
+            onAddPage={() => openCamera({ kind: "add" })}
+            onRetake={() => retake && openCamera({ kind: "retake", id: retake.id })}
+            onDone={() => void done()}
+          />
+        ) : (
+          <Button
+            type="button"
+            disabled={!hydrated || preparing}
+            onClick={() => openCamera({ kind: "add" })}
+            className="h-auto flex-col gap-2 rounded-2xl py-8 text-lg"
+          >
+            <Camera className="size-10" aria-hidden />
+            Scan
+          </Button>
+        )}
+        {preparing && (
+          <p role="status" className="text-center text-xs text-muted-foreground">
+            Preparing photo…
+          </p>
+        )}
         <input
           ref={cameraRef}
           data-testid="scan-input"
@@ -136,7 +273,7 @@ export function ScanScreen() {
           aria-label="Scan"
           className="sr-only"
           tabIndex={-1}
-          onChange={(e) => picked(e.currentTarget)}
+          onChange={(e) => shotTaken(e.currentTarget)}
         />
         <Button
           type="button"
@@ -173,7 +310,13 @@ export function ScanScreen() {
         </ul>
       )}
 
-      <RecentScans refreshKey={refreshKey} />
+      <RecentScans
+        // A new link (another notification) opens its document afresh.
+        key={link ? `${link.documentId}:${link.retakePage ?? ""}` : "recent"}
+        refreshKey={refreshKey}
+        initialOpen={link}
+        onClosed={() => link && router.replace(pathname, { scroll: false })}
+      />
     </div>
   );
 }

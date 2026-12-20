@@ -23,9 +23,15 @@ checks (a dark-mode screenshot is dark on purpose). Only their size is checked.
 If any page fails, the document becomes `unclear_image`, with the failing pages recorded and a
 short reason the user can act on. Borderline pages continue, flagged in `quality`. Running the
 stage again overwrites the same fields, never adds rows.
+
+A failed document also gets a notification (S-16.3). For a document combined from several photos it
+says "Retake page N" and opens the Scan screen with that page's Retake button ready; for a single
+file it opens the document, to replace it. While the same notification is still unread, running the
+stage again doesn't add another.
 """
 
 import logging
+import uuid
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -37,7 +43,8 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.documents.states import transition
-from app.models import Document, DocumentPage, DocumentStatus
+from app.models import Document, DocumentPage, DocumentStatus, Notification
+from app.notifications.service import notify
 from app.pipeline.preprocess import DIGITAL, SCREENSHOT
 from app.storage import Storage, get_storage
 
@@ -259,3 +266,46 @@ def quality_document(
         DocumentStatus.UNCLEAR_IMAGE,
         {"stage": "quality", "reason": reason, "failed_pages": failed_pages},
     )
+    notify_unclear(
+        db, document, failed_pages, combined=document.original_key is None and len(pages) > 1
+    )
+
+
+UNCLEAR_NOTIFICATION = "unclear_image"
+
+
+def unclear_notice(
+    document_id: uuid.UUID, failed_pages: list[int], *, combined: bool
+) -> tuple[str, str]:
+    """The title and link of the notification for a document that failed the check: "Retake page
+    N" opening the Scan screen at that page for a combined document, otherwise the document."""
+    link = f"/scan?document={document_id}"
+    if combined and failed_pages:
+        label = "page" if len(failed_pages) == 1 else "pages"
+        title = f"Retake {label} {', '.join(map(str, failed_pages))}"
+        return title, f"{link}&retake={failed_pages[0]}"
+    return "Photo unclear — retake it", link
+
+
+def notify_unclear(
+    db: Session, document: Document, failed_pages: list[int], *, combined: bool
+) -> None:
+    """Tell the user the document needs a new photo, unless the same notice is still unread."""
+    title, link = unclear_notice(document.id, failed_pages, combined=combined)
+    unread = db.scalar(
+        select(Notification.id).where(
+            Notification.user_id == document.user_id,
+            Notification.type == UNCLEAR_NOTIFICATION,
+            Notification.link == link,
+            Notification.read_at.is_(None),
+        )
+    )
+    if unread is None:
+        notify(
+            db,
+            document.user_id,
+            title,
+            body=document.rejection_reason,
+            link=link,
+            type=UNCLEAR_NOTIFICATION,
+        )

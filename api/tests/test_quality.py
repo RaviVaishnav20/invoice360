@@ -16,19 +16,22 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.db import user_session
-from app.models import Document, DocumentPage, DocumentStatus, User
+from app.models import Document, DocumentPage, DocumentStatus, Notification, User
 from app.pipeline.quality import (
     BLURRY,
     TOO_BRIGHT,
     TOO_DARK,
     TOO_SMALL,
+    UNCLEAR_NOTIFICATION,
     Grade,
     Metrics,
     UnreadablePage,
     grade,
     measure,
+    notify_unclear,
     quality_document,
     rejection_message,
+    unclear_notice,
 )
 from tests.helpers import make_user, signed_in
 from tests.pipeline_helpers import events_of, receipt, skip_quality_gate, status_of, upload
@@ -364,3 +367,82 @@ def test_running_the_stage_again_gives_the_same_result(asha: User, asha_client: 
 
     assert page_quality(asha.id, document_id) == before
     assert len(events_of(asha.id, document_id)) == events
+
+
+# --- The notification for a document that failed (S-16.3) ---
+
+
+def unclear_notifications(user_id: uuid.UUID) -> list[Notification]:
+    with user_session(user_id) as db:
+        return list(
+            db.scalars(
+                select(Notification)
+                .where(Notification.type == UNCLEAR_NOTIFICATION)
+                .order_by(Notification.created_at)
+            )
+        )
+
+
+def test_a_combined_upload_with_a_bad_page_notifies_retake_page_n(
+    asha: User, asha_client: TestClient
+) -> None:
+    files = [
+        ("files", (f"p{n}.jpg", data, "image/jpeg"))
+        for n, data in enumerate((SHARP, BLURRED, SHARP), start=1)
+    ]
+    response = asha_client.post("/documents", files=files, data={"combine": "true"})
+    document_id = uuid.UUID(response.json()["results"][0]["document_id"])
+
+    [notice] = unclear_notifications(asha.id)
+    assert notice.title == "Retake page 2"
+    assert notice.link == f"/scan?document={document_id}&retake=2"
+    assert notice.body == "Too blurry — hold steady and retake (page 2)"
+    # The bell shows it, with a link the API accepts.
+    items = asha_client.get("/notifications").json()["items"]
+    assert any(i["link"] == notice.link for i in items)
+
+
+def test_a_single_blurry_photo_notifies_with_a_link_to_the_document(
+    asha: User, asha_client: TestClient
+) -> None:
+    document_id = upload(asha_client, BLURRED, "shaky.jpg")
+    [notice] = unclear_notifications(asha.id)
+    assert notice.title == "Photo unclear — retake it"
+    assert notice.link == f"/scan?document={document_id}"
+
+
+def test_a_photo_that_passes_sends_no_notification(asha: User, asha_client: TestClient) -> None:
+    upload(asha_client, SHARP, "receipt.jpg")
+    assert unclear_notifications(asha.id) == []
+
+
+def test_running_a_failed_stage_again_adds_no_second_unread_notification(
+    asha: User, asha_client: TestClient
+) -> None:
+    document_id = upload(asha_client, BLURRED, "shaky.jpg")
+    with user_session(asha.id) as db:
+        document = db.scalars(select(Document).where(Document.id == document_id)).one()
+        notify_unclear(db, document, [1], combined=False)
+        db.commit()
+    assert len(unclear_notifications(asha.id)) == 1
+
+    # Once read, a new failure is news again.
+    [notice] = unclear_notifications(asha.id)
+    asha_client.post(f"/notifications/{notice.id}/read")
+    with user_session(asha.id) as db:
+        document = db.scalars(select(Document).where(Document.id == document_id)).one()
+        notify_unclear(db, document, [1], combined=False)
+        db.commit()
+    assert len(unclear_notifications(asha.id)) == 2
+
+
+def test_the_notice_names_every_failed_page_and_opens_the_first() -> None:
+    document_id = uuid.uuid4()
+    assert unclear_notice(document_id, [2, 3], combined=True) == (
+        "Retake pages 2, 3",
+        f"/scan?document={document_id}&retake=2",
+    )
+    assert unclear_notice(document_id, [2], combined=False) == (
+        "Photo unclear — retake it",
+        f"/scan?document={document_id}",
+    )
