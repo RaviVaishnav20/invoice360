@@ -129,6 +129,19 @@ If it doesn't work:
 | Page loads, then stays blank | `APP_BASE_URL` doesn't match the hostname; the dev server only serves its scripts to that hostname. Fix `.env` and run the `make up-…` command again |
 | Signs in, then back to sign-in | Opened by another address than `APP_BASE_URL` (e.g. `http://` in Safari); use `https://<hostname>` |
 
+## Install the app
+
+The web app is installable (S-16.2). Installed, it opens straight on **Scan**.
+
+- **Android (Chrome):** open `https://<hostname>`, sign in, and tap **Install app** on the Scan
+  page, or use the browser menu → **Install app** / **Add to Home screen**.
+- **iPhone (Safari):** open `https://<hostname>`, sign in, tap **Share**, then **Add to Home
+  Screen**.
+
+Installing needs the HTTPS hostname: browsers refuse to install from a plain `http://` address other
+than `localhost`. The service worker (`web/public/sw.js`) caches only the app's scripts, styles and
+icons; pages and anything under `/api/` always come from the server.
+
 ## Why there are no CORS settings
 
 The browser only talks to the web app at `https://<hostname>`. The web app passes `/api/*` on to the

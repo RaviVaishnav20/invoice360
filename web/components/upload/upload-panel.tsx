@@ -1,35 +1,22 @@
 "use client";
 
 import { useId, useRef, useState, type DragEvent } from "react";
-import { CheckCircle2, CircleAlert, Copy, Loader2, UploadCloud } from "lucide-react";
+import { UploadCloud } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
+import { UploadRow, type Row } from "@/components/upload/upload-row";
 import {
   ACCEPTED_TYPES,
   ACCEPT_ATTR,
-  UPLOAD_CONCURRENCY,
-  formatSize,
   precheck,
   precheckCombined,
   resultLabel,
-  runPool,
   uploadFiles,
-  type FileOutcome,
+  uploadIntoOneBatch,
   type UploadAttempt,
 } from "@/lib/upload";
 import { useHydrated } from "@/lib/use-hydrated";
-
-type Row = {
-  key: string;
-  name: string;
-  size: number;
-  /** 0–1 while the file goes up. */
-  progress: number;
-  phase: "waiting" | "uploading" | "done";
-  outcome?: FileOutcome | "error";
-  message?: string;
-};
 
 type Item = { key: string; file: File };
 
@@ -129,16 +116,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
         await send(items, null, true);
       } else {
         const queue = items.filter((i) => !refused.has(i.key));
-        // One at a time until a file is stored and the batch exists, then the rest in parallel.
-        let batchId: string | null = null;
-        let i = 0;
-        while (i < queue.length && batchId === null) {
-          const attempt = await send([queue[i++]], null, false);
-          if (attempt.ok) batchId = attempt.data.batchId;
-        }
-        await runPool(queue.slice(i), UPLOAD_CONCURRENCY, async (item) => {
-          await send([item], batchId, false);
-        });
+        await uploadIntoOneBatch(queue, (item, batchId) => send([item], batchId, false));
       }
     } finally {
       setBusy((n) => n - 1);
@@ -223,54 +201,4 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
       )}
     </div>
   );
-}
-
-function UploadRow({ row }: { row: Row }) {
-  const percent = Math.round(row.progress * 100);
-  const failed = row.outcome === "rejected" || row.outcome === "error";
-  return (
-    <li
-      data-testid="upload-row"
-      data-outcome={row.outcome}
-      className="flex flex-col gap-1.5 rounded-lg border p-3"
-    >
-      <div className="flex items-center gap-2 text-sm">
-        <RowIcon row={row} />
-        <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{formatSize(row.size)}</span>
-      </div>
-      {row.phase === "done" ? (
-        <p
-          role={failed ? "alert" : undefined}
-          className={cn("text-xs", failed ? "text-destructive" : "text-muted-foreground")}
-        >
-          {row.message}
-        </p>
-      ) : (
-        <div
-          role="progressbar"
-          aria-label={`Uploading ${row.name}`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="h-1.5 overflow-hidden rounded-full bg-muted"
-        >
-          <div
-            className="h-full rounded-full bg-primary transition-[width]"
-            style={{ width: `${percent}%` }}
-          />
-        </div>
-      )}
-    </li>
-  );
-}
-
-function RowIcon({ row }: { row: Row }) {
-  const cls = "size-4 shrink-0";
-  if (row.phase !== "done") return <Loader2 className={cn(cls, "animate-spin")} aria-hidden />;
-  if (row.outcome === "stored")
-    return <CheckCircle2 className={cn(cls, "text-green-600")} aria-hidden />;
-  if (row.outcome === "duplicate")
-    return <Copy className={cn(cls, "text-muted-foreground")} aria-hidden />;
-  return <CircleAlert className={cn(cls, "text-destructive")} aria-hidden />;
 }

@@ -17,6 +17,9 @@ import {
   readUploadReply,
   resultLabel,
   runPool,
+  sizeLabel,
+  uploadIntoOneBatch,
+  type UploadAttempt,
   shownReason,
   statusChip,
   thumbnailUrl,
@@ -259,5 +262,45 @@ describe("documents list", () => {
     expect(formatSize(500)).toBe("500 B");
     expect(formatSize(312 * 1024)).toBe("312 KB");
     expect(formatSize(4.2 * 1024 * 1024)).toBe("4.2 MB");
+  });
+});
+
+describe("sizeLabel", () => {
+  it("shows the size of a file sent as it is", () => {
+    expect(sizeLabel({ size: 2048 })).toBe("2 KB");
+    expect(sizeLabel({ size: 2048, originalSize: 2048 })).toBe("2 KB");
+  });
+  it("shows before and after for a compressed photo", () => {
+    expect(sizeLabel({ size: 480 * 1024, originalSize: 4.1 * 1024 * 1024 })).toBe(
+      "4.1 MB → 480 KB",
+    );
+  });
+});
+
+describe("uploadIntoOneBatch", () => {
+  const stored = (batchId: string): UploadAttempt => ({ ok: true, data: { batchId, results: [] } });
+  const failed: UploadAttempt = { ok: false, status: 0, message: "x" };
+
+  it("sends the rest into the batch the first stored file made", async () => {
+    const calls: [string, string | null][] = [];
+    await uploadIntoOneBatch(["a", "b", "c"], async (item, batchId) => {
+      calls.push([item, batchId]);
+      return stored("B1");
+    });
+    expect(calls[0]).toEqual(["a", null]);
+    expect(calls.slice(1).map(([, b]) => b)).toEqual(["B1", "B1"]);
+  });
+
+  it("keeps trying one at a time until a file is stored", async () => {
+    const calls: [string, string | null][] = [];
+    await uploadIntoOneBatch(["a", "b", "c"], async (item, batchId) => {
+      calls.push([item, batchId]);
+      return item === "a" ? failed : stored("B2");
+    });
+    expect(calls).toEqual([
+      ["a", null],
+      ["b", null],
+      ["c", "B2"],
+    ]);
   });
 });

@@ -150,6 +150,25 @@ export async function runPool<T>(
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+/**
+ * Upload `items` one request each, into one batch: one at a time until a file is stored and the
+ * batch exists (its reply gives the batch id), then the rest `UPLOAD_CONCURRENCY` at a time.
+ */
+export async function uploadIntoOneBatch<T>(
+  items: readonly T[],
+  send: (item: T, batchId: string | null) => Promise<UploadAttempt>,
+): Promise<void> {
+  let batchId: string | null = null;
+  let i = 0;
+  while (i < items.length && batchId === null) {
+    const attempt = await send(items[i++], null);
+    if (attempt.ok) batchId = attempt.data.batchId;
+  }
+  await runPool(items.slice(i), UPLOAD_CONCURRENCY, async (item) => {
+    await send(item, batchId);
+  });
+}
+
 // --- The documents list ---
 
 export type DocumentStatus =
@@ -307,6 +326,14 @@ function unversionedThumbnail(doc: RecentDocument): string | null {
   // A combined document has no single file; its first page is one of its photos.
   if (doc.pageCount > 0) return `/api/documents/${id}/pages/1`;
   return null;
+}
+
+/** "4.1 MB → 480 KB" for a photo compressed in the browser (S-16.2), else just its size. */
+export function sizeLabel(file: { size: number; originalSize?: number }): string {
+  if (file.originalSize === undefined || file.originalSize === file.size) {
+    return formatSize(file.size);
+  }
+  return `${formatSize(file.originalSize)} → ${formatSize(file.size)}`;
 }
 
 /** "312 KB", "4.2 MB". */

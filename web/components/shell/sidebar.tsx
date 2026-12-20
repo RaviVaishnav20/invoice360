@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "cn";
 
-import { isActive, tabsFor } from "@/lib/nav";
+import { desktopTabs, isActive, tabsFor } from "@/lib/nav";
 import type { CurrentUser } from "@/lib/user";
 
 import { NotificationBell } from "./notifications";
@@ -20,7 +20,7 @@ export function Sidebar({ user }: { user: CurrentUser }) {
         {!user.viewAs && <NotificationBell align="start" />}
       </div>
       <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2">
-        {tabsFor(user.role, user.viewAs !== null).map((tab) => {
+        {desktopTabs(tabsFor(user.role, user.viewAs !== null)).map((tab) => {
           const active = isActive(tab, pathname);
           return (
             <Link

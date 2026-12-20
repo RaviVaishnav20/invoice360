@@ -87,3 +87,5 @@ comes up during a story that's outside its scope.
 | Admin e2e expects "Coming in" | `admin.spec.ts` expects the placeholder after a new user's first sign-in, but they now land on the real Overview (S-14.2); fails on `main` too |
 | Flaky e2e: invoice list "Clear filters" | `invoices.spec.ts` sometimes keeps the Status filter after "Clear filters" when the search is typed straight away (search delay vs. navigation); seen once in S-15.2, passes on repeat |
 | Coarser batch rows | S-14.3 shows one batch per upload request; many small uploads in a row could be grouped by time on the Upload tab |
+| Upload queue across pages | S-16.2's Scan uploads keep going if the user leaves the page, but their progress bars are lost; a queue held by the app shell could show them on every tab |
+| Flaky e2e: batch counts | `upload.spec.ts` "uploading 10 files" reads "Unclear image N" while the counts are still moving and sometimes sees fewer than 10; fails on `main` too (3 of 6 runs in S-16.2). It could wait for the batch to finish before reading |

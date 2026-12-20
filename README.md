@@ -220,6 +220,22 @@ a PDF is opened). A combined document shows each photo as a page. Every file is 
 access-checked `/documents/{id}/file` and `/documents/{id}/pages/{n}` endpoints. After adding a web
 dependency, `make up` rebuilds the web container so it has it.
 
+## Phone app and Scan
+
+The web app installs on Android and iOS home screens (`web/app/manifest.ts`, icons in
+`web/public/icons/`) and opens on **Scan** (`/scan`), the phone's tab in place of Upload. Scan opens
+the rear camera; **Choose files** takes photos, screenshots or PDFs. Photos (JPEG, WebP, HEIC the
+browser can read) are shrunk in the browser to a 2000 px long edge (never below a 1000 px short
+edge) at JPEG quality 0.8 before upload (`web/lib/compress.ts`); PNG screenshots and PDFs go as they
+are. The service worker (`web/public/sw.js`) caches the app shell only, never pages or `/api/`
+data. To redraw the icons:
+
+```
+uv run --project api python infra/scripts/make_icons.py
+```
+
+Install steps: [docs/setup/phone.md](docs/setup/phone.md#install-the-app).
+
 ## Pipeline and live status
 
 After an upload is saved, the worker runs the pipeline stages (`api/app/pipeline/tasks.py`):
