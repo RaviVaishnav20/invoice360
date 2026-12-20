@@ -24,6 +24,7 @@ TYPE_KEY = "amazon.ae.tax_invoice"
 # (method, path, JSON body) of every admin endpoint.
 ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", "/admin/users", None),
+    ("GET", "/admin/users/overview", None),  # S-15.1
     (
         "POST",
         "/admin/users",

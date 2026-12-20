@@ -10,6 +10,7 @@ left without an admin by accident.
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -18,6 +19,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from app.admin.spending import UserActivity, user_activity
 from app.audit import record
 from app.auth.deps import AdminUser, get_lockout, get_session_store
 from app.auth.lockout import LoginLockout
@@ -50,6 +52,21 @@ class AdminUserOut(BaseModel):
     status: UserStatus
     must_change_password: bool
     created_at: datetime
+
+
+class UserOverviewOut(BaseModel):
+    """A user's activity for the admin (S-15.1): spending figures only (§13)."""
+
+    id: uuid.UUID
+    display_name: str
+    email: str
+    role: UserRole
+    status: UserStatus
+    is_demo: bool
+    invoice_count: int
+    spend_this_month_aed: Decimal
+    needs_review: int
+    last_upload_at: datetime | None
 
 
 class TemporaryPassword(BaseModel):
@@ -106,6 +123,35 @@ def _not_self(admin: User, target: User) -> None:
 @router.get("/users", response_model=list[AdminUserOut])
 def list_users(admin: AdminUser, db: DB) -> list[User]:
     return list(db.scalars(select(User).order_by(User.created_at, User.email)))
+
+
+@router.get("/users/overview", response_model=list[UserOverviewOut])
+def users_overview(admin: AdminUser, db: DB) -> list[UserOverviewOut]:
+    """Every user with their invoice count, spend this month (AED), needs-review count and last
+    upload, as on their own Overview. The figures are read as app_admin (`app.admin.spending`)."""
+    users = db.execute(
+        select(
+            User.id, User.display_name, User.email, User.role, User.status, User.is_demo
+        ).order_by(User.created_at, User.email)
+    ).all()
+    db.commit()
+    activity = user_activity(db)
+    none = UserActivity()
+    return [
+        UserOverviewOut(
+            id=u.id,
+            display_name=u.display_name,
+            email=u.email,
+            role=u.role,
+            status=u.status,
+            is_demo=u.is_demo,
+            invoice_count=(a := activity.get(u.id, none)).invoice_count,
+            spend_this_month_aed=a.spend_this_month_aed,
+            needs_review=a.needs_review,
+            last_upload_at=a.last_upload_at,
+        )
+        for u in users
+    ]
 
 
 @router.post(

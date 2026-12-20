@@ -33,7 +33,7 @@ from sqlalchemy.exc import ArgumentError
 # Postgres roles (S-2.4, architecture §13). Fixed names: migrations grant to them by name.
 APP_OWNER_ROLE = "app_owner"  # owns the tables and runs migrations
 APP_USER_ROLE = "app_user"  # serves requests; row-level security applies
-APP_ADMIN_ROLE = "app_admin"  # reserved for admin "view as" (S-15.2)
+APP_ADMIN_ROLE = "app_admin"  # reads only the admin_spending_* views (S-15.1)
 
 
 class SettingsError(RuntimeError):

@@ -8,8 +8,9 @@ named in DATABASE_OWNER_URL and makes sure that:
 - `app_user` (can log in) exists. It serves requests, and row-level security applies to it. Each
   migration grants it access table by table (`app.rls.grant_app_user`), so a new table or view is
   closed to it until a migration opens it.
-- `app_admin` (can't log in) exists. It is reserved for admin "view as" (S-15.2) and has no grants
-  yet.
+- `app_admin` (can't log in) exists. Migrations grant it SELECT on the `admin_spending_*` views
+  only (S-15.1). `app_user` may switch to it (`SET LOCAL ROLE app_admin`, `app.admin.spending`) but
+  doesn't inherit its grants, so a user's request can't read those views without switching.
 - None of them is a superuser, and none can bypass row-level security, create roles or create
   databases.
 - The `app_owner` and `app_user` passwords are the ones in DATABASE_OWNER_URL and DATABASE_URL.
@@ -70,7 +71,8 @@ def connect(url: URL) -> psycopg.Connection[tuple[object, ...]]:
 
 
 def ensure_roles(conn: psycopg.Connection[tuple[object, ...]], passwords: dict[str, str]) -> None:
-    """Create or update the three roles. `passwords` maps the login roles to their password."""
+    """Create or update the three roles, and let app_user switch to app_admin. `passwords` maps
+    the login roles to their password."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK_KEY,))
         for role in (APP_OWNER_ROLE, APP_USER_ROLE, APP_ADMIN_ROLE):
@@ -91,6 +93,12 @@ def ensure_roles(conn: psycopg.Connection[tuple[object, ...]], passwords: dict[s
                     login=login,
                 )
             )
+        # INHERIT FALSE: app_user gets none of app_admin's grants unless it switches role.
+        conn.execute(
+            sql.SQL("GRANT {admin} TO {user} WITH INHERIT FALSE, SET TRUE").format(
+                admin=sql.Identifier(APP_ADMIN_ROLE), user=sql.Identifier(APP_USER_ROLE)
+            )
+        )
 
 
 def ensure_ownership(conn: psycopg.Connection[tuple[object, ...]], database: str) -> int:

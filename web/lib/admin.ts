@@ -59,6 +59,43 @@ export function parseAudit(body: unknown): AuditEntry[] {
   });
 }
 
+/** A user's activity as the admin sees it (S-15.1): the same figures as their own Overview. */
+export type UserOverview = {
+  id: string;
+  displayName: string;
+  role: Role;
+  status: "active" | "disabled";
+  isDemo: boolean;
+  invoiceCount: number;
+  spendThisMonthAed: string;
+  needsReview: number;
+  lastUploadAt: string | null;
+};
+
+/** `GET /admin/users/overview` → UserOverview[]; rows that don't fit are dropped. */
+export function parseUsersOverview(body: unknown): UserOverview[] {
+  if (!Array.isArray(body)) return [];
+  return body.flatMap((u: Record<string, unknown>) => {
+    if (typeof u?.id !== "string" || !u.id) return [];
+    if (u.role !== "user" && u.role !== "admin") return [];
+    if (u.status !== "active" && u.status !== "disabled") return [];
+    const spend = typeof u.spend_this_month_aed === "string" ? u.spend_this_month_aed : "0.00";
+    return [
+      {
+        id: u.id,
+        displayName: String(u.display_name ?? ""),
+        role: u.role,
+        status: u.status,
+        isDemo: u.is_demo === true,
+        invoiceCount: typeof u.invoice_count === "number" ? u.invoice_count : 0,
+        spendThisMonthAed: spend,
+        needsReview: typeof u.needs_review === "number" ? u.needs_review : 0,
+        lastUploadAt: typeof u.last_upload_at === "string" ? u.last_upload_at : null,
+      },
+    ];
+  });
+}
+
 /** A failed document as the admin sees it: who, where and why, never what (architecture §13). */
 export type FailedDocument = {
   documentId: string;

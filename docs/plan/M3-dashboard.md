@@ -186,9 +186,9 @@ until S-17.4. The SQL checks are in `api/tests/test_overview.py` (`test_demo_num
 **Story:** As the admin, I want a summary of each user's activity.
 
 **Tasks**
-- [ ] Create `admin_spending_*` views. Spending data only; see §13 for exactly what's included.
-- [ ] Grant the `app_admin` role SELECT on these views only.
-- [ ] Admin page lists each user with: invoice count, spend this month in AED, needs-review count,
+- [x] Create `admin_spending_*` views. Spending data only; see §13 for exactly what's included.
+- [x] Grant the `app_admin` role SELECT on these views only.
+- [x] Admin page lists each user with: invoice count, spend this month in AED, needs-review count,
   last upload.
 
 **Acceptance criteria:** the numbers match each user's own Overview.

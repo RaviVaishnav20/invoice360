@@ -22,14 +22,18 @@ import {
   parseAudit,
   parseFailedDocuments,
   parseUsers,
+  parseUsersOverview,
   type AuditEntry,
   type FailedDocument,
   type ManagedUser,
+  type UserOverview,
 } from "@/lib/admin";
 import { callApi } from "@/lib/api";
 import { generatePassword, newPasswordProblem } from "@/lib/profile";
 import { useHydrated } from "@/lib/use-hydrated";
 import { roleLabel } from "@/lib/user";
+
+import { UsersOverview } from "./users-overview";
 
 type Notice = { kind: "ok" | "error"; text: string; password?: string };
 
@@ -42,17 +46,20 @@ export function AdminConsole({ selfId }: { selfId: string }) {
   const [resetting, setResetting] = useState<ManagedUser | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failed, setFailed] = useState<FailedDocument[]>([]);
+  const [overview, setOverview] = useState<UserOverview[] | null>(null);
 
   const reload = useCallback(async () => {
-    const [u, a, f] = await Promise.all([
+    const [u, a, f, o] = await Promise.all([
       callApi<unknown>("GET", "/admin/users"),
       callApi<unknown>("GET", "/admin/audit?limit=50"),
       callApi<unknown>("GET", "/admin/failed-documents"),
+      callApi<unknown>("GET", "/admin/users/overview"),
     ]);
     if (u.ok) setUsers(parseUsers(u.data));
     else setNotice({ kind: "error", text: u.message });
     if (a.ok) setAudit(parseAudit(a.data));
     if (f.ok) setFailed(parseFailedDocuments(f.data));
+    setOverview(o.ok ? parseUsersOverview(o.data) : []);
   }, []);
 
   async function retry(doc: FailedDocument) {
@@ -160,6 +167,8 @@ export function AdminConsole({ selfId }: { selfId: string }) {
           }}
         />
       )}
+
+      <UsersOverview rows={overview} />
 
       <section aria-labelledby="users-heading" className="flex flex-col gap-2">
         <h2 id="users-heading" className="text-base font-medium">
