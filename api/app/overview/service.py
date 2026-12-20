@@ -1,0 +1,429 @@
+"""Spending totals for the Overview tab (S-14.2, architecture §12).
+
+Until the spend ledger takes over (M6), spend is read from invoices:
+
+- An invoice counts when its document is `processed` or `needs_review` and it has an AED amount
+  (`grand_total_aed`). One with a total but no AED amount yet (no rate) is left out and counted in
+  `not_converted`.
+- Its **spend day** is its own date, or the UTC day its document was uploaded: the same day its AED
+  amount was converted at (`app.fx.convert.conversion_date`). Every date filter and bucket uses it.
+- **By category**, an invoice's AED amount is split over its lines in proportion to their
+  `line_total` (lines with a positive total only), so tax, shipping and discounts are shared out and
+  category totals add up to total spend. A line without a category, and an invoice without such
+  lines, count as uncategorised. Amounts are rounded to fils only after summing.
+- Display amounts (S-12.3) are worked out per spend day with `DisplayConverter`, the same rate an
+  invoice on that day is shown with, then summed. They are None when a day has no display rate.
+
+Every query filters on `user_id` as well as running in the user's session (row-level security).
+"""
+
+import datetime as dt
+import uuid
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+from sqlalchemy import CTE, Date, and_, case, cast, func, literal, select
+from sqlalchemy.orm import Session
+
+from app.fx.convert import FILS, DisplayConverter
+from app.models import Category, Document, DocumentStatus, Invoice, LineItem, Merchant
+
+INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
+TREND_MONTHS = 12
+TOP_MERCHANTS = 10
+RECENT = 10
+ZERO = Decimal(0)
+
+
+def today() -> dt.date:
+    """Today in UTC, like the upload day of an undated invoice. Tests replace it."""
+    return dt.datetime.now(dt.UTC).date()
+
+
+def month_start(day: dt.date) -> dt.date:
+    return day.replace(day=1)
+
+
+def add_months(day: dt.date, months: int) -> dt.date:
+    """The first of the month `months` after `day`'s month (negative goes back)."""
+    index = day.year * 12 + day.month - 1 + months
+    return dt.date(index // 12, index % 12 + 1, 1)
+
+
+def default_range(on: dt.date) -> tuple[dt.date, dt.date]:
+    """The last 12 calendar months, this one included."""
+    return add_months(on, -(TREND_MONTHS - 1)), on
+
+
+@dataclass
+class Money:
+    """An amount in AED and in the display currency (None when a rate is missing)."""
+
+    aed: Decimal = ZERO
+    display: Decimal | None = ZERO
+
+    def add(self, aed: Decimal, display: Decimal | None) -> None:
+        self.aed += aed
+        self.display = None if self.display is None or display is None else self.display + display
+
+    def rounded(self) -> "Money":
+        display = None if self.display is None else _fils(self.display)
+        return Money(_fils(self.aed), display)
+
+
+def _fils(amount: Decimal) -> Decimal:
+    return amount.quantize(FILS, rounding=ROUND_HALF_UP)
+
+
+@dataclass
+class Bucket:
+    key: Any  # what the rows were grouped by: a day, an ID, a country
+    money: Money = field(default_factory=Money)
+    count: int = 0
+
+
+@dataclass(frozen=True)
+class CategoryNode:
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    name: str
+
+
+@dataclass
+class Overview:
+    date_from: dt.date
+    date_to: dt.date
+    display_currency: str
+    this_month: Money
+    year_to_date: Money
+    in_range: Money
+    invoice_count: int
+    trend: list[tuple[dt.date, Money]]
+    category_parent: CategoryNode | None
+    categories: list[tuple[CategoryNode | None, bool, Money]]  # node (None: uncategorised), drill
+    merchants: list[tuple[uuid.UUID | None, str | None, str | None, Money]]  # id, name, country
+    countries: list[tuple[str | None, Money]]
+    recent: list[dict[str, Any]]
+    needs_review: int
+    possible_duplicates: int
+    not_converted: int
+
+
+class CategoryNotFound(LookupError):
+    pass
+
+
+class BadRange(ValueError):
+    pass
+
+
+class Aggregator:
+    def __init__(
+        self, db: Session, user_id: uuid.UUID, display_currency: str, countries: Sequence[str]
+    ) -> None:
+        self.db = db
+        self.user_id = user_id
+        self.display = DisplayConverter(db, display_currency)
+        self.countries = [c.upper() for c in countries]
+        self.base = self._included()
+
+    # --- Building blocks ---
+
+    def _included(self) -> CTE:
+        """The invoices that count as spend, with their spend day."""
+        uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
+        query = (
+            select(
+                Invoice.id,
+                Invoice.merchant_id,
+                Invoice.country,
+                Invoice.currency,
+                Invoice.grand_total,
+                Invoice.grand_total_aed.label("aed"),
+                func.coalesce(Invoice.date, uploaded_day).label("day"),
+                Invoice.created_at,
+            )
+            .join(
+                Document,
+                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+            )
+            .where(
+                Invoice.user_id == self.user_id,
+                Document.status.in_(INCLUDED),
+                Invoice.grand_total_aed.is_not(None),
+            )
+        )
+        if self.countries:
+            query = query.where(Invoice.country.in_(self.countries))
+        return query.cte("included")
+
+    def _between(self, start: dt.date, end: dt.date) -> Any:
+        return and_(self.base.c.day >= start, self.base.c.day <= end)
+
+    def _buckets(self, rows: Iterable[Any]) -> dict[Any, Bucket]:
+        """Rows of (key, day, aed, count) summed per key, with display amounts per day."""
+        buckets: dict[Any, Bucket] = {}
+        for key, day, aed, count in rows:
+            bucket = buckets.setdefault(key, Bucket(key))
+            bucket.money.add(aed, self.display.total(None, None, aed, day))
+            bucket.count += count
+        return buckets
+
+    # --- Totals ---
+
+    def daily(self, start: dt.date, end: dt.date) -> dict[dt.date, Bucket]:
+        rows = self.db.execute(
+            select(self.base.c.day, self.base.c.day, func.sum(self.base.c.aed), func.count())
+            .where(self._between(start, end))
+            .group_by(self.base.c.day)
+        ).all()
+        return self._buckets(rows)
+
+    @staticmethod
+    def total(days: dict[dt.date, Bucket], start: dt.date, end: dt.date) -> tuple[Money, int]:
+        money, count = Money(), 0
+        for day, bucket in days.items():
+            if start <= day <= end:
+                money.add(bucket.money.aed, bucket.money.display)
+                count += bucket.count
+        return money.rounded(), count
+
+    def trend(self, days: dict[dt.date, Bucket], end: dt.date) -> list[tuple[dt.date, Money]]:
+        months = [add_months(end, n) for n in range(-(TREND_MONTHS - 1), 1)]
+        result = []
+        for first in months:
+            last = add_months(first, 1) - dt.timedelta(days=1)
+            result.append((first, self.total(days, first, last)[0]))
+        return result
+
+    # --- Breakdowns ---
+
+    def by_merchant(
+        self, start: dt.date, end: dt.date
+    ) -> list[tuple[Any, str | None, str | None, Money]]:
+        rows = self.db.execute(
+            select(
+                self.base.c.merchant_id,
+                self.base.c.day,
+                func.sum(self.base.c.aed),
+                func.count(),
+            )
+            .where(self._between(start, end))
+            .group_by(self.base.c.merchant_id, self.base.c.day)
+        ).all()
+        top = sorted(self._buckets(rows).values(), key=_largest)[:TOP_MERCHANTS]
+        ids = [b.key for b in top if b.key is not None]
+        found = {
+            row.id: row
+            for row in self.db.execute(
+                select(Merchant.id, Merchant.name, Merchant.country).where(Merchant.id.in_(ids))
+            )
+        }
+        result = []
+        for b in top:
+            merchant = found.get(b.key)
+            name, country = (merchant.name, merchant.country) if merchant else (None, None)
+            result.append((b.key, name, country, b.money.rounded()))
+        return result
+
+    def by_country(self, start: dt.date, end: dt.date) -> list[tuple[Any, Money]]:
+        rows = self.db.execute(
+            select(self.base.c.country, self.base.c.day, func.sum(self.base.c.aed), func.count())
+            .where(self._between(start, end))
+            .group_by(self.base.c.country, self.base.c.day)
+        ).all()
+        return [
+            (b.key, b.money.rounded()) for b in sorted(self._buckets(rows).values(), key=_largest)
+        ]
+
+    def by_category(
+        self, start: dt.date, end: dt.date, parent_id: uuid.UUID | None
+    ) -> tuple[CategoryNode | None, list[tuple[CategoryNode | None, bool, Money]]]:
+        nodes = {
+            row.id: CategoryNode(row.id, row.parent_id, row.name)
+            for row in self.db.execute(select(Category.id, Category.parent_id, Category.name))
+        }
+        parent = None
+        if parent_id is not None:
+            parent = nodes.get(parent_id)
+            if parent is None:
+                raise CategoryNotFound(parent_id)
+        has_children = {node.parent_id for node in nodes.values()}
+
+        # Each line's share of its invoice: line_total / the invoice's positive line totals.
+        lines = (
+            select(
+                LineItem.invoice_id,
+                LineItem.category_id,
+                LineItem.line_total,
+                func.sum(LineItem.line_total)
+                .over(partition_by=LineItem.invoice_id)
+                .label("lines_total"),
+            )
+            .where(LineItem.user_id == self.user_id, LineItem.line_total > 0)
+            .cte("lines")
+        )
+        amount = case(
+            (lines.c.invoice_id.is_(None), self.base.c.aed),
+            else_=self.base.c.aed * lines.c.line_total / lines.c.lines_total,
+        )
+        rows = self.db.execute(
+            select(lines.c.category_id, self.base.c.day, func.sum(amount), literal(0))
+            .select_from(self.base.outerjoin(lines, lines.c.invoice_id == self.base.c.id))
+            .where(self._between(start, end))
+            .group_by(lines.c.category_id, self.base.c.day)
+        ).all()
+
+        rolled: dict[uuid.UUID | None, Money] = defaultdict(Money)
+        for leaf, money in ((b.key, b.money) for b in self._buckets(rows).values()):
+            bucket = _bucket_under(nodes, leaf, parent_id)
+            if not isinstance(bucket, _Outside):
+                rolled[bucket].add(money.aed, money.display)
+        items = []
+        for key, money in sorted(rolled.items(), key=lambda kv: (-kv[1].aed, str(kv[0]))):
+            node = nodes.get(key) if key is not None else None
+            drill = key is not None and key != parent_id and key in has_children
+            items.append((node, drill, money.rounded()))
+        return parent, items
+
+    def recent(self, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            select(self.base, Merchant.name.label("merchant"))
+            .outerjoin(Merchant, Merchant.id == self.base.c.merchant_id)
+            .where(self._between(start, end))
+            .order_by(self.base.c.day.desc(), self.base.c.created_at.desc(), self.base.c.id.desc())
+            .limit(RECENT)
+        ).all()
+        return [
+            {
+                "id": row.id,
+                "date": row.day,
+                "merchant": row.merchant,
+                "currency": row.currency,
+                "grand_total": row.grand_total,
+                "aed": row.aed,
+                "display": self.display.total(row.grand_total, row.currency, row.aed, row.day),
+            }
+            for row in rows
+        ]
+
+    # --- Alerts (all time, whatever the filters) ---
+
+    def _documents(self, status: str) -> int:
+        query = select(func.count()).where(
+            Document.user_id == self.user_id, Document.status == status
+        )
+        return self.db.scalar(query.select_from(Document)) or 0
+
+    def alerts(self) -> tuple[int, int, int]:
+        needs_review = self.db.scalar(
+            select(func.count())
+            .select_from(Invoice)
+            .join(
+                Document,
+                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+            )
+            .where(
+                Invoice.user_id == self.user_id,
+                Document.status == DocumentStatus.NEEDS_REVIEW.value,
+            )
+        )
+        not_converted = self.db.scalar(
+            select(func.count())
+            .select_from(Invoice)
+            .join(
+                Document,
+                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+            )
+            .where(
+                Invoice.user_id == self.user_id,
+                Document.status.in_(INCLUDED),
+                Invoice.grand_total.is_not(None),
+                Invoice.grand_total_aed.is_(None),
+            )
+        )
+        duplicates = self._documents(DocumentStatus.DUPLICATE.value)
+        return needs_review or 0, duplicates, not_converted or 0
+
+
+class _Outside:
+    """A line that isn't under the category being drilled into."""
+
+
+_OUTSIDE = _Outside()
+
+
+def _bucket_under(
+    nodes: dict[uuid.UUID, CategoryNode], leaf: uuid.UUID | None, parent_id: uuid.UUID | None
+) -> uuid.UUID | _Outside | None:
+    """Where a line in category `leaf` is counted when showing the children of `parent_id` (top
+    level when None): the ancestor of `leaf` (or `leaf`) that is a direct child of `parent_id`,
+    `parent_id` itself for a line sitting on it, None for uncategorised at the top level, and
+    `_OUTSIDE` when the line isn't under `parent_id`."""
+    if leaf is None or leaf not in nodes:  # uncategorised, or its category was just removed
+        return None if parent_id is None else _OUTSIDE
+    if leaf == parent_id:
+        return parent_id
+    seen: set[uuid.UUID] = set()
+    current = nodes[leaf]
+    while current.id not in seen:
+        seen.add(current.id)
+        if current.parent_id == parent_id:
+            return current.id
+        if current.parent_id is None or current.parent_id not in nodes:
+            return _OUTSIDE
+        current = nodes[current.parent_id]
+    return _OUTSIDE
+
+
+def _largest(bucket: Bucket) -> tuple[Decimal, str]:
+    return -bucket.money.aed, str(bucket.key)
+
+
+def overview(
+    db: Session,
+    user_id: uuid.UUID,
+    display_currency: str,
+    date_from: dt.date | None,
+    date_to: dt.date | None,
+    countries: Sequence[str] = (),
+    category_id: uuid.UUID | None = None,
+) -> Overview:
+    now = today()
+    default_from, default_to = default_range(now)
+    start = date_from or default_from
+    end = date_to or default_to
+    if start > end:
+        raise BadRange(start, end)
+    agg = Aggregator(db, user_id, display_currency, countries)
+
+    # One per-day query covers the cards, the trend and the chosen range.
+    trend_start = add_months(end, -(TREND_MONTHS - 1))
+    window_start = min(start, trend_start, dt.date(now.year, 1, 1))
+    window_end = max(end, now, add_months(end, 1) - dt.timedelta(days=1))
+    days = agg.daily(window_start, window_end)
+
+    in_range, count = agg.total(days, start, end)
+    parent, categories = agg.by_category(start, end, category_id)
+    needs_review, duplicates, not_converted = agg.alerts()
+    return Overview(
+        date_from=start,
+        date_to=end,
+        display_currency=agg.display.currency,
+        this_month=agg.total(days, month_start(now), now)[0],
+        year_to_date=agg.total(days, dt.date(now.year, 1, 1), now)[0],
+        in_range=in_range,
+        invoice_count=count,
+        trend=agg.trend(days, end),
+        category_parent=parent,
+        categories=categories,
+        merchants=agg.by_merchant(start, end),
+        countries=agg.by_country(start, end),
+        recent=agg.recent(start, end),
+        needs_review=needs_review,
+        possible_duplicates=duplicates,
+        not_converted=not_converted,
+    )

@@ -80,3 +80,4 @@ comes up during a story that's outside its scope.
 | Recategorise when the tree changes | S-13.2 leaves items uncategorised when their category is deleted, and the cache keeps answers given against the old tree; an admin action could re-run categorisation for uncategorised items, or clear the cache after a big change to the tree |
 | Purchase type in the UI | S-13.3 returns `purchase_nature` on each line item, but the invoice detail page doesn't show it yet, and the user can't change it by hand |
 | Natures when a category changes | S-13.3 sets an item's purchase nature when it is categorised or edited; changing a category's default nature (or renaming Electronics or Appliances) doesn't update existing items until then |
+| Overview in the user's time zone | S-14.2 works out "this month", "year to date" and an undated invoice's day in UTC; near midnight a UAE or India user can see the wrong month |

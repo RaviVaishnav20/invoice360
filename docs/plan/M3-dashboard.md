@@ -140,15 +140,15 @@ without real invoices.
 **Story:** As a user, I want one page that shows where my money goes.
 
 **Tasks**
-- [ ] Aggregation API, reading invoices until the spend ledger takes over in M6:
+- [x] Aggregation API, reading invoices until the spend ledger takes over in M6:
   - spend this month and year to date
   - 12-month trend
   - by category (top level, drill down), by merchant (top 10), by country
   - recent invoices
   - alert counts (needs review, possible duplicates)
-- [ ] UI: number cards, a trend line, a category donut or bar, merchant bars, a country split.
-- [ ] Filters: date range and country.
-- [ ] Every amount is AED in display currency.
+- [x] UI: number cards, a trend line, a category donut or bar, merchant bars, a country split.
+- [x] Filters: date range and country.
+- [x] Every amount is AED in display currency.
 
 **Acceptance criteria:** with demo data, every number matches a direct SQL check (the report
 includes that check), and the page loads in under 1 second.
@@ -157,6 +157,12 @@ includes that check), and the page loads in under 1 second.
 
 **Test it:** `make seed-demo`, sign in as the demo user, and compare the Overview with the SQL in the
 report.
+
+**Notes (as built):** spend = invoices whose document is `processed` or `needs_review` and that have
+an AED amount; the spend day is the invoice date, or the UTC upload day when it has none. Category
+totals split each invoice's AED amount over its lines by `line_total` (lines without a category, and
+invoices without lines, are "Uncategorised"). "Possible duplicates" counts exact duplicate uploads
+until S-17.4. The SQL checks are in `api/tests/test_overview.py` (`test_demo_numbers_match_sql`).
 
 ### S-14.3 Upload and queue view
 **Depends on:** S-5.1 · **Size:** M · **Refs:** §7, §12

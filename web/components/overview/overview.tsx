@@ -1,0 +1,373 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ChevronRight } from "lucide-react";
+
+import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { SpendTrend } from "@/components/overview/spend-trend";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { callApi } from "@/lib/api";
+import { detailHref } from "@/lib/invoice-detail";
+import { formatInvoiceDate, formatTotal } from "@/lib/invoices";
+import {
+  DEFAULT_OVERVIEW_FILTERS,
+  categoryName,
+  countryLabel,
+  merchantLabel,
+  overviewFiltersFromParams,
+  overviewFiltersToParams,
+  overviewPath,
+  parseOverview,
+  shownAmount,
+  type Amount,
+  type Overview as OverviewData,
+  type OverviewFilters,
+} from "@/lib/overview";
+import { COUNTRIES } from "@/lib/profile";
+import { REVIEW_HREF } from "@/lib/review";
+
+/**
+ * The Overview tab (S-14.2): where the money goes. Filters (date range, country) and the category
+ * being drilled into live in the URL. Every sum is worked out by the API; the page only shows it.
+ */
+export function Overview() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const filters = overviewFiltersFromParams(new URLSearchParams(searchParams.toString()));
+  const path = overviewPath(filters);
+
+  const [data, setData] = useState<OverviewData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadedPath, setLoadedPath] = useState<string | null>(null);
+
+  function go(next: OverviewFilters) {
+    const query = overviewFiltersToParams(next).toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }
+
+  useEffect(() => {
+    let live = true;
+    void callApi<unknown>("GET", path).then((result) => {
+      if (!live) return;
+      setLoadedPath(path);
+      if (result.ok) {
+        setData(parseOverview(result.data));
+        setError(null);
+      } else {
+        setError(result.message);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [path]);
+
+  const loading = loadedPath !== path;
+  const currency = data?.displayCurrency ?? "AED";
+  const isFiltered = Boolean(filters.dateFrom || filters.dateTo || filters.country);
+
+  return (
+    <div className="flex flex-col gap-4" aria-busy={loading}>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">Overview</h1>
+        {data && <DisplayCurrencyBadge currency={data.displayCurrency} />}
+        {data && <AlertChips alerts={data.alerts} />}
+      </div>
+
+      <form
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        onSubmit={(e) => e.preventDefault()}
+        aria-label="Filters"
+      >
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="overview-from">From</Label>
+          <Input
+            id="overview-from"
+            type="date"
+            value={filters.dateFrom || data?.dateFrom || ""}
+            onChange={(e) => go({ ...filters, dateFrom: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="overview-to">To</Label>
+          <Input
+            id="overview-to"
+            type="date"
+            value={filters.dateTo || data?.dateTo || ""}
+            onChange={(e) => go({ ...filters, dateTo: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="overview-country">Country</Label>
+          <NativeSelect
+            id="overview-country"
+            value={filters.country}
+            onChange={(e) => go({ ...filters, country: e.target.value })}
+          >
+            <option value="">All</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        {isFiltered && (
+          <div className="flex items-end">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => go({ ...DEFAULT_OVERVIEW_FILTERS, categoryId: filters.categoryId })}
+            >
+              Last 12 months
+            </Button>
+          </div>
+        )}
+      </form>
+
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+
+      {data && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <NumberCard label="This month" value={data.cards.thisMonth} currency={currency} />
+            <NumberCard label="Year to date" value={data.cards.yearToDate} currency={currency} />
+            <NumberCard
+              label={`${formatInvoiceDate(data.dateFrom)} – ${formatInvoiceDate(data.dateTo)}`}
+              value={data.cards.inRange}
+              currency={currency}
+              testId="card-range"
+            />
+            <div className="rounded-xl border p-4" data-testid="card-count">
+              <p className="text-xs text-muted-foreground">Invoices in range</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{data.cards.invoiceCount}</p>
+            </div>
+          </div>
+
+          <Panel title="Monthly spend">
+            <SpendTrend trend={data.trend} currency={currency} />
+          </Panel>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel
+              title={
+                data.categories.parent ? (
+                  <span className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      className="underline-offset-4 hover:underline"
+                      onClick={() => go({ ...filters, categoryId: "" })}
+                    >
+                      Categories
+                    </button>
+                    <ChevronRight className="size-4" aria-hidden />
+                    {data.categories.parent.name}
+                  </span>
+                ) : (
+                  "Categories"
+                )
+              }
+              testId="categories"
+            >
+              <BarList
+                currency={currency}
+                rows={data.categories.items.map((item) => ({
+                  key: item.id ?? "uncategorised",
+                  label: categoryName(item.name),
+                  amount: item.amount,
+                  onClick:
+                    item.hasChildren && item.id
+                      ? () => go({ ...filters, categoryId: item.id as string })
+                      : undefined,
+                }))}
+              />
+            </Panel>
+            <Panel title="Top merchants" testId="merchants">
+              <BarList
+                currency={currency}
+                rows={data.merchants.map((m) => ({
+                  key: m.id ?? "unknown",
+                  label: merchantLabel(m.name, m.country, data.merchants),
+                  amount: m.amount,
+                }))}
+              />
+            </Panel>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel title="By country" testId="countries">
+              <BarList
+                currency={currency}
+                rows={data.countries.map((c) => ({
+                  key: c.country ?? "unknown",
+                  label: countryLabel(c.country),
+                  amount: c.amount,
+                }))}
+              />
+            </Panel>
+            <Panel title="Recent invoices" testId="recent">
+              {data.recent.length === 0 ? (
+                <Empty />
+              ) : (
+                <ul className="divide-y text-sm">
+                  {data.recent.map((r) => (
+                    <li key={r.id}>
+                      <Link
+                        href={detailHref(r.id, "")}
+                        className="flex items-center justify-between gap-3 py-2 hover:bg-muted/50"
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">
+                            {r.merchant ?? "Unknown merchant"}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatInvoiceDate(r.date)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right tabular-nums">
+                          {formatTotal(r.grandTotal, r.currency, r.grandTotalAed, {
+                            currency,
+                            amount: r.grandTotalDisplay,
+                          })}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
+  const chip =
+    "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200";
+  return (
+    <>
+      {alerts.needsReview > 0 && (
+        <Link href={REVIEW_HREF} className={chip} data-testid="alert-review">
+          {alerts.needsReview} need{alerts.needsReview === 1 ? "s" : ""} review
+        </Link>
+      )}
+      {alerts.possibleDuplicates > 0 && (
+        <Link href="/upload" className={chip} data-testid="alert-duplicates">
+          {alerts.possibleDuplicates} possible duplicate{alerts.possibleDuplicates === 1 ? "" : "s"}
+        </Link>
+      )}
+      {alerts.notConverted > 0 && (
+        <span
+          className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground"
+          title="These have no exchange rate to AED yet, so they aren't counted."
+          data-testid="alert-not-converted"
+        >
+          {alerts.notConverted} not counted: no rate yet
+        </span>
+      )}
+    </>
+  );
+}
+
+function NumberCard({
+  label,
+  value,
+  currency,
+  testId,
+}: {
+  label: string;
+  value: Amount;
+  currency: string;
+  testId?: string;
+}) {
+  const shown = shownAmount(value, currency);
+  const aed = shownAmount(value, "AED");
+  return (
+    <div className="rounded-xl border p-4" data-testid={testId}>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums">{shown}</p>
+      {shown !== aed && <p className="text-xs text-muted-foreground tabular-nums">{aed}</p>}
+    </div>
+  );
+}
+
+function Panel({
+  title,
+  children,
+  testId,
+}: {
+  title: React.ReactNode;
+  children: React.ReactNode;
+  testId?: string;
+}) {
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border p-4" data-testid={testId}>
+      <h2 className="text-sm font-medium">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Empty() {
+  return <p className="text-sm text-muted-foreground">No spending in this range.</p>;
+}
+
+type BarRow = { key: string; label: string; amount: Amount; onClick?: () => void };
+
+/** Horizontal bars, widest first; a row you can drill into is a button. */
+function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
+  if (rows.length === 0) return <Empty />;
+  const largest = Math.max(...rows.map((r) => Number(r.amount.aed)), 0);
+  return (
+    <ul className="flex flex-col gap-2 text-sm">
+      {rows.map((row) => {
+        const width = largest > 0 ? (Number(row.amount.aed) / largest) * 100 : 0;
+        const content = (
+          <>
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="flex min-w-0 items-center gap-1 truncate">
+                {row.label}
+                {row.onClick && <ChevronRight className="size-3.5 shrink-0" aria-hidden />}
+              </span>
+              <span className="shrink-0 tabular-nums">{shownAmount(row.amount, currency)}</span>
+            </span>
+            <span className="mt-1 block h-2 rounded-full bg-muted" aria-hidden>
+              <span
+                className="block h-2 rounded-full bg-(--chart-2)"
+                style={{ width: `${Math.max(width, 1)}%` }}
+              />
+            </span>
+          </>
+        );
+        return (
+          <li key={row.key}>
+            {row.onClick ? (
+              <button
+                type="button"
+                onClick={row.onClick}
+                className="w-full rounded-md text-left hover:bg-muted/50"
+                aria-label={`${row.label}: show sub-categories`}
+              >
+                {content}
+              </button>
+            ) : (
+              <div>{content}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
