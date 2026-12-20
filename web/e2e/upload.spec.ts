@@ -59,10 +59,17 @@ function randomPng(size = 16): Buffer {
   ]);
 }
 
+/** Open the batch's documents, unless they're open already. */
+async function openBatch(page: Page, batchId: string) {
+  const toggle = page.locator(`[data-batch-id="${batchId}"] > button[aria-expanded]`);
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+}
+
 const tag = () => randomBytes(4).toString("hex");
 const picker = (page: Page) => page.locator("input[type=file]");
 
-test("uploading 2 images lists both in recent documents", async ({ page }) => {
+test("uploading 2 images lists both in their batch", async ({ page }) => {
   await signIn(page);
   await page.goto("/upload");
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
@@ -78,15 +85,21 @@ test("uploading 2 images lists both in recent documents", async ({ page }) => {
     await expect(rows.filter({ hasText: name })).toContainText("Uploaded");
   }
 
-  const recent = page.getByTestId("recent-document");
+  const recent = page.getByTestId("batch-document");
   for (const name of names) {
     const entry = recent.filter({ hasText: name });
     await expect(entry).toBeVisible();
     await expect(entry.locator("img")).toHaveJSProperty("complete", true);
   }
 
-  // Still there after a reload: they were stored, not just shown.
+  // Still there after a reload: they were stored, not just shown. Other tests upload as the same
+  // user meanwhile, so this batch may no longer be the newest one, which opens by itself.
+  const batchId = await page
+    .getByTestId("batch")
+    .filter({ has: recent.filter({ hasText: names[0] }) })
+    .getAttribute("data-batch-id");
   await page.reload();
+  await openBatch(page, batchId ?? "");
   for (const name of names) await expect(recent.filter({ hasText: name })).toBeVisible();
 });
 
@@ -101,7 +114,7 @@ test("the status chip moves through the stages to Processed without a reload", a
   // Large enough to pass the quality check (S-6.1).
   await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(640) });
   const chip = page
-    .getByTestId("recent-document")
+    .getByTestId("batch-document")
     .filter({ hasText: name })
     .getByTestId("status-chip");
 
@@ -149,7 +162,7 @@ test("a .docx is rejected with a friendly message", async ({ page }) => {
   const row = page.getByTestId("upload-row").filter({ hasText: name });
   await expect(row).toHaveAttribute("data-outcome", "rejected");
   await expect(row).toContainText("Not a supported file type");
-  await expect(page.getByTestId("recent-document").filter({ hasText: name })).toHaveCount(0);
+  await expect(page.getByTestId("batch-document").filter({ hasText: name })).toHaveCount(0);
 });
 
 test("a picture too small to read stops with a reason the user can act on", async ({ page }) => {
@@ -159,7 +172,7 @@ test("a picture too small to read stops with a reason the user can act on", asyn
 
   const name = `tiny-${tag()}.png`;
   await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(16) });
-  const row = page.getByTestId("recent-document").filter({ hasText: name });
+  const row = page.getByTestId("batch-document").filter({ hasText: name });
   await expect(row.getByTestId("status-chip")).toHaveText("Unclear image", { timeout: 30_000 });
   await expect(row.getByTestId("document-reason")).toHaveText(
     "Too small — move closer or upload a larger image",
@@ -175,7 +188,7 @@ test("an unclear photo can be replaced from the document panel, keeping the docu
 
   const name = `tiny-${tag()}.png`;
   await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(16) });
-  const row = page.getByTestId("recent-document").filter({ hasText: name });
+  const row = page.getByTestId("batch-document").filter({ hasText: name });
   await expect(row.getByTestId("status-chip")).toHaveText("Unclear image", { timeout: 30_000 });
 
   await row.click();
@@ -195,9 +208,73 @@ test("an unclear photo can be replaced from the document panel, keeping the docu
     buffer: randomPng(20),
   });
   await expect(panel.getByTestId("document-panel-title")).toHaveText(replacement);
-  const replaced = page.getByTestId("recent-document").filter({ hasText: replacement });
+  const replaced = page.getByTestId("batch-document").filter({ hasText: replacement });
   await expect(replaced.getByTestId("status-chip")).toHaveText("Unclear image", {
     timeout: 30_000,
   });
-  await expect(page.getByTestId("recent-document").filter({ hasText: name })).toHaveCount(0);
+  await expect(page.getByTestId("batch-document").filter({ hasText: name })).toHaveCount(0);
+});
+
+test("uploading 10 files shows the batch counts moving live until done", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/upload");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  // Gone if the page loads again: the counts must change by live updates alone.
+  await page.evaluate(() => ((window as unknown as Record<string, boolean>).__noReload = true));
+  // Every value the "Unclear image" count of any batch shows, in order.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as Record<string, string[]>).__unclearCounts = seen;
+    new MutationObserver(() => {
+      const chip = document.querySelector(
+        '[data-testid="batch"] [data-testid="batch-count"][data-status="unclear_image"]',
+      );
+      const text = chip?.textContent ?? "";
+      if (text && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+
+  // Too small to read: each one stops at the quality check, so no AI call is needed.
+  const names = Array.from({ length: 10 }, (_, i) => `bulk-${i}-${tag()}.png`);
+  await picker(page).setInputFiles(
+    names.map((name) => ({ name, mimeType: "image/png", buffer: randomPng(16) })),
+  );
+
+  const batch = page
+    .getByTestId("batch")
+    .filter({ has: page.getByTestId("batch-document").filter({ hasText: names[0] }) });
+  await expect(batch.getByTestId("batch-count").filter({ hasText: "Unclear image" })).toHaveText(
+    "Unclear image 10",
+    { timeout: 60_000 },
+  );
+  await expect(batch.getByTestId("batch-progress-text")).toHaveText("10 documents");
+  await expect(batch.getByRole("progressbar")).toHaveCount(0); // shown only while running
+  const group = batch.locator('[data-testid="status-group"][data-status="unclear_image"]');
+  await expect(group.getByTestId("batch-document")).toHaveCount(10);
+  await expect(group.getByTestId("document-reason").first()).toHaveText(
+    "Too small — move closer or upload a larger image",
+  );
+
+  const seen = await page.evaluate(
+    () => (window as unknown as Record<string, string[]>).__unclearCounts,
+  );
+  expect(seen.length).toBeGreaterThan(1); // it counted up, not jumped straight to 10
+  expect(seen[seen.length - 1]).toBe("Unclear image 10");
+  expect(await page.evaluate(() => (window as unknown as Record<string, boolean>).__noReload)).toBe(
+    true,
+  );
+
+  // Delete the batch: its documents go with it.
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toBe(
+      "Delete this batch? This deletes 10 documents. It can't be undone.",
+    );
+    void dialog.accept();
+  });
+  await batch.getByRole("button", { name: "Delete batch" }).click();
+  await expect(page.getByTestId("batch-document").filter({ hasText: names[0] })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Batches" })).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page.getByTestId("batch-document").filter({ hasText: names[0] })).toHaveCount(0);
 });

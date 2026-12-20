@@ -170,9 +170,9 @@ until S-17.4. The SQL checks are in `api/tests/test_overview.py` (`test_demo_num
 **Story:** As a user, I want to see each batch's progress and what needs my attention.
 
 **Tasks**
-- [ ] Batch list: when, source, count per status, updated live (server-sent events).
-- [ ] Batch detail: documents grouped by status, with rejection reasons.
-- [ ] Actions: retry failed, delete batch.
+- [x] Batch list: when, source, count per status, updated live (server-sent events).
+- [x] Batch detail: documents grouped by status, with rejection reasons.
+- [x] Actions: retry failed, delete batch.
 
 **Acceptance criteria:** uploading 10 files shows the counts moving live until done.
 

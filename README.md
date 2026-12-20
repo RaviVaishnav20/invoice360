@@ -164,6 +164,10 @@ temporary folder instead.
 | `GET /documents/{id}/file` | The file as uploaded (404 for a combined document) |
 | `GET /documents/{id}/pages/{n}` | Page `n`, from 1 |
 | `DELETE /documents/{id}` | The document, its pages, events and files |
+| `GET /batches` | The user's batches (one per upload), newest first, with document counts by status; `limit` (max 100), `offset` |
+| `GET /batches/{id}` | One batch with its documents, each with the reason it stopped (or the stage it failed at), and how many invoices were read from them |
+| `POST /batches/{id}/retry` | Queue the batch's `failed` documents again from the first stage; returns how many |
+| `DELETE /batches/{id}` | The batch, its documents (with their invoices) and their files |
 
 An exact repeat of a file (same SHA-256, same user) is stored as `duplicate`, pointing at the
 first upload. Try it with curl (sign in first; the cookie is kept in `cookies.txt`):
@@ -257,8 +261,8 @@ document on to extraction. A replacement with the same bytes as a file already u
 Every status change goes through the
 state machine in `api/app/documents/states.py`. It refuses invalid moves, writes a `document_events`
 row, and after the commit publishes the change to the user's Redis channel. `GET /events`
-(server-sent events) streams only the signed-in user's changes, so the status chips on the Upload
-tab update without a reload. A stage that keeps failing leaves the document `failed`. Admins see
+(server-sent events) streams only the signed-in user's changes, each with its document's
+`batch_id`, so the batch counts and status chips on the Upload tab update without a reload. A stage that keeps failing leaves the document `failed`. Admins see
 failed documents (user, stage and error type, never the file) under Admin → Failed documents, and
 can retry them. `make logs` shows the worker's messages. In tests, tasks run inline
 (`task_always_eager`) and the stubs don't wait.

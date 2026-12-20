@@ -81,3 +81,6 @@ comes up during a story that's outside its scope.
 | Purchase type in the UI | S-13.3 returns `purchase_nature` on each line item, but the invoice detail page doesn't show it yet, and the user can't change it by hand |
 | Natures when a category changes | S-13.3 sets an item's purchase nature when it is categorised or edited; changing a category's default nature (or renaming Electronics or Appliances) doesn't update existing items until then |
 | Overview in the user's time zone | S-14.2 works out "this month", "year to date" and an undated invoice's day in UTC; near midnight a UAE or India user can see the wrong month |
+| Flaky e2e: "same image again" | Fails on `main` too: the 16 px test image stops at `unclear_image` before the second upload, so re-uploading it re-runs the original (`RERUN_ON_REUPLOAD`) and replies `stored`, not `duplicate`; the test needs an image that passes quality, or to upload both copies together |
+| E2e needs stubbed triage | "Status chip moves to Processed" fails locally when `.env` points triage at a real model, which calls random noise "Not a bill"; `make e2e` could run the stack with recorded triage answers |
+| Coarser batch rows | S-14.3 shows one batch per upload request; many small uploads in a row could be grouped by time on the Upload tab |

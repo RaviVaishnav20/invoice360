@@ -9,7 +9,8 @@ streaming, so an open stream holds no database connection), then on every heartb
 renewing it. The stream ends when the user signs out or is disabled.
 
     event: status
-    data: {"document_id": "…", "from_status": "queued", "to_status": "preprocessing", "at": "…"}
+    data: {"document_id": "…", "batch_id": "…", "from_status": "queued",
+           "to_status": "preprocessing", "at": "…"}
 """
 
 import json
@@ -36,7 +37,7 @@ router = APIRouter(tags=["events"])
 
 HEARTBEAT_SECONDS = 15.0
 RETRY_MS = 3000
-_FIELDS = ("document_id", "from_status", "to_status", "at")
+_FIELDS = ("document_id", "batch_id", "from_status", "to_status", "at")
 
 
 def _active_user(token: str) -> uuid.UUID | None:

@@ -31,6 +31,7 @@ def change(user_id: uuid.UUID, to_status: str = "preprocessing") -> dict[str, st
     return {
         "user_id": str(user_id),
         "document_id": str(uuid.uuid4()),
+        "batch_id": str(uuid.uuid4()),
         "from_status": "queued",
         "to_status": to_status,
         "at": "2026-12-17T10:00:00+00:00",

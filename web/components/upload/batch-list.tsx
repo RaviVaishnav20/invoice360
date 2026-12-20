@@ -1,0 +1,424 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronRight, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { DocumentRow } from "@/components/upload/document-row";
+import { CHIP_TONES } from "@/components/upload/status-chip";
+import { DocumentPanel } from "@/components/viewer/document-panel";
+import { callApi } from "@/lib/api";
+import {
+  BATCH_LIMIT,
+  applyEventToBatches,
+  countChips,
+  deleteQuestion,
+  documentCount,
+  finishedCount,
+  groupByStatus,
+  isRunning,
+  parseBatchDetail,
+  parseBatchList,
+  retryLabel,
+  sourceLabel,
+  type BatchDetail,
+  type BatchSummary,
+} from "@/lib/batches";
+import { applyStatusEvent, type StatusEvent } from "@/lib/events";
+import { timeAgo } from "@/lib/notifications";
+import { hasReason } from "@/lib/upload";
+import { useDocumentEvents } from "@/lib/use-document-events";
+
+/** After live changes stop for this long, everything shown loads again to be exact. */
+const RECONCILE_MS = 2_000;
+/** Calls to load the list again within this long load it once. */
+const RELOAD_COALESCE_MS = 250;
+const MAX_LIMIT = 100;
+
+/**
+ * The user's batches, newest first, each with its counts by status (S-14.3). Counts move live
+ * from server-sent events; once they stop for a moment, the list loads again so it stays exact.
+ * The newest batch, those still running and any new one open to show its documents grouped by status, with the
+ * reason each one stopped; a document opens in the side panel, where it can be fixed (S-6.3).
+ */
+export function BatchList({ refreshKey }: { refreshKey: number }) {
+  const [batches, setBatches] = useState<BatchSummary[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [limit, setLimit] = useState(BATCH_LIMIT);
+  const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState(0);
+  const [reloads, setReloads] = useState(0);
+  const [details, setDetails] = useState<Record<string, BatchDetail>>({});
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Loads the list again, once for a burst of calls (e.g. events from a batch not shown yet).
+  const pendingReload = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reload = useCallback(() => {
+    if (pendingReload.current) return;
+    pendingReload.current = setTimeout(() => {
+      pendingReload.current = null;
+      setReloads((n) => n + 1);
+    }, RELOAD_COALESCE_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (pendingReload.current) clearTimeout(pendingReload.current);
+    },
+    [],
+  );
+
+  // The state as last rendered, for event handlers and loads that finish later.
+  const batchesRef = useRef(batches);
+  const detailsRef = useRef(details);
+  const expandedRef = useRef(expanded);
+  useEffect(() => {
+    batchesRef.current = batches;
+    detailsRef.current = details;
+    expandedRef.current = expanded;
+  });
+  // Batch IDs seen so far; null until the first load.
+  const seenRef = useRef<Set<string> | null>(null);
+
+  const loadDetail = useCallback(
+    async (id: string) => {
+      const result = await callApi<unknown>("GET", `/batches/${encodeURIComponent(id)}`);
+      if (!result.ok) {
+        if (result.status === 404) reload(); // deleted meanwhile
+        return;
+      }
+      const detail = parseBatchDetail(result.data);
+      if (detail) setDetails((current) => ({ ...current, [id]: detail }));
+    },
+    [reload],
+  );
+
+  // Loads the list again once live changes have been quiet for a moment.
+  const reconcileTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleReconcile = useCallback(() => {
+    if (reconcileTimer.current) clearTimeout(reconcileTimer.current);
+    reconcileTimer.current = setTimeout(reload, RECONCILE_MS);
+  }, [reload]);
+  useEffect(
+    () => () => {
+      if (reconcileTimer.current) clearTimeout(reconcileTimer.current);
+    },
+    [],
+  );
+
+  const onStatus = useCallback(
+    (event: StatusEvent) => {
+      const shown = batchesRef.current;
+      if (shown === null) return; // the first load is still running
+      if (!applyEventToBatches(shown, event).known || !event.batchId) {
+        reload();
+        return;
+      }
+      const batchId = event.batchId;
+      setBatches((current) => (current ? applyEventToBatches(current, event).batches : current));
+      const detail = detailsRef.current[batchId];
+      if (detail) {
+        // The event carries only the status: a new document or a reason needs the batch again.
+        if (!applyStatusEvent(detail.documents, event).known || hasReason(event.toStatus)) {
+          void loadDetail(batchId);
+        } else {
+          setDetails((current) => {
+            const d = current[batchId];
+            if (!d) return current;
+            return {
+              ...current,
+              [batchId]: { ...d, documents: applyStatusEvent(d.documents, event).docs },
+            };
+          });
+        }
+      }
+      scheduleReconcile();
+    },
+    [reload, loadDetail, scheduleReconcile],
+  );
+  useDocumentEvents(onStatus, reload);
+
+  useEffect(() => {
+    let live = true;
+    void callApi<unknown>("GET", `/batches?limit=${limit}`).then((result) => {
+      if (!live) return;
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      const list = parseBatchList(result.data);
+      setBatches(list.items);
+      setTotal(list.total);
+      setError(null);
+      setLoadedAt(Date.now());
+
+      // Open the newest batch and those still running on the first load, and every batch that
+      // is new since.
+      const seen = seenRef.current;
+      const fresh =
+        seen === null
+          ? list.items.filter((b, i) => i === 0 || isRunning(b)).map((b) => b.id)
+          : list.items.filter((b) => !seen.has(b.id)).map((b) => b.id);
+      seenRef.current = new Set([...(seen ?? []), ...list.items.map((b) => b.id)]);
+      const ids = new Set(list.items.map((b) => b.id));
+      const open = new Set([...expandedRef.current, ...fresh].filter((id) => ids.has(id)));
+      setExpanded(open);
+      for (const id of open) void loadDetail(id);
+    });
+    return () => {
+      live = false;
+    };
+  }, [refreshKey, reloads, limit, loadDetail]);
+
+  function toggle(id: string) {
+    const open = new Set(expanded);
+    if (open.has(id)) {
+      open.delete(id);
+    } else {
+      open.add(id);
+      void loadDetail(id);
+    }
+    setExpanded(open);
+  }
+
+  function removed(id: string) {
+    setBatches((current) => current?.filter((b) => b.id !== id) ?? current);
+    setDetails((current) => {
+      const rest = { ...current };
+      delete rest[id];
+      return rest;
+    });
+    setExpanded((current) => new Set([...current].filter((x) => x !== id)));
+    reload();
+  }
+
+  const liveStatus = openId
+    ? Object.values(details)
+        .flatMap((d) => d.documents)
+        .find((d) => d.id === openId)?.status
+    : undefined;
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="batches-heading">
+      <h2 id="batches-heading" className="text-base font-semibold">
+        Batches
+      </h2>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {batches === null ? (
+        !error && <div aria-busy="true" className="h-24 animate-pulse rounded-lg bg-muted" />
+      ) : batches.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nothing uploaded yet</p>
+      ) : (
+        <ul className="flex flex-col gap-3" aria-label="Batches">
+          {batches.map((batch) => (
+            <BatchCard
+              key={batch.id}
+              batch={batch}
+              detail={details[batch.id]}
+              open={expanded.has(batch.id)}
+              now={loadedAt}
+              onToggle={() => toggle(batch.id)}
+              onOpenDocument={setOpenId}
+              onRetried={() => {
+                void loadDetail(batch.id);
+                reload();
+              }}
+              onDeleted={() => removed(batch.id)}
+            />
+          ))}
+        </ul>
+      )}
+      {batches && total > batches.length && limit < MAX_LIMIT && (
+        <Button
+          type="button"
+          variant="outline"
+          className="self-start"
+          onClick={() => setLimit((n) => Math.min(n + BATCH_LIMIT, MAX_LIMIT))}
+        >
+          Show older batches
+        </Button>
+      )}
+      <DocumentPanel
+        documentId={openId}
+        liveStatus={liveStatus}
+        onClose={() => setOpenId(null)}
+        onChanged={reload}
+      />
+    </section>
+  );
+}
+
+function BatchCard({
+  batch,
+  detail,
+  open,
+  now,
+  onToggle,
+  onOpenDocument,
+  onRetried,
+  onDeleted,
+}: {
+  batch: BatchSummary;
+  detail: BatchDetail | undefined;
+  open: boolean;
+  now: number;
+  onToggle: () => void;
+  onOpenDocument: (id: string) => void;
+  onRetried: () => void;
+  onDeleted: () => void;
+}) {
+  const [busy, setBusy] = useState<"retry" | "delete" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const finished = finishedCount(batch);
+  const running = isRunning(batch);
+  const percent = batch.total > 0 ? Math.round((finished / batch.total) * 100) : 100;
+  const failed = batch.counts.failed ?? 0;
+  const panelId = `batch-${batch.id}`;
+
+  async function retry() {
+    setBusy("retry");
+    setActionError(null);
+    const result = await callApi<unknown>("POST", `/batches/${encodeURIComponent(batch.id)}/retry`);
+    setBusy(null);
+    if (result.ok) onRetried();
+    else setActionError(result.message);
+  }
+
+  async function remove() {
+    if (!detail || !window.confirm(deleteQuestion(detail))) return;
+    setBusy("delete");
+    setActionError(null);
+    const result = await callApi<unknown>("DELETE", `/batches/${encodeURIComponent(batch.id)}`);
+    setBusy(null);
+    if (result.ok || result.status === 404) onDeleted();
+    else setActionError(result.message);
+  }
+
+  return (
+    <li
+      data-testid="batch"
+      data-batch-id={batch.id}
+      data-running={running || undefined}
+      className="flex flex-col rounded-lg border"
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex w-full flex-col gap-2 p-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
+      >
+        <span className="flex items-center gap-2">
+          <ChevronRight
+            className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")}
+            aria-hidden
+          />
+          <span className="flex-1 text-sm font-medium">
+            {timeAgo(batch.createdAt, now) || "Batch"} · {sourceLabel(batch.source)}
+          </span>
+          <span className="text-xs text-muted-foreground" data-testid="batch-progress-text">
+            {running
+              ? `${finished} of ${documentCount(batch.total)} done`
+              : documentCount(batch.total)}
+          </span>
+          {running && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />}
+        </span>
+        {running && (
+          <span
+            role="progressbar"
+            aria-label="Batch progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="h-1.5 overflow-hidden rounded-full bg-muted"
+          >
+            <span
+              className="block h-full rounded-full bg-primary transition-[width]"
+              style={{ width: `${percent}%` }}
+            />
+          </span>
+        )}
+      </button>
+
+      <ul className="flex flex-wrap gap-1.5 px-3 pb-3" aria-label="Documents by status">
+        {countChips(batch.counts).map((chip) => (
+          <li
+            key={chip.status}
+            data-testid="batch-count"
+            data-status={chip.status}
+            className={cn("rounded-full px-2 py-0.5 text-xs font-medium", CHIP_TONES[chip.tone])}
+          >
+            {chip.label} <span className="tabular-nums">{chip.count}</span>
+          </li>
+        ))}
+      </ul>
+
+      {open && (
+        <div id={panelId} className="flex flex-col gap-3 border-t p-3">
+          {detail === undefined ? (
+            <div aria-busy="true" className="h-16 animate-pulse rounded-lg bg-muted" />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                {failed > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => void retry()}
+                  >
+                    <RotateCcw aria-hidden />
+                    {retryLabel(failed)}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive"
+                  disabled={busy !== null}
+                  onClick={() => void remove()}
+                >
+                  <Trash2 aria-hidden />
+                  Delete batch
+                </Button>
+                {actionError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {actionError}
+                  </p>
+                )}
+              </div>
+              {groupByStatus(detail.documents).map((group) => (
+                <div
+                  key={group.status}
+                  className="flex flex-col gap-1.5"
+                  data-testid="status-group"
+                  data-status={group.status}
+                >
+                  <h3 className="text-xs font-medium text-muted-foreground">
+                    {group.label} · {group.documents.length}
+                  </h3>
+                  <ul className="flex flex-col divide-y rounded-lg border">
+                    {group.documents.map((doc) => (
+                      <DocumentRow
+                        key={doc.id}
+                        doc={doc}
+                        now={now}
+                        onOpen={() => onOpenDocument(doc.id)}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}

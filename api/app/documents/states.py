@@ -108,6 +108,7 @@ def _add_event(
         {
             "user_id": str(document.user_id),
             "document_id": str(document.id),
+            "batch_id": str(document.batch_id) if document.batch_id else None,
             "from_status": from_status,
             "to_status": to_status,
             "at": datetime.now(UTC).isoformat(),

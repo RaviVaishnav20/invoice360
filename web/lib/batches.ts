@@ -1,0 +1,238 @@
+// The Upload tab's batches (S-14.3): `GET /batches`, `GET /batches/{id}`, and live counts.
+
+import type { StatusEvent } from "@/lib/events";
+import { fileVersion, statusChip, type ChipTone, type RecentDocument } from "@/lib/upload";
+
+export const BATCH_LIMIT = 20;
+
+export type BatchSummary = {
+  id: string;
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+  total: number;
+  /** Status → how many of its documents are in it. */
+  counts: Record<string, number>;
+};
+
+export type BatchDetail = BatchSummary & {
+  documents: RecentDocument[];
+  /** Invoices read from its documents: deleting the batch deletes them too. */
+  invoiceCount: number;
+};
+
+const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
+
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+
+function parseCounts(value: unknown): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const [status, n] of Object.entries(record(value))) {
+    if (count(n) > 0) counts[status] = count(n);
+  }
+  return counts;
+}
+
+function parseSummary(value: unknown): BatchSummary | null {
+  const b = record(value);
+  const id = text(b.id);
+  if (!id) return null;
+  const counts = parseCounts(b.counts);
+  return {
+    id,
+    source: text(b.source_channel) ?? "upload",
+    createdAt: text(b.created_at) ?? "",
+    updatedAt: text(b.updated_at) ?? text(b.created_at) ?? "",
+    total: sumCounts(counts),
+    counts,
+  };
+}
+
+/** `GET /batches` → its batches and how many there are; rows that don't fit are dropped. */
+export function parseBatchList(body: unknown): { items: BatchSummary[]; total: number } {
+  const b = record(body);
+  const items = Array.isArray(b.items)
+    ? b.items.flatMap((row: unknown) => {
+        const summary = parseSummary(row);
+        return summary ? [summary] : [];
+      })
+    : [];
+  return { items, total: Math.max(count(b.total), items.length) };
+}
+
+/** Pipeline stages (the API's stage names) as the user reads them. */
+const STAGE_LABELS: Readonly<Record<string, string>> = {
+  preprocess: "preparing",
+  quality: "checking quality",
+  triage: "classifying",
+  extract: "reading",
+  validate: "checking totals",
+};
+
+/** Why a failed document stopped, from the stage it failed at. */
+export function failedReason(stage: string | null): string {
+  const label = stage ? STAGE_LABELS[stage] : undefined;
+  return label
+    ? `Failed while ${label} — retry, or replace the file`
+    : "Something went wrong while processing — retry, or replace the file";
+}
+
+/** `GET /batches/{id}` → the batch with its documents, or null when the body isn't one. */
+export function parseBatchDetail(body: unknown): BatchDetail | null {
+  const summary = parseSummary(body);
+  if (!summary) return null;
+  const b = record(body);
+  const rows: unknown[] = Array.isArray(b.documents) ? b.documents : [];
+  const documents = rows.flatMap((row: unknown): RecentDocument[] => {
+    const d = record(row);
+    const id = text(d.id);
+    if (!id) return [];
+    const status = text(d.status) ?? "queued";
+    return [
+      {
+        id,
+        filename: text(d.original_filename) ?? "Untitled",
+        mime: text(d.mime) ?? "",
+        status,
+        pageCount: count(d.page_count),
+        hasFile: d.has_file === true,
+        createdAt: text(d.created_at) ?? "",
+        reason:
+          text(d.rejection_reason) ??
+          (status === "failed" ? failedReason(text(d.failed_stage)) : null),
+        version: fileVersion(d.sha256),
+      },
+    ];
+  });
+  return { ...summary, documents, invoiceCount: count(b.invoice_count) };
+}
+
+// --- Counts and groups ---
+
+/** Statuses the pipeline is still working on. */
+const IN_PROGRESS: ReadonlySet<string> = new Set([
+  "queued",
+  "preprocessing",
+  "quality",
+  "triage",
+  "extracting",
+  "validating",
+]);
+
+/** The order statuses are shown in: what needs the user first, then work in progress, then done. */
+const STATUS_ORDER: readonly string[] = [
+  "failed",
+  "password_needed",
+  "unclear_image",
+  "not_a_bill",
+  "needs_review",
+  "queued",
+  "preprocessing",
+  "quality",
+  "triage",
+  "extracting",
+  "validating",
+  "processed",
+  "duplicate",
+];
+
+function rank(status: string): number {
+  const i = STATUS_ORDER.indexOf(status);
+  return i < 0 ? STATUS_ORDER.length : i;
+}
+
+export function sumCounts(counts: Record<string, number>): number {
+  return Object.values(counts).reduce((a, b) => a + b, 0);
+}
+
+/** How many of the batch's documents the pipeline has finished with, either way. */
+export function finishedCount(batch: Pick<BatchSummary, "counts">): number {
+  return Object.entries(batch.counts)
+    .filter(([status]) => !IN_PROGRESS.has(status))
+    .reduce((a, [, n]) => a + n, 0);
+}
+
+export function isRunning(batch: Pick<BatchSummary, "counts">): boolean {
+  return Object.entries(batch.counts).some(([status, n]) => n > 0 && IN_PROGRESS.has(status));
+}
+
+export type CountChip = { status: string; label: string; tone: ChipTone; count: number };
+
+/** One chip per status the batch has documents in, in display order. */
+export function countChips(counts: Record<string, number>): CountChip[] {
+  return Object.entries(counts)
+    .filter(([, n]) => n > 0)
+    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([status, n]) => ({ status, count: n, ...statusChip(status) }));
+}
+
+export type StatusGroup = { status: string; label: string; documents: RecentDocument[] };
+
+/** The batch's documents grouped by status, in display order; each group keeps upload order. */
+export function groupByStatus(documents: readonly RecentDocument[]): StatusGroup[] {
+  const groups = new Map<string, RecentDocument[]>();
+  for (const doc of documents) {
+    const group = groups.get(doc.status);
+    if (group) group.push(doc);
+    else groups.set(doc.status, [doc]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([status, docs]) => ({ status, label: statusChip(status).label, documents: docs }));
+}
+
+/**
+ * `batches` with one status change counted in. `known` is false when the event's batch isn't in
+ * the list (a new upload, another tab), so the caller can load the list again.
+ */
+export function applyEventToBatches(
+  batches: BatchSummary[],
+  event: StatusEvent,
+): { batches: BatchSummary[]; known: boolean } {
+  if (!event.batchId || !batches.some((b) => b.id === event.batchId)) {
+    return { batches, known: false };
+  }
+  const next = batches.map((batch) => {
+    if (batch.id !== event.batchId) return batch;
+    const counts = { ...batch.counts };
+    if (event.fromStatus && (counts[event.fromStatus] ?? 0) > 0) {
+      counts[event.fromStatus] -= 1;
+      if (counts[event.fromStatus] === 0) delete counts[event.fromStatus];
+    }
+    counts[event.toStatus] = (counts[event.toStatus] ?? 0) + 1;
+    return { ...batch, counts, total: sumCounts(counts), updatedAt: event.at || batch.updatedAt };
+  });
+  return { batches: next, known: true };
+}
+
+// --- Labels ---
+
+const SOURCES: Readonly<Record<string, string>> = { upload: "Upload", gmail: "Gmail" };
+
+export function sourceLabel(source: string): string {
+  return SOURCES[source] ?? source;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function documentCount(n: number): string {
+  return plural(n, "document", "documents");
+}
+
+/** The question asked before a batch is deleted, naming what goes with it. */
+export function deleteQuestion(batch: Pick<BatchDetail, "total" | "invoiceCount">): string {
+  const what =
+    batch.invoiceCount > 0
+      ? `${documentCount(batch.total)} and ${plural(batch.invoiceCount, "invoice", "invoices")}`
+      : documentCount(batch.total);
+  return `Delete this batch? This deletes ${what}. It can't be undone.`;
+}
+
+/** The label of the retry button. */
+export function retryLabel(failed: number): string {
+  return failed === 1 ? "Retry failed" : `Retry ${failed} failed`;
+}
