@@ -141,6 +141,16 @@ describe("describeAudit", () => {
       entry("fx.rate_delete", { currency: "PKR", rate_date: "2024-03-08" }),
       "Root removed the PKR rate for 2024-03-08",
     ],
+    [entry("view_as.start"), "Root started viewing as Test User (read-only)"],
+    [
+      entry("view_as.end", { duration_seconds: 42 }),
+      "Root stopped viewing as Test User after 42 s",
+    ],
+    [
+      entry("view_as.end", { duration_seconds: 185 }),
+      "Root stopped viewing as Test User after 3 min",
+    ],
+    [entry("view_as.end"), "Root stopped viewing as Test User"],
     [entry("user.something_new"), "Root: user.something_new (Test User)"],
   ])("%#", (e, text) => {
     expect(describeAudit(e)).toBe(text);

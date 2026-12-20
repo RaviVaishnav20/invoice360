@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from "lucide-re
 import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { useViewAs } from "@/components/shell/view-as";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -111,13 +112,22 @@ export function InvoiceList() {
   const loading = loadedPath !== listPath;
   const pages = pageCount(page?.total ?? 0);
   const needsReview = page?.needsReviewCount ?? 0;
+  const viewAs = useViewAs(); // the review queue isn't open while viewing as a user (S-15.2)
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Invoices</h1>
         {page && <DisplayCurrencyBadge currency={page.displayCurrency} />}
-        {needsReview > 0 && (
+        {needsReview > 0 && viewAs && (
+          <span
+            data-testid="needs-review-badge"
+            className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+          >
+            {needsReview} need{needsReview === 1 ? "s" : ""} review
+          </span>
+        )}
+        {needsReview > 0 && !viewAs && (
           <Link
             href={REVIEW_HREF}
             data-testid="needs-review-badge"

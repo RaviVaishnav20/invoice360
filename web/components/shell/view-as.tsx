@@ -1,0 +1,94 @@
+"use client";
+
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Eye } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { endViewAs } from "@/lib/admin";
+import { HOME, allowedWhileViewing } from "@/lib/nav";
+import type { ViewedUser } from "@/lib/user";
+
+const ViewAsContext = createContext<ViewedUser | null>(null);
+
+/**
+ * The user an admin is viewing as, read-only (S-15.2), for the pages inside: they hide anything
+ * that changes data. The API refuses every change anyway.
+ */
+export function ViewAsProvider({
+  viewAs,
+  children,
+}: {
+  viewAs: ViewedUser | null;
+  children: ReactNode;
+}) {
+  return <ViewAsContext value={viewAs}>{children}</ViewAsContext>;
+}
+
+/** The viewed user, or null when the signed-in user sees their own data. */
+export function useViewAs(): ViewedUser | null {
+  return useContext(ViewAsContext);
+}
+
+/** "Viewing as Asha (read-only)" across the top of every page, with Exit. */
+export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function exit() {
+    setLeaving(true);
+    setError(null);
+    const result = await endViewAs();
+    if (!result.ok) {
+      setLeaving(false);
+      setError(result.message);
+      return;
+    }
+    router.push("/admin");
+    router.refresh();
+  }
+
+  return (
+    <div
+      role="status"
+      data-testid="view-as-banner"
+      className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-sky-300 bg-sky-50 px-4 py-2 text-sm text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-50"
+    >
+      <Eye className="size-4 shrink-0" aria-hidden />
+      <span>
+        Viewing as <span className="font-medium">{viewAs.displayName}</span> (read-only)
+      </span>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={leaving}
+        onClick={() => void exit()}
+        data-testid="view-as-exit"
+      >
+        {leaving ? "Exiting…" : "Exit"}
+      </Button>
+      {error && (
+        <span role="alert" className="text-destructive">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * While viewing as a user, pages outside spending (Upload, Settings, Admin, the review queue)
+ * aren't shown: they send the admin to the Overview instead.
+ */
+export function ViewAsGuard({ viewing, children }: { viewing: boolean; children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const blocked = viewing && !allowedWhileViewing(pathname);
+  useEffect(() => {
+    if (blocked) router.replace(HOME);
+  }, [blocked, router]);
+  if (blocked) return null;
+  return children;
+}

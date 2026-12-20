@@ -15,6 +15,8 @@ Until the spend ledger takes over (M6), spend is read from invoices:
   invoice on that day is shown with, then summed. They are None when a day has no display rate.
 
 Every query filters on `user_id` as well as running in the user's session (row-level security).
+For an admin's "view as" (S-15.2) the same queries read the `admin_spending_*` views instead
+(`source=ADMIN_VIEWS`), in a transaction run as `app_admin`.
 """
 
 import datetime as dt
@@ -28,8 +30,10 @@ from typing import Any
 from sqlalchemy import CTE, Date, and_, case, cast, func, literal, select
 from sqlalchemy.orm import Session
 
+from app.admin import views
+from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
-from app.models import Category, Document, DocumentStatus, Invoice, LineItem, Merchant
+from app.models import Document, DocumentStatus, Invoice
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
 TREND_MONTHS = 12
@@ -122,11 +126,17 @@ class BadRange(ValueError):
 
 class Aggregator:
     def __init__(
-        self, db: Session, user_id: uuid.UUID, display_currency: str, countries: Sequence[str]
+        self,
+        db: Session,
+        user_id: uuid.UUID,
+        display_currency: str,
+        countries: Sequence[str],
+        source: Source = USER_TABLES,
     ) -> None:
         self.db = db
         self.user_id = user_id
-        self.display = DisplayConverter(db, display_currency)
+        self.source = source
+        self.display = DisplayConverter(db, display_currency, source.fx_rates)
         self.countries = [c.upper() for c in countries]
         self.base = self._included()
 
@@ -134,6 +144,8 @@ class Aggregator:
 
     def _included(self) -> CTE:
         """The invoices that count as spend, with their spend day."""
+        if self.source.views:
+            return self._included_from_view()
         uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
         query = (
             select(
@@ -158,6 +170,27 @@ class Aggregator:
         )
         if self.countries:
             query = query.where(Invoice.country.in_(self.countries))
+        return query.cte("included")
+
+    def _included_from_view(self) -> CTE:
+        """`_included` from `admin_spending_invoices`, which has the spend day already."""
+        v = views.INVOICES.c
+        query = select(
+            v.id,
+            v.merchant_id,
+            v.country,
+            v.currency,
+            v.grand_total,
+            v.grand_total_aed.label("aed"),
+            v.spend_day.label("day"),
+            v.created_at,
+        ).where(
+            v.user_id == self.user_id,
+            v.document_status.in_(INCLUDED),
+            v.grand_total_aed.is_not(None),
+        )
+        if self.countries:
+            query = query.where(v.country.in_(self.countries))
         return query.cte("included")
 
     def _between(self, start: dt.date, end: dt.date) -> Any:
@@ -216,11 +249,10 @@ class Aggregator:
         ).all()
         top = sorted(self._buckets(rows).values(), key=_largest)[:TOP_MERCHANTS]
         ids = [b.key for b in top if b.key is not None]
+        m = self.source.merchants.c
         found = {
             row.id: row
-            for row in self.db.execute(
-                select(Merchant.id, Merchant.name, Merchant.country).where(Merchant.id.in_(ids))
-            )
+            for row in self.db.execute(select(m.id, m.name, m.country).where(m.id.in_(ids)))
         }
         result = []
         for b in top:
@@ -242,9 +274,10 @@ class Aggregator:
     def by_category(
         self, start: dt.date, end: dt.date, parent_id: uuid.UUID | None
     ) -> tuple[CategoryNode | None, list[tuple[CategoryNode | None, bool, Money]]]:
+        c = self.source.categories.c
         nodes = {
             row.id: CategoryNode(row.id, row.parent_id, row.name)
-            for row in self.db.execute(select(Category.id, Category.parent_id, Category.name))
+            for row in self.db.execute(select(c.id, c.parent_id, c.name))
         }
         parent = None
         if parent_id is not None:
@@ -254,16 +287,15 @@ class Aggregator:
         has_children = {node.parent_id for node in nodes.values()}
 
         # Each line's share of its invoice: line_total / the invoice's positive line totals.
+        li = self.source.line_items.c
         lines = (
             select(
-                LineItem.invoice_id,
-                LineItem.category_id,
-                LineItem.line_total,
-                func.sum(LineItem.line_total)
-                .over(partition_by=LineItem.invoice_id)
-                .label("lines_total"),
+                li.invoice_id,
+                li.category_id,
+                li.line_total,
+                func.sum(li.line_total).over(partition_by=li.invoice_id).label("lines_total"),
             )
-            .where(LineItem.user_id == self.user_id, LineItem.line_total > 0)
+            .where(li.user_id == self.user_id, li.line_total > 0)
             .cte("lines")
         )
         amount = case(
@@ -290,9 +322,10 @@ class Aggregator:
         return parent, items
 
     def recent(self, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
+        merchants = self.source.merchants
         rows = self.db.execute(
-            select(self.base, Merchant.name.label("merchant"))
-            .outerjoin(Merchant, Merchant.id == self.base.c.merchant_id)
+            select(self.base, merchants.c.name.label("merchant"))
+            .outerjoin(merchants, merchants.c.id == self.base.c.merchant_id)
             .where(self._between(start, end))
             .order_by(self.base.c.day.desc(), self.base.c.created_at.desc(), self.base.c.id.desc())
             .limit(RECENT)
@@ -319,6 +352,8 @@ class Aggregator:
         return self.db.scalar(query.select_from(Document)) or 0
 
     def alerts(self) -> tuple[int, int, int]:
+        if self.source.views:
+            return self._alerts_from_views()
         needs_review = self.db.scalar(
             select(func.count())
             .select_from(Invoice)
@@ -347,6 +382,31 @@ class Aggregator:
         )
         duplicates = self._documents(DocumentStatus.DUPLICATE.value)
         return needs_review or 0, duplicates, not_converted or 0
+
+    def _alerts_from_views(self) -> tuple[int, int, int]:
+        """`alerts` from the admin spending views (the invoices view holds only invoices whose
+        document is `processed` or `needs_review`)."""
+        v = views.INVOICES.c
+        needs_review = self.db.scalar(
+            select(func.count()).where(
+                v.user_id == self.user_id,
+                v.document_status == DocumentStatus.NEEDS_REVIEW.value,
+            )
+        )
+        not_converted = self.db.scalar(
+            select(func.count()).where(
+                v.user_id == self.user_id,
+                v.grand_total.is_not(None),
+                v.grand_total_aed.is_(None),
+            )
+        )
+        d = views.DOCUMENTS.c
+        duplicates = self.db.scalar(
+            select(func.count()).where(
+                d.user_id == self.user_id, d.status == DocumentStatus.DUPLICATE.value
+            )
+        )
+        return needs_review or 0, duplicates or 0, not_converted or 0
 
 
 class _Outside:
@@ -391,6 +451,7 @@ def overview(
     date_to: dt.date | None,
     countries: Sequence[str] = (),
     category_id: uuid.UUID | None = None,
+    source: Source = USER_TABLES,
 ) -> Overview:
     now = today()
     default_from, default_to = default_range(now)
@@ -398,7 +459,7 @@ def overview(
     end = date_to or default_to
     if start > end:
         raise BadRange(start, end)
-    agg = Aggregator(db, user_id, display_currency, countries)
+    agg = Aggregator(db, user_id, display_currency, countries, source)
 
     # One per-day query covers the cards, the trend and the chosen range.
     trend_start = add_months(end, -(TREND_MONTHS - 1))

@@ -18,9 +18,9 @@ const ITEM =
   "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** Phone navigation: the main tabs, and the rest under "More". */
-export function BottomNav({ role }: { role: Role }) {
+export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?: boolean }) {
   const pathname = usePathname();
-  const tabs = tabsFor(role);
+  const tabs = tabsFor(role, viewingAs);
   const primary = tabs.filter((t) => t.primary);
   const more = tabs.filter((t) => !t.primary);
   const moreActive = more.some((t) => isActive(t, pathname));

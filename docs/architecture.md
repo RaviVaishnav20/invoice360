@@ -534,7 +534,18 @@ reads spend from it.
     `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
     `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
     overview (S-15.1) reads the same views.
-  - API endpoints outside spending return 403 for admin "view as".
+  - The views (migrations 0026, 0027): `admin_spending_invoices`, `admin_spending_line_items` and
+    `admin_spending_documents` (id, owner, status and time only) for spending, and
+    `admin_spending_merchants`, `admin_spending_categories` and `admin_spending_fx_rates` for the
+    names and rates a page needs. So a whole view-as read runs as `app_admin`.
+  - "View as" belongs to one admin session and is kept in Redis next to it. While it's open, only
+    endpoints marked `@view_as_allowed` answer: `GET /overview`, `GET /invoices`,
+    `GET /invoices/facets`, `GET /invoices/{id}`, `GET /auth/me` and `DELETE /admin/view-as`.
+    Every other endpoint, every write included, returns 403 (`app.auth.deps`). The list is
+    deny-by-default, so a new endpoint stays closed until it is marked. The invoice detail then
+    leaves out card digits, validation, extras and the document itself.
+  - Starting and ending a view-as are written to the audit log (`view_as.start`, `view_as.end`
+    with its duration); signing out or in again ends an open one.
   - Automated tests check all of this.
 
 ## 14. AI layer

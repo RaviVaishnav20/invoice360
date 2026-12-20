@@ -1,4 +1,5 @@
-"""Admin user management and audit log (S-2.3), and retry of failed documents (S-5.1), §13.
+"""Admin user management and audit log (S-2.3), retry of failed documents (S-5.1), and
+"view as" a user (S-15.2), §13.
 
 Failed documents are listed through database functions that return no document details (no
 filename, type or content), so the admin never sees what a user uploaded.
@@ -13,19 +14,21 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from app.admin.spending import UserActivity, user_activity
+from app.admin.view_as import ViewAsStore, finish, view_as_allowed
 from app.audit import record
-from app.auth.deps import AdminUser, get_lockout, get_session_store
+from app.auth.deps import AdminUser, get_lockout, get_session_store, get_view_as_store
 from app.auth.lockout import LoginLockout
 from app.auth.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
 from app.auth.sessions import SessionStore
+from app.config import get_settings
 from app.db import get_db
 from app.documents.states import publish
 from app.models import AuditAction, AuditLog, DocumentStatus, User, UserRole, UserStatus
@@ -40,6 +43,7 @@ NOT_FAILED = "No failed document with this ID."
 
 DB = Annotated[Session, Depends(get_db)]
 Sessions = Annotated[SessionStore, Depends(get_session_store)]
+ViewAsStoreDep = Annotated[ViewAsStore, Depends(get_view_as_store)]
 
 
 class AdminUserOut(BaseModel):
@@ -320,3 +324,41 @@ def retry_failed_document(document_id: uuid.UUID, admin: AdminUser, db: DB) -> N
         }
     )
     start_pipeline(owner_id, document_id)
+
+
+# --- View as (S-15.2) ---
+
+
+class ViewAsRequest(BaseModel):
+    user_id: uuid.UUID
+
+
+class ViewedUserOut(BaseModel):
+    id: uuid.UUID
+    display_name: str
+
+
+def _token(request: Request) -> str:
+    # get_current_user has already checked that the session exists.
+    return request.cookies[get_settings().session_cookie_name]
+
+
+@router.post("/view-as", response_model=ViewedUserOut, responses={400: {}, 404: {}})
+def start_view_as(
+    body: ViewAsRequest, request: Request, admin: AdminUser, db: DB, store: ViewAsStoreDep
+) -> ViewedUserOut:
+    """Show this session the user's spending, read-only, until `DELETE /admin/view-as`. Not
+    available while already viewing someone: exit first."""
+    user = _get_user(db, body.user_id)
+    _not_self(admin, user)
+    record(db, admin, AuditAction.VIEW_AS_START, user)
+    db.commit()
+    store.start(_token(request), user.id)
+    return ViewedUserOut(id=user.id, display_name=user.display_name)
+
+
+@router.delete("/view-as", status_code=status.HTTP_204_NO_CONTENT)
+@view_as_allowed
+def end_view_as(request: Request, admin: AdminUser, db: DB, store: ViewAsStoreDep) -> None:
+    """Stop viewing as a user (nothing happens when not viewing)."""
+    finish(db, store, _token(request), admin)

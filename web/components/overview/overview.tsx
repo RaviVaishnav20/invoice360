@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronRight } from "lucide-react";
+import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { useViewAs } from "@/components/shell/view-as";
 import { SpendTrend } from "@/components/overview/spend-trend";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -253,20 +255,47 @@ export function Overview() {
   );
 }
 
+const ALERT_CHIP =
+  "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200";
+
+/** An alert that links to where it's dealt with; plain text while viewing as a user (S-15.2),
+ * when the review queue and Upload aren't open. */
+function AlertChip({
+  href,
+  testId,
+  children,
+}: {
+  href: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  const viewing = useViewAs() !== null;
+  if (viewing) {
+    return (
+      <span className={ALERT_CHIP} data-testid={testId}>
+        {children}
+      </span>
+    );
+  }
+  return (
+    <Link href={href} className={cn(ALERT_CHIP, "hover:bg-amber-200")} data-testid={testId}>
+      {children}
+    </Link>
+  );
+}
+
 function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
-  const chip =
-    "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200";
   return (
     <>
       {alerts.needsReview > 0 && (
-        <Link href={REVIEW_HREF} className={chip} data-testid="alert-review">
+        <AlertChip href={REVIEW_HREF} testId="alert-review">
           {alerts.needsReview} need{alerts.needsReview === 1 ? "s" : ""} review
-        </Link>
+        </AlertChip>
       )}
       {alerts.possibleDuplicates > 0 && (
-        <Link href="/upload" className={chip} data-testid="alert-duplicates">
+        <AlertChip href="/upload" testId="alert-duplicates">
           {alerts.possibleDuplicates} possible duplicate{alerts.possibleDuplicates === 1 ? "" : "s"}
-        </Link>
+        </AlertChip>
       )}
       {alerts.notConverted > 0 && (
         <span

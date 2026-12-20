@@ -22,7 +22,15 @@ from app.overview import service
 from tests.helpers import make_user, signed_in
 from tests.test_overview import TODAY, add_duplicate_document, add_invoice
 
-VIEWS = ("admin_spending_invoices", "admin_spending_line_items", "admin_spending_documents")
+VIEWS = (
+    "admin_spending_invoices",
+    "admin_spending_line_items",
+    "admin_spending_documents",
+    # S-15.2: global reference data, so a whole view-as request runs as app_admin.
+    "admin_spending_merchants",
+    "admin_spending_categories",
+    "admin_spending_fx_rates",
+)
 BASE_TABLES = (
     "invoices",
     "line_items",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TABS, isActive, tabByHref, tabsFor } from "./nav";
+import { TABS, allowedWhileViewing, isActive, tabByHref, tabsFor } from "./nav";
 
 const labels = (role: "user" | "admin") => tabsFor(role).map((t) => t.label);
 
@@ -26,6 +26,31 @@ describe("tabsFor", () => {
     ]);
     expect(labels("admin")).toHaveLength(TABS.length);
   });
+
+  it("shows only the spending tabs while viewing as a user", () => {
+    expect(tabsFor("admin", true).map((t) => t.label)).toEqual([
+      "Overview",
+      "Invoices",
+      "Assets",
+      "Recurring",
+      "Insights",
+    ]);
+  });
+});
+
+describe("allowedWhileViewing", () => {
+  it.each(["/overview", "/invoices", "/invoices/abc", "/assets", "/recurring", "/insights"])(
+    "allows %s",
+    (path) => {
+      expect(allowedWhileViewing(path)).toBe(true);
+    },
+  );
+  it.each(["/upload", "/settings", "/admin", "/categories", "/invoices/review", "/invoice-types"])(
+    "closes %s",
+    (path) => {
+      expect(allowedWhileViewing(path)).toBe(false);
+    },
+  );
 });
 
 describe("isActive", () => {

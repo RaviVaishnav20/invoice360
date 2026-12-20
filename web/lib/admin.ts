@@ -1,3 +1,4 @@
+import { callApi, type ApiResult } from "@/lib/api";
 import { trimRate } from "@/lib/fx-rates";
 import type { Role } from "@/lib/user";
 
@@ -170,11 +171,32 @@ export function describeAudit(entry: AuditEntry): string {
       return `${who} removed the alias “${entry.details.alias}” from ${entry.details.key}`;
     case "fx.rate_set":
       return `${who} set 1 ${entry.details.currency} = ${trimRate(String(entry.details.aed_per_unit))} AED for ${entry.details.rate_date}`;
+    case "view_as.start":
+      return `${who} started viewing as ${whom} (read-only)`;
+    case "view_as.end":
+      return `${who} stopped viewing as ${whom}${viewedFor(entry.details.duration_seconds)}`;
     case "fx.rate_delete":
       return `${who} removed the ${entry.details.currency} rate for ${entry.details.rate_date}`;
     default:
       return `${who}: ${entry.action}${entry.targetName ? ` (${entry.targetName})` : ""}`;
   }
+}
+
+/** " after 3 min" for a view-as that lasted `seconds`; "" when unknown. */
+function viewedFor(seconds: unknown): string {
+  if (typeof seconds !== "number" || seconds < 0) return "";
+  if (seconds < 60) return ` after ${Math.round(seconds)} s`;
+  return ` after ${Math.round(seconds / 60)} min`;
+}
+
+/** Start viewing a user's spending, read-only (S-15.2). */
+export function startViewAs(userId: string): Promise<ApiResult<unknown>> {
+  return callApi<unknown>("POST", "/admin/view-as", { user_id: userId });
+}
+
+/** Stop viewing as a user. */
+export function endViewAs(): Promise<ApiResult<unknown>> {
+  return callApi<unknown>("DELETE", "/admin/view-as");
 }
 
 /** "amazon.ae.tax_invoice v2" from an audit entry of the Invoice types tab. */

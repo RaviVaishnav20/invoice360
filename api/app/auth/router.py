@@ -9,7 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth.deps import CurrentUser, get_lockout, get_session_store
+from app.admin.view_as import ViewAsStore, finish, view_as_allowed
+from app.auth.deps import (
+    CurrentUser,
+    current_view_as,
+    get_lockout,
+    get_session_store,
+    get_view_as_store,
+)
 from app.auth.lockout import LoginLockout
 from app.auth.passwords import (
     MAX_PASSWORD_LENGTH,
@@ -45,6 +52,11 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class ViewedUser(BaseModel):
+    id: uuid.UUID
+    display_name: str
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -55,6 +67,8 @@ class UserOut(BaseModel):
     display_currency: str
     home_country: str | None
     must_change_password: bool
+    # The user an admin is viewing as, read-only (S-15.2); only `GET /auth/me` fills it.
+    view_as: ViewedUser | None = None
 
 
 class ProfileUpdate(BaseModel):
@@ -82,6 +96,7 @@ def login(
     db: Annotated[Session, Depends(get_db)],
     sessions: Annotated[SessionStore, Depends(get_session_store)],
     lockout: Annotated[LoginLockout, Depends(get_lockout)],
+    view_as: Annotated[ViewAsStore, Depends(get_view_as_store)],
 ) -> User:
     settings = get_settings()
     email = normalize_email(body.email)
@@ -114,6 +129,8 @@ def login(
     # Never reuse a session token that existed before sign-in.
     old_token = request.cookies.get(settings.session_cookie_name)
     if old_token:
+        old_user_id = sessions.peek(old_token)
+        finish(db, view_as, old_token, db.get(User, old_user_id) if old_user_id else None)
         sessions.delete(old_token)
 
     response.set_cookie(
@@ -132,11 +149,15 @@ def login(
 def logout(
     request: Request,
     response: Response,
+    db: Annotated[Session, Depends(get_db)],
     sessions: Annotated[SessionStore, Depends(get_session_store)],
+    view_as: Annotated[ViewAsStore, Depends(get_view_as_store)],
 ) -> None:
     settings = get_settings()
     token = request.cookies.get(settings.session_cookie_name)
     if token:
+        user_id = sessions.peek(token)
+        finish(db, view_as, token, db.get(User, user_id) if user_id else None)
         sessions.delete(token)
     response.delete_cookie(
         settings.session_cookie_name,
@@ -148,8 +169,14 @@ def logout(
 
 
 @router.get("/me", response_model=UserOut, responses={401: {}})
-def me(user: CurrentUser) -> User:
-    return user
+@view_as_allowed
+def me(request: Request, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> UserOut:
+    out = UserOut.model_validate(user)
+    state = current_view_as(request)
+    viewed = db.get(User, state.user_id) if state else None
+    if viewed is not None:
+        out.view_as = ViewedUser(id=viewed.id, display_name=viewed.display_name)
+    return out
 
 
 @router.patch("/me", response_model=UserOut, responses={401: {}, 422: {}})

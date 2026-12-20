@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { InvoiceSummary } from "@/components/invoices/invoice-summary";
+import { useViewAs } from "@/components/shell/view-as";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
@@ -85,7 +87,8 @@ export function InvoiceDetail() {
 
 /**
  * The document and the form for one invoice, loaded by id. Used by the detail page and the review
- * queue (S-8.3), which passes `onSaved` to follow the status after a save.
+ * queue (S-8.3), which passes `onSaved` to follow the status after a save. An admin viewing as the
+ * owner (S-15.2) gets a read-only summary instead, without the document.
  */
 export function InvoiceView({
   invoiceId,
@@ -100,6 +103,7 @@ export function InvoiceView({
   // Bumped on every save, so the form starts again from the saved values.
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const readOnly = useViewAs() !== null;
 
   useEffect(() => {
     let live = true;
@@ -116,6 +120,7 @@ export function InvoiceView({
           return;
         }
         setDetail(parsed);
+        if (readOnly) return; // the document itself isn't spending data
         const docResult = await callApi<unknown>(
           "GET",
           `/documents/${encodeURIComponent(parsed.documentId)}`,
@@ -126,7 +131,7 @@ export function InvoiceView({
     return () => {
       live = false;
     };
-  }, [invoiceId]);
+  }, [invoiceId, readOnly]);
 
   if (loadError) {
     return (
@@ -136,6 +141,7 @@ export function InvoiceView({
     );
   }
   if (!detail) return <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />;
+  if (readOnly) return <InvoiceSummary detail={detail} />;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <section

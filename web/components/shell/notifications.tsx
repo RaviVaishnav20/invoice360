@@ -50,19 +50,27 @@ const NotificationsContext = createContext<Notifications | null>(null);
 /**
  * Loads the signed-in user's notifications once for the whole shell (the sidebar and the phone
  * header each show a bell): on the first render, on each navigation, when the tab becomes visible
- * again, and every minute while it is visible.
+ * again, and every minute while it is visible. Not at all when `enabled` is false (an admin
+ * viewing as a user, S-15.2).
  */
-export function NotificationsProvider({ children }: { children: ReactNode }) {
+export function NotificationsProvider({
+  children,
+  enabled = true,
+}: {
+  children: ReactNode;
+  enabled?: boolean;
+}) {
   const pathname = usePathname();
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
 
   const load = useCallback(async () => {
+    if (!enabled) return;
     const result = await callApi<unknown>("GET", "/notifications?limit=20");
     if (!result.ok) return; // keep what is shown; a signed-out user is sent to sign in
     setFeed(parseFeed(result.data));
     setLoadedAt(Date.now());
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
     // Load from the API; state is set once the request resolves.
