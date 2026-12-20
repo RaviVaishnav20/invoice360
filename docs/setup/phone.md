@@ -87,11 +87,31 @@ Caddy then gets a new one on the next start.
 data, but it puts the sign-in page on the internet. To keep strangers away from it, add a Cloudflare
 Access policy (Zero Trust → Access → Applications, e.g. a one-time code sent to your family's emails).
 
-1. **Create the tunnel.** In Cloudflare: Zero Trust → Networks → Tunnels → Create a tunnel →
-   Cloudflared. Name it, e.g. `invoice360`. Copy the token from the install command (the long value
-   after `--token`).
-2. **Add the public hostname.** In the tunnel: Public Hostname → Add: subdomain `invoices`, your
-   domain, service type `HTTP`, URL `web:3000`. Cloudflare creates the DNS record.
+1. **Create the tunnel.** In Cloudflare: Networking → Tunnels → Create Tunnel (older dashboards:
+   Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared). Name it, e.g. `invoice360`.
+   Copy the token from the install command (the long value after `install` or `--token`). Don't run
+   the command: Docker runs `cloudflared` for you.
+2. **Add the public hostname.** On the Tunnels page, open the tunnel's **⋯** menu → **Configure** →
+   **Routes** tab → **Add route**, which opens **Add published application** (older dashboards:
+   Public Hostname → Add a public hostname). Fill in:
+
+   | Field | Value |
+   |---|---|
+   | Subdomain | `invoices` |
+   | Domain | your domain |
+   | Path | empty |
+   | Service URL | `http://web:3000` |
+
+   - The URL needs the `http://`: the newer form has no separate type field. Use `http`, not
+     `https`. Cloudflare serves HTTPS to the phone; inside Docker the web app speaks plain HTTP.
+   - Leave **Additional application settings** on their defaults.
+
+   Cloudflare creates the DNS record (a `CNAME` to `….cfargotunnel.com`). Afterwards the tunnel's
+   **Routes** column shows the hostname instead of "No routes".
+
+   **Not Networking → Routes → Create route.** A hostname route made there is a *private* route.
+   It works only for devices running Cloudflare's WARP app, creates no public DNS record, and a
+   browser reports "site can't be reached".
 3. **Fill in `.env`:**
 
    ```
@@ -110,6 +130,21 @@ Access policy (Zero Trust → Access → Applications, e.g. a one-time code sent
    docker compose logs -f cloudflared
    ```
 
+   Once the route is saved, the log shows `Updated to new configuration` with your hostname and
+   `http://web:3000`.
+
+5. **Keep strangers out (recommended).** Zero Trust → Access → Applications → Add an application →
+   Self-hosted:
+   - Subdomain `invoices` and your domain, with the path empty.
+   - Leave **browser-based RDP, SSH, or VNC** off.
+   - Keep the **One-time PIN** login method.
+   - Add a policy: action **Allow**, include **Emails**, listing each family member's email. Don't use
+     "Everyone" or a whole email domain such as `gmail.com`.
+
+   Visitors then get a code by email before they see the sign-in page.
+
+From then on, start the app with `make up-tunnel`; plain `make up` leaves the tunnel stopped.
+
 Cloudflare's free plan accepts request bodies up to 100 MB, which matches the app's upload limit.
 
 ## Check it
@@ -117,13 +152,18 @@ Cloudflare's free plan accepts request bodies up to 100 MB, which matches the ap
 1. On the laptop, open `https://<hostname>`: the padlock shows a valid certificate and the sign-in
    page loads.
 2. On the phone, on the same Wi-Fi (or anywhere, with the tunnel), open `https://<hostname>`. There
-   is no certificate warning. Sign in: the Overview opens.
+   is no certificate warning. With a Cloudflare Access policy (b), enter your email and the code it
+   sends first. Sign in: the Overview opens.
 
 If it doesn't work:
 
 | Symptom | Fix |
 |---|---|
 | Phone: "server can't be found" | (a) DNS record missing, still proxied (orange cloud), or blocked by rebinding protection; see step 2 |
+| "Site can't be reached" (b) | No public hostname yet: the tunnel's **Routes** column says "No routes", or the route was made under Networking → Routes (private). Add a published application route; see (b) step 2 |
+| "Site can't be reached" (b), but mobile data works | The home router (or the computer) cached "doesn't exist" from before the route was added, for up to about 30 minutes. Wait, restart the router, or set the device's DNS to `1.1.1.1` and `1.0.0.1` |
+| Cloudflare error 502 (b) | The route's Service URL isn't `http://web:3000`, or the app isn't running; run `make up-tunnel` |
+| Tunnel shows Down (b) | `CLOUDFLARE_TUNNEL_TOKEN` is missing or copied wrong; copy it again from the tunnel |
 | Phone: times out | (a) Laptop firewall, or the laptop's IP changed; check step 1 and 6 |
 | Certificate warning | (a) Caddy has no certificate yet; read `docker compose logs caddy` (a wrong token says so) |
 | Page loads, then stays blank | `APP_BASE_URL` doesn't match the hostname; the dev server only serves its scripts to that hostname. Fix `.env` and run the `make up-…` command again |
