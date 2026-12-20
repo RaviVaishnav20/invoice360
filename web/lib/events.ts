@@ -2,6 +2,8 @@
 
 export type StatusEvent = {
   documentId: string;
+  /** The document's batch; null for an older server or a change sent without it. */
+  batchId: string | null;
   fromStatus: string | null;
   toStatus: string;
   at: string;
@@ -21,6 +23,7 @@ export function parseStatusEvent(data: string): StatusEvent | null {
   if (typeof e.to_status !== "string" || !e.to_status) return null;
   return {
     documentId: e.document_id,
+    batchId: typeof e.batch_id === "string" && e.batch_id ? e.batch_id : null,
     fromStatus: typeof e.from_status === "string" ? e.from_status : null,
     toStatus: e.to_status,
     at: typeof e.at === "string" ? e.at : "",

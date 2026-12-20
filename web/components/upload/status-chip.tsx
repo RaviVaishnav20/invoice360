@@ -2,7 +2,8 @@ import { cn } from "cn";
 
 import { statusChip, type ChipTone } from "@/lib/upload";
 
-const TONES: Record<ChipTone, string> = {
+/** Background and text colours for each chip tone. */
+export const CHIP_TONES: Record<ChipTone, string> = {
   neutral: "bg-muted text-muted-foreground",
   info: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200",
   ok: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200",
@@ -16,7 +17,7 @@ export function StatusChip({ status }: { status: string }) {
   return (
     <span
       data-testid="status-chip"
-      className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", TONES[chip.tone])}
+      className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", CHIP_TONES[chip.tone])}
     >
       {chip.label}
     </span>

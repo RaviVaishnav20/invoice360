@@ -104,7 +104,7 @@ async function upload(page: Page, files: { name: string; mimeType: string; buffe
 }
 
 async function open(page: Page, name: string) {
-  await page.getByTestId("recent-document").filter({ hasText: name }).getByRole("button").click();
+  await page.getByTestId("batch-document").filter({ hasText: name }).getByRole("button").click();
   const panel = page.getByTestId("document-panel");
   await expect(panel).toBeVisible();
   await expect(panel.getByRole("heading", { name })).toBeVisible();
@@ -203,7 +203,7 @@ test("a combined document shows each photo as a page", async ({ page }) => {
     { name: first, mimeType: "image/png", buffer: randomPng() },
     { name: second, mimeType: "image/png", buffer: randomPng() },
   ]);
-  const entry = page.getByTestId("recent-document").filter({ hasText: first });
+  const entry = page.getByTestId("batch-document").filter({ hasText: first });
   await expect(entry).toContainText("2 pages");
 
   await entry.getByRole("button").click();

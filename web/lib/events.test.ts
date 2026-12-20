@@ -6,12 +6,14 @@ describe("parseStatusEvent", () => {
   it("reads a status change", () => {
     const data = JSON.stringify({
       document_id: "d1",
+      batch_id: "b1",
       from_status: "queued",
       to_status: "preprocessing",
       at: "2026-12-17T10:00:00+00:00",
     });
     expect(parseStatusEvent(data)).toEqual({
       documentId: "d1",
+      batchId: "b1",
       fromStatus: "queued",
       toStatus: "preprocessing",
       at: "2026-12-17T10:00:00+00:00",
@@ -20,7 +22,12 @@ describe("parseStatusEvent", () => {
 
   it("allows a first event with no previous status", () => {
     const data = JSON.stringify({ document_id: "d1", from_status: null, to_status: "queued" });
-    expect(parseStatusEvent(data)).toMatchObject({ fromStatus: null, toStatus: "queued", at: "" });
+    expect(parseStatusEvent(data)).toMatchObject({
+      batchId: null,
+      fromStatus: null,
+      toStatus: "queued",
+      at: "",
+    });
   });
 
   it.each(["not json", "null", "[]", '{"to_status":"queued"}', '{"document_id":"d1"}'])(
@@ -38,6 +45,7 @@ describe("applyStatusEvent", () => {
   ];
   const event = (documentId: string, toStatus: string): StatusEvent => ({
     documentId,
+    batchId: null,
     fromStatus: null,
     toStatus,
     at: "",
