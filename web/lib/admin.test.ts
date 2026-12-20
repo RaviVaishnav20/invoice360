@@ -7,6 +7,7 @@ import {
   parseAudit,
   parseFailedDocuments,
   parseUsers,
+  parseUsersOverview,
   type AuditEntry,
 } from "./admin";
 
@@ -190,5 +191,59 @@ describe("describeFailure", () => {
     [{ stage: null, error: null }, "Failed"],
   ])("%#", (doc, text) => {
     expect(describeFailure(doc)).toBe(text);
+  });
+});
+
+describe("parseUsersOverview", () => {
+  it("reads each user's figures", () => {
+    const rows = parseUsersOverview([
+      {
+        id: "u1",
+        display_name: "Asha",
+        email: "asha@example.com",
+        role: "user",
+        status: "active",
+        is_demo: true,
+        invoice_count: 4,
+        spend_this_month_aed: "150.15",
+        needs_review: 1,
+        last_upload_at: "2026-12-15T08:00:00Z",
+      },
+    ]);
+    expect(rows).toEqual([
+      {
+        id: "u1",
+        displayName: "Asha",
+        role: "user",
+        status: "active",
+        isDemo: true,
+        invoiceCount: 4,
+        spendThisMonthAed: "150.15",
+        needsReview: 1,
+        lastUploadAt: "2026-12-15T08:00:00Z",
+      },
+    ]);
+  });
+
+  it("fills in a user with no activity and drops rows that don't fit", () => {
+    const rows = parseUsersOverview([
+      { id: "u2", display_name: "Idle", role: "user", status: "disabled", last_upload_at: null },
+      { id: "u3", role: "owner", status: "active" },
+      null,
+    ]);
+    expect(rows).toEqual([
+      {
+        id: "u2",
+        displayName: "Idle",
+        role: "user",
+        status: "disabled",
+        isDemo: false,
+        invoiceCount: 0,
+        spendThisMonthAed: "0.00",
+        needsReview: 0,
+        lastUploadAt: null,
+      },
+    ]);
+    expect(parseUsersOverview({})).toEqual([]);
   });
 });

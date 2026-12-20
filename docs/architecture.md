@@ -531,6 +531,9 @@ reads spend from it.
     TRUNCATE.
   - Admin "view as" uses the `app_admin` role, which can read only the `admin_spending_*` views
     and can't write.
+    `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
+    `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
+    overview (S-15.1) reads the same views.
   - API endpoints outside spending return 403 for admin "view as".
   - Automated tests check all of this.
 
