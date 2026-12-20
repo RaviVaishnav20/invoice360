@@ -1,8 +1,13 @@
 import type { NextConfig } from "next";
 
+import { devOrigins } from "./lib/dev-origins";
+
 const API_URL = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 
 const nextConfig: NextConfig = {
+  // The HTTPS hostname for phones (S-16.1): without it the dev server refuses its own scripts
+  // to any host but localhost.
+  allowedDevOrigins: devOrigins(process.env.APP_BASE_URL),
   cacheComponents: true,
   experimental: {
     // proxy.ts makes Next.js buffer every request body, /api/* included, and it silently cuts

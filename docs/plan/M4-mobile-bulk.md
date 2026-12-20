@@ -18,13 +18,13 @@ payment confirmations are handled without double counting.
 **Story:** As a user, I want to open the app securely on my phone over home Wi-Fi.
 
 **Tasks**
-- [ ] Caddy service in a compose profile `phone`. Two documented options in
+- [x] Caddy service in a compose profile `phone`. Two documented options in
   `docs/setup/phone.md`:
   - **(a)** a real hostname, e.g. `invoices.yourdomain.com`, pointed at the laptop's network IP by
     local DNS or the router, with a real certificate from a DNS challenge
   - **(b)** a Cloudflare Tunnel to that hostname
-- [ ] Settings: `APP_BASE_URL`, secure cookies on HTTPS, CORS for the hostname.
-- [ ] The same hostname will be used later as the Google redirect address.
+- [x] Settings: `APP_BASE_URL`, secure cookies on HTTPS, CORS for the hostname.
+- [x] The same hostname will be used later as the Google redirect address.
 
 **Acceptance criteria:** a phone on the same Wi-Fi opens `https://<hostname>` with no certificate
 warning and signs in.

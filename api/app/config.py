@@ -220,6 +220,15 @@ class Settings(BaseSettings):
             raise ValueError("must be a Fernet key; generate one with `make gen-key`") from None
         return value
 
+    @field_validator("app_base_url")
+    @classmethod
+    def _base_url_is_an_origin(cls, value: AnyHttpUrl) -> AnyHttpUrl:
+        # Caddy serves this address and the web app reads its hostname (S-16.1), so it must be
+        # scheme, host and optional port only.
+        if value.path not in (None, "/") or value.query or value.fragment or value.username:
+            raise ValueError("must be scheme, host and optional port only, e.g. https://host")
+        return value
+
     @field_validator("database_url")
     @classmethod
     def _connects_as_app_user(cls, value: SecretStr) -> SecretStr:
@@ -258,8 +267,13 @@ class Settings(BaseSettings):
 
     @property
     def cookie_secure(self) -> bool:
-        """Mark cookies Secure when the app is served over HTTPS."""
+        """Mark cookies Secure when the app is served over HTTPS (the phone hostname, S-16.1)."""
         return self.app_base_url.scheme == "https"
+
+    @property
+    def app_hostname(self) -> str:
+        """The hostname users open; Google's redirect address will use it too (M7)."""
+        return self.app_base_url.host or ""
 
     def stage_model(self, stage: Stage) -> tuple[Provider, str]:
         """The provider and deployment name a stage uses."""

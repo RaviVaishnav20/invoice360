@@ -1,0 +1,21 @@
+# HTTPS hostname for phones on the home network (S-16.1, option a in docs/setup/phone.md).
+#
+# The site address is APP_BASE_URL itself, e.g. https://invoices.example.com. The certificate
+# comes from Let's Encrypt through a DNS challenge at Cloudflare, so the hostname may point at the
+# laptop's private address: nothing has to reach this machine from the internet.
+#
+# Everything goes to the web app. It passes /api/* on to the API itself, so the browser only ever
+# talks to one origin: the session cookie is first-party and no CORS is needed.
+{
+	email {$ACME_EMAIL}
+}
+
+{$APP_BASE_URL} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		# Ask public resolvers whether the challenge record is visible, not the home router.
+		resolvers 1.1.1.1 1.0.0.1
+	}
+	encode zstd gzip
+	reverse_proxy web:3000
+}

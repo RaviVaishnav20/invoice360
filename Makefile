@@ -1,5 +1,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
+# Every profile, so down and reset also stop the phone and tunnel services (S-16.1).
+COMPOSE_ALL := $(COMPOSE) --profile phone --profile tunnel
 # One-off containers, rebuilt first so new dependencies are always present.
 API_RUN := $(COMPOSE) run --rm --build --quiet-build api
 API_RUN_NODEPS := $(COMPOSE) run --rm --build --quiet-build --no-deps api
@@ -17,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -29,14 +31,30 @@ up: check-config ## Build and start every service in the background
 	$(COMPOSE) up -d --build --renew-anon-volumes
 	@echo "Web: http://localhost:3000   API: http://localhost:8000/health"
 
-down: ## Stop every service (keeps data)
-	$(COMPOSE) down
+up-phone: check-config check-phone ## Like up, plus Caddy: HTTPS hostname for phones (docs/setup/phone.md, option a)
+	@grep -Eq '^CLOUDFLARE_API_TOKEN=.+' .env || \
+		{ echo 'Set CLOUDFLARE_API_TOKEN in .env (docs/setup/phone.md, option a)'; exit 1; }
+	$(COMPOSE) --profile phone up -d --build --renew-anon-volumes
+	@echo "Web: $$(sed -n 's/^APP_BASE_URL=//p' .env)   (Caddy logs: docker compose logs -f caddy)"
 
-reset: ## Stop every service and wipe all volumes (deletes the database)
-	$(COMPOSE) down --volumes --remove-orphans
+up-tunnel: check-config check-phone ## Like up, plus a Cloudflare Tunnel to the hostname (docs/setup/phone.md, option b)
+	@grep -Eq '^CLOUDFLARE_TUNNEL_TOKEN=.+' .env || \
+		{ echo 'Set CLOUDFLARE_TUNNEL_TOKEN in .env (docs/setup/phone.md, option b)'; exit 1; }
+	$(COMPOSE) --profile tunnel up -d --build --renew-anon-volumes
+	@echo "Web: $$(sed -n 's/^APP_BASE_URL=//p' .env)   (tunnel logs: docker compose logs -f cloudflared)"
+
+check-phone: .env
+	@grep -Eq '^APP_BASE_URL=https://[^/:]+/?$$' .env || \
+		{ echo 'Set APP_BASE_URL=https://<hostname> in .env, with no port or path (docs/setup/phone.md)'; exit 1; }
+
+down: ## Stop every service (keeps data)
+	$(COMPOSE_ALL) down
+
+reset: ## Stop every service and wipe all volumes (deletes the database and certificates)
+	$(COMPOSE_ALL) down --volumes --remove-orphans
 
 logs: ## Follow logs from every service
-	$(COMPOSE) logs -f --tail=100
+	$(COMPOSE_ALL) logs -f --tail=100
 
 shell-api: ## Open a shell in the api container
 	$(COMPOSE) exec api bash

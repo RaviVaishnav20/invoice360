@@ -120,6 +120,38 @@ def test_invalid_encryption_key_is_named_without_its_value(env: pytest.MonkeyPat
 
 
 @pytest.mark.parametrize(
+    ("url", "secure", "hostname"),
+    [
+        ("http://localhost:3000", False, "localhost"),
+        ("https://invoices.example.com", True, "invoices.example.com"),
+        ("https://invoices.example.com/", True, "invoices.example.com"),
+    ],
+)
+def test_base_url_sets_secure_cookies_and_hostname(
+    env: pytest.MonkeyPatch, url: str, secure: bool, hostname: str
+) -> None:
+    env.setenv("APP_BASE_URL", url)
+    settings = get_settings()
+    assert settings.cookie_secure is secure
+    assert settings.app_hostname == hostname
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://invoices.example.com/app",
+        "https://invoices.example.com/?x=1",
+        "https://user@invoices.example.com",
+        "not a url",
+    ],
+)
+def test_base_url_must_be_an_origin(env: pytest.MonkeyPatch, url: str) -> None:
+    env.setenv("APP_BASE_URL", url)
+    with pytest.raises(SettingsError, match="APP_BASE_URL"):
+        get_settings()
+
+
+@pytest.mark.parametrize(
     ("name", "url", "problem"),
     [
         (
