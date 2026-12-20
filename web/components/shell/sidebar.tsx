@@ -17,10 +17,10 @@ export function Sidebar({ user }: { user: CurrentUser }) {
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
       <div className="flex items-center justify-between py-3.5 pr-2 pl-4">
         <span className="text-base font-semibold">Invoice 360</span>
-        <NotificationBell align="start" />
+        {!user.viewAs && <NotificationBell align="start" />}
       </div>
       <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2">
-        {tabsFor(user.role).map((tab) => {
+        {tabsFor(user.role, user.viewAs !== null).map((tab) => {
           const active = isActive(tab, pathname);
           return (
             <Link

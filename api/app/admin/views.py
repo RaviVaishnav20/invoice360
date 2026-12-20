@@ -1,0 +1,137 @@
+"""Where spending reads come from: the user's own tables, or the admin spending views (S-15.2).
+
+A user's request reads their own tables, limited to their rows by row-level security. An admin's
+"view as" request reads the same data through the `admin_spending_*` views as `app_admin`
+(migrations 0026 and 0027), and that role can't read anything else. `Source` names the relations a
+spending read uses, so the Overview and Invoices code runs on either.
+
+The views keep their base tables' column names, and add a few: `spend_day`, `document_status`,
+`uploaded_at` and `source` from the document, and the invoice's `category` label.
+"""
+
+from dataclasses import dataclass
+
+from sqlalchemy import (
+    Column,
+    Date,
+    DateTime,
+    Integer,
+    MetaData,
+    Numeric,
+    String,
+    Table,
+    Uuid,
+)
+from sqlalchemy.sql import FromClause
+
+from app.models import Category, FxRate, LineItem, Merchant
+
+# Only for building queries: these tables are never created here (the views come from migrations).
+_views = MetaData()
+
+INVOICES = Table(
+    "admin_spending_invoices",
+    _views,
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("document_id", Uuid),
+    Column("merchant_id", Uuid),
+    Column("spend_day", Date),
+    Column("date", Date),
+    Column("doc_kind", String),
+    Column("country", String),
+    Column("currency", String),
+    Column("subtotal", Numeric),
+    Column("tax_total", Numeric),
+    Column("discount", Numeric),
+    Column("shipping", Numeric),
+    Column("grand_total", Numeric),
+    Column("fx_rate", Numeric),
+    Column("grand_total_aed", Numeric),
+    Column("payment_method", String),
+    Column("document_status", String),
+    Column("uploaded_at", DateTime(timezone=True)),
+    Column("review_status", String),
+    Column("created_at", DateTime(timezone=True)),
+    Column("invoice_no", String),
+    Column("order_no", String),
+    Column("category", String),
+    Column("source", String),
+    Column("reviewed_at", DateTime(timezone=True)),
+)
+LINE_ITEMS = Table(
+    "admin_spending_line_items",
+    _views,
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("invoice_id", Uuid),
+    Column("line_no", Integer),
+    Column("description_raw", String),
+    Column("qty", Numeric),
+    Column("unit", String),
+    Column("unit_price", Numeric),
+    Column("line_total", Numeric),
+    Column("tax_rate", Numeric),
+    Column("tax_amount", Numeric),
+    Column("category_id", Uuid),
+    Column("purchase_nature", String),
+    Column("created_at", DateTime(timezone=True)),
+)
+DOCUMENTS = Table(
+    "admin_spending_documents",
+    _views,
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("status", String),
+    Column("created_at", DateTime(timezone=True)),
+)
+MERCHANTS = Table(
+    "admin_spending_merchants",
+    _views,
+    Column("id", Uuid),
+    Column("name", String),
+    Column("country", String),
+)
+CATEGORIES = Table(
+    "admin_spending_categories",
+    _views,
+    Column("id", Uuid),
+    Column("parent_id", Uuid),
+    Column("name", String),
+    Column("position", Integer),
+)
+FX_RATES = Table(
+    "admin_spending_fx_rates",
+    _views,
+    Column("rate_date", Date),
+    Column("currency", String),
+    Column("source", String),
+    Column("rate", Numeric),
+)
+
+
+@dataclass(frozen=True)
+class Source:
+    """The relations a spending read uses. `views` is True for the admin spending views."""
+
+    views: bool
+    line_items: FromClause
+    merchants: FromClause
+    categories: FromClause
+    fx_rates: FromClause
+
+
+USER_TABLES = Source(
+    views=False,
+    line_items=LineItem.__table__,
+    merchants=Merchant.__table__,
+    categories=Category.__table__,
+    fx_rates=FxRate.__table__,
+)
+ADMIN_VIEWS = Source(
+    views=True,
+    line_items=LINE_ITEMS,
+    merchants=MERCHANTS,
+    categories=CATEGORIES,
+    fx_rates=FX_RATES,
+)

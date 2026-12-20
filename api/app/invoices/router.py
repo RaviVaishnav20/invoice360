@@ -11,6 +11,11 @@
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their invoices; the explicit `user_id` filters are a second layer.
 
+During an admin's "view as" (S-15.2) the three GET endpoints show the viewed user's invoices, read
+from the admin spending views as `app_admin`: spending fields only (no card digits, validation,
+extras or corrections), and only invoices whose document is `processed` or `needs_review`. Every
+other endpoint here returns 403 then (`app.auth.deps`).
+
 An invoice's status is its document's status (`processed` or `needs_review` once saved), and its
 source is the document's `source_channel`. Its category is `extras.category`, written by the save
 stage. Totals come in the original currency, in AED (S-12.2), and in the user's display currency
@@ -19,6 +24,7 @@ stage. Totals come in the original currency, in AED (S-12.2), and in the user's 
 
 import datetime as dt
 import uuid
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -27,8 +33,11 @@ from fastapi import status as http
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Select, String, and_, func, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import FromClause
 
-from app.auth.deps import AdminUser, CurrentUser, UserDB
+from app.admin import views
+from app.admin.view_as import view_as_allowed
+from app.auth.deps import AdminUser, CurrentUser, Spending, UserDB
 from app.categorise.nature import refresh_invoice_natures
 from app.categorise.service import category_labels, set_line_category
 from app.categorise.tasks import queue_categorise
@@ -43,17 +52,7 @@ router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
 
 SortKey = Literal["date", "merchant", "country", "category", "total", "status", "source"]
 
-# Sorting by a nullable column puts empty values last in both directions, then the newest saved.
 CATEGORY = Invoice.extras["category"].astext
-_SORT_COLUMNS: dict[str, Any] = {
-    "date": Invoice.date,
-    "merchant": func.lower(Merchant.name),
-    "country": Invoice.country,
-    "category": CATEGORY,
-    "total": Invoice.grand_total_aed,  # mixed currencies compare only in AED
-    "status": Document.status,
-    "source": Document.source_channel,
-}
 
 
 # --- Schemas ---
@@ -173,31 +172,119 @@ class ReprocessRequest(BaseModel):
 # --- Queries ---
 
 
-def _base(user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
+@dataclass(frozen=True)
+class _Columns:
+    """The invoice columns the list, facets and detail read, from the user's tables or from the
+    admin spending views (S-15.2)."""
+
+    source: FromClause  # invoices joined to their document and merchant
+    id: Any
+    user_id: Any
+    document_id: Any
+    date: Any
+    merchant_id: Any
+    merchant: Any
+    country: Any
+    category: Any
+    currency: Any
+    grand_total: Any
+    grand_total_aed: Any
+    status: Any
+    source_channel: Any
+    invoice_no: Any
+    order_no: Any
+    uploaded_at: Any
+    created_at: Any
+
+    def sort_column(self, key: str) -> Any:
+        """Sorting by a nullable column puts empty values last both ways, then the newest saved."""
+        return {
+            "date": self.date,
+            "merchant": func.lower(self.merchant),
+            "country": self.country,
+            "category": self.category,
+            "total": self.grand_total_aed,  # mixed currencies compare only in AED
+            "status": self.status,
+            "source": self.source_channel,
+        }[key]
+
+
+def _user_columns() -> _Columns:
+    joined = Invoice.__table__.join(
+        Document.__table__,
+        and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+    ).outerjoin(Merchant.__table__, Merchant.id == Invoice.merchant_id)
+    return _Columns(
+        source=joined,
+        id=Invoice.id,
+        user_id=Invoice.user_id,
+        document_id=Invoice.document_id,
+        date=Invoice.date,
+        merchant_id=Invoice.merchant_id,
+        merchant=Merchant.name,
+        country=Invoice.country,
+        category=CATEGORY,
+        currency=Invoice.currency,
+        grand_total=Invoice.grand_total,
+        grand_total_aed=Invoice.grand_total_aed,
+        status=Document.status,
+        source_channel=Document.source_channel,
+        invoice_no=Invoice.invoice_no,
+        order_no=Invoice.order_no,
+        uploaded_at=Document.created_at,
+        created_at=Invoice.created_at,
+    )
+
+
+def _view_columns() -> _Columns:
+    v = views.INVOICES.c
+    m = views.MERCHANTS
+    return _Columns(
+        source=views.INVOICES.outerjoin(m, m.c.id == v.merchant_id),
+        id=v.id,
+        user_id=v.user_id,
+        document_id=v.document_id,
+        date=v.date,
+        merchant_id=v.merchant_id,
+        merchant=m.c.name,
+        country=v.country,
+        category=v.category,
+        currency=v.currency,
+        grand_total=v.grand_total,
+        grand_total_aed=v.grand_total_aed,
+        status=v.document_status,
+        source_channel=v.source,
+        invoice_no=v.invoice_no,
+        order_no=v.order_no,
+        uploaded_at=v.uploaded_at,
+        created_at=v.created_at,
+    )
+
+
+def _columns(read_only: bool) -> _Columns:
+    return _view_columns() if read_only else _user_columns()
+
+
+def _base(cols: _Columns, user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
     return (
         select(
-            Invoice.id,
-            Invoice.document_id,
-            Invoice.date,
-            Invoice.merchant_id,
-            Merchant.name.label("merchant"),
-            Invoice.country,
-            CATEGORY.label("category"),
-            Invoice.currency,
-            Invoice.grand_total,
-            Invoice.grand_total_aed,
-            Document.status,
-            Document.source_channel.label("source"),
-            Invoice.invoice_no,
-            Document.created_at.label("uploaded_at"),
+            cols.id.label("id"),
+            cols.document_id.label("document_id"),
+            cols.date.label("date"),
+            cols.merchant_id.label("merchant_id"),
+            cols.merchant.label("merchant"),
+            cols.country.label("country"),
+            cols.category.label("category"),
+            cols.currency.label("currency"),
+            cols.grand_total.label("grand_total"),
+            cols.grand_total_aed.label("grand_total_aed"),
+            cols.status.label("status"),
+            cols.source_channel.label("source"),
+            cols.invoice_no.label("invoice_no"),
+            cols.uploaded_at.label("uploaded_at"),
         )
-        .select_from(Invoice)
-        .join(
-            Document,
-            and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
-        )
-        .outerjoin(Merchant, Merchant.id == Invoice.merchant_id)
-        .where(Invoice.user_id == user_id)
+        .select_from(cols.source)
+        .where(cols.user_id == user_id)
     )
 
 
@@ -207,24 +294,21 @@ def _like(text: str) -> str:
     return f"%{escaped}%"
 
 
-def _search(q: str) -> ColumnElement[bool]:
+def _search(cols: _Columns, q: str) -> ColumnElement[bool]:
     pattern = _like(q)
     return or_(
-        Merchant.name.ilike(pattern, escape="\\"),
-        Invoice.invoice_no.ilike(pattern, escape="\\"),
-        Invoice.order_no.ilike(pattern, escape="\\"),
+        cols.merchant.ilike(pattern, escape="\\"),
+        cols.invoice_no.ilike(pattern, escape="\\"),
+        cols.order_no.ilike(pattern, escape="\\"),
     )
 
 
-def needs_review_count(db: Session, user_id: uuid.UUID) -> int:
+def needs_review_count(db: Session, user_id: uuid.UUID, read_only: bool = False) -> int:
+    cols = _columns(read_only)
     query = (
         select(func.count())
-        .select_from(Invoice)
-        .join(
-            Document,
-            and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
-        )
-        .where(Invoice.user_id == user_id, Document.status == DocumentStatus.NEEDS_REVIEW.value)
+        .select_from(cols.source)
+        .where(cols.user_id == user_id, cols.status == DocumentStatus.NEEDS_REVIEW.value)
     )
     return db.scalar(query) or 0
 
@@ -233,8 +317,9 @@ def needs_review_count(db: Session, user_id: uuid.UUID) -> int:
 
 
 @router.get("", response_model=InvoiceList)
+@view_as_allowed
 def list_invoices(
-    user: CurrentUser,
+    scope: Spending,
     db: UserDB,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
@@ -250,70 +335,82 @@ def list_invoices(
 ) -> InvoiceList:
     """Filters combine with AND; a filter given more than once matches any of its values.
     `q` searches merchant name, invoice number and order number, ignoring case."""
-    query = _base(user.id)
+    cols = _columns(scope.read_only)
+    query = _base(cols, scope.user_id)
     if date_from is not None:
-        query = query.where(Invoice.date >= date_from)
+        query = query.where(cols.date >= date_from)
     if date_to is not None:
-        query = query.where(Invoice.date <= date_to)
+        query = query.where(cols.date <= date_to)
     if merchant_id:
-        query = query.where(Invoice.merchant_id.in_(merchant_id))
+        query = query.where(cols.merchant_id.in_(merchant_id))
     if country:
-        query = query.where(Invoice.country.in_([c.upper() for c in country]))
+        query = query.where(cols.country.in_([c.upper() for c in country]))
     if category:
-        query = query.where(CATEGORY.in_(category))
+        query = query.where(cols.category.in_(category))
     if status:
-        query = query.where(Document.status.in_([s.value for s in status]))
+        query = query.where(cols.status.in_([s.value for s in status]))
     if q and q.strip():
-        query = query.where(_search(q.strip()))
+        query = query.where(_search(cols, q.strip()))
 
-    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    column = _SORT_COLUMNS[sort]
+    column = cols.sort_column(sort)
     ordered = column.asc().nulls_last() if order == "asc" else column.desc().nulls_last()
-    rows = db.execute(
-        query.order_by(ordered, Invoice.created_at.desc(), Invoice.id.desc())
-        .limit(limit)
-        .offset(offset)
-    ).all()
-    display = DisplayConverter(db, user.display_currency)
-    items = []
-    for row in rows:
-        item = InvoiceRow.model_validate(row, from_attributes=True)
-        item.grand_total_display = display.total(
-            row.grand_total,
-            row.currency,
-            row.grand_total_aed,
-            conversion_date(row.date, row.uploaded_at),
-        )
-        items.append(item)
+    with scope.reading(db):
+        total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        rows = db.execute(
+            query.order_by(ordered, cols.created_at.desc(), cols.id.desc())
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        display = DisplayConverter(db, scope.display_currency, scope.source.fx_rates)
+        items = []
+        for row in rows:
+            item = InvoiceRow.model_validate(row, from_attributes=True)
+            item.grand_total_display = display.total(
+                row.grand_total,
+                row.currency,
+                row.grand_total_aed,
+                conversion_date(row.date, row.uploaded_at),
+            )
+            items.append(item)
+        reviews = needs_review_count(db, scope.user_id, scope.read_only)
     return InvoiceList(
         items=items,
         display_currency=display.currency,
         total=total,
         limit=limit,
         offset=offset,
-        needs_review_count=needs_review_count(db, user.id),
+        needs_review_count=reviews,
     )
 
 
 @router.get("/facets", response_model=InvoiceFacets)
-def invoice_facets(user: CurrentUser, db: UserDB) -> InvoiceFacets:
+@view_as_allowed
+def invoice_facets(scope: Spending, db: UserDB) -> InvoiceFacets:
     """Values for the filter menus, taken from the user's own invoices only."""
-    mine = Invoice.user_id == user.id
-    merchants = db.execute(
-        select(Merchant.id, Merchant.name)
-        .where(Merchant.id.in_(select(Invoice.merchant_id).where(mine)))
-        .order_by(func.lower(Merchant.name), Merchant.id)
-    ).all()
-    countries = db.scalars(
-        select(Invoice.country)
-        .distinct()
-        .where(mine, Invoice.country.is_not(None))
-        .order_by(Invoice.country)
-    ).all()
-    category = CATEGORY.cast(String)
-    categories = db.scalars(
-        select(category).distinct().where(mine, category.is_not(None)).order_by(category)
-    ).all()
+    invoices: Any
+    merchant: Any
+    if scope.read_only:
+        invoices, merchant = views.INVOICES.c, views.MERCHANTS.c
+        category = invoices.category
+    else:
+        invoices, merchant = Invoice.__table__.c, Merchant.__table__.c
+        category = CATEGORY.cast(String)
+    mine = invoices.user_id == scope.user_id
+    with scope.reading(db):
+        merchants = db.execute(
+            select(merchant.id, merchant.name)
+            .where(merchant.id.in_(select(invoices.merchant_id).where(mine)))
+            .order_by(func.lower(merchant.name), merchant.id)
+        ).all()
+        countries = db.scalars(
+            select(invoices.country)
+            .distinct()
+            .where(mine, invoices.country.is_not(None))
+            .order_by(invoices.country)
+        ).all()
+        categories = db.scalars(
+            select(category).distinct().where(mine, category.is_not(None)).order_by(category)
+        ).all()
     return InvoiceFacets(
         merchants=[MerchantFacet(id=m.id, name=m.name) for m in merchants],
         countries=list(countries),
@@ -405,9 +502,91 @@ def invoice_detail(
     )
 
 
+def spending_detail(
+    db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, display_currency: str
+) -> InvoiceDetail:
+    """The invoice as the admin may see it during "view as" (S-15.2), read from the admin
+    spending views: no card digits, validation, extras, HSN codes or corrections."""
+    v = views.INVOICES.c
+    m = views.MERCHANTS
+    row = db.execute(
+        select(views.INVOICES, m.c.name.label("merchant"))
+        .select_from(views.INVOICES.outerjoin(m, m.c.id == v.merchant_id))
+        .where(v.id == invoice_id, v.user_id == user_id)
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
+    li = views.LINE_ITEMS.c
+    lines = db.execute(
+        select(views.LINE_ITEMS)
+        .where(li.invoice_id == invoice_id, li.user_id == user_id)
+        .order_by(li.line_no)
+    ).all()
+    labels = category_labels(db, (line.category_id for line in lines), views.CATEGORIES)
+    display = DisplayConverter(db, display_currency, views.FX_RATES)
+    return InvoiceDetail(
+        id=row.id,
+        document_id=row.document_id,
+        status=row.document_status,
+        source=row.source,
+        review_status=row.review_status,
+        reviewed_at=row.reviewed_at,
+        doc_kind=row.doc_kind,
+        merchant=row.merchant,
+        invoice_no=row.invoice_no,
+        order_no=row.order_no,
+        date=row.date,
+        country=row.country,
+        currency=row.currency,
+        subtotal=row.subtotal,
+        tax_total=row.tax_total,
+        discount=row.discount,
+        shipping=row.shipping,
+        grand_total=row.grand_total,
+        fx_rate=row.fx_rate,
+        grand_total_aed=row.grand_total_aed,
+        display_currency=display_currency,
+        grand_total_display=display.total(
+            row.grand_total,
+            row.currency,
+            row.grand_total_aed,
+            conversion_date(row.date, row.uploaded_at),
+        ),
+        payment_method=row.payment_method,
+        card_last4=None,
+        extras={},
+        line_items=[
+            LineItemOut(
+                id=line.id,
+                line_no=line.line_no,
+                description=line.description_raw,
+                qty=line.qty,
+                unit=line.unit,
+                unit_price=line.unit_price,
+                line_total=line.line_total,
+                tax_rate=line.tax_rate,
+                tax_amount=line.tax_amount,
+                hsn_code=None,
+                extras={},
+                category_id=line.category_id,
+                category=labels.get(line.category_id) if line.category_id else None,
+                category_source=None,
+                purchase_nature=line.purchase_nature if line.category_id else None,
+            )
+            for line in lines
+        ],
+        validation=None,
+        corrections_count=0,
+    )
+
+
 @router.get("/{invoice_id}", response_model=InvoiceDetail, responses={404: {}})
-def get_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> InvoiceDetail:
-    return invoice_detail(db, user.id, invoice_id, user.display_currency)
+@view_as_allowed
+def get_invoice(invoice_id: uuid.UUID, scope: Spending, db: UserDB) -> InvoiceDetail:
+    if not scope.read_only:
+        return invoice_detail(db, scope.user_id, invoice_id, scope.display_currency)
+    with scope.reading(db):
+        return spending_detail(db, scope.user_id, invoice_id, scope.display_currency)
 
 
 @router.put("/{invoice_id}", response_model=InvoiceDetail, responses={404: {}, 409: {}, 422: {}})

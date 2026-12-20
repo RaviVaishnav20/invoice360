@@ -36,6 +36,8 @@ class AuditAction(StrEnum):
     CATEGORY_CREATE = "category.create"
     CATEGORY_UPDATE = "category.update"
     CATEGORY_DELETE = "category.delete"
+    VIEW_AS_START = "view_as.start"  # an admin began viewing a user's spending (S-15.2)
+    VIEW_AS_END = "view_as.end"
 
 
 class AuditLog(Base):

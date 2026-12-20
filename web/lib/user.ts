@@ -1,5 +1,8 @@
 export type Role = "user" | "admin";
 
+/** The user an admin is viewing as, read-only (S-15.2). */
+export type ViewedUser = { id: string; displayName: string };
+
 /** The signed-in user, as the web app needs it. */
 export type CurrentUser = {
   id: string;
@@ -10,6 +13,8 @@ export type CurrentUser = {
   homeCountry: string | null;
   /** Set after an admin creates the account or resets its password. */
   mustChangePassword: boolean;
+  /** Set while an admin views another user's spending (S-15.2). */
+  viewAs: ViewedUser | null;
 };
 
 /** Turn the body of `GET /auth/me` into a CurrentUser; null if it isn't one. */
@@ -29,7 +34,15 @@ export function parseUser(body: unknown): CurrentUser | null {
     displayCurrency: b.display_currency,
     homeCountry: b.home_country,
     mustChangePassword: b.must_change_password === true,
+    viewAs: parseViewedUser(b.view_as),
   };
+}
+
+function parseViewedUser(value: unknown): ViewedUser | null {
+  if (typeof value !== "object" || value === null) return null;
+  const v = value as Record<string, unknown>;
+  if (typeof v.id !== "string" || typeof v.display_name !== "string") return null;
+  return { id: v.id, displayName: v.display_name };
 }
 
 export function roleLabel(role: Role): string {

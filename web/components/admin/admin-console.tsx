@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { KeyRound, Loader2, MoreHorizontal, RotateCcw, UserPlus } from "lucide-react";
 import { cn } from "cn";
 
@@ -23,6 +24,7 @@ import {
   parseFailedDocuments,
   parseUsers,
   parseUsersOverview,
+  startViewAs,
   type AuditEntry,
   type FailedDocument,
   type ManagedUser,
@@ -47,6 +49,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failed, setFailed] = useState<FailedDocument[]>([]);
   const [overview, setOverview] = useState<UserOverview[] | null>(null);
+  const router = useRouter();
 
   const reload = useCallback(async () => {
     const [u, a, f, o] = await Promise.all([
@@ -83,6 +86,20 @@ export function AdminConsole({ selfId }: { selfId: string }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
   }, [reload]);
+
+  /** Open the user's dashboard read-only (S-15.2); the banner's Exit brings the admin back. */
+  async function viewAs(row: UserOverview) {
+    setBusyId(row.id);
+    setNotice(null);
+    const result = await startViewAs(row.id);
+    if (!result.ok) {
+      setBusyId(null);
+      setNotice({ kind: "error", text: result.message });
+      return;
+    }
+    router.push("/overview");
+    router.refresh();
+  }
 
   async function act(user: ManagedUser, label: string, call: () => ReturnType<typeof callApi>) {
     setBusyId(user.id);
@@ -168,7 +185,12 @@ export function AdminConsole({ selfId }: { selfId: string }) {
         />
       )}
 
-      <UsersOverview rows={overview} />
+      <UsersOverview
+        rows={overview}
+        selfId={selfId}
+        busyId={busyId}
+        onViewAs={(row) => void viewAs(row)}
+      />
 
       <section aria-labelledby="users-heading" className="flex flex-col gap-2">
         <h2 id="users-heading" className="text-base font-medium">

@@ -62,6 +62,9 @@ ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/admin/categories", {"name": "Pets", "default_purchase_nature": "consumable"}),
     ("PATCH", f"/admin/categories/{FAKE_ID}", {"name": "Pets"}),
     ("DELETE", f"/admin/categories/{FAKE_ID}", None),
+    # View as (S-15.2).
+    ("POST", "/admin/view-as", {"user_id": FAKE_ID}),
+    ("DELETE", "/admin/view-as", None),
 ]
 
 

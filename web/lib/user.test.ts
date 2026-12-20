@@ -21,7 +21,17 @@ describe("parseUser", () => {
       displayCurrency: "AED",
       homeCountry: null,
       mustChangePassword: true,
+      viewAs: null,
     });
+  });
+
+  it("reads the user an admin is viewing as", () => {
+    const viewAs = { id: "u2", display_name: "Asha" };
+    expect(parseUser({ ...body, view_as: viewAs })?.viewAs).toEqual({
+      id: "u2",
+      displayName: "Asha",
+    });
+    expect(parseUser({ ...body, view_as: { id: "u2" } })?.viewAs).toBeNull();
   });
 
   it("treats a missing must_change_password as false", () => {

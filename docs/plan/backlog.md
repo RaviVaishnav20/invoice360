@@ -83,4 +83,7 @@ comes up during a story that's outside its scope.
 | Overview in the user's time zone | S-14.2 works out "this month", "year to date" and an undated invoice's day in UTC; near midnight a UAE or India user can see the wrong month |
 | Flaky e2e: "same image again" | Fails on `main` too: the 16 px test image stops at `unclear_image` before the second upload, so re-uploading it re-runs the original (`RERUN_ON_REUPLOAD`) and replies `stored`, not `duplicate`; the test needs an image that passes quality, or to upload both copies together |
 | E2e needs stubbed triage | "Status chip moves to Processed" fails locally when `.env` points triage at a real model, which calls random noise "Not a bill"; `make e2e` could run the stack with recorded triage answers |
+| View-as end when a session expires | S-15.2 writes `view_as.end` on Exit, sign-out and a new sign-in; a session that simply expires leaves only the start entry |
+| Admin e2e expects "Coming in" | `admin.spec.ts` expects the placeholder after a new user's first sign-in, but they now land on the real Overview (S-14.2); fails on `main` too |
+| Flaky e2e: invoice list "Clear filters" | `invoices.spec.ts` sometimes keeps the Status filter after "Clear filters" when the search is typed straight away (search delay vs. navigation); seen once in S-15.2, passes on repeat |
 | Coarser batch rows | S-14.3 shows one batch per upload request; many small uploads in a row could be grouped by time on the Upload tab |

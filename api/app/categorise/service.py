@@ -29,9 +29,10 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Row, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import FromClause
 
 from app.categorise.nature import refresh_invoice_natures
 from app.config import Stage, get_settings
@@ -45,6 +46,8 @@ from app.models import (
     UserCategoryOverride,
 )
 from app.registry.admin import system_session
+
+CATEGORIES: FromClause = Category.__table__
 
 log = logging.getLogger(__name__)
 
@@ -95,9 +98,11 @@ class Tree:
         return None
 
 
-def load_tree(db: Session) -> Tree:
-    rows = db.scalars(select(Category).order_by(Category.position, Category.name)).all()
-    children: dict[uuid.UUID | None, list[Category]] = {}
+def load_tree(db: Session, table: FromClause = CATEGORIES) -> Tree:
+    """The category tree, read from `table` (`categories`, or its admin view for "view as")."""
+    c = table.c
+    rows = db.execute(select(c.id, c.parent_id, c.name).order_by(c.position, c.name)).all()
+    children: dict[uuid.UUID | None, list[Row[Any, Any, Any]]] = {}
     for row in rows:
         children.setdefault(row.parent_id, []).append(row)
     entries: list[TreeEntry] = []
@@ -111,12 +116,14 @@ def load_tree(db: Session) -> Tree:
     return Tree(tuple(entries))
 
 
-def category_labels(db: Session, ids: Iterable[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+def category_labels(
+    db: Session, ids: Iterable[uuid.UUID | None], table: FromClause = CATEGORIES
+) -> dict[uuid.UUID, str]:
     """ "Parent > Child" labels for the given category ids (unknown ids are left out)."""
     wanted = {i for i in ids if i is not None}
     if not wanted:
         return {}
-    return {e.id: e.label for e in load_tree(db).entries if e.id in wanted}
+    return {e.id: e.label for e in load_tree(db, table).entries if e.id in wanted}
 
 
 # --- prompt files and keyword rules ------------------------------------------------------------

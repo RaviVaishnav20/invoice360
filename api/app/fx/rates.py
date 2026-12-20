@@ -26,10 +26,12 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
+from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Row, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import FromClause
 
 from app.config import get_settings
 from app.fx.ecb import EcbRates
@@ -152,28 +154,38 @@ def latest_ecb_date(db: Session, before: dt.date | None = None) -> dt.date | Non
 # --- Reads ---
 
 
-def _newest(db: Session, currency: str, on: dt.date, oldest: dt.date) -> FxRate | None:
-    manual_first = case((FxRate.source == FxSource.MANUAL.value, 0), else_=1)
-    return db.scalars(
-        select(FxRate)
-        .where(FxRate.currency == currency, FxRate.rate_date <= on, FxRate.rate_date >= oldest)
-        .order_by(FxRate.rate_date.desc(), manual_first)
+# Reads take the relation holding the rates: `fx_rates`, or the admin view of it (S-15.2).
+RATES: FromClause = FxRate.__table__
+
+
+def _newest(
+    db: Session, currency: str, on: dt.date, oldest: dt.date, table: FromClause = RATES
+) -> Row[Any, Any, Any] | None:
+    c = table.c
+    manual_first = case((c.source == FxSource.MANUAL.value, 0), else_=1)
+    return db.execute(
+        select(c.rate_date, c.source, c.rate)
+        .where(c.currency == currency, c.rate_date <= on, c.rate_date >= oldest)
+        .order_by(c.rate_date.desc(), manual_first)
         .limit(1)
     ).first()
 
 
-def _ecb_usd(db: Session, day: dt.date) -> Decimal | None:
-    return db.scalar(
-        select(FxRate.rate).where(
-            FxRate.currency == USD,
-            FxRate.rate_date == day,
-            FxRate.source == FxSource.ECB.value,
+def _ecb_usd(db: Session, day: dt.date, table: FromClause = RATES) -> Decimal | None:
+    c = table.c
+    value: Decimal | None = db.scalar(
+        select(c.rate).where(
+            c.currency == USD,
+            c.rate_date == day,
+            c.source == FxSource.ECB.value,
         )
     )
+    return value
 
 
-def aed_value(db: Session, currency: str, on: dt.date) -> AedValue:
-    """AED per 1 unit of `currency` on `on` (see the module docstring). Raises `NoRate`."""
+def aed_value(db: Session, currency: str, on: dt.date, table: FromClause = RATES) -> AedValue:
+    """AED per 1 unit of `currency` on `on` (see the module docstring). Raises `NoRate`.
+    `table` is where the rates are read from (`RATES` unless an admin view replaces it)."""
     currency = normalise_currency(currency)
     if currency == AED:
         return AedValue(currency, Decimal(1), on, "peg")
@@ -181,11 +193,11 @@ def aed_value(db: Session, currency: str, on: dt.date) -> AedValue:
         return AedValue(currency, AED_PER_USD, on, "peg")
 
     oldest = on - dt.timedelta(days=get_settings().fx_max_age_days)
-    row = _newest(db, currency, on, oldest)
+    row = _newest(db, currency, on, oldest, table)
     if currency == EUR:
         # EUR has no row of its own in the ECB file (it is the base): the day's USD row gives
         # AED per EUR directly. A manual EUR rate of the same date or newer still wins.
-        usd_row = _newest(db, USD, on, oldest)  # USD is only ever an ECB row
+        usd_row = _newest(db, USD, on, oldest, table)  # USD is only ever an ECB row
         if usd_row is not None and (row is None or usd_row.rate_date > row.rate_date):
             with localcontext() as ctx:
                 ctx.prec = 28
@@ -196,7 +208,7 @@ def aed_value(db: Session, currency: str, on: dt.date) -> AedValue:
     if row.source == FxSource.MANUAL.value:
         return AedValue(currency, row.rate, row.rate_date, row.source)
 
-    usd_per_eur = _ecb_usd(db, row.rate_date)
+    usd_per_eur = _ecb_usd(db, row.rate_date, table)
     if usd_per_eur is None:
         raise NoRate(f"No ECB USD rate on {row.rate_date} to derive AED from.")
     with localcontext() as ctx:
@@ -212,11 +224,13 @@ def _combined_source(sources: Iterable[str]) -> str:
     return "+".join(real)
 
 
-def rate(db: Session, on: dt.date, from_currency: str, to_currency: str) -> Rate:
+def rate(
+    db: Session, on: dt.date, from_currency: str, to_currency: str, table: FromClause = RATES
+) -> Rate:
     """Units of `to_currency` that 1 unit of `from_currency` buys on `on`, through AED, rounded to
     `RATE_DIGITS` significant digits. Raises `NoRate`, or `ValueError` for a bad currency code."""
-    source = aed_value(db, from_currency, on)
-    target = aed_value(db, to_currency, on)
+    source = aed_value(db, from_currency, on, table)
+    target = aed_value(db, to_currency, on, table)
     with localcontext() as ctx:
         ctx.prec = 28
         exact = source.aed / target.aed

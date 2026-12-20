@@ -9,6 +9,9 @@ Filters: `date_from` and `date_to` (default: the last 12 calendar months) and `c
 The country filter applies everywhere except the alerts; the date range applies to the range total,
 the breakdowns and the recent invoices, not to the this-month and year-to-date cards. The trend
 covers the 12 months ending with `date_to`'s month. How spend is counted: `app.overview.service`.
+
+During an admin's "view as" (S-15.2) it shows the viewed user's Overview, read from the admin
+spending views as `app_admin`.
 """
 
 import datetime as dt
@@ -19,7 +22,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.auth.deps import CurrentUser, UserDB
+from app.admin.view_as import view_as_allowed
+from app.auth.deps import Spending, UserDB
 from app.overview import service
 from app.overview.service import BadRange, CategoryNotFound, Money
 
@@ -110,8 +114,9 @@ def _amount(money: Money) -> Amount:
 
 
 @router.get("", response_model=OverviewOut)
+@view_as_allowed
 def get_overview(
-    user: CurrentUser,
+    scope: Spending,
     db: UserDB,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
@@ -119,9 +124,17 @@ def get_overview(
     category_id: uuid.UUID | None = None,
 ) -> OverviewOut:
     try:
-        result = service.overview(
-            db, user.id, user.display_currency, date_from, date_to, country or (), category_id
-        )
+        with scope.reading(db):
+            result = service.overview(
+                db,
+                scope.user_id,
+                scope.display_currency,
+                date_from,
+                date_to,
+                country or (),
+                category_id,
+                scope.source,
+            )
     except BadRange:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_RANGE) from None
     except CategoryNotFound:

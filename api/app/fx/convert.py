@@ -20,10 +20,11 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import FromClause
 
 from app.categorise.nature import refresh_invoice_natures
 from app.db import get_sessionmaker, user_session
-from app.fx.rates import AED, NoRate, rate
+from app.fx.rates import AED, RATES, NoRate, rate
 from app.models import Document, Invoice, User
 
 log = logging.getLogger(__name__)
@@ -84,16 +85,17 @@ class DisplayConverter:
     An amount comes back None when there's no AED amount or no rate for the display currency; the
     UI then shows AED."""
 
-    def __init__(self, db: Session, currency: str) -> None:
+    def __init__(self, db: Session, currency: str, rates: FromClause = RATES) -> None:
         self.db = db
         self.currency = currency
+        self._table = rates  # fx_rates, or the admin view of it for "view as" (S-15.2)
         self._rates: dict[dt.date, Decimal | None] = {}
 
     def _rate(self, on: dt.date) -> Decimal | None:
         """Units of the display currency per 1 AED on `on`."""
         if on not in self._rates:
             try:
-                self._rates[on] = rate(self.db, on, AED, self.currency).rate
+                self._rates[on] = rate(self.db, on, AED, self.currency, self._table).rate
             except (NoRate, ValueError) as exc:
                 log.info("fx: no display rate for %s on %s: %s", self.currency, on, exc)
                 self._rates[on] = None

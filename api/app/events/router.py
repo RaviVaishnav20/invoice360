@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.auth.deps import NOT_SIGNED_IN, get_session_store
+from app.auth.deps import NOT_SIGNED_IN, NOT_WHILE_VIEWING, get_session_store, get_view_as_store
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.documents.states import user_channel
@@ -48,6 +48,11 @@ def _active_user(token: str) -> uuid.UUID | None:
     with get_sessionmaker()() as db:
         user = db.get(User, user_id)
         return user.id if user is not None and user.status == UserStatus.ACTIVE else None
+
+
+def _viewing_as(token: str) -> bool:
+    """True while the session is an admin's "view as" (S-15.2): the stream isn't spending."""
+    return get_view_as_store(get_redis()).peek(token) is not None
 
 
 def format_event(user_id: uuid.UUID, raw: str | bytes) -> str | None:
@@ -103,6 +108,8 @@ async def events(request: Request) -> StreamingResponse:
     user_id = await run_in_threadpool(_active_user, token) if token else None
     if token is None or user_id is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
+    if await run_in_threadpool(_viewing_as, token):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_WHILE_VIEWING)
     session_token: str = token
 
     async def still_signed_in() -> bool:

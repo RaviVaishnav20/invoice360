@@ -202,11 +202,11 @@ until S-17.4. The SQL checks are in `api/tests/test_overview.py` (`test_demo_num
 without being able to change anything.
 
 **Tasks**
-- [ ] "View as" opens the user's Overview, Invoices, Assets, Recurring and Insights, served by
+- [x] "View as" opens the user's Overview, Invoices, Assets, Recurring and Insights, served by
   `app_admin` from the spending views.
-- [ ] Banner "Viewing as <name> (read-only)" with an Exit button.
-- [ ] Every write endpoint returns 403 during view-as, and tabs outside spending are hidden.
-- [ ] An `audit_log` entry when a view-as session starts and ends.
+- [x] Banner "Viewing as <name> (read-only)" with an Exit button.
+- [x] Every write endpoint returns 403 during view-as, and tabs outside spending are hidden.
+- [x] An `audit_log` entry when a view-as session starts and ends.
 
 **Acceptance criteria**
 - The admin sees the user's spending.

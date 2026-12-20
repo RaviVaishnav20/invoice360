@@ -1,12 +1,25 @@
+import { Eye } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 import { formatWhen, type UserOverview } from "@/lib/admin";
 import { formatMoney } from "@/lib/invoices";
 
 /**
  * Each user's invoices (last 12 months), spend this month in AED, invoices to review and last
  * upload: the same figures as their own Overview (S-15.1). Spending only, never balances or
- * documents (architecture §13).
+ * documents (architecture §13). "View as" opens a user's dashboard read-only (S-15.2).
  */
-export function UsersOverview({ rows }: { rows: UserOverview[] | null }) {
+export function UsersOverview({
+  rows,
+  selfId,
+  busyId,
+  onViewAs,
+}: {
+  rows: UserOverview[] | null;
+  selfId: string;
+  busyId: string | null;
+  onViewAs: (row: UserOverview) => void;
+}) {
   return (
     <section aria-labelledby="overview-heading" className="flex flex-col gap-2">
       <h2 id="overview-heading" className="text-base font-medium">
@@ -21,6 +34,9 @@ export function UsersOverview({ rows }: { rows: UserOverview[] | null }) {
               <th className="px-3 py-2 text-right font-medium">This month</th>
               <th className="px-3 py-2 text-right font-medium">Needs review</th>
               <th className="px-3 py-2 font-medium">Last upload</th>
+              <th className="px-3 py-2">
+                <span className="sr-only">View as</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -41,11 +57,27 @@ export function UsersOverview({ rows }: { rows: UserOverview[] | null }) {
                 <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
                   {r.lastUploadAt ? formatWhen(r.lastUploadAt) : "Never"}
                 </td>
+                <td className="px-3 py-1.5 text-right">
+                  {r.id !== selfId && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId !== null}
+                      aria-label={`View as ${r.displayName}`}
+                      onClick={() => onViewAs(r)}
+                      data-testid="view-as"
+                    >
+                      <Eye aria-hidden />
+                      View as
+                    </Button>
+                  )}
+                </td>
               </tr>
             ))}
             {rows?.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
+                <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">
                   No users yet.
                 </td>
               </tr>
