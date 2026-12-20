@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Camera, FolderOpen } from "lucide-react";
 
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { UploadRow, type Row } from "@/components/upload/upload-row";
 import {
   addPage,
+  canBePage,
   movePage,
   parseScanLink,
   removePage,
@@ -41,7 +42,8 @@ let nextKey = 0;
 /**
  * The phone's Scan tab. Scan opens the rear camera; each shot joins a strip of pages for one
  * invoice, which can be reordered, deleted or retaken, and Done sends them as one document
- * (S-16.3). Choose files picks photos, PDFs or screenshots and sends each on its own (S-16.2).
+ * (S-16.3). Choose files picks photos, PDFs or screenshots and sends each on its own (S-16.2);
+ * with "These are one invoice" ticked, the photos picked join the strip instead.
  * Photos are shrunk in the browser first. Recent scans below show how each is getting on; a
  * `?document=…&retake=N` link (a failed quality check's notification) opens that document there,
  * ready to retake page N.
@@ -64,6 +66,8 @@ export function ScanScreen() {
   const [preparing, setPreparing] = useState(false);
   const [sending, setSending] = useState(false);
   const [trayError, setTrayError] = useState<string | null>(null);
+  const combineId = useId();
+  const [combine, setCombine] = useState(false);
 
   // Thumbnails are blob URLs: let them go when the screen does.
   const pagesRef = useRef(pages);
@@ -144,32 +148,40 @@ export function ScanScreen() {
     cameraRef.current?.click();
   }
 
-  /** A camera shot: shrink it, then add it to the strip or put it in place of a page. */
-  async function captured(file: File | undefined) {
-    if (!file) return;
-    const target = shot.current;
+  /**
+   * Photos for the strip (camera shots, or photos picked as one invoice): shrink each, then add
+   * them, or put the first in place of the page being retaken.
+   */
+  async function captured(files: readonly File[], target: Shot) {
+    if (files.length === 0) return;
     setPreparing(true);
     setTrayError(null);
     try {
-      const { file: out, originalSize, compressed } = await compressPhoto(file);
-      const page: CapturedPage = {
-        id: `p${nextKey++}`,
-        file: out,
-        url: URL.createObjectURL(out),
-        originalSize: compressed ? originalSize : undefined,
-      };
-      if (target.kind === "retake") {
-        const old = pagesRef.current.find((p) => p.id === target.id);
-        if (old) URL.revokeObjectURL(old.url);
-        setPages((current) =>
-          current.some((p) => p.id === target.id)
-            ? retakePage(current, target.id, page)
-            : addPage(current, page),
-        );
-      } else {
-        setPages((current) => addPage(current, page));
+      let into = target;
+      for (const file of files) {
+        // One at a time: decoding several 12 MP photos at once can run a phone out of memory.
+        const { file: out, originalSize, compressed } = await compressPhoto(file);
+        const page: CapturedPage = {
+          id: `p${nextKey++}`,
+          file: out,
+          url: URL.createObjectURL(out),
+          originalSize: compressed ? originalSize : undefined,
+        };
+        if (into.kind === "retake") {
+          const id = into.id;
+          const old = pagesRef.current.find((p) => p.id === id);
+          if (old) URL.revokeObjectURL(old.url);
+          setPages((current) =>
+            current.some((p) => p.id === id)
+              ? retakePage(current, id, page)
+              : addPage(current, page),
+          );
+          into = { kind: "add" };
+        } else {
+          setPages((current) => addPage(current, page));
+        }
+        setSelectedId(page.id);
       }
-      setSelectedId(page.id);
     } finally {
       setPreparing(false);
     }
@@ -218,13 +230,19 @@ export function ScanScreen() {
   function picked(input: HTMLInputElement) {
     const files = Array.from(input.files ?? []);
     input.value = ""; // so the same file can be picked again
-    void start(files);
+    if (!combine) {
+      void start(files);
+      return;
+    }
+    // One invoice: its photos join the strip; a PDF can't be a page, so it goes on its own.
+    void captured(files.filter(canBePage), { kind: "add" });
+    void start(files.filter((f) => !canBePage(f)));
   }
 
   function shotTaken(input: HTMLInputElement) {
     const file = input.files?.[0];
     input.value = "";
-    void captured(file);
+    if (file) void captured([file], shot.current);
   }
 
   const capturing = pages.length > 0;
@@ -297,6 +315,21 @@ export function ScanScreen() {
           tabIndex={-1}
           onChange={(e) => picked(e.currentTarget)}
         />
+        <label htmlFor={combineId} className="flex items-start gap-2 text-sm">
+          <input
+            id={combineId}
+            type="checkbox"
+            checked={combine}
+            onChange={(e) => setCombine(e.target.checked)}
+            className="mt-0.5 size-4 accent-primary"
+          />
+          <span className="flex flex-col">
+            <span>These are one invoice</span>
+            <span className="text-xs text-muted-foreground">
+              Photos you choose become pages of one invoice, with your scans.
+            </span>
+          </span>
+        </label>
         <p className="text-center text-xs text-muted-foreground">
           Photos, screenshots or PDFs · {ACCEPTED_TYPES}, up to 25 MB each
         </p>

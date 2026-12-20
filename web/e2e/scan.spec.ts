@@ -277,6 +277,25 @@ test("three shots, reordered and one retaken, go up as one document of three pag
   await expect(row).toHaveAttribute("data-outcome", "stored");
 });
 
+test("photos chosen as one invoice join the strip with a scan and go up as one document", async ({
+  page,
+}) => {
+  await signIn(page);
+  const run = Date.now();
+  await page.getByLabel("These are one invoice").check();
+  await page.getByTestId("choose-input").setInputFiles([
+    { name: `gallery-1-${run}.jpg`, mimeType: "image/jpeg", buffer: await phonePhoto(page) },
+    { name: `gallery-2-${run}.png`, mimeType: "image/png", buffer: await screenshotPng(page) },
+  ]);
+  await expect(page.getByTestId("capture-page")).toHaveCount(2, { timeout: 30_000 });
+  // Nothing went up yet.
+  await expect(page.getByTestId("upload-row")).toHaveCount(0);
+  await shoot(page, `camera-${run}.jpg`, await phonePhoto(page), 3);
+
+  const id = await done(page);
+  await expect.poll(async () => (await detail(page, id)).pages.length, { timeout: 60_000 }).toBe(3);
+});
+
 test("a blurry page's notification opens Retake page N, and retaking it runs the document again", async ({
   page,
 }) => {

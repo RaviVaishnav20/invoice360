@@ -11,6 +11,14 @@ export type CapturedPage = { id: string; file: File; url: string; originalSize?:
 
 export const OVERLAP_HINT = "Long receipt? Shoot top to bottom with a little overlap.";
 
+const PAGE_EXTENSIONS = /\.(jpe?g|png|webp|heic|heif)$/i;
+
+/** Whether `file` can be a page of one invoice: a photo or picture, not a PDF. */
+export function canBePage(file: { type: string; name: string }): boolean {
+  if (file.type) return file.type.toLowerCase().startsWith("image/");
+  return PAGE_EXTENSIONS.test(file.name); // some phones send HEIC without a type
+}
+
 /** The pages with `page` added at the end. */
 export function addPage(pages: readonly CapturedPage[], page: CapturedPage): CapturedPage[] {
   return [...pages, page];

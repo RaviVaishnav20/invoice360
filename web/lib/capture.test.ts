@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addPage,
+  canBePage,
   movePage,
   parseScanLink,
   removePage,
@@ -47,6 +48,16 @@ describe("capturing pages", () => {
     expect(retakeTarget(three, null)?.id).toBe("c");
     expect(retakeTarget(three, "gone")?.id).toBe("c");
     expect(retakeTarget([], null)).toBeNull();
+  });
+});
+
+describe("canBePage", () => {
+  it("takes photos and pictures, not PDFs", () => {
+    expect(canBePage({ type: "image/jpeg", name: "a.jpg" })).toBe(true);
+    expect(canBePage({ type: "image/png", name: "shot.png" })).toBe(true);
+    expect(canBePage({ type: "", name: "IMG_1.HEIC" })).toBe(true);
+    expect(canBePage({ type: "application/pdf", name: "bill.pdf" })).toBe(false);
+    expect(canBePage({ type: "", name: "bill.pdf" })).toBe(false);
   });
 });
 
