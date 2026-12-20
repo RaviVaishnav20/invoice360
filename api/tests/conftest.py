@@ -35,6 +35,9 @@ API_ROOT = Path(__file__).resolve().parent.parent
 
 # Tests use a throwaway encryption key, never the developer's real one.
 os.environ["APP_ENCRYPTION_KEY"] = Fernet.generate_key().decode("ascii")
+# Tests talk plain http to the test client: an https APP_BASE_URL in the developer's .env (the
+# phone hostname) would mark the session cookie Secure, and the client would drop it.
+os.environ["APP_BASE_URL"] = "http://localhost:3000"
 # Uploaded files go to a throwaway folder, never the dev storage volume.
 TEST_STORAGE_PATH = Path(tempfile.mkdtemp(prefix="invoice360-test-files-"))
 os.environ["STORAGE_PATH"] = str(TEST_STORAGE_PATH)

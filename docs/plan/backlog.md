@@ -89,3 +89,5 @@ comes up during a story that's outside its scope.
 | Coarser batch rows | S-14.3 shows one batch per upload request; many small uploads in a row could be grouped by time on the Upload tab |
 | Upload queue across pages | S-16.2's Scan uploads keep going if the user leaves the page, but their progress bars are lost; a queue held by the app shell could show them on every tab |
 | Flaky e2e: batch counts | `upload.spec.ts` "uploading 10 files" reads "Unclear image N" while the counts are still moving and sometimes sees fewer than 10; fails on `main` too (3 of 6 runs in S-16.2). It could wait for the batch to finish before reading |
+| E2e duplicate test after triage | `upload.spec.ts` "the same image again shows 'Already uploaded'" gets "stored": its first upload stops as `not_a_bill` with real triage, and a stopped file uploaded again runs again (S-6.3); fails on `main` too (seen in S-16.3) |
+| API tests read the dev `.env` | An https `APP_BASE_URL` in `.env` (phone hostname) made every signed-in API test fail; S-16.3 pins it in `tests/conftest.py`. Other `.env` values could leak into tests the same way; conftest could start from `.env.example` |

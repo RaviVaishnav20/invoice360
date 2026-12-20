@@ -29,16 +29,19 @@ const PHOTO_ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif,image/*";
  * A side panel showing the document `documentId`; closed when it is null. `liveStatus`, when
  * given, is the document's latest status, newer than the one loaded with it: the panel loads the
  * document again when it changes, for its reason and pages. A stopped document shows why, with
- * its fixes (S-6.3); `onChanged` is called after one is made.
+ * its fixes (S-6.3); `onChanged` is called after one is made. `retakePage`, from a failed quality
+ * check's notification, puts the focus on that page's Retake button (S-16.3).
  */
 export function DocumentPanel({
   documentId,
   liveStatus,
+  retakePage = null,
   onClose,
   onChanged,
 }: {
   documentId: string | null;
   liveStatus?: string;
+  retakePage?: number | null;
   onClose: () => void;
   onChanged?: () => void;
 }) {
@@ -86,7 +89,12 @@ export function DocumentPanel({
           </p>
         ) : doc ? (
           <>
-            <FixBar key={`fix:${doc.id}:${doc.version}`} doc={doc} onChanged={changed} />
+            <FixBar
+              key={`fix:${doc.id}:${doc.version}`}
+              doc={doc}
+              focusRetake={retakePage}
+              onChanged={changed}
+            />
             <DocumentViewer
               key={`view:${doc.id}:${doc.version}`}
               source={viewSource(doc)}
@@ -106,9 +114,11 @@ type Target = { kind: "replace" } | { kind: "retake"; pageNo: number };
 /** Why the document stopped, and the ways to fix it: replace, retake a page, process anyway. */
 function FixBar({
   doc,
+  focusRetake,
   onChanged,
 }: {
   doc: ViewerDocument;
+  focusRetake: number | null;
   onChanged: (doc: ViewerDocument) => void;
 }) {
   const fixes = fixesFor(doc);
@@ -157,6 +167,10 @@ function FixBar({
               key={pageNo}
               size="sm"
               disabled={busy}
+              // Opened from "Retake page N": one tap away (a browser opens the camera only on a tap).
+              autoFocus={pageNo === focusRetake}
+              data-linked={pageNo === focusRetake || undefined}
+              className={pageNo === focusRetake ? "ring-2 ring-primary ring-offset-2" : undefined}
               onClick={() => pick({ kind: "retake", pageNo })}
             >
               Retake page {pageNo}

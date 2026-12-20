@@ -59,11 +59,11 @@ process.
 one invoice.
 
 **Tasks**
-- [ ] After each shot, a strip of thumbnails with **Add page**, **Retake** and **Done**.
-- [ ] Drag to reorder and delete pages.
-- [ ] A hint: "Long receipt? Shoot top to bottom with a little overlap."
-- [ ] Done uploads everything as one document (`combine=true`).
-- [ ] When one page fails the quality check, the notification opens straight to "Retake page N".
+- [x] After each shot, a strip of thumbnails with **Add page**, **Retake** and **Done**.
+- [x] Drag to reorder and delete pages.
+- [x] A hint: "Long receipt? Shoot top to bottom with a little overlap."
+- [x] Done uploads everything as one document (`combine=true`).
+- [x] When one page fails the quality check, the notification opens straight to "Retake page N".
 
 **Acceptance criteria:** a 3-part capture becomes one document with 3 pages, and retaking page 2
 re-runs the pipeline.
