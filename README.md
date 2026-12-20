@@ -42,8 +42,10 @@ so the session cookie belongs to the web app's address.
 | Command | What it does |
 |---|---|
 | `make up` | Build and start every service in the background |
-| `make down` | Stop every service (keeps the database) |
-| `make reset` | Stop every service and wipe all volumes (deletes the database and uploaded files) |
+| `make up-phone` | Like `make up`, plus Caddy serving `APP_BASE_URL` (an `https://` hostname) to phones on your Wi-Fi with a real certificate. Needs `ACME_EMAIL` and `CLOUDFLARE_API_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
+| `make up-tunnel` | Like `make up`, plus a Cloudflare Tunnel to the `APP_BASE_URL` hostname. Needs `CLOUDFLARE_TUNNEL_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
+| `make down` | Stop every service, Caddy and the tunnel included (keeps the database) |
+| `make reset` | Stop every service and wipe all volumes (deletes the database, uploaded files and Caddy's certificates) |
 | `make logs` | Follow logs from every service |
 | `make shell-api` | Open a shell in the `api` container |
 | `make shell-db` | Open `psql` in the `db` container |
@@ -78,6 +80,9 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   `APP_ENCRYPTION_KEY`, `APP_BASE_URL`, `STORAGE_PATH`. If one is missing, blank or invalid,
   `make up` and the API stop with a message naming it. `DATABASE_URL` must connect as `app_user`
   and `DATABASE_OWNER_URL` as `app_owner`, both to the same database (see below).
+- **`APP_BASE_URL`** is the address users open: scheme, host and optional port, no path.
+  `http://localhost:3000` on the laptop alone; `https://<hostname>` for phones, which also marks the
+  session cookie `Secure`. Phone setup: [docs/setup/phone.md](docs/setup/phone.md).
 - **Optional for now:** Azure Foundry endpoints and keys, and Google OAuth. They become required in
   the stories that use them.
 - **AI models per stage:** each stage picks a provider (`claude` or `gpt`) and a model class

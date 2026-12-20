@@ -90,6 +90,8 @@ services:
     build: ./web
     environment:
       API_INTERNAL_URL: http://api:8000
+      # The public address (S-16.1): the dev server serves its scripts to this hostname too.
+      APP_BASE_URL: ${APP_BASE_URL:-}
       WATCHPACK_POLLING: "true"
     volumes:
       - ./web:/app
@@ -100,6 +102,39 @@ services:
     depends_on:
       - api
 
+  # HTTPS hostname for phones on the home network (S-16.1, docs/setup/phone.md option a).
+  # `make up-phone` starts it. Listens on every network interface, so phones on the Wi-Fi reach it.
+  caddy:
+    profiles: [phone]
+    build: ./infra/caddy
+    environment:
+      APP_BASE_URL: ${APP_BASE_URL:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      # Certificates and the ACME account: kept, so restarts don't ask Let's Encrypt again.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+
+  # Cloudflare Tunnel to the same hostname (S-16.1, docs/setup/phone.md option b).
+  # `make up-tunnel` starts it. Cloudflare serves HTTPS; the tunnel sends requests to web:3000.
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+
 volumes:
   db-data:
   file-data:
+  caddy-data:
+  caddy-config:
