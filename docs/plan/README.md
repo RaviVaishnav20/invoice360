@@ -131,7 +131,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-14.2 | [Overview tab](M3-dashboard.md) | E14 | S-14.1 | L | Done |
 | S-14.3 | [Upload and queue view](M3-dashboard.md) | E14 | S-5.1 | M | Done |
 | S-15.1 | [Users overview](M3-dashboard.md) | E15 | S-14.2, S-2.3 | M | Done |
-| S-15.2 | [View as user (read-only)](M3-dashboard.md) | E15 | S-15.1 | L | Ready for test |
+| S-15.2 | [View as user (read-only)](M3-dashboard.md) | E15 | S-15.1 | L | Done |
 
 ### M4
 
