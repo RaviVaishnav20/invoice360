@@ -236,6 +236,14 @@ uv run --project api python infra/scripts/make_icons.py
 
 Install steps: [docs/setup/phone.md](docs/setup/phone.md#install-the-app).
 
+**Sharing into the app** (S-16.4). On Android the installed app is a share target: the manifest's
+`share_target` posts the files to `/share` (passed to the API like `/api/*`), which stores them as a
+batch from the `share` channel and redirects to `/upload?shared=<n>&rejected=<n>`. On iPhone, a
+Shortcut posts to `/api/upload-token/documents` with `Authorization: Bearer <token>` (channel
+`shortcut`). Tokens are made and revoked in **Settings → iPhone Shortcut**; only their SHA-256 is
+stored (`upload_tokens`), and `upload_token_owner(hash)` (migration 0028) finds a token's owner
+without opening other users' rows. Steps: [docs/setup/ios-shortcut.md](docs/setup/ios-shortcut.md).
+
 ## Pipeline and live status
 
 After an upload is saved, the worker runs the pipeline stages (`api/app/pipeline/tasks.py`):

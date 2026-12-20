@@ -31,7 +31,11 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${API_URL}/:path*` }];
+    return [
+      { source: "/api/:path*", destination: `${API_URL}/:path*` },
+      // The Android share target (S-16.4): the API stores the files and redirects to /upload.
+      { source: "/share", destination: `${API_URL}/share` },
+    ];
   },
   partialPrefetching: true,
   turbopack: {

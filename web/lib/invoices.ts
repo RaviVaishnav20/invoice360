@@ -304,6 +304,7 @@ const SOURCE_LABELS: Record<string, string> = {
   upload: "Upload",
   gmail: "Gmail",
   phone: "Phone",
+  share: "Shared",
   shortcut: "Shortcut",
 };
 

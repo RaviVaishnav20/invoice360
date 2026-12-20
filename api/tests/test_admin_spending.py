@@ -47,6 +47,7 @@ BASE_TABLES = (
     "categories",
     "fx_rates",
     "user_category_overrides",
+    "upload_tokens",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {

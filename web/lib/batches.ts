@@ -211,7 +211,12 @@ export function applyEventToBatches(
 
 // --- Labels ---
 
-const SOURCES: Readonly<Record<string, string>> = { upload: "Upload", gmail: "Gmail" };
+const SOURCES: Readonly<Record<string, string>> = {
+  upload: "Upload",
+  share: "Shared",
+  shortcut: "Shortcut",
+  gmail: "Gmail",
+};
 
 export function sourceLabel(source: string): string {
   return SOURCES[source] ?? source;

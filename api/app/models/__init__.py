@@ -31,6 +31,7 @@ from app.models.type_registry import (
     TypeProposal,
     TypeStatus,
 )
+from app.models.upload_token import UploadToken
 from app.models.user import User, UserRole, UserStatus
 
 __all__ = [
@@ -64,6 +65,7 @@ __all__ = [
     "TypeOrigin",
     "TypeProposal",
     "TypeStatus",
+    "UploadToken",
     "User",
     "UserCategoryOverride",
     "UserRole",
