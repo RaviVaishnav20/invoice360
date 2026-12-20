@@ -53,7 +53,7 @@ test("a wrong password shows a generic message", async ({ page }) => {
 test("admin: sign in, see the shell with admin tabs, sign out", async ({ page }, info) => {
   await signIn(page, ADMIN.email);
   await expect(page).toHaveURL(/\/overview$/);
-  await expect(page.getByText("Coming in M3")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
   const links = await navLinks(page, info.project.name === "phone");
   expect(links).toEqual(expect.arrayContaining(["Invoice types", "Admin", "Overview"]));

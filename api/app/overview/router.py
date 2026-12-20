@@ -1,0 +1,177 @@
+"""The Overview tab's API (S-14.2).
+
+    GET /overview   spend this month, year to date and in a date range; a 12-month trend; spend by
+                    category (top level, or the sub-categories of `category_id`), by merchant (top
+                    10) and by country; recent invoices; alert counts
+
+Filters: `date_from` and `date_to` (default: the last 12 calendar months) and `country`
+(repeatable).
+The country filter applies everywhere except the alerts; the date range applies to the range total,
+the breakdowns and the recent invoices, not to the this-month and year-to-date cards. The trend
+covers the 12 months ending with `date_to`'s month. How spend is counted: `app.overview.service`.
+"""
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
+from pydantic import BaseModel
+
+from app.auth.deps import CurrentUser, UserDB
+from app.overview import service
+from app.overview.service import BadRange, CategoryNotFound, Money
+
+router = APIRouter(prefix="/overview", tags=["overview"], responses={401: {}})
+
+BAD_RANGE = "The start date must be on or before the end date."
+CATEGORY_NOT_FOUND = "Category not found."
+
+
+class Amount(BaseModel):
+    aed: Decimal
+    # In the user's display currency, for display only; None when there's no rate for it.
+    display: Decimal | None
+
+
+class Cards(BaseModel):
+    this_month: Amount
+    year_to_date: Amount
+    in_range: Amount
+    invoice_count: int
+
+
+class TrendPoint(BaseModel):
+    month: dt.date  # the first of the month
+    amount: Amount
+
+
+class CategoryRef(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class CategorySlice(BaseModel):
+    id: uuid.UUID | None  # None: uncategorised
+    name: str | None
+    has_children: bool  # can be drilled into
+    amount: Amount
+
+
+class Categories(BaseModel):
+    parent: CategoryRef | None  # None: top level
+    items: list[CategorySlice]
+
+
+class MerchantSlice(BaseModel):
+    id: uuid.UUID | None
+    name: str | None  # None: unknown merchant
+    country: str | None  # tells apart merchants of the same name
+    amount: Amount
+
+
+class CountrySlice(BaseModel):
+    country: str | None
+    amount: Amount
+
+
+class RecentInvoice(BaseModel):
+    id: uuid.UUID
+    date: dt.date
+    merchant: str | None
+    currency: str | None
+    grand_total: Decimal | None
+    grand_total_aed: Decimal
+    grand_total_display: Decimal | None
+
+
+class Alerts(BaseModel):
+    needs_review: int
+    possible_duplicates: int
+    not_converted: int  # invoices left out: no AED rate yet
+
+
+class OverviewOut(BaseModel):
+    date_from: dt.date
+    date_to: dt.date
+    display_currency: str
+    cards: Cards
+    trend: list[TrendPoint]
+    categories: Categories
+    merchants: list[MerchantSlice]
+    countries: list[CountrySlice]
+    recent: list[RecentInvoice]
+    alerts: Alerts
+
+
+def _amount(money: Money) -> Amount:
+    return Amount(aed=money.aed, display=money.display)
+
+
+@router.get("", response_model=OverviewOut)
+def get_overview(
+    user: CurrentUser,
+    db: UserDB,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    country: Annotated[list[str] | None, Query()] = None,
+    category_id: uuid.UUID | None = None,
+) -> OverviewOut:
+    try:
+        result = service.overview(
+            db, user.id, user.display_currency, date_from, date_to, country or (), category_id
+        )
+    except BadRange:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_RANGE) from None
+    except CategoryNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, CATEGORY_NOT_FOUND) from None
+    parent = result.category_parent
+    return OverviewOut(
+        date_from=result.date_from,
+        date_to=result.date_to,
+        display_currency=result.display_currency,
+        cards=Cards(
+            this_month=_amount(result.this_month),
+            year_to_date=_amount(result.year_to_date),
+            in_range=_amount(result.in_range),
+            invoice_count=result.invoice_count,
+        ),
+        trend=[TrendPoint(month=month, amount=_amount(money)) for month, money in result.trend],
+        categories=Categories(
+            parent=CategoryRef(id=parent.id, name=parent.name) if parent else None,
+            items=[
+                CategorySlice(
+                    id=node.id if node else None,
+                    name=node.name if node else None,
+                    has_children=drill,
+                    amount=_amount(money),
+                )
+                for node, drill, money in result.categories
+            ],
+        ),
+        merchants=[
+            MerchantSlice(id=key, name=name, country=country, amount=_amount(money))
+            for key, name, country, money in result.merchants
+        ],
+        countries=[
+            CountrySlice(country=key, amount=_amount(money)) for key, money in result.countries
+        ],
+        recent=[
+            RecentInvoice(
+                id=row["id"],
+                date=row["date"],
+                merchant=row["merchant"],
+                currency=row["currency"],
+                grand_total=row["grand_total"],
+                grand_total_aed=row["aed"],
+                grand_total_display=row["display"],
+            )
+            for row in result.recent
+        ],
+        alerts=Alerts(
+            needs_review=result.needs_review,
+            possible_duplicates=result.possible_duplicates,
+            not_converted=result.not_converted,
+        ),
+    )
