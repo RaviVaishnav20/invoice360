@@ -138,7 +138,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
 | S-16.1 | [HTTPS hostname for phone access](M4-mobile-bulk.md) | E16 | S-2.2 | M | Done |
-| S-16.2 | [Installable app and Scan screen](M4-mobile-bulk.md) | E16 | S-16.1, S-3.2 | L | To do |
+| S-16.2 | [Installable app and Scan screen](M4-mobile-bulk.md) | E16 | S-16.1, S-3.2 | L | Ready for test |
 | S-16.3 | [Several pages per invoice from the camera](M4-mobile-bulk.md) | E16 | S-16.2, S-7.5 | M | To do |
 | S-16.4 | [Sharing into the app](M4-mobile-bulk.md) | E16 | S-16.2 | M | To do |
 | S-17.1 | [Folder and ZIP upload](M4-mobile-bulk.md) | E17 | S-3.2 | M | To do |

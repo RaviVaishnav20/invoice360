@@ -17,6 +17,19 @@ const nextConfig: NextConfig = {
   },
   // The browser talks only to the web app; /api/* is passed through to the FastAPI service, so
   // the session cookie is first-party and no CORS is needed.
+  async headers() {
+    return [
+      {
+        // The service worker (S-16.2): always checked for a new version, never served stale.
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${API_URL}/:path*` }];
   },

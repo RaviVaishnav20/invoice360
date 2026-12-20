@@ -37,11 +37,11 @@ warning and signs in.
 **Story:** As a user, I want to install the app and photograph a bill in two taps.
 
 **Tasks**
-- [ ] Web app manifest, icons, and a service worker that caches the app shell only (never invoice
+- [x] Web app manifest, icons, and a service worker that caches the app shell only (never invoice
   data). Install prompt.
-- [ ] Scan screen with a large **Scan** button (`<input type="file" accept="image/*"
+- [x] Scan screen with a large **Scan** button (`<input type="file" accept="image/*"
   capture="environment">`) and a **Choose files** button (photos, PDFs, screenshots).
-- [ ] Compress in the browser before upload (long edge 2000px, quality ~0.8). Upload in the
+- [x] Compress in the browser before upload (long edge 2000px, quality ~0.8). Upload in the
   background, with progress and a list of recent scans.
 
 **Acceptance criteria**

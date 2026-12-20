@@ -5,6 +5,7 @@ import {
   Lightbulb,
   Package,
   Repeat,
+  ScanLine,
   Settings,
   Shapes,
   Tags,
@@ -26,6 +27,8 @@ export type Tab = {
   primary?: boolean;
   /** A spending tab: the only kind an admin sees while viewing as a user (S-15.2). */
   spending?: boolean;
+  /** Shown on phones only, not in the desktop sidebar (S-16.2). */
+  phoneOnly?: boolean;
 };
 
 export const TABS: readonly Tab[] = [
@@ -45,7 +48,9 @@ export const TABS: readonly Tab[] = [
     primary: true,
     spending: true,
   },
-  { href: "/upload", label: "Upload", icon: Upload, milestone: "M0", primary: true },
+  // Phones scan; the laptop uploads. Upload stays under "More" on phones (S-16.2).
+  { href: "/scan", label: "Scan", icon: ScanLine, milestone: "M4", primary: true, phoneOnly: true },
+  { href: "/upload", label: "Upload", icon: Upload, milestone: "M0" },
   { href: "/assets", label: "Assets", icon: Package, milestone: "M5", spending: true },
   { href: "/recurring", label: "Recurring", icon: Repeat, milestone: "M5", spending: true },
   {
@@ -94,6 +99,11 @@ const NOT_WHILE_VIEWING = ["/invoices/review"];
 export function allowedWhileViewing(pathname: string): boolean {
   if (NOT_WHILE_VIEWING.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return false;
   return TABS.some((t) => t.spending && isActive(t, pathname));
+}
+
+/** The tabs for the desktop sidebar: all of `tabs` but the phone-only ones. */
+export function desktopTabs(tabs: readonly Tab[]): Tab[] {
+  return tabs.filter((t) => !t.phoneOnly);
 }
 
 export function tabByHref(href: string): Tab {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { TABS, allowedWhileViewing, isActive, tabByHref, tabsFor } from "./nav";
+import { TABS, allowedWhileViewing, desktopTabs, isActive, tabByHref, tabsFor } from "./nav";
 
 const labels = (role: "user" | "admin") => tabsFor(role).map((t) => t.label);
 
@@ -9,6 +9,7 @@ describe("tabsFor", () => {
     expect(labels("user")).toEqual([
       "Overview",
       "Invoices",
+      "Scan",
       "Upload",
       "Assets",
       "Recurring",
@@ -38,6 +39,22 @@ describe("tabsFor", () => {
   });
 });
 
+describe("phone and desktop", () => {
+  it("puts Scan on the phone bar and Upload under More", () => {
+    const primary = tabsFor("user")
+      .filter((t) => t.primary)
+      .map((t) => t.label);
+    expect(primary).toEqual(["Overview", "Invoices", "Scan", "Insights"]);
+    expect(tabByHref("/upload").primary).toBeFalsy();
+  });
+
+  it("keeps Scan out of the desktop sidebar, with Upload in it", () => {
+    const labels = desktopTabs(tabsFor("user")).map((t) => t.label);
+    expect(labels).not.toContain("Scan");
+    expect(labels).toContain("Upload");
+  });
+});
+
 describe("allowedWhileViewing", () => {
   it.each(["/overview", "/invoices", "/invoices/abc", "/assets", "/recurring", "/insights"])(
     "allows %s",
@@ -45,12 +62,17 @@ describe("allowedWhileViewing", () => {
       expect(allowedWhileViewing(path)).toBe(true);
     },
   );
-  it.each(["/upload", "/settings", "/admin", "/categories", "/invoices/review", "/invoice-types"])(
-    "closes %s",
-    (path) => {
-      expect(allowedWhileViewing(path)).toBe(false);
-    },
-  );
+  it.each([
+    "/scan",
+    "/upload",
+    "/settings",
+    "/admin",
+    "/categories",
+    "/invoices/review",
+    "/invoice-types",
+  ])("closes %s", (path) => {
+    expect(allowedWhileViewing(path)).toBe(false);
+  });
 });
 
 describe("isActive", () => {

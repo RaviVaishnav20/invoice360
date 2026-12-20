@@ -1,5 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+
+import { ServiceWorker } from "@/components/shell/service-worker";
+
 import "./globals.css";
 
 const geistSans = Geist({
@@ -15,6 +18,14 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Invoice 360",
   description: "Personal spending from your invoices and statements",
+  // Installed on an iPhone home screen (S-16.2): full screen, with its own name and icon.
+  appleWebApp: { capable: true, title: "Invoice 360", statusBarStyle: "default" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#171717",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -24,6 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           This ignores attribute differences on <body> only, not on anything inside it. */}
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         {children}
+        <ServiceWorker />
       </body>
     </html>
   );
