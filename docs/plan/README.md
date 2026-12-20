@@ -128,7 +128,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-13.2 | [Line-item categorisation with a cache](M3-dashboard.md) | E13 | S-13.1, S-4.3 | M | Done |
 | S-13.3 | [Purchase type (first pass)](M3-dashboard.md) | E13 | S-13.2 | S | Done |
 | S-14.1 | [Demo data generator](M3-dashboard.md) | E14 | S-13.3, S-12.2 | M | Done |
-| S-14.2 | [Overview tab](M3-dashboard.md) | E14 | S-14.1 | L | Ready for test |
+| S-14.2 | [Overview tab](M3-dashboard.md) | E14 | S-14.1 | L | Done |
 | S-14.3 | [Upload and queue view](M3-dashboard.md) | E14 | S-5.1 | M | To do |
 | S-15.1 | [Users overview](M3-dashboard.md) | E15 | S-14.2, S-2.3 | M | To do |
 | S-15.2 | [View as user (read-only)](M3-dashboard.md) | E15 | S-15.1 | L | To do |
