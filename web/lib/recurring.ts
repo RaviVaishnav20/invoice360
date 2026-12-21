@@ -114,3 +114,118 @@ export function longMonth(month: string): string {
 export function hasNoSpend(months: RecurringMonth[]): boolean {
   return months.every((m) => Number(m.amount.aed) === 0);
 }
+
+// --- A product's prices (S-21.2) ---
+
+export type PricePoint = {
+  date: string;
+  invoiceId: string;
+  merchant: string | null;
+  quantity: string; // in the product's unit
+  paid: Amount;
+  unitPrice: Amount;
+};
+
+export type StorePrice = {
+  merchantId: string | null;
+  merchant: string | null;
+  unitPrice: Amount;
+  purchases: number;
+  vsCheapestPct: number; // 0 for the cheapest
+};
+
+export type ProductPrices = {
+  id: string;
+  name: string;
+  unit: string; // L, kg or pcs
+  displayCurrency: string;
+  points: PricePoint[]; // by date
+  stores: StorePrice[]; // cheapest first
+  storesSince: string;
+};
+
+export function productPricesPath(id: string): string {
+  return `/recurring/products/${encodeURIComponent(id)}/prices`;
+}
+
+/** The page for one product's prices. */
+export function productHref(id: string): string {
+  return `/recurring/products/${encodeURIComponent(id)}`;
+}
+
+export function parseProductPrices(body: unknown): ProductPrices {
+  const b = obj(body);
+  return {
+    id: str(b.id) ?? "",
+    name: str(b.name) ?? "",
+    unit: str(b.unit) ?? "pcs",
+    displayCurrency: str(b.display_currency) ?? "AED",
+    points: list(b.points).map((p) => {
+      const point = obj(p);
+      return {
+        date: str(point.date) ?? "",
+        invoiceId: str(point.invoice_id) ?? "",
+        merchant: str(point.merchant),
+        quantity: str(point.quantity) ?? "0",
+        paid: amount(point.paid),
+        unitPrice: amount(point.unit_price),
+      };
+    }),
+    stores: list(b.stores).map((s) => {
+      const row = obj(s);
+      return {
+        merchantId: str(row.merchant_id),
+        merchant: str(row.merchant),
+        unitPrice: amount(row.unit_price),
+        purchases: typeof row.purchases === "number" ? row.purchases : 0,
+        vsCheapestPct: Number(str(row.vs_cheapest_pct) ?? 0),
+      };
+    }),
+    storesSince: str(b.stores_since) ?? "",
+  };
+}
+
+const UNIT_WORDS: Record<string, string> = { L: "litre", kg: "kg", pcs: "piece" };
+
+/** "litre", "kg" or "piece": what a unit price is per. */
+export function unitWord(unit: string): string {
+  return UNIT_WORDS[unit] ?? unit;
+}
+
+/** "AED 5.60 / L", "INR 16.50 / piece": a price for one unit. */
+export function perUnit(price: string, unit: string): string {
+  return `${price} / ${unit === "pcs" ? "piece" : unit}`;
+}
+
+/** "Unknown store" when an invoice has no merchant. */
+export function storeLabel(merchant: string | null): string {
+  return merchant ?? "Unknown store";
+}
+
+/** How a store compares with the cheapest: "Cheapest", "7.1% more". */
+export function vsCheapestLabel(pct: number): string {
+  if (!(pct > 0)) return "Cheapest";
+  return `${pct.toFixed(1).replace(/\.0$/, "")}% more`;
+}
+
+/** "2 L", "1.25 kg", "30 pieces": a quantity bought. */
+export function quantityLabel(quantity: string, unit: string): string {
+  const n = Number(quantity);
+  const shown = Number.isFinite(n) ? String(Number(n.toFixed(3))) : quantity;
+  if (unit === "pcs") return `${shown} piece${n === 1 ? "" : "s"}`;
+  return `${shown} ${unit}`;
+}
+
+/** The latest, lowest and highest prices paid (by the AED price; the earliest wins a tie). */
+export function priceExtremes(
+  points: PricePoint[],
+): { latest: PricePoint; lowest: PricePoint; highest: PricePoint } | null {
+  if (points.length === 0) return null;
+  let lowest = points[0];
+  let highest = points[0];
+  for (const p of points) {
+    if (Number(p.unitPrice.aed) < Number(lowest.unitPrice.aed)) lowest = p;
+    if (Number(p.unitPrice.aed) > Number(highest.unitPrice.aed)) highest = p;
+  }
+  return { latest: points[points.length - 1], lowest, highest };
+}

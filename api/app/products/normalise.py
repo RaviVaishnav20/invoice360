@@ -122,6 +122,12 @@ def _size(text: str) -> tuple[Decimal | None, ProductUnit | None, list[tuple[int
     return Decimal(format(value.quantize(Decimal("0.001")).normalize(), "f")), unit, spans
 
 
+def base_unit(spelling: str | None) -> tuple[ProductUnit, Decimal] | None:
+    """A unit as printed ("kg", "ltr", "g", "pcs") → its base unit and how many base units one is.
+    None when it isn't a weight, a volume or a count ("box", "")."""
+    return _UNITS.get((spelling or "").strip().rstrip(".").casefold())
+
+
 def _without(text: str, spans: list[tuple[int, int]]) -> str:
     for start, end in sorted(spans, reverse=True):
         text = text[:start] + " " + text[end:]

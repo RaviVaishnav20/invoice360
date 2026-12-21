@@ -80,6 +80,8 @@ LINE_ITEMS = Table(
     Column("purchase_nature", String),
     Column("created_at", DateTime(timezone=True)),
     Column("product_id", Uuid),  # S-21.1
+    Column("pack_size", Numeric),  # S-21.2
+    Column("pack_unit", String),  # S-21.2
 )
 DOCUMENTS = Table(
     "admin_spending_documents",

@@ -120,8 +120,8 @@ invoice one tap away.
 **Story:** As a user, I want to see how a product's price has changed and which store is cheaper.
 
 **Tasks**
-- [ ] Unit price over time per product (per L, kg or piece), in AED.
-- [ ] Same product: average unit price per store over the last 90 days.
+- [x] Unit price over time per product (per L, kg or piece), in AED.
+- [x] Same product: average unit price per store over the last 90 days.
 
 **Acceptance criteria:** milk shows a price line and a store ranking.
 

@@ -428,6 +428,19 @@ Spend is counted as on the Overview, with each invoice's AED amount split over i
 Admins see the tab while viewing as a user; it reads `admin_spending_products` and
 `admin_spending_recurring_products` (migration 0038).
 
+Each product in "Bought regularly" opens its prices page (`/recurring/products/<id>`, API
+`GET /recurring/products/{id}/prices`, `api/app/recurring/prices.py`):
+- **Price over the last 12 months:** one point per invoice, in AED per litre, kg or piece. What
+  was paid is the line's share of the invoice's AED amount (tax and discounts included); how much
+  was bought is `qty x pack size`, else `qty` in the line's own unit (1.2 kg of bananas), else
+  `qty` pieces. Lines in another unit than the product's are left out.
+- **Stores, last 90 days:** per store, the AED paid divided by the quantity bought there, cheapest
+  first, with how much more the others cost.
+
+In the demo data each grocery store has its own price level (Lulu and DMart cheaper, Spinneys and
+BigBasket dearer), so milk's store ranking has a clear order. Migration 0039 adds `pack_size` and
+`pack_unit` to `admin_spending_line_items`, so the page also works while viewing as a user.
+
 ## Services
 
 | Service | Port | Notes |
