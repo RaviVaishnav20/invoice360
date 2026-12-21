@@ -1,8 +1,8 @@
 """Admin "view as" a user, read-only (S-15.2, architecture §13).
 
-While viewing, the admin's session sees the user's Overview and Invoices exactly as the user
-does, read from the admin spending views as `app_admin`; every other endpoint, every write
-included, returns 403; and the start and end are in the audit log.
+While viewing, the admin's session sees the user's Overview, Invoices and Recurring tab exactly as
+the user does, read from the admin spending views as `app_admin`; every other endpoint, every
+write included, returns 403; and the start and end are in the audit log.
 """
 
 import datetime as dt
@@ -45,6 +45,7 @@ ALLOWED = {
     ("GET", "/invoices"),
     ("GET", "/invoices/facets"),
     ("GET", "/invoices/{invoice_id}"),
+    ("GET", "/recurring"),  # S-21.1
 }
 # Need no session at all.
 PUBLIC = {("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")}

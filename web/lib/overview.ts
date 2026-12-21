@@ -178,15 +178,27 @@ export function chartValue(value: Amount, displayCurrency: string): number {
   return Number(shown);
 }
 
-/** "2026-03-01" → "Mar 26", for a trend axis. */
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/** "2026-03-01" → "Mar 26", for a chart axis. Always three letters (en-GB says "Sept"). */
 export function monthLabel(month: string): string {
   if (!ISO_DATE.test(month)) return month;
   const [year, m] = month.split("-").map(Number);
-  const name = new Date(Date.UTC(year, m - 1, 1)).toLocaleDateString("en-GB", {
-    month: "short",
-    timeZone: "UTC",
-  });
-  return `${name} ${String(year).slice(2)}`;
+  const name = SHORT_MONTHS[m - 1];
+  return name ? `${name} ${String(year).slice(2)}` : month;
 }
 
 /** Labels for the breakdowns; a missing value reads as "Unknown" or "Uncategorised". */

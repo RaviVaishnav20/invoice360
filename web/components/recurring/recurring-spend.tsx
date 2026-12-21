@@ -1,0 +1,157 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { NumberCard, Panel } from "@/components/overview/panels";
+import { ConsumablesChart } from "@/components/recurring/consumables-chart";
+import { callApi } from "@/lib/api";
+import { formatInvoiceDate } from "@/lib/invoices";
+import { shownAmount } from "@/lib/overview";
+import {
+  RECURRING_PATH,
+  estimateNote,
+  frequencyLabel,
+  hasNoSpend,
+  longMonth,
+  parseRecurring,
+  purchasesLabel,
+  type Recurring,
+} from "@/lib/recurring";
+
+/**
+ * The Recurring tab (S-21.1): what everyday purchases cost each month, next month's estimate and
+ * the products bought regularly. Every sum is worked out by the API; the page only shows it.
+ */
+export function RecurringSpend() {
+  const [data, setData] = useState<Recurring | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void callApi<unknown>("GET", RECURRING_PATH).then((result) => {
+      if (!live) return;
+      if (result.ok) {
+        setData(parseRecurring(result.data));
+        setError(null);
+      } else {
+        setError(result.message);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const currency = data?.displayCurrency ?? "AED";
+  const lastMonth = data?.months.at(-2);
+  const thisMonth = data?.months.at(-1);
+
+  return (
+    <div className="flex flex-col gap-4" aria-busy={data === null && error === null}>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">Recurring</h1>
+        {data && <DisplayCurrencyBadge currency={data.displayCurrency} />}
+      </div>
+
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+
+      {data && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            {data.estimate ? (
+              <NumberCard
+                label={`${longMonth(data.estimate.month)} estimate`}
+                value={data.estimate.amount}
+                currency={currency}
+                note={estimateNote(data.estimate.basedOn)}
+                testId="card-estimate"
+                className="col-span-2 lg:col-span-1"
+              />
+            ) : (
+              <div
+                className="col-span-2 rounded-xl border p-4 lg:col-span-1"
+                data-testid="card-estimate"
+              >
+                <p className="text-xs text-muted-foreground">Next month estimate</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Needs one full month of purchases.
+                </p>
+              </div>
+            )}
+            {lastMonth && (
+              <NumberCard
+                label={longMonth(lastMonth.month)}
+                value={lastMonth.amount}
+                currency={currency}
+                testId="card-last-month"
+              />
+            )}
+            {thisMonth && (
+              <NumberCard
+                label={`${longMonth(thisMonth.month)} so far`}
+                value={thisMonth.amount}
+                currency={currency}
+                testId="card-this-month"
+              />
+            )}
+          </div>
+
+          <Panel title="Monthly consumables spend" testId="consumables">
+            {hasNoSpend(data.months) ? (
+              <p className="text-sm text-muted-foreground">
+                No everyday purchases yet. Groceries and other things you buy again and again show
+                up here.
+              </p>
+            ) : (
+              <ConsumablesChart months={data.months} currency={currency} />
+            )}
+          </Panel>
+
+          <Panel title="Bought regularly" testId="products">
+            {data.products.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Nothing yet. A product shows up here once you&apos;ve bought it 3 times at fairly
+                regular intervals.
+              </p>
+            ) : (
+              <ul className="divide-y text-sm">
+                {data.products.map((p) => (
+                  <li
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 py-2"
+                    data-testid="product"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{p.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {frequencyLabel(p.avgGapDays)} · {purchasesLabel(p.purchases)} · last{" "}
+                        {formatInvoiceDate(p.lastBoughtOn)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      {p.monthly ? (
+                        <>
+                          <span className="block tabular-nums">
+                            {shownAmount(p.monthly, currency)}
+                          </span>
+                          <span className="text-xs text-muted-foreground">a month</span>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">New this month</span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </>
+      )}
+    </div>
+  );
+}

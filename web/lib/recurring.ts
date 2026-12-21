@@ -1,0 +1,116 @@
+// The Recurring tab (S-21.1): parsing the API's answer and the labels it needs.
+
+import type { Amount } from "@/lib/overview";
+
+export const RECURRING_PATH = "/recurring";
+
+export type RecurringMonth = { month: string; amount: Amount; partial: boolean };
+
+export type RecurringProduct = {
+  id: string;
+  name: string;
+  unit: string | null;
+  purchases: number;
+  avgGapDays: number;
+  lastBoughtOn: string;
+  monthly: Amount | null; // null: first bought this month
+};
+
+export type Recurring = {
+  displayCurrency: string;
+  months: RecurringMonth[];
+  estimate: { month: string; amount: Amount; basedOn: string[] } | null;
+  products: RecurringProduct[];
+};
+
+// --- Parsing: amounts stay decimal strings, never floats ---
+
+type Json = Record<string, unknown>;
+
+const obj = (v: unknown): Json => (v && typeof v === "object" ? (v as Json) : {});
+const str = (v: unknown): string | null =>
+  typeof v === "string" ? v : typeof v === "number" ? String(v) : null;
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+function amount(v: unknown): Amount {
+  const a = obj(v);
+  return { aed: str(a.aed) ?? "0.00", display: str(a.display) };
+}
+
+export function parseRecurring(body: unknown): Recurring {
+  const b = obj(body);
+  const estimate = b.estimate ? obj(b.estimate) : null;
+  return {
+    displayCurrency: str(b.display_currency) ?? "AED",
+    months: list(b.months).map((m) => {
+      const month = obj(m);
+      return {
+        month: str(month.month) ?? "",
+        amount: amount(month.amount),
+        partial: month.partial === true,
+      };
+    }),
+    estimate: estimate
+      ? {
+          month: str(estimate.month) ?? "",
+          amount: amount(estimate.amount),
+          basedOn: list(estimate.based_on).map((d) => str(d) ?? ""),
+        }
+      : null,
+    products: list(b.products).map((p) => {
+      const product = obj(p);
+      return {
+        id: str(product.id) ?? "",
+        name: str(product.name) ?? "",
+        unit: str(product.unit),
+        purchases: typeof product.purchases === "number" ? product.purchases : 0,
+        avgGapDays: Number(str(product.avg_gap_days) ?? 0),
+        lastBoughtOn: str(product.last_bought_on) ?? "",
+        monthly: product.monthly ? amount(product.monthly) : null,
+      };
+    }),
+  };
+}
+
+// --- Labels ---
+
+/** How often a product is bought, from its average gap: "Every 3 days", "Weekly", "Monthly". */
+export function frequencyLabel(avgGapDays: number): string {
+  if (!(avgGapDays > 0)) return "";
+  if (avgGapDays < 1.5) return "Daily";
+  if (avgGapDays < 10) return `Every ${Math.round(avgGapDays)} days`;
+  if (avgGapDays < 25) {
+    const weeks = Math.round(avgGapDays / 7);
+    return weeks === 1 ? "Weekly" : `Every ${weeks} weeks`;
+  }
+  if (avgGapDays < 45) return "Monthly";
+  return `Every ${Math.round(avgGapDays / 30)} months`;
+}
+
+/** "Bought 31 times", from the number of days it was bought. */
+export function purchasesLabel(purchases: number): string {
+  return `Bought ${purchases} time${purchases === 1 ? "" : "s"}`;
+}
+
+/** What an estimate averages: "Average of the last 3 full months", or "Last full month". */
+export function estimateNote(basedOn: string[]): string {
+  if (basedOn.length === 0) return "";
+  if (basedOn.length === 1) return "Last full month";
+  return `Average of the last ${basedOn.length} full months`;
+}
+
+/** "2027-01-01" → "January 2027", the month an estimate is for. */
+export function longMonth(month: string): string {
+  const [year, m] = month.split("-").map(Number);
+  if (!year || !m) return month;
+  return new Date(Date.UTC(year, m - 1, 1)).toLocaleDateString("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** True when there's nothing to chart: no consumables spend in any month. */
+export function hasNoSpend(months: RecurringMonth[]): boolean {
+  return months.every((m) => Number(m.amount.aed) === 0);
+}
