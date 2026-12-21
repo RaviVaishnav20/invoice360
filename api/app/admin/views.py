@@ -3,7 +3,7 @@
 A user's request reads their own tables, limited to their rows by row-level security. An admin's
 "view as" request reads the same data through the `admin_spending_*` views as `app_admin`
 (migrations 0026 and 0027), and that role can't read anything else. `Source` names the relations a
-spending read uses, so the Overview and Invoices code runs on either.
+spending read uses, so the Overview, Invoices and Recurring code runs on either.
 
 The views keep their base tables' column names, and add a few: `spend_day`, `document_status`,
 `uploaded_at` and `source` from the document, and the invoice's `category` label.
@@ -25,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.sql import FromClause
 
-from app.models import Category, FxRate, LineItem, Merchant
+from app.models import Category, FxRate, LineItem, Merchant, Product, RecurringProduct
 
 # Only for building queries: these tables are never created here (the views come from migrations).
 _views = MetaData()
@@ -79,6 +79,7 @@ LINE_ITEMS = Table(
     Column("category_id", Uuid),
     Column("purchase_nature", String),
     Column("created_at", DateTime(timezone=True)),
+    Column("product_id", Uuid),  # S-21.1
 )
 DOCUMENTS = Table(
     "admin_spending_documents",
@@ -104,6 +105,25 @@ CATEGORIES = Table(
     Column("name", String),
     Column("position", Integer),
 )
+PRODUCTS = Table(  # S-21.1
+    "admin_spending_products",
+    _views,
+    Column("id", Uuid),
+    Column("name", String),
+    Column("unit", String),
+)
+RECURRING_PRODUCTS = Table(  # S-21.1
+    "admin_spending_recurring_products",
+    _views,
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("product_id", Uuid),
+    Column("purchases", Integer),
+    Column("avg_gap_days", Numeric),
+    Column("gap_cv", Numeric),
+    Column("first_bought_on", Date),
+    Column("last_bought_on", Date),
+)
 FX_RATES = Table(
     "admin_spending_fx_rates",
     _views,
@@ -123,6 +143,8 @@ class Source:
     merchants: FromClause
     categories: FromClause
     fx_rates: FromClause
+    products: FromClause
+    recurring_products: FromClause
 
 
 USER_TABLES = Source(
@@ -131,6 +153,8 @@ USER_TABLES = Source(
     merchants=Merchant.__table__,
     categories=Category.__table__,
     fx_rates=FxRate.__table__,
+    products=Product.__table__,
+    recurring_products=RecurringProduct.__table__,
 )
 ADMIN_VIEWS = Source(
     views=True,
@@ -138,4 +162,6 @@ ADMIN_VIEWS = Source(
     merchants=MERCHANTS,
     categories=CATEGORIES,
     fx_rates=FX_RATES,
+    products=PRODUCTS,
+    recurring_products=RECURRING_PRODUCTS,
 )

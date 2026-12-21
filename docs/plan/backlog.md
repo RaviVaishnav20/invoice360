@@ -113,3 +113,5 @@ comes up during a story that's outside its scope.
 | Assets tab while viewing as a user | Architecture §12 shows admins the Assets tab (payment type only); S-20.2 leaves it closed during "view as" until an `admin_spending_assets` view exists |
 | Photo files of dropped lines | When an edit deletes a line, or a re-read has no line with that number, its `asset_photos` rows go but the files stay under the document's folder until the document is deleted |
 | Brand and model on line items | Architecture §16 lists `line_items.brand` and `model`; nothing extracts them yet, so the Assets tab shows the matched product name instead |
+| Product name casing | S-19.1 title-cases product names word by word, so units and codes read oddly on the Recurring tab ("Vitamin D3 1000Iu", "Ors 4S") |
+| Consumables beyond groceries | S-21.1 counts every `consumable` line, so fuel ("Super 98", "Petrol") sits in the monthly figure and tops "Bought regularly"; a groceries-only filter or a split by category would separate them |

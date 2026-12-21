@@ -106,6 +106,7 @@ describe("display", () => {
 
   it("labels months, merchants, categories and countries", () => {
     expect(monthLabel("2026-03-01")).toBe("Mar 26");
+    expect(monthLabel("2026-09-01")).toBe("Sep 26");
     expect(categoryName(null)).toBe("Uncategorised");
     expect(countryLabel("AE")).toBe("UAE");
     expect(countryLabel("FR")).toBe("France");

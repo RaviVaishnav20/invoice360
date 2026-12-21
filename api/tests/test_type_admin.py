@@ -466,3 +466,10 @@ def test_a_test_result_is_readable_only_by_its_owner(
         assert client.get(f"/admin/type-tests/{test_id}").status_code == 404
     assert admin_client.get(f"/admin/type-tests/{uuid.uuid4()}").status_code == 404
     assert audit(seeded) == []  # testing changes nothing, so it isn't audited
+
+
+def test_a_sample_test_goes_to_the_llm_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[dict[str, Any]] = []
+    monkeypatch.setattr(testing.run_test, "apply_async", lambda **kwargs: sent.append(kwargs))
+    testing.start_test(uuid.uuid4(), uuid.uuid4(), uuid.uuid4())
+    assert [call["queue"] for call in sent] == ["llm"]

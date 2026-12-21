@@ -8,6 +8,7 @@ import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { useViewAs } from "@/components/shell/view-as";
+import { NumberCard, Panel } from "@/components/overview/panels";
 import { SpendTrend } from "@/components/overview/spend-trend";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -307,45 +308,6 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
         </span>
       )}
     </>
-  );
-}
-
-function NumberCard({
-  label,
-  value,
-  currency,
-  testId,
-}: {
-  label: string;
-  value: Amount;
-  currency: string;
-  testId?: string;
-}) {
-  const shown = shownAmount(value, currency);
-  const aed = shownAmount(value, "AED");
-  return (
-    <div className="rounded-xl border p-4" data-testid={testId}>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums">{shown}</p>
-      {shown !== aed && <p className="text-xs text-muted-foreground tabular-nums">{aed}</p>}
-    </div>
-  );
-}
-
-function Panel({
-  title,
-  children,
-  testId,
-}: {
-  title: React.ReactNode;
-  children: React.ReactNode;
-  testId?: string;
-}) {
-  return (
-    <section className="flex flex-col gap-3 rounded-xl border p-4" data-testid={testId}>
-      <h2 className="text-sm font-medium">{title}</h2>
-      {children}
-    </section>
   );
 }
 

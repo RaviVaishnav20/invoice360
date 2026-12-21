@@ -108,9 +108,9 @@ invoice one tap away.
 **Story:** As a user, I want to see what my everyday purchases cost me each month.
 
 **Tasks**
-- [ ] Monthly consumables spend (bar chart).
-- [ ] Top recurring products, with how often each is bought and monthly cost.
-- [ ] Next month's estimate (average of the last 3 months).
+- [x] Monthly consumables spend (bar chart).
+- [x] Top recurring products, with how often each is bought and monthly cost.
+- [x] Next month's estimate (average of the last 3 months).
 
 **Acceptance criteria:** demo data shows a stable monthly grocery figure and a sensible estimate.
 

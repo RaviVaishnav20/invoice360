@@ -414,6 +414,20 @@ Sold or disposed items are skipped. `reminders_sent` records each one, so it is 
 a changed date sends a new one. Users turn each kind off under Settings → Notifications. To run
 it now: `docker compose exec api python -c "from app.assets.reminders import remind_all; print(remind_all())"`.
 
+The Recurring tab (`/recurring`, API `api/app/recurring/`) shows what everyday purchases cost.
+Spend is counted as on the Overview, with each invoice's AED amount split over its lines:
+- **Monthly consumables spend:** the lines whose purchase type is `consumable`, for the 12 months
+  ending with this one (this month, still going, is the lighter bar).
+- **Next month's estimate:** the average of the last 3 full months. A user whose history starts
+  inside those months is averaged over their own months only. There's no estimate before the first
+  full month.
+- **Bought regularly:** the products from `recurring_products` (up to 10), with how often each is
+  bought and what it costs a month over the same full months. A product first bought this month
+  shows "New this month".
+
+Admins see the tab while viewing as a user; it reads `admin_spending_products` and
+`admin_spending_recurring_products` (migration 0038).
+
 ## Services
 
 | Service | Port | Notes |

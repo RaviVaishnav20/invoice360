@@ -68,11 +68,13 @@ def start_test(owner_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUI
     invoice and the version exists."""
     test_id = uuid.uuid4()
     _store(test_id, {"owner_id": str(owner_id), "status": "pending"})
-    run_test.apply_async(args=(str(test_id), str(owner_id), str(document_id), str(version_id)))
+    run_test.apply_async(
+        args=(str(test_id), str(owner_id), str(document_id), str(version_id)), queue=QUEUE
+    )
     return test_id
 
 
-@celery_app.task(name="registry.test_on_sample", queue=QUEUE)
+@celery_app.task(name="registry.test_on_sample")
 def run_test(test_id: str, owner_id: str, document_id: str, version_id: str) -> None:
     base = {"owner_id": owner_id}
     try:

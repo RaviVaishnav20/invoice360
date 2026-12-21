@@ -30,6 +30,9 @@ VIEWS = (
     "admin_spending_merchants",
     "admin_spending_categories",
     "admin_spending_fx_rates",
+    # S-21.1: the Recurring tab.
+    "admin_spending_products",
+    "admin_spending_recurring_products",
 )
 BASE_TABLES = (
     "invoices",
@@ -48,6 +51,9 @@ BASE_TABLES = (
     "fx_rates",
     "user_category_overrides",
     "upload_tokens",
+    "products",
+    "product_aliases",
+    "recurring_products",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {
