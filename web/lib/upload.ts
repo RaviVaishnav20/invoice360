@@ -15,6 +15,11 @@ export const TOO_BIG_TOGETHER = "Together these are over 99 MB. Combine fewer ph
 export const ACCEPTED_TYPES = "JPG, PNG, WebP, HEIC or PDF";
 /** For the file picker only; the API checks each file's first bytes whatever its name. */
 export const ACCEPT_ATTR = ".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,image/*,application/pdf";
+/** On the Upload tab a ZIP is also accepted (S-17.1): it is unpacked on the server. */
+export const UPLOAD_ACCEPT_ATTR = `${ACCEPT_ATTR},.zip,application/zip`;
+/** A ZIP goes up in one request, so it may be as large as a request (the API's limit too). */
+export const MAX_ZIP_BYTES = MAX_REQUEST_BYTES;
+export const ZIP_TOO_LARGE = "Larger than 99 MB. Split it into smaller ZIPs.";
 /** How many single-file uploads run at once. */
 export const UPLOAD_CONCURRENCY = 3;
 
@@ -28,6 +33,8 @@ export type FileResult = {
   documentId: string | null;
   duplicateOf: string | null;
   reason: string | null;
+  /** The ZIP this file came out of; `filename` is then its path inside the ZIP (S-17.1). */
+  archive: string | null;
 };
 
 export type UploadResponse = { batchId: string | null; results: FileResult[] };
@@ -55,6 +62,7 @@ export function parseUploadResponse(body: unknown): UploadResponse | null {
         documentId: text(r.document_id),
         duplicateOf: text(r.duplicate_of),
         reason: text(r.reason),
+        archive: text(r.archive),
       },
     ];
   });
@@ -78,6 +86,30 @@ export function precheckCombined(files: readonly { size: number }[]): string | n
 /** A reason to refuse the file before sending it, or null. */
 export function precheck(file: { size: number }): string | null {
   return file.size > MAX_FILE_BYTES ? TOO_LARGE : null;
+}
+
+export function isZipName(name: string): boolean {
+  return name.toLowerCase().endsWith(".zip");
+}
+
+/** `precheck` for the Upload tab, where a ZIP may be larger than a single file. */
+export function precheckUpload(file: { name: string; size: number }): string | null {
+  if (isZipName(file.name)) return file.size > MAX_ZIP_BYTES ? ZIP_TOO_LARGE : null;
+  return precheck(file);
+}
+
+/** "12 uploaded · 3 skipped" for the files that came out of one ZIP. */
+export function archiveSummary(results: readonly Pick<FileResult, "status">[]): string {
+  const n = (status: FileOutcome) => results.filter((r) => r.status === status).length;
+  const parts = [
+    [n("stored"), "uploaded"],
+    [n("duplicate"), "already uploaded"],
+    [n("rejected"), "skipped"],
+  ] as const;
+  return parts
+    .filter(([count]) => count > 0)
+    .map(([count, label]) => `${count} ${label}`)
+    .join(" · ");
 }
 
 /**

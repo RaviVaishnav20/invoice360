@@ -163,7 +163,7 @@ temporary folder instead.
 
 | Endpoint | What it does |
 |---|---|
-| `POST /documents` | Multipart upload: `files` (repeat, up to 50, 25 MB each), optional `batch_id`, optional `combine=true` (several images become one document, one page each). Types jpg, png, webp, heic, pdf, checked by content. Returns a result per file (`stored`, `duplicate` or `rejected` with a reason); 201, or 422 if nothing was stored |
+| `POST /documents` | Multipart upload: `files` (repeat, up to 50, 25 MB each), optional `batch_id`, optional `combine=true` (several images become one document, one page each). Types jpg, png, webp, heic, pdf, checked by content. A ZIP (up to 99 MB) is unpacked into the same batch, and each file in it gets a result with `archive` set to the ZIP's name. Returns a result per file (`stored`, `duplicate` or `rejected` with a reason); 201, or 422 if nothing was stored |
 | `GET /documents` | Newest first; `limit` (max 100), `offset`, `status` (repeatable), `batch_id` |
 | `GET /documents/{id}` | One document with its pages and status events |
 | `GET /documents/{id}/file` | The file as uploaded (404 for a combined document) |
@@ -208,6 +208,17 @@ In the app, the **Upload** tab (http://localhost:3000/upload) takes files by dra
 file picker. Each file goes up as its own request, with its own progress bar, and all of them join
 one batch. Ticking "These are one invoice" sends them together with `combine=true`. Below, the
 recent documents list shows a thumbnail, the status and when each was uploaded.
+
+**Folders and ZIPs.** "Choose folder", or dropping a folder, sends every file in it (subfolders
+included) the same way, into one batch. Hidden files, `__MACOSX/`, `Thumbs.db` and `desktop.ini`
+are left out. A ZIP goes up in one request and is unpacked on the server
+(`api/app/documents/archive.py`). It is refused as a whole if any path in it is unsafe (`..`,
+absolute, a drive letter, a symlink), if it is password protected, or if it is over a limit: 200
+files, 500 MB unpacked, 100:1 compression on any file over 1 MB, or 99 MB packed. Otherwise each
+file in it is checked like a single upload. Files that were not stored (unsupported types, a ZIP
+inside the ZIP, damaged entries) are listed on the batch (`batches.skipped`, migration 0029), and
+the batch shows them under "Skipped". Office files (`.docx`, `.xlsx`), which are ZIPs inside, are
+not opened. They stay "not a supported file type".
 
 The browser reaches the API through the web app's `/api` pass-through. Next.js buffers each request
 body there and cuts it at `experimental.proxyClientMaxBodySize` (set to 100 MB in

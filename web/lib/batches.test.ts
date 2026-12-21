@@ -113,6 +113,22 @@ describe("parseBatchDetail", () => {
     expect(detail?.documents[0]).toMatchObject({ hasFile: true, version: "abcdef012345" });
   });
 
+  it("lists the skipped files, and none when the API sent none", () => {
+    expect(parseBatchDetail(body)?.skipped).toEqual([]);
+    const withSkipped = {
+      ...body,
+      skipped: [
+        { filename: "bills.zip/notes.txt", reason: "Not a supported file type." },
+        { filename: "bills.zip/x.bin" },
+        { reason: "no name" },
+      ],
+    };
+    expect(parseBatchDetail(withSkipped)?.skipped).toEqual([
+      { filename: "bills.zip/notes.txt", reason: "Not a supported file type." },
+      { filename: "bills.zip/x.bin", reason: "Not uploaded." },
+    ]);
+  });
+
   it("is null without an id", () => {
     expect(parseBatchDetail({ documents: [] })).toBeNull();
   });

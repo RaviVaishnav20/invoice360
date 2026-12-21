@@ -87,6 +87,10 @@ class Batch(Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = _user_fk()
     source_channel: Mapped[str] = mapped_column(String(32))
+    # Files of this batch that were not stored: [{"filename": ..., "reason": ...}] (S-17.1).
+    skipped: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb"), default=list
+    )
     created_at: Mapped[datetime] = _created_at()
 
 

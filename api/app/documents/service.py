@@ -12,6 +12,11 @@ from the start, with the same ID, and the repeat's files are dropped. The result
 
 `combine=True` makes one document from several images, each file becoming a page.
 
+A ZIP is unpacked into the same batch, each entry checked like a single upload; a ZIP that is
+unsafe or over a limit is refused as a whole (`app.documents.archive`, S-17.1). Files that are
+not stored are listed on the batch (`batches.skipped`) with the reason, so the Upload tab can show
+them after a reload.
+
 Files are written before the database commit. If the commit fails, the files written by this call
 are deleted again, so no stored file is left without its row.
 """
@@ -20,13 +25,15 @@ import hashlib
 import logging
 import re
 import uuid
+import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import BinaryIO, Literal
+from typing import IO, BinaryIO, Literal, cast
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.documents import archive as zips
 from app.documents.filetypes import ALLOWED_DESCRIPTION, PDF, SNIFF_BYTES, FileType, sniff
 from app.documents.keys import document_prefix, original_key, part_key
 from app.documents.states import record_initial, transition
@@ -52,6 +59,8 @@ RERUN_ON_REUPLOAD: frozenset[DocumentStatus] = frozenset(
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_FILES = 50
 MAX_FILENAME = 255
+# How many skipped files a batch keeps a note of.
+MAX_SKIPPED = 1000
 
 UNSUPPORTED_TYPE = f"Not a supported file type. Use {ALLOWED_DESCRIPTION}."
 TOO_LARGE = f"Larger than {MAX_FILE_BYTES // (1024 * 1024)} MB."
@@ -82,6 +91,8 @@ class FileResult:
     document_id: uuid.UUID | None = None
     duplicate_of: uuid.UUID | None = None
     reason: str | None = None
+    # The ZIP this file came out of; `filename` is then its path inside the ZIP.
+    archive: str | None = None
 
 
 @dataclass
@@ -241,6 +252,9 @@ class _Upload:
         except FileTooLarge:
             self.discard(document_id)
             return FileResult(filename, "rejected", reason=TOO_LARGE)
+        except zips.UNREADABLE:  # a damaged entry of a ZIP
+            self.discard(document_id)
+            return FileResult(filename, "rejected", reason=zips.UNREADABLE_ENTRY)
         # An image is its own first page until preprocessing replaces it; PDF pages are
         # rendered then (S-5.3).
         pages = [] if file_type == PDF else [(key, file_type.mime)]
@@ -253,6 +267,57 @@ class _Upload:
             key=key,
             pages=pages,
         )
+
+    def file(self, incoming: IncomingFile) -> list[FileResult]:
+        """One uploaded file: a document, or a ZIP's entries as documents."""
+        if zips.is_zip(incoming.stream):
+            return self.unzip(incoming)
+        return [self.single(incoming)]
+
+    def unzip(self, incoming: IncomingFile) -> list[FileResult]:
+        """Each entry of the ZIP as a single upload into this batch, or the ZIP refused."""
+        name = clean_filename(incoming.filename)
+        try:
+            with zips.open_zip(incoming.stream) as (archive, entries):
+                results = [self.entry(archive, entry) for entry in entries]
+        except zips.RefusedZip as exc:
+            log.info("refused a ZIP upload: %s", exc)
+            return [FileResult(name, "rejected", reason=str(exc))]
+        for result in results:
+            result.archive = name
+        return results
+
+    def entry(self, archive: zipfile.ZipFile, entry: zips.Entry) -> FileResult:
+        try:
+            with archive.open(entry.info) as stream:
+                return self._entry(entry, stream)
+        except zips.UNREADABLE:  # damaged before any of it was stored (`single` handles later)
+            return FileResult(entry.path, "rejected", reason=zips.UNREADABLE_ENTRY)
+
+    def _entry(self, entry: zips.Entry, stream: IO[bytes]) -> FileResult:
+        head = stream.read(SNIFF_BYTES)
+        stream.seek(0)
+        if sniff(head) is None:
+            nested = head.startswith(zips.ZIP_MAGIC) and entry.path.lower().endswith(".zip")
+            return FileResult(
+                entry.path, "rejected", reason=zips.NESTED if nested else UNSUPPORTED_TYPE
+            )
+        result = self.single(IncomingFile(entry.path, cast(BinaryIO, stream)))
+        result.filename = entry.path
+        return result
+
+    def note_skipped(self, results: Sequence[FileResult]) -> None:
+        """List the rejected files on the batch, when there is one."""
+        skipped = [
+            {"filename": _shown_name(r), "reason": r.reason or UNSUPPORTED_TYPE}
+            for r in results
+            if r.status == "rejected"
+        ]
+        if not skipped or self.batch_id is None:
+            return
+        batch = self.db.get(Batch, self.batch_id)
+        if batch is not None:
+            batch.skipped = [*batch.skipped, *skipped][:MAX_SKIPPED]
 
     def combined(self, files: Sequence[IncomingFile]) -> list[FileResult]:
         names = [clean_filename(f.filename) for f in files]
@@ -304,6 +369,10 @@ class _Upload:
         ]
 
 
+def _shown_name(result: FileResult) -> str:
+    return f"{result.archive}/{result.filename}" if result.archive else result.filename
+
+
 def upload_documents(
     db: Session,
     storage: Storage,
@@ -337,9 +406,13 @@ def upload_documents(
         if combine and len(files) > 1:
             results = upload.combined(files)
         else:
-            results = [upload.single(f) for f in files]
+            results = [r for f in files for r in upload.file(f)]
+        upload.note_skipped(results)
         if not any(r.document_id for r in results):
-            db.rollback()  # don't keep an empty batch
+            if batch_id is None:
+                db.rollback()  # don't keep an empty batch
+            else:
+                db.commit()  # keeps the note of what was skipped
             return UploadResult(batch_id=batch_id, results=results)
         db.commit()
         # A combined upload maps every file to one document: queue it once.

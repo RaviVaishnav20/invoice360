@@ -79,6 +79,8 @@ class FileResultOut(BaseModel):
     document_id: uuid.UUID | None
     duplicate_of: uuid.UUID | None
     reason: str | None
+    # The ZIP this file came out of; `filename` is then its path inside the ZIP (S-17.1).
+    archive: str | None = None
 
 
 class UploadOut(BaseModel):

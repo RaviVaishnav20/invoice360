@@ -12,6 +12,12 @@ import {
   hasReason,
   parseDocumentList,
   parseUploadResponse,
+  archiveSummary,
+  isZipName,
+  MAX_ZIP_BYTES,
+  precheckUpload,
+  UPLOAD_ACCEPT_ATTR,
+  ZIP_TOO_LARGE,
   precheck,
   precheckCombined,
   readUploadReply,
@@ -48,13 +54,21 @@ describe("parseUploadResponse", () => {
     expect(parseUploadResponse(body)).toEqual({
       batchId: "b1",
       results: [
-        { filename: "a.jpg", status: "stored", documentId: "d1", duplicateOf: null, reason: null },
+        {
+          filename: "a.jpg",
+          status: "stored",
+          documentId: "d1",
+          duplicateOf: null,
+          reason: null,
+          archive: null,
+        },
         {
           filename: "b.jpg",
           status: "duplicate",
           documentId: "d2",
           duplicateOf: "d0",
           reason: null,
+          archive: null,
         },
         {
           filename: "c.docx",
@@ -62,6 +76,7 @@ describe("parseUploadResponse", () => {
           documentId: null,
           duplicateOf: null,
           reason: "Not supported.",
+          archive: null,
         },
       ],
     });
@@ -302,5 +317,39 @@ describe("uploadIntoOneBatch", () => {
       ["b", null],
       ["c", "B2"],
     ]);
+  });
+});
+
+describe("ZIP uploads (S-17.1)", () => {
+  it("reads the archive a file came out of", () => {
+    const parsed = parseUploadResponse({
+      batch_id: "b1",
+      results: [
+        { filename: "2023/a.jpg", status: "stored", document_id: "d1", archive: "bills.zip" },
+        { filename: "x.jpg", status: "stored", document_id: "d2" },
+      ],
+    });
+    expect(parsed?.results.map((r) => r.archive)).toEqual(["bills.zip", null]);
+  });
+
+  it("allows a ZIP up to the request limit, other files up to 25 MB", () => {
+    expect(precheckUpload({ name: "bills.ZIP", size: MAX_FILE_BYTES + 1 })).toBeNull();
+    expect(precheckUpload({ name: "bills.zip", size: MAX_ZIP_BYTES + 1 })).toBe(ZIP_TOO_LARGE);
+    expect(precheckUpload({ name: "a.pdf", size: MAX_FILE_BYTES + 1 })).toBe(TOO_LARGE);
+    expect(isZipName("a.zip.pdf")).toBe(false);
+  });
+
+  it("sums up a ZIP's files", () => {
+    const r = (status: "stored" | "duplicate" | "rejected") => ({ status });
+    expect(archiveSummary([r("stored"), r("stored"), r("rejected")])).toBe(
+      "2 uploaded · 1 skipped",
+    );
+    expect(archiveSummary([r("duplicate"), r("rejected"), r("rejected")])).toBe(
+      "1 already uploaded · 2 skipped",
+    );
+  });
+
+  it("lets a ZIP through the Upload tab's picker", () => {
+    expect(UPLOAD_ACCEPT_ATTR).toContain(".zip");
   });
 });

@@ -70,8 +70,15 @@ class BatchDocumentOut(BaseModel):
     updated_at: datetime
 
 
+class SkippedOut(BaseModel):
+    filename: str
+    reason: str
+
+
 class BatchDetail(BatchOut):
     documents: list[BatchDocumentOut]
+    # Files of the batch that were not stored, e.g. a ZIP's unsupported entries (S-17.1).
+    skipped: list[SkippedOut]
     # Invoices read from its documents: deleting the batch deletes them too.
     invoice_count: int
 
@@ -139,6 +146,7 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
             )
             for d in documents
         ],
+        skipped=[SkippedOut.model_validate(s) for s in batch.skipped],
         invoice_count=invoice_count(db, user.id, batch.id),
     )
 
