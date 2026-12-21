@@ -12,12 +12,14 @@ order number (compared as `normalise_ref` writes it) with the user's other finis
 - a real invoice replaces every screenshot of its order that still counts.
 
 A real invoice is any kind but `order_screenshot` and `payment_proof` (a payment proof is linked
-by S-18.2). Only the order number is compared, not the merchant: on a marketplace the screenshot
+by `app.documents.payments`). Payment proofs linked to a screenshot move to the invoice that
+replaces it. Only the order number is compared, not the merchant: on a marketplace the screenshot
 names the platform (Amazon) while the invoice names the seller.
 
 This runs before the near-duplicate check (`app.documents.duplicates`), which leaves invoices that
 don't count alone. It takes a lock per user and running it again changes nothing. Deleting the real
-invoice's document counts the screenshot again (`restore_for_deleted`).
+invoice's document counts the screenshot, and the payment proofs linked to it, again
+(`restore_for_deleted`).
 """
 
 import logging
@@ -37,8 +39,11 @@ S = DocumentStatus
 
 FINISHED = (S.PROCESSED.value, S.NEEDS_REVIEW.value)
 ORDER_SCREENSHOT = "order_screenshot"
-# Never the real invoice of an order: a screenshot, or a payment proof (S-18.2 links those).
-NOT_REAL = frozenset({ORDER_SCREENSHOT, "payment_proof"})
+PAYMENT_PROOF = "payment_proof"
+# Never the real invoice of an order: a screenshot, or a payment proof (`app.documents.payments`).
+NOT_REAL = frozenset({ORDER_SCREENSHOT, PAYMENT_PROOF})
+# Kinds that stop counting while linked to another invoice, and count again when it is deleted.
+LINKED_KINDS = (ORDER_SCREENSHOT, PAYMENT_PROOF)
 
 
 def is_real(invoice: Invoice) -> bool:
@@ -46,7 +51,7 @@ def is_real(invoice: Invoice) -> bool:
     return invoice.doc_kind not in NOT_REAL
 
 
-def _user_lock(db: Session, user_id: uuid.UUID) -> None:
+def user_lock(db: Session, user_id: uuid.UUID) -> None:
     """One replacement decision per user at a time. Released at commit or rollback."""
     db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -72,10 +77,21 @@ def _finished_invoices(db: Session, user_id: uuid.UUID, exclude: uuid.UUID) -> S
     ).all()
 
 
-def replace(screenshot: Invoice, real: Invoice) -> None:
-    """`real` replaces `screenshot`: the screenshot no longer counts. The caller commits."""
+def replace(db: Session, screenshot: Invoice, real: Invoice) -> None:
+    """`real` replaces `screenshot`: the screenshot no longer counts, and the payment proofs linked
+    to it link to `real`. The caller commits."""
     screenshot.counts_in_totals = False
     screenshot.linked_invoice_id = real.id
+    db.execute(
+        update(Invoice)
+        .where(
+            Invoice.user_id == screenshot.user_id,
+            Invoice.doc_kind == PAYMENT_PROOF,
+            Invoice.linked_invoice_id == screenshot.id,
+        )
+        .values(linked_invoice_id=real.id)
+        .execution_options(synchronize_session=False)
+    )
     log.info("order screenshot %s replaced by invoice %s", screenshot.id, real.id)
 
 
@@ -84,7 +100,7 @@ def replace_screenshots(user_id: uuid.UUID, document_id: uuid.UUID) -> list[uuid
     replace the order screenshots among them. Returns the screenshot invoices replaced. Called by
     the pipeline when a document finishes."""
     with user_session(user_id) as db:
-        _user_lock(db, user_id)
+        user_lock(db, user_id)
         document = db.get(Document, document_id)
         if document is None or document.status not in FINISHED:
             return []
@@ -101,20 +117,20 @@ def replace_screenshots(user_id: uuid.UUID, document_id: uuid.UUID) -> list[uuid
         if invoice.doc_kind == ORDER_SCREENSHOT:
             real = next((other for other in same_order if is_real(other)), None)
             if real is not None:
-                replace(invoice, real)
+                replace(db, invoice, real)
                 replaced.append(invoice.id)
         elif is_real(invoice):
             for other in same_order:
                 if other.doc_kind == ORDER_SCREENSHOT:
-                    replace(other, invoice)
+                    replace(db, other, invoice)
                     replaced.append(other.id)
         db.commit()
         return replaced
 
 
 def restore_for_deleted(db: Session, user_id: uuid.UUID, document_ids: list[uuid.UUID]) -> None:
-    """The documents are being deleted: the order screenshots their invoices replaced count again.
-    The caller commits."""
+    """The documents are being deleted: the order screenshots their invoices replaced, and the
+    payment proofs linked to them, count again. The caller commits."""
     invoice_ids = select(Invoice.id).where(
         Invoice.user_id == user_id, Invoice.document_id.in_(document_ids)
     )
@@ -122,7 +138,7 @@ def restore_for_deleted(db: Session, user_id: uuid.UUID, document_ids: list[uuid
         update(Invoice)
         .where(
             Invoice.user_id == user_id,
-            Invoice.doc_kind == ORDER_SCREENSHOT,
+            Invoice.doc_kind.in_(LINKED_KINDS),
             Invoice.linked_invoice_id.in_(invoice_ids),
         )
         .values(counts_in_totals=True, linked_invoice_id=None)

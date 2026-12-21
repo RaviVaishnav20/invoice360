@@ -15,7 +15,7 @@ import {
   formatTotal,
   invoiceListPath,
   invoiceStatusLabel,
-  screenshotNote,
+  linkNote,
   isFiltered,
   nextSort,
   pageCount,
@@ -267,12 +267,28 @@ describe("order screenshots (S-18.1)", () => {
   });
 
   it("notes a provisional screenshot and a replaced one, nothing else", () => {
-    expect(screenshotNote({ docKind: "order_screenshot", countsInTotals: true })).toBe(
+    expect(linkNote({ docKind: "order_screenshot", countsInTotals: true })).toBe(
       "Order screenshot",
     );
-    expect(screenshotNote({ docKind: "order_screenshot", countsInTotals: false })).toBe(
+    expect(linkNote({ docKind: "order_screenshot", countsInTotals: false })).toBe(
       "Replaced by invoice",
     );
-    expect(screenshotNote({ docKind: "tax_invoice", countsInTotals: true })).toBeNull();
+    expect(linkNote({ docKind: "tax_invoice", countsInTotals: true })).toBeNull();
+  });
+});
+
+describe("payment proofs (S-18.2)", () => {
+  it("notes an unmatched proof and a linked one", () => {
+    expect(linkNote({ docKind: "payment_proof", countsInTotals: true })).toBe(
+      "Payment proof, no item details",
+    );
+    expect(linkNote({ docKind: "payment_proof", countsInTotals: false })).toBe("Linked to invoice");
+  });
+
+  it("reads whether a proof counts", () => {
+    const [row] = parseInvoicePage({
+      items: [{ id: "p1", doc_kind: "payment_proof", counts_in_totals: false }],
+    }).items;
+    expect(row).toMatchObject({ docKind: "payment_proof", countsInTotals: false });
   });
 });

@@ -13,9 +13,10 @@ Of a matching pair, the document uploaded later (`documents.seq`) becomes `dupli
 the earlier one (`duplicate_of`). Its invoice is kept but no longer counted, since spending counts
 only `processed` and `needs_review` documents; the Overview shows it as a possible duplicate.
 
-An order screenshot is never the original of a real invoice: the screenshot is the duplicate,
-whichever came first (S-18.1). An invoice that doesn't count (an order screenshot already replaced
-by its invoice, `app.documents.screenshots`) is never compared.
+An order screenshot or a payment proof is never the original of a real invoice: it is the
+duplicate, whichever came first (S-18.1, S-18.2). An invoice that doesn't count (an order
+screenshot already replaced by its invoice, `app.documents.screenshots`, or a payment proof linked
+to the invoice it paid, `app.documents.payments`) is never compared.
 
 A pair is never marked when the user said they aren't duplicates ("Not a duplicate",
 `documents.not_duplicate_of` on either side), or when S-17.3 already decided about them as pages of
@@ -38,7 +39,7 @@ from sqlalchemy.orm import Session
 
 from app.db import user_session
 from app.documents.merging import normalise_ref
-from app.documents.screenshots import ORDER_SCREENSHOT, is_real
+from app.documents.screenshots import LINKED_KINDS, is_real
 from app.documents.states import transition
 from app.models import Document, DocumentEvent, DocumentStatus, Invoice, MergeSuggestion
 
@@ -112,9 +113,9 @@ def _excluded(db: Session, a: Document, b: Document) -> bool:
 
 
 def _screenshot_of(a: Invoice, b: Invoice) -> bool:
-    """`a` is an order screenshot and `b` a real invoice: `a` is the duplicate, whichever came
-    first."""
-    return a.doc_kind == ORDER_SCREENSHOT and is_real(b)
+    """`a` is an order screenshot or a payment proof and `b` a real invoice: `a` is the duplicate,
+    whichever came first."""
+    return a.doc_kind in LINKED_KINDS and is_real(b)
 
 
 def find_matches(db: Session, document: Document) -> list[Match]:

@@ -184,11 +184,11 @@ then it's replaced.
 counted twice.
 
 **Tasks**
-- [ ] `payment_proof` invoices hold merchant, amount, date and method.
-- [ ] Matching to invoices: same amount (±1%), merchant similarity, date ±2 days.
+- [x] `payment_proof` invoices hold merchant, amount, date and method.
+- [x] Matching to invoices: same amount (±1%), merchant similarity, date ±2 days.
   - match → link (`linked_invoice_id`) and exclude the proof from totals
   - no match → the proof counts, marked "no item details"
-- [ ] When a matching invoice arrives later, the links update.
+- [x] When a matching invoice arrives later, the links update.
 
 **Acceptance criteria:** a GPay screenshot for a restaurant bill that's already uploaded adds
 nothing to spend, and an unmatched one adds its amount.

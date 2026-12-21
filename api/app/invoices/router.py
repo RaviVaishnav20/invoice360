@@ -77,7 +77,8 @@ class InvoiceRow(BaseModel):
     source: str
     invoice_no: str | None
     doc_kind: str | None = None
-    # False for an order screenshot replaced by its invoice (S-18.1): not counted in spending.
+    # False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
+    # the invoice it paid (S-18.2): not counted in spending.
     counts_in_totals: bool = True
 
 
@@ -164,8 +165,8 @@ class InvoiceDetail(BaseModel):
     # A near-duplicate (status `duplicate`, S-17.4): the invoice it is a duplicate of, if it's
     # still there.
     duplicate_of: uuid.UUID | None = None
-    # False for an order screenshot replaced by its invoice (S-18.1), which `linked_invoice_id`
-    # points at while it is still there.
+    # False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
+    # the invoice it paid (S-18.2), which `linked_invoice_id` points at while it is still there.
     counts_in_totals: bool = True
     linked_invoice_id: uuid.UUID | None = None
 

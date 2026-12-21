@@ -395,6 +395,7 @@ def test_the_admin_can_roll_a_generated_v1_back_to_generic(
 
 def test_a_generic_type_keeps_its_only_version(admin_client: TestClient) -> None:
     base = "/admin/types/generic.ae.grocery/rollback"
+    assert admin_client.post(base).json() == {"previous_version": 4, "active_version": 3}
     assert admin_client.post(base).json() == {"previous_version": 3, "active_version": 2}
     assert admin_client.post(base).json() == {"previous_version": 2, "active_version": 1}
     response = admin_client.post(base)  # nothing earlier: a generic type never goes to "none"
