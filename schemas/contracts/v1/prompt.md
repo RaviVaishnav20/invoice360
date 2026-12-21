@@ -37,4 +37,5 @@ Rules:
 
 {region_rules}
 
-Answer by calling the tool with the fields its schema asks for.
+Answer by calling the tool with the fields its schema asks for. Always call it, even when most
+terms are not printed (they are null then); never answer in plain text.
