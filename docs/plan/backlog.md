@@ -107,3 +107,5 @@ comes up during a story that's outside its scope.
 | Show and fix products on the detail page | S-19.1 matches line items to products in the background only; the invoice detail page doesn't show an item's product or pack size, and a wrong match can't be changed or split by hand |
 | Product matching at scale | S-19.1 loads every product key into memory for rapidfuzz on each run; fine for 1–10 users, but a large catalogue would want a pg_trgm prefilter |
 | Backfill skips settled invoices | `make match-products` revisits every invoice with a line still without a product, including fee, service, dining and travel lines that never get one |
+| Demo products outlive the demo | S-19.2 matches demo line items to products; `make clear-demo` removes demo users and merchants but leaves those global products (and their aliases) behind |
+| Recurring detection right after a purchase | S-19.2 marks recurring products nightly only; a new purchase that completes the pattern shows as recurring the next morning |

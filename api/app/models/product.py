@@ -1,15 +1,31 @@
-"""Products and their names (S-19.1, architecture §11, §16).
+"""Products and their names (S-19.1), and the ones each user buys regularly (S-19.2), architecture
+§11, §16.
 
-Both tables are global (no `user_id`): every session reads them, and only an unscoped (system)
-session writes them (`app.rls.enable_system_write_only`), so a user's request can't change them.
-`app.products` fills them while matching line items.
+`products` and `product_aliases` are global (no `user_id`): every session reads them, and only an
+unscoped (system) session writes them (`app.rls.enable_system_write_only`), so a user's request
+can't change them. `app.products` fills them while matching line items.
+
+`recurring_products` is the user's own (row-level security): the nightly job
+(`app.products.recurring`) rewrites it.
 """
 
 import datetime as dt
 import uuid
+from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -82,4 +98,37 @@ class ProductAlias(Base):
     )
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class RecurringProduct(Base):
+    """A product the user buys regularly: on `purchases` days, about every `avg_gap_days` days.
+
+    `gap_cv` is the coefficient of variation of the gaps (standard deviation / mean): the lower,
+    the more regular. One row per user and product; products that stop qualifying lose their row.
+    """
+
+    __tablename__ = "recurring_products"
+    __table_args__ = (
+        UniqueConstraint("user_id", "product_id", name="uq_recurring_products_user_id_product_id"),
+        CheckConstraint("purchases >= 3", name="purchases"),
+        CheckConstraint("avg_gap_days > 0", name="avg_gap_days"),
+        CheckConstraint("gap_cv >= 0", name="gap_cv"),
+        CheckConstraint("first_bought_on < last_bought_on", name="dates"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True
+    )
+    purchases: Mapped[int] = mapped_column(Integer)  # distinct days it was bought
+    avg_gap_days: Mapped[Decimal] = mapped_column(Numeric(7, 2))
+    gap_cv: Mapped[Decimal] = mapped_column(Numeric(6, 3))
+    first_bought_on: Mapped[dt.date] = mapped_column(Date)
+    last_bought_on: Mapped[dt.date] = mapped_column(Date)
+    detected_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )

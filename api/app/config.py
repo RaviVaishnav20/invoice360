@@ -221,6 +221,12 @@ class Settings(BaseSettings):
     # An Electronics or Appliances item is durable from this value in AED up; cheaper is consumable.
     durable_min_aed: Decimal = Field(default=Decimal("500"), ge=0)
 
+    # --- Recurring purchases (S-19.2, architecture §11) ---
+    # A product bought on at least this many days, with gaps whose coefficient of variation
+    # (standard deviation / mean) is below the limit, is recurring.
+    recurring_min_purchases: int = Field(default=3, ge=3)
+    recurring_max_cv: Decimal = Field(default=Decimal("0.5"), gt=0)
+
     # Prices per deployment name, in USD per million tokens, as JSON:
     # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with
     # no cost.

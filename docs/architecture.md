@@ -655,6 +655,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `categories` (G) | parent, name, default_purchase_nature |
 | `item_category_cache` (G) + `user_category_overrides` | normalised description → category |
 | `products` (G) + `product_aliases` (G) | key (brand + variant), display name, category, base unit (L/kg/pcs); normalised raw name → product, match method. Line items carry `product_id`, `pack_size`, `pack_unit` |
+| `recurring_products` | product, purchases (distinct days), avg_gap_days, gap_cv, first/last bought; rewritten nightly |
 | `warranties` | line_item, start, end, period_months, source, provider, return_by, attachments |
 | `trips` + `trip_items` | name, destination, start, end; linked invoices and transactions |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
