@@ -68,6 +68,7 @@ so the session cookie belongs to the web app's address.
 | `make recompute-fx` | Reconverts every invoice to AED at the rate for its date. Run it after loading older rates or entering a rate by hand |
 | `make match-products` | Matches line items saved before products existed (or left unmatched) to products. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
+| `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
 | `make eval-compare [SET=…] [STAGE=triage\|extract\|all]` | **Real AI calls, once per provider.** Runs the same labelled samples with Claude and then with GPT (each pinned for every stage, no fallback) and writes `evals/reports/compare-<timestamp>.md` and `.json`: accuracy, cost per document and latency per stage side by side, with a suggested provider and fallback for each stage as `.env` lines. See `evals/README.md` |
 | `make eval-draft-labels SET=…` | **Real AI calls.** Runs the full pipeline on the set's samples that have no `expected.json` and writes `expected.draft.json` next to each, to check, fix and rename |
@@ -483,6 +484,24 @@ kind `refund`) is stored as a negative amount, so it reduces spending and its ca
 linked to the purchase it refunds (same booking reference, else same order number). Deleting the
 document that counts hands the booking to the next one. Run `make migrate` after pulling this.
 
+### Trips (S-22.3)
+
+Insights lists your trips, newest first: "Mumbai, 14–17 Jan", its total in AED and how it splits
+into flights, hotel and local spend. Flight tickets and hotel bookings set a trip's dates and
+destination (a ticket's route, a hotel's check-in, check-out and city); bookings a day apart or
+closer are one trip. Spend dated inside a trip joins it: on a trip abroad, anything in the
+destination country or in a currency other than your home one, plus rides and meals away from home;
+on a trip inside your own country, rides and meals only. Subscriptions, utility bills and online
+orders never join. A refund follows what it refunds.
+
+Open a trip to rename it, take an invoice out (it is never added back on its own, and can be put
+back), or move some invoices to a new trip. On the list, "Merge trips" joins two or more. The
+invoice page shows the trip an invoice is on, or lets you add it to one. Your changes survive
+regrouping, which runs when a document finishes or is deleted, and nightly. `make group-trips` runs
+it by hand. During "view as" an admin sees trips read-only, without the invoices you took out.
+
+Run `make migrate` after pulling this, and `make seed-demo` to see the demo Mumbai trip.
+
 ## Services
 
 | Service | Port | Notes |
@@ -493,7 +512,7 @@ document that counts hands the booking to the next one. Run `make migrate` after
 | `worker` | — | Celery worker for the `pipeline` queue (local document work), `WORKER_PIPELINE_CONCURRENCY` processes; same code and settings as `api`; restarts when a Python file in `api/app/` changes |
 | `worker-llm` | — | The same for the `llm` queue (stages that call a model), `WORKER_LLM_CONCURRENCY` processes |
 | `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes |
-| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the daily warranty and return reminders) to the `maintenance` queue; one instance only |
+| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if

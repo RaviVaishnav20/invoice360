@@ -22,7 +22,8 @@ instead of an invoice, and it ends there as `processed` (S-21.4, `app.pipeline.c
 If it is still finished after that, an order screenshot and the
 real invoice of the same order are linked (S-18.1, `app.documents.screenshots`), and it is checked
 for being the same invoice as one uploaded before in another form (S-17.4,
-`app.documents.duplicates`).
+`app.documents.duplicates`). Before that, its booking is counted once (S-22.2) and the user's trips
+are grouped again (S-22.3, `app.trips.grouping`).
 
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
 limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
@@ -216,8 +217,8 @@ def _finished(user_id: str, document_id: str) -> None:
     was in the pipeline (S-11.3); otherwise merge it with a neighbour in its batch that holds more
     pages of the same invoice, or suggest it (S-17.3); then let it replace, or be replaced by, an
     order screenshot of the same order (S-18.1); then link it with the payment proofs it matches
-    (S-18.2); then count its booking once and link refunds to their purchases (S-22.2); then check
-    it for near-duplicates (S-17.4).
+    (S-18.2); then count its booking once and link refunds to their purchases (S-22.2); then group
+    the user's trips again (S-22.3); then check it for near-duplicates (S-17.4).
     Never fails the stage, which is already committed."""
     from app.documents.bookings import link_bookings
     from app.documents.duplicates import check_document
@@ -225,6 +226,7 @@ def _finished(user_id: str, document_id: str) -> None:
     from app.documents.payments import link_payments
     from app.documents.screenshots import replace_screenshots
     from app.registry.shadow import catch_up
+    from app.trips.grouping import regroup
 
     try:
         if catch_up(uuid.UUID(user_id), uuid.UUID(document_id)):
@@ -259,6 +261,10 @@ def _finished(user_id: str, document_id: str) -> None:
             document_id,
             type(exc).__name__,
         )
+    try:
+        regroup(uuid.UUID(user_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error("could not group trips after document %s (%s)", document_id, type(exc).__name__)
     if not CHECK_DUPLICATES:
         return
     try:

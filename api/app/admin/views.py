@@ -25,7 +25,17 @@ from sqlalchemy import (
 )
 from sqlalchemy.sql import FromClause
 
-from app.models import Category, Contract, FxRate, LineItem, Merchant, Product, RecurringProduct
+from app.models import (
+    Category,
+    Contract,
+    FxRate,
+    LineItem,
+    Merchant,
+    Product,
+    RecurringProduct,
+    Trip,
+    TripItem,
+)
 
 # Only for building queries: these tables are never created here (the views come from migrations).
 _views = MetaData()
@@ -147,6 +157,26 @@ CONTRACTS = Table(  # S-21.4: processed contracts' provider, plan, fee and dates
     Column("start_date", Date),
     Column("end_date", Date),
 )
+TRIPS = Table(  # S-22.3
+    "admin_spending_trips",
+    _views,
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("name", String),
+    Column("destination", String),
+    Column("destination_country", String),
+    Column("start_date", Date),
+    Column("end_date", Date),
+)
+TRIP_ITEMS = Table(  # S-22.3: items the user took out are left out
+    "admin_spending_trip_items",
+    _views,
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("trip_id", Uuid),
+    Column("invoice_id", Uuid),
+    Column("role", String),
+)
 FX_RATES = Table(
     "admin_spending_fx_rates",
     _views,
@@ -169,6 +199,8 @@ class Source:
     products: FromClause
     recurring_products: FromClause
     contracts: FromClause  # S-21.4; the user's table also holds unfinished ones
+    trips: FromClause  # S-22.3
+    trip_items: FromClause  # S-22.3; the user's table also holds items taken out (`excluded`)
 
 
 USER_TABLES = Source(
@@ -180,6 +212,8 @@ USER_TABLES = Source(
     products=Product.__table__,
     recurring_products=RecurringProduct.__table__,
     contracts=Contract.__table__,
+    trips=Trip.__table__,
+    trip_items=TripItem.__table__,
 )
 ADMIN_VIEWS = Source(
     views=True,
@@ -190,4 +224,6 @@ ADMIN_VIEWS = Source(
     products=PRODUCTS,
     recurring_products=RECURRING_PRODUCTS,
     contracts=CONTRACTS,
+    trips=TRIPS,
+    trip_items=TRIP_ITEMS,
 )

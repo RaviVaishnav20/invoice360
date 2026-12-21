@@ -559,8 +559,21 @@ reads spend from it.
     order's real invoice (S-18.1), a payment proof's target (S-18.2), or a near-duplicate of a
     purchase (S-17.4); its lines get no warranty and are never assets. On the Overview it is
     shared out over its negative lines, so it reduces the categories it refunds
-  - trips are grouped automatically from dates, destination and foreign-currency spend; users can
-    rename, merge or split them
+  - trips (S-22.3, `app.trips`): the travel bookings that count (of a booking's documents, the one
+    that counts) are anchors. A ticket's segments give its dates (first departure to last arrival)
+    and destination (where the longest stay between legs begins; airport codes become cities
+    through `app/trips/airports.json`); a hotel gives check-in to check-out and its city, which
+    names the trip. Anchors whose dates overlap or are a day apart are one trip. Spend dated inside
+    a trip joins it: abroad, anything in the destination country, in another currency than the home
+    currency (from the user's home country, else the country of most of their invoices), or a ride
+    or meal outside the home country; on a domestic trip, rides and meals only. Subscriptions,
+    utility bills and online orders never join. A refund follows the purchase it refunds. Each item has a part of the split: flights, hotel or local. The total is
+    worked out on read, as the Overview counts spend. Grouping runs when a document finishes or is
+    deleted, and nightly (`trips.group`, `make group-trips`). The user's edits stay: a rename keeps
+    its name, items the user added, moved or took out are never moved again, and a merged or split
+    trip keeps its dates and loses nothing (new spend inside its dates still joins). Bank
+    transactions join from M6. The admin sees trips (`admin_spending_trips`,
+    `admin_spending_trip_items`), never the items a user took out
 - **Tax paid:** GST (CGST/SGST/IGST) and VAT totals by month and country.
 
 ## 12. Dashboard tabs
@@ -703,7 +716,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `recurring_products` | product, purchases (distinct days), avg_gap_days, gap_cv, first/last bought; rewritten nightly |
 | `warranties` | line_item, invoice, kind (standard/extended), start, end, period_months, source (invoice/default/user), provider, serial_no (serial or IMEI), return_by |
 | `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
-| `trips` + `trip_items` | name, destination, start, end; linked invoices and transactions |
+| `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice (one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user). Transactions join from M6 (S-22.3) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank, encrypted_password, hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result |

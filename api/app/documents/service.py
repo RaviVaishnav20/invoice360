@@ -48,6 +48,7 @@ from app.models import (
 )
 from app.pipeline.tasks import start_pipeline
 from app.storage import FileTooLarge, Storage, StoredFile
+from app.trips.grouping import group_trips
 
 log = logging.getLogger(__name__)
 
@@ -454,6 +455,8 @@ def delete_document(db: Session, storage: Storage, document: Document) -> None:
     restore_for_deleted(db, document.user_id, ids)  # its invoice no longer replaces a screenshot
     regroup_for_deleted(db, document.user_id, ids)  # nor stands for a booking or a purchase
     db.delete(document)
+    db.flush()  # its invoice and trip items go with it
+    group_trips(db, document.user_id)  # trips keep their dates without it, or go
     db.commit()
     for prefix in prefixes:
         try:

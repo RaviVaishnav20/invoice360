@@ -235,11 +235,11 @@ and a cancellation refund reduces trip spend.
 **Story:** As a user, I want each trip's total cost in one place.
 
 **Tasks**
-- [ ] `trips` and `trip_items` tables.
-- [ ] Grouping job: flights and hotels define the dates and destination. Rides, dining and
+- [x] `trips` and `trip_items` tables.
+- [x] Grouping job: flights and hotels define the dates and destination. Rides, dining and
   foreign-currency spend inside that window join the trip. Bank transactions join from M6.
-- [ ] Trips view in Insights: name, dates, total in AED, split by flights / hotel / local.
-- [ ] Rename, merge, split, and add or remove items.
+- [x] Trips view in Insights: name, dates, total in AED, split by flights / hotel / local.
+- [x] Rename, merge, split, and add or remove items.
 
 **Acceptance criteria:** demo data gives "Mumbai, 14–17 Jan" with the flight, hotel and local
 spend.
