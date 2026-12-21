@@ -131,10 +131,10 @@ invoice one tap away.
 **Story:** As a user, I want all my subscriptions in one list with their renewal dates.
 
 **Tasks**
-- [ ] Add the `subscription` document kind and category schema (service, plan, period, renewal
+- [x] Add the `subscription` document kind and category schema (service, plan, period, renewal
   date).
-- [ ] Detection: subscription category, or a merchant with a monthly or yearly pattern.
-- [ ] List: service, amount in AED, period, next renewal, monthly-equivalent total.
+- [x] Detection: subscription category, or a merchant with a monthly or yearly pattern.
+- [x] List: service, amount in AED, period, next renewal, monthly-equivalent total.
 - [ ] Statement-only subscriptions are added in M6.
 
 **Acceptance criteria:** demo Netflix and iCloud invoices appear with their next renewal dates.

@@ -15,16 +15,24 @@ import {
   estimateNote,
   frequencyLabel,
   hasNoSpend,
+  localToday,
   longMonth,
   parseRecurring,
+  perPeriod,
   productHref,
   purchasesLabel,
+  renewalLabel,
+  subscriptionAmount,
+  subscriptionDetails,
+  subscriptionsNote,
   type Recurring,
+  type Subscriptions,
 } from "@/lib/recurring";
 
 /**
- * The Recurring tab (S-21.1): what everyday purchases cost each month, next month's estimate and
- * the products bought regularly. Every sum is worked out by the API; the page only shows it.
+ * The Recurring tab (S-21.1): what everyday purchases cost each month, next month's estimate, the
+ * products bought regularly and the subscriptions with their renewal dates (S-21.3). Every sum is
+ * worked out by the API; the page only shows it.
  */
 export function RecurringSpend() {
   const [data, setData] = useState<Recurring | null>(null);
@@ -160,8 +168,78 @@ export function RecurringSpend() {
               </ul>
             )}
           </Panel>
+
+          <SubscriptionsPanel subscriptions={data.subscriptions} currency={currency} />
         </>
       )}
     </div>
+  );
+}
+
+function SubscriptionsPanel({
+  subscriptions,
+  currency,
+}: {
+  subscriptions: Subscriptions;
+  currency: string;
+}) {
+  const today = localToday();
+  const { items, monthlyTotal, counted } = subscriptions;
+  return (
+    <Panel title="Subscriptions" testId="subscriptions">
+      {items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No subscriptions yet. Bills for Netflix, iCloud and other services that renew on their own
+          show up here.
+        </p>
+      ) : (
+        <>
+          {counted > 0 && (
+            <div
+              className="-mt-1 flex flex-wrap items-baseline gap-x-2"
+              data-testid="subscriptions-total"
+            >
+              <span className="text-lg font-semibold tabular-nums">
+                {shownAmount(monthlyTotal, currency)}
+              </span>
+              <span className="text-xs text-muted-foreground">{subscriptionsNote(counted)}</span>
+            </div>
+          )}
+          <ul className="divide-y text-sm">
+            {items.map((s) => {
+              const details = subscriptionDetails(s);
+              const per = perPeriod(s.period);
+              return (
+                <li key={s.key} data-testid="subscription">
+                  <Link
+                    href={`/invoices/${encodeURIComponent(s.lastInvoiceId)}`}
+                    className={`-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-muted ${
+                      s.active ? "" : "text-muted-foreground"
+                    }`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{s.name}</span>
+                      {details && (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {details}
+                        </span>
+                      )}
+                      <span className="block text-xs text-muted-foreground" data-testid="renewal">
+                        {renewalLabel(s, today)}
+                      </span>
+                    </span>
+                    <span className="ml-auto shrink-0 text-right">
+                      <span className="block tabular-nums">{subscriptionAmount(s, currency)}</span>
+                      {per && <span className="text-xs text-muted-foreground">{per}</span>}
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </Panel>
   );
 }

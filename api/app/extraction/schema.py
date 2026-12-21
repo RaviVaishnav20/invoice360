@@ -27,7 +27,8 @@ DRAFT = "https://json-schema.org/draft/2020-12/schema"
 BASE_VERSION = 1
 
 # The category layers that exist as files, and the version of each in use. ecommerce and retail
-# v2 read warranties per line (S-20.1). Travel and subscription come in M5.
+# v2 read warranties per line (S-20.1). subscription (S-21.3) reads the service, plan, period and
+# renewal date. Travel comes in M5.
 CATEGORY_VERSIONS: dict[str, int] = {
     "ecommerce": 2,
     "grocery": 1,
@@ -37,6 +38,7 @@ CATEGORY_VERSIONS: dict[str, int] = {
     "pharmacy": 1,
     "utility": 1,
     "services": 1,
+    "subscription": 1,
 }
 CATEGORIES = frozenset(CATEGORY_VERSIONS)
 REGIONS = frozenset({"AE", "IN"})

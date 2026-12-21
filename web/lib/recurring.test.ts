@@ -4,18 +4,26 @@ import {
   estimateNote,
   frequencyLabel,
   hasNoSpend,
+  localToday,
   longMonth,
   parseProductPrices,
   parseRecurring,
+  perPeriod,
+  periodLabel,
   perUnit,
   priceExtremes,
   productHref,
   productPricesPath,
   purchasesLabel,
   quantityLabel,
+  renewalLabel,
   storeLabel,
+  subscriptionAmount,
+  subscriptionDetails,
+  subscriptionsNote,
   unitWord,
   vsCheapestLabel,
+  type Subscription,
 } from "@/lib/recurring";
 
 const BODY = {
@@ -83,6 +91,7 @@ describe("parseRecurring", () => {
       months: [],
       estimate: null,
       products: [],
+      subscriptions: { items: [], monthlyTotal: { aed: "0.00", display: null }, counted: 0 },
     });
   });
 });
@@ -246,5 +255,131 @@ describe("product price labels", () => {
     expect(found?.lowest.invoiceId).toBe("i2");
     expect(found?.highest.invoiceId).toBe("i1");
     expect(priceExtremes([])).toBeNull();
+  });
+});
+
+// --- Subscriptions (S-21.3) ---
+
+const SUBSCRIPTION = {
+  key: "m1:icloud+",
+  name: "iCloud+",
+  merchant: "Apple",
+  plan: "200 GB",
+  period: "monthly",
+  period_source: "invoice",
+  amount: { aed: "11.54", display: null },
+  original_amount: "11.54",
+  original_currency: "AED",
+  charges: 12,
+  first_charged_on: "2026-01-09",
+  last_charged_on: "2026-12-09",
+  last_invoice_id: "inv-1",
+  next_renewal_on: "2027-01-09",
+  renewal_source: "invoice",
+  active: true,
+  monthly: { aed: "11.54", display: null },
+};
+
+function oneSubscription(overrides: Record<string, unknown> = {}): Subscription {
+  const parsed = parseRecurring({
+    subscriptions: {
+      items: [{ ...SUBSCRIPTION, ...overrides }],
+      monthly_total: { aed: "11.54", display: null },
+      counted: 1,
+    },
+  });
+  return parsed.subscriptions.items[0];
+}
+
+describe("subscriptions", () => {
+  it("parses the list, the total and how many are counted", () => {
+    const parsed = parseRecurring({
+      subscriptions: {
+        items: [SUBSCRIPTION],
+        monthly_total: { aed: "11.54", display: "270.00" },
+        counted: 1,
+      },
+    });
+    expect(parsed.subscriptions.monthlyTotal).toEqual({ aed: "11.54", display: "270.00" });
+    expect(parsed.subscriptions.counted).toBe(1);
+    expect(parsed.subscriptions.items[0]).toMatchObject({
+      key: "m1:icloud+",
+      name: "iCloud+",
+      period: "monthly",
+      nextRenewalOn: "2027-01-09",
+      renewalSource: "invoice",
+      lastInvoiceId: "inv-1",
+      active: true,
+    });
+  });
+
+  it("is empty when the answer has none", () => {
+    expect(parseRecurring({}).subscriptions).toEqual({
+      items: [],
+      monthlyTotal: { aed: "0.00", display: null },
+      counted: 0,
+    });
+  });
+
+  it("drops a period or source it doesn't know", () => {
+    const s = oneSubscription({ period: "fortnightly", renewal_source: "guess" });
+    expect(s.period).toBeNull();
+    expect(s.renewalSource).toBeNull();
+    expect(periodLabel(s.period)).toBe("");
+    expect(perPeriod(s.period)).toBe("");
+  });
+
+  it("labels the period", () => {
+    expect(periodLabel("monthly")).toBe("Monthly");
+    expect(periodLabel("quarterly")).toBe("Every 3 months");
+    expect(perPeriod("yearly")).toBe("a year");
+    expect(perPeriod("weekly")).toBe("a week");
+  });
+
+  it("shows the merchant only when it isn't the name", () => {
+    expect(subscriptionDetails(oneSubscription())).toBe("Apple · 200 GB · Monthly");
+    expect(
+      subscriptionDetails(oneSubscription({ name: "Netflix", merchant: "Netflix", plan: null })),
+    ).toBe("Monthly");
+    expect(subscriptionDetails(oneSubscription({ merchant: null, plan: null, period: null }))).toBe(
+      "",
+    );
+  });
+
+  it("says when it renews", () => {
+    const today = "2026-12-15";
+    expect(renewalLabel(oneSubscription(), today)).toBe("Renews 9 Jan 2027");
+    expect(renewalLabel(oneSubscription({ renewal_source: "estimated" }), today)).toBe(
+      "Expected 9 Jan 2027",
+    );
+    expect(renewalLabel(oneSubscription({ next_renewal_on: "2026-12-10" }), today)).toBe(
+      "Was due 10 Dec 2026",
+    );
+    expect(renewalLabel(oneSubscription({ next_renewal_on: null }), today)).toBe(
+      "Renewal date unknown",
+    );
+    expect(
+      renewalLabel(oneSubscription({ active: false, last_charged_on: "2026-08-01" }), today),
+    ).toBe("No charge since 1 Aug 2026");
+  });
+
+  it("shows AED first and the original currency next to it", () => {
+    const usd = oneSubscription({
+      amount: { aed: "44.03", display: "1000.00" },
+      original_amount: "11.99",
+      original_currency: "USD",
+    });
+    expect(subscriptionAmount(usd, "AED")).toBe("AED 44.03 · $11.99");
+    expect(subscriptionAmount(usd, "INR")).toBe("₹1,000 · $11.99");
+    expect(subscriptionAmount(oneSubscription(), "AED")).toBe("AED 11.54");
+  });
+
+  it("counts the subscriptions in the total", () => {
+    expect(subscriptionsNote(1)).toBe("a month across 1 subscription");
+    expect(subscriptionsNote(4)).toBe("a month across 4 subscriptions");
+  });
+
+  it("gives today's local date", () => {
+    expect(localToday(new Date(2026, 0, 5, 23, 30))).toBe("2026-01-05");
   });
 });

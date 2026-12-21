@@ -157,7 +157,7 @@ def test_no_region_rules_for_another_country() -> None:
         assert "{" not in plan.system
 
 
-@pytest.mark.parametrize("category", ["travel", "subscription", "other", None])
+@pytest.mark.parametrize("category", ["travel", "other", None])
 def test_a_category_without_a_layer_uses_the_base_only(category: str | None) -> None:
     plan = plan_for(SCHEMAS, load_prompt(SCHEMAS), triage_for(category))
     assert plan.category is None
@@ -169,6 +169,16 @@ def test_a_category_layer_is_joined_to_the_base() -> None:
     plan = plan_for(SCHEMAS, load_prompt(SCHEMAS), triage_for("restaurant"))
     assert len(plan.schema["allOf"]) == 2
     assert "covers" in json.dumps(plan.schema)
+
+
+def test_a_subscription_reads_its_period_and_renewal_date() -> None:
+    plan = plan_for(SCHEMAS, load_prompt(SCHEMAS), triage_for("subscription"))
+    assert plan.category == "subscription"
+    assert len(plan.schema["allOf"]) == 2
+    assert {"service", "plan", "period", "renewal_date"} <= set(
+        plan.schema["allOf"][1]["properties"]["category_fields"]["properties"]
+    )
+    assert "Document category: subscription" in plan.system
 
 
 def test_extraction_text_caps_are_larger_than_triage() -> None:

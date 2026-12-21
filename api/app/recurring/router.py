@@ -1,7 +1,8 @@
 """The Recurring tab's API (S-21.1).
 
     GET /recurring   monthly consumables spend for the last 12 months, next month's estimate and
-                     the top recurring products. How it's counted: `app.recurring.service`.
+                     the top recurring products (`app.recurring.service`), and the user's
+                     subscriptions with their next renewal (S-21.3, `app.recurring.subscriptions`).
     GET /recurring/products/{product_id}/prices
                      a product's price per L, kg or piece over the last 12 months and its average
                      price per store over the last 90 days (S-21.2, `app.recurring.prices`). 404
@@ -23,7 +24,7 @@ from app.admin.view_as import view_as_allowed
 from app.auth.deps import Spending, UserDB
 from app.overview.router import Amount
 from app.overview.service import Money
-from app.recurring import prices, service
+from app.recurring import prices, service, subscriptions
 
 router = APIRouter(prefix="/recurring", tags=["recurring"], responses={401: {}})
 
@@ -52,11 +53,38 @@ class ProductOut(BaseModel):
     monthly: Amount | None  # None: no complete month since it was first bought
 
 
+class SubscriptionOut(BaseModel):
+    key: str  # stable while the merchant and service stay the same
+    name: str  # the service, else the merchant
+    merchant: str | None
+    plan: str | None
+    period: str | None  # weekly, monthly, quarterly, yearly; None when unknown
+    period_source: str | None  # invoice (printed) or pattern (from the gaps between charges)
+    amount: Amount  # the last charge
+    original_amount: Decimal | None
+    original_currency: str | None
+    charges: int
+    first_charged_on: dt.date
+    last_charged_on: dt.date
+    last_invoice_id: uuid.UUID
+    next_renewal_on: dt.date | None
+    renewal_source: str | None  # invoice (printed) or estimated (last charge plus one period)
+    active: bool  # False: no charge since the renewal was due
+    monthly: Amount | None  # None when ended or the period is unknown
+
+
+class SubscriptionsOut(BaseModel):
+    items: list[SubscriptionOut]  # running ones by next renewal, then ended ones
+    monthly_total: Amount
+    counted: int  # subscriptions in the monthly total
+
+
 class RecurringOut(BaseModel):
     display_currency: str
     months: list[MonthOut]
     estimate: EstimateOut | None
     products: list[ProductOut]
+    subscriptions: SubscriptionsOut
 
 
 def _amount(money: Money) -> Amount:
@@ -68,6 +96,7 @@ def _amount(money: Money) -> Amount:
 def get_recurring(scope: Spending, db: UserDB) -> RecurringOut:
     with scope.reading(db):
         result = service.recurring_spend(db, scope.user_id, scope.display_currency, scope.source)
+        subs = subscriptions.subscriptions(db, scope.user_id, scope.display_currency, scope.source)
     estimate = result.estimate
     return RecurringOut(
         display_currency=result.display_currency,
@@ -92,6 +121,33 @@ def get_recurring(scope: Spending, db: UserDB) -> RecurringOut:
             )
             for p in result.products
         ],
+        subscriptions=SubscriptionsOut(
+            items=[_subscription(s) for s in subs.items],
+            monthly_total=_amount(subs.monthly_total),
+            counted=subs.counted,
+        ),
+    )
+
+
+def _subscription(s: subscriptions.Subscription) -> SubscriptionOut:
+    return SubscriptionOut(
+        key=s.key,
+        name=s.name,
+        merchant=s.merchant,
+        plan=s.plan,
+        period=s.period,
+        period_source=s.period_source,
+        amount=_amount(s.amount),
+        original_amount=s.original_amount,
+        original_currency=s.original_currency,
+        charges=s.charges,
+        first_charged_on=s.first_charged_on,
+        last_charged_on=s.last_charged_on,
+        last_invoice_id=s.last_invoice_id,
+        next_renewal_on=s.next_renewal_on,
+        renewal_source=s.renewal_source,
+        active=s.active,
+        monthly=_amount(s.monthly) if s.monthly else None,
     )
 
 
