@@ -35,6 +35,9 @@ VIEWS = (
     "admin_spending_recurring_products",
     # S-21.4: contracts' provider, plan, fee and dates.
     "admin_spending_contracts",
+    # S-22.3: trips and the items in them (not the ones the user took out).
+    "admin_spending_trips",
+    "admin_spending_trip_items",
 )
 BASE_TABLES = (
     "invoices",
@@ -58,6 +61,8 @@ BASE_TABLES = (
     "recurring_products",
     "contracts",
     "contract_corrections",
+    "trips",
+    "trip_items",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {
@@ -75,6 +80,7 @@ HIDDEN = {
     "account_last4",
     "early_termination_fee",
     "notice_days",
+    "excluded",
 }
 
 
@@ -119,6 +125,8 @@ def test_app_admin_cant_read_the_base_tables(clean_state: None, table: str) -> N
     [
         "DELETE FROM admin_spending_documents",
         "UPDATE admin_spending_invoices SET grand_total_aed = 0",
+        "UPDATE admin_spending_trips SET name = 'x'",
+        "DELETE FROM admin_spending_trip_items",
         "INSERT INTO admin_spending_documents (id) VALUES (gen_random_uuid())",
         "SET ROLE app_owner",
         "CREATE TABLE sneaky (id int)",

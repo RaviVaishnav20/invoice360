@@ -316,6 +316,16 @@ CONSUMABLES_SQL = """
     WHERE l.purchase_nature = 'consumable' AND s.day BETWEEN :start AND :end
     GROUP BY 1
 """
+# The same split, for lines in the Groceries category or one under it.
+GROCERIES_SQL = CONSUMABLES_SQL.replace(
+    "SELECT invoice_id, purchase_nature, line_total,",
+    "SELECT invoice_id, purchase_nature, line_total, category_id,",
+).replace(
+    "WHERE l.purchase_nature = 'consumable'",
+    "JOIN categories c ON c.id = l.category_id "
+    "LEFT JOIN categories p ON p.id = c.parent_id "
+    "WHERE coalesce(p.name, c.name) = 'Groceries'",
+)
 
 
 def test_demo_grocery_spend_is_stable_and_the_estimate_sensible(
@@ -340,10 +350,35 @@ def test_demo_grocery_spend_is_stable_and_the_estimate_sensible(
         got = {dt.date.fromisoformat(k): v for k, v in months(body).items() if v}
         assert got == expected
 
-        # Stable: each complete month within 30% of their average.
+        # Stable (S-21.1 acceptance: "a stable monthly grocery figure"): each complete month's
+        # groceries at home within 30% of their average. Fuel, the pharmacy and accessories come in
+        # fewer, larger purchases, so the consumables figure moves more from month to month.
+        with owner_engine.connect() as conn:
+            groceries: dict[dt.date, Decimal] = dict(
+                conn.execute(
+                    text(GROCERIES_SQL),
+                    {
+                        "email": spec.email,
+                        "start": dt.date(2026, 1, 1),
+                        "end": DEMO_TODAY.replace(day=1) - dt.timedelta(days=1),
+                    },
+                ).all()
+            )
+        assert len(groceries) == 11, sorted(groceries)
+        # Months with a trip away are left out: no groceries are bought while away (S-22.3).
+        away = {
+            (first + dt.timedelta(days=n)).replace(day=1)
+            for trip, first in demo.trip_days(demo.TRIPS[spec.home], DEMO_TODAY)
+            for n in range(trip.length)
+        }
+        at_home = {m: v for m, v in groceries.items() if m not in away}
+        assert len(at_home) >= 8, sorted(at_home)
+        grocery_average = sum(at_home.values(), Decimal(0)) / len(at_home)
+        assert all(
+            abs(m - grocery_average) <= grocery_average * Decimal("0.3") for m in at_home.values()
+        ), at_home
         complete = [Decimal(m["amount"]["aed"]) for m in body["months"] if not m["partial"]]
         average = sum(complete, Decimal(0)) / len(complete)
-        assert all(abs(m - average) <= average * Decimal("0.3") for m in complete), complete
         # Sensible: the estimate is the last 3 months' average, near the yearly average.
         estimate = Decimal(body["estimate"]["amount"]["aed"])
         last3 = complete[-3:]

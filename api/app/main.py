@@ -19,6 +19,7 @@ from app.notifications.router import router as notifications_router
 from app.overview.router import router as overview_router
 from app.recurring.router import router as recurring_router
 from app.registry.router import router as registry_router
+from app.trips.router import router as trips_router
 from app.upload_tokens.router import router as upload_tokens_router
 
 
@@ -40,6 +41,7 @@ def create_app() -> FastAPI:
     app.include_router(overview_router)
     app.include_router(recurring_router)
     app.include_router(contracts_router)
+    app.include_router(trips_router)
     app.include_router(assets_router)
     app.include_router(events_router)
     return app

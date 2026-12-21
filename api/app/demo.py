@@ -3,14 +3,17 @@ without real documents (S-14.1, architecture §17).
 
 - `python -m app.demo seed` (`make seed-demo`) creates, or re-creates, the users in `DEMO_USERS`
   (password from `DEMO_PASSWORD`) with 12 months of invoices up to today:
-  - groceries every 2-4 days (staples such as milk on every trip, so they show as recurring),
+  - groceries every 3 days, with bulk items once a month (staples such as milk on every trip, so
+    they show as recurring),
     dining, fuel, a pharmacy run now and then
   - each grocery store has its own price level (Lulu and DMart cheaper, Spinneys and BigBasket
     dearer), so the same product's store comparison (S-21.2) has a clear order
   - monthly utilities, telecom and subscriptions (Netflix and iCloud+ as subscription bills with
     their period and renewal date, S-21.3; Dropbox only by its "Subscriptions" lines), and one
     yearly subscription
-  - a few durables and one trip abroad
+  - a few durables, and trips away (S-22.3): the UAE user to Paris and to Mumbai on 14-17 Jan
+    (flight, hotel, Uber rides and meals; a relative date when 14-17 Jan isn't inside the year),
+    the India user to Dubai. Tickets print their route and the hotel its stay, so trips group.
   - AE and IN merchants; AED, INR, USD and EUR
 - `python -m app.demo clear` (`make clear-demo`) deletes them, and every merchant only demo data
   uses.
@@ -19,9 +22,10 @@ Everything is made up and deterministic (a fixed random seed per user and the da
 AI is called. Line-item categories come from the category tree by name (an item whose category
 the admin renamed or removed has none); purchase types and validation are worked out as the
 pipeline does; line items are matched to products without AI (S-19.1) and checked for recurring
-purchases (S-19.2); durable items get their category's default warranty (S-20.1). AED amounts use
-the stored exchange rate for the invoice date, or `FALLBACK_AED` when there is none (a fresh
-database), so `make recompute-fx` can correct them later.
+purchases (S-19.2); durable items get their category's default warranty (S-20.1); trips are
+grouped (S-22.3). AED amounts use the stored exchange rate for the invoice date, or
+`FALLBACK_AED` when there is none (a fresh database), so `make recompute-fx` can correct them
+later.
 
 Demo rows are marked `users.is_demo` and `merchants.is_demo`. Every other row (batches, documents,
 invoices, line items) belongs to a demo user and goes with it. Each document's file is a one-page
@@ -38,7 +42,7 @@ import random
 import sys
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -62,6 +66,7 @@ from app.models import (
     LineItem,
     Merchant,
     PurchaseNature,
+    Trip,
     User,
     UserRole,
     UserStatus,
@@ -71,6 +76,7 @@ from app.products.recurring import detect_for_user
 from app.products.service import match_lines
 from app.recurring.subscriptions import SUBSCRIPTION, Period, shift
 from app.storage import Storage, get_storage
+from app.trips.grouping import group_trips
 from app.validation.rules import Context, validate_invoice
 from app.warranties.service import refresh_invoice_warranties
 
@@ -113,6 +119,9 @@ class Item:
     tax_rate: Decimal | None = None  # None: no tax printed
     unit: str | None = None
     qty_range: tuple[Decimal, Decimal] | None = None  # weighed or metered items
+    # The purchase type when the category's default doesn't fit: a ride is a service, though
+    # "Fuel and transport" defaults to consumable (S-22.3).
+    nature: PurchaseNature | None = None
 
 
 def _item(
@@ -162,6 +171,7 @@ class Purchase:
     lines: list[tuple[Item, Decimal, Decimal]]  # item, quantity, unit price
     payment: str
     wrong_total: bool = False
+    fields: dict[str, Any] | None = None  # printed category fields (a ticket's route, S-22.3)
 
 
 @dataclass
@@ -202,6 +212,11 @@ GROCERY_IN: tuple[Item, ...] = (
 # Bought on every grocery trip (S-19.2: milk shows as recurring about every 3 days).
 STAPLES: frozenset[str] = frozenset(
     {"ALMARAI FRESH MILK 2L", "ARABIC BREAD 6PCS", "AMUL TAAZA MILK 1L", "BROWN BREAD 400G"}
+)
+# Bulk items bought once a month, on the month's first grocery trip, as households stock up. Drawn
+# at random into baskets they made one month's groceries half again another's (S-22.3).
+MONTHLY_STOCK: frozenset[str] = frozenset(
+    {"BASMATI RICE 5KG", "TISSUE BOX 5X200", "ATTA 5KG", "SURF EXCEL 1KG"}
 )
 DINING_AE: tuple[Item, ...] = (
     _item("FALAFEL WRAP", "Dining", "12.00", "16.00", AE_VAT),
@@ -452,43 +467,155 @@ DURABLES: dict[str, tuple[_ONE_OFF, ...]] = {
     ),
 }
 
-# The trip abroad: (first day as days before today, length in days, flight, places to eat).
-TRIPS: dict[str, tuple[tuple[int, int, _ONE_OFF, str], ...]] = {
+
+@dataclass(frozen=True)
+class TripSpec:
+    """A trip away (S-22.3): its flight (with the route its ticket prints), meals at the trip's
+    places, and optionally a hotel and rides. It starts `before` days before today, or on a fixed
+    day of the year (`on`, month and day) when that is fully past and inside the year."""
+
+    before: int
+    length: int  # days, first and last included
+    airline: Shop
+    flight: Item
+    route: tuple[str, str]  # airport codes: home, destination
+    flight_numbers: tuple[str, str]
+    dining: str  # key of SHOPS and DINING_ITEMS
+    on: tuple[int, int] | None = None
+    hotel: tuple[Shop, Item, str] | None = None  # shop, the stay (one line), city
+    rides: tuple[Shop, Item] | None = None
+
+
+def _airline(name: str, country: str, currency: str) -> Shop:
+    return Shop(name, country, currency, "travel", "flight_ticket", name)
+
+
+TRIPS: dict[str, tuple[TripSpec, ...]] = {
     "AE": (
-        (
+        TripSpec(
             200,
             6,
-            (
-                0,
-                Shop("Emirates", "AE", "AED", "services", "invoice", "Emirates"),
-                ((_item("RETURN FLIGHT DXB-CDG", "Travel", "3150", None, AE_VAT), "1"),),
-            ),
+            _airline("Emirates", "AE", "AED"),
+            _item("RETURN FLIGHT DXB-CDG", "Travel", "3150", None, AE_VAT),
+            ("DXB", "CDG"),
+            ("EK 073", "EK 074"),
             "dining_fr",
         ),
-        (
+        # Acceptance (S-22.3): "Mumbai, 14-17 Jan" with the flight, the hotel and local spend.
+        TripSpec(
             110,
-            5,
-            (
-                0,
-                Shop("flydubai", "AE", "AED", "services", "invoice", "flydubai"),
-                ((_item("RETURN FLIGHT DXB-BOM", "Travel", "1290", None, AE_VAT), "1"),),
-            ),
+            4,
+            _airline("flydubai", "AE", "AED"),
+            _item("RETURN FLIGHT DXB-BOM", "Travel", "1290", None, AE_VAT),
+            ("DXB", "BOM"),
+            ("FZ 445", "FZ 446"),
             "dining_in",
+            on=(1, 14),
+            hotel=(
+                Shop("Trident Nariman Point", "IN", "INR", "travel", "hotel_booking"),
+                _item("DELUXE ROOM, 3 NIGHTS", "Travel", "27000", None, "18"),
+                "Mumbai",
+            ),
+            rides=(
+                Shop("Uber", "IN", "INR", "services", "receipt", "Uber"),
+                replace(
+                    _item("UBER RIDE", "Fuel and transport", "180", "650"),
+                    nature=PurchaseNature.SERVICE,
+                ),
+            ),
         ),
     ),
     "IN": (
-        (
+        TripSpec(
             160,
             5,
-            (
-                0,
-                Shop("IndiGo", "IN", "INR", "services", "invoice", "IndiGo"),
-                ((_item("RETURN FLIGHT BOM-DXB", "Travel", "24500", None, "5"), "1"),),
-            ),
+            _airline("IndiGo", "IN", "INR"),
+            _item("RETURN FLIGHT BOM-DXB", "Travel", "24500", None, "5"),
+            ("BOM", "DXB"),
+            ("6E 1451", "6E 1452"),
             "dining_ae",
         ),
     ),
 }
+# How often groceries are bought: a steady rhythm keeps the monthly figure stable (S-21.1).
+GROCERY_EVERY = dt.timedelta(days=3)
+# Trips placed this close to another are moved a month earlier.
+TRIP_GAP_DAYS = 3
+
+
+def trip_days(trips: tuple[TripSpec, ...], today: dt.date) -> list[tuple[TripSpec, dt.date]]:
+    """Each trip with its first day: trips on a fixed day first, then the others, each moved a month
+    earlier while it comes too close to one already placed. Trips that start before the year are
+    left out."""
+    start = today - dt.timedelta(days=DAYS - 1)
+    placed: list[tuple[TripSpec, dt.date]] = []
+    for spec in sorted(trips, key=lambda t: t.on is None):
+        first = today - dt.timedelta(days=spec.before)
+        if spec.on is not None:
+            month, day = spec.on
+            fixed = dt.date(today.year, month, day)
+            if fixed + dt.timedelta(days=spec.length - 1) >= today:
+                fixed = fixed.replace(year=today.year - 1)
+            if fixed >= start:
+                first = fixed
+
+        def clashes(day: dt.date, spec: TripSpec = spec) -> bool:
+            gap = dt.timedelta(days=TRIP_GAP_DAYS)
+            last = day + dt.timedelta(days=spec.length - 1)
+            return any(
+                day <= other + dt.timedelta(days=o.length - 1) + gap and other <= last + gap
+                for o, other in placed
+            )
+
+        while clashes(first):
+            first -= dt.timedelta(days=30)
+        if first >= start:
+            placed.append((spec, first))
+    return sorted(placed, key=lambda p: p[1])
+
+
+def _ref(*parts: object) -> str:
+    """A made-up booking reference, the same for the same parts."""
+    return hashlib.sha256(":".join(map(str, parts)).encode()).hexdigest()[:6].upper()
+
+
+def _flight_fields(spec: TripSpec, first: dt.date) -> dict[str, Any]:
+    home, away = spec.route
+    last = first + dt.timedelta(days=spec.length - 1)
+    out, back = spec.flight_numbers
+
+    def leg(origin: str, destination: str, day: dt.date, number: str) -> dict[str, Any]:
+        return {
+            "origin": origin,
+            "destination": destination,
+            "departure_date": day.isoformat(),
+            "arrival_date": day.isoformat(),
+            "flight_number": number,
+            "cabin": "Economy",
+        }
+
+    return {
+        "booking_type": "flight",
+        "booking_reference": _ref(spec.airline.name, first),
+        "segments": [leg(home, away, first, out), leg(away, home, last, back)],
+    }
+
+
+def _hotel_fields(hotel: tuple[Shop, Item, str], first: dt.date, length: int) -> dict[str, Any]:
+    shop, _, city = hotel
+    last = first + dt.timedelta(days=length - 1)
+    return {
+        "booking_type": "hotel",
+        "booking_reference": _ref(shop.name, first),
+        "hotel_name": shop.name,
+        "hotel_city": city,
+        "check_in": first.isoformat(),
+        "check_out": last.isoformat(),
+        "nights": length - 1,
+        "rooms": 1,
+    }
+
+
 DINING_ITEMS = {"dining_ae": DINING_AE, "dining_in": DINING_IN, "dining_fr": DINING_FR}
 
 
@@ -523,13 +650,23 @@ def _pick_lines(
 
 
 def _pick_groceries(
-    rng: random.Random, items: tuple[Item, ...], low: int, high: int, level: Decimal
+    rng: random.Random,
+    items: tuple[Item, ...],
+    low: int,
+    high: int,
+    level: Decimal,
+    stock_up: bool = False,
 ) -> list[tuple[Item, Decimal, Decimal]]:
-    """The staples, then more lines up to `low` to `high` in all, at a store's price `level`."""
+    """The staples, then more lines up to `low` to `high` in all, at a store's price `level`. The
+    bulk items come once, on a stock-up trip."""
     staples = tuple(item for item in items if item.description in STAPLES)
-    others = tuple(item for item in items if item.description not in STAPLES)
+    stock = tuple(item for item in items if item.description in MONTHLY_STOCK)
+    others = tuple(item for item in items if item.description not in STAPLES | MONTHLY_STOCK)
     chosen = [*staples, *rng.sample(others, k=max(0, rng.randint(low, high) - len(staples)))]
-    return [(item, _qty(rng, item), _price(rng, item, level)) for item in chosen]
+    lines = [(item, _qty(rng, item), _price(rng, item, level)) for item in chosen]
+    if stock_up:
+        lines += [(item, Decimal(1), _price(rng, item, level)) for item in stock]
+    return lines
 
 
 def _days(start: dt.date, end: dt.date) -> Iterator[dt.date]:
@@ -542,18 +679,15 @@ def _days(start: dt.date, end: dt.date) -> Iterator[dt.date]:
 def build_plan(user: DemoUser, today: dt.date) -> Plan:
     """Every purchase for `user` in the `DAYS` up to `today`, by date. Same input, same plan."""
     rng = random.Random(f"{user.seed}:{today.isoformat()}")  # noqa: S311 - demo data, not secrets
+    # Trips draw from their own stream, so a trip's purchases never change everyday spending.
+    trip_rng = random.Random(f"{user.seed}:{today.isoformat()}:trips")  # noqa: S311 - as above
     start = today - dt.timedelta(days=DAYS - 1)
     home = user.home.lower()
-    trips = TRIPS[user.home]
-    away = [
-        (today - dt.timedelta(days=before), length, flight, dining)
-        for before, length, flight, dining in trips
-        if before < DAYS
-    ]
-    away_days: dict[dt.date, str] = {}
-    for first, length, _, dining in away:
-        for offset in range(length):
-            away_days[first + dt.timedelta(days=offset)] = dining
+    away = trip_days(TRIPS[user.home], today)
+    away_days: dict[dt.date, TripSpec] = {}
+    for spec, first in away:
+        for offset in range(spec.length):
+            away_days[first + dt.timedelta(days=offset)] = spec
     plan = Plan()
     add = plan.purchases.append
 
@@ -561,14 +695,15 @@ def build_plan(user: DemoUser, today: dt.date) -> Plan:
         priced = [(item, Decimal(qty), _price(rng, item)) for item, qty in lines]
         add(Purchase(when, shop, priced, "card"))
 
-    # Groceries every 2-4 days, dining every 3-6, fuel (or pharmacy) on their own rhythm; abroad,
-    # meals at the trip's places instead.
+    # Groceries every 3 days (a steady figure, S-21.1), dining every 3-6, fuel (or pharmacy) on
+    # their own rhythm; abroad, meals (and rides) at the trip's places instead.
     next_grocery, next_dining, next_fuel, next_pharmacy = (
         start + dt.timedelta(days=rng.randint(0, 3)),
         start + dt.timedelta(days=rng.randint(0, 5)),
         start + dt.timedelta(days=rng.randint(0, 9)),
         start + dt.timedelta(days=rng.randint(10, 30)),
     )
+    stocked: tuple[int, int] | None = None  # the month bulk items were last bought
     for day in _days(start, today):
         # Monthly bills come wherever the user is.
         for shop, item, day_of_month, summer in MONTHLY[user.home]:
@@ -578,24 +713,31 @@ def build_plan(user: DemoUser, today: dt.date) -> Plan:
             if summer and day.month in (6, 7, 8, 9):
                 price = (price * Decimal("1.8")).quantize(Decimal(1))
             add(Purchase(day, shop, [(item, Decimal(1), price)], "card"))
-        trip_dining = away_days.get(day)
-        if trip_dining is not None:
-            for _ in range(rng.randint(1, 2)):
+        trip = away_days.get(day)
+        if trip is not None:
+            for _ in range(trip_rng.randint(1, 2)):
                 add(
                     Purchase(
                         day,
-                        rng.choice(SHOPS[trip_dining]),
-                        _pick_lines(rng, DINING_ITEMS[trip_dining], 1, 3),
+                        trip_rng.choice(SHOPS[trip.dining]),
+                        _pick_lines(trip_rng, DINING_ITEMS[trip.dining], 1, 3),
                         "card",
                     )
                 )
+            if trip.rides is not None:
+                ride_shop, ride = trip.rides
+                for _ in range(trip_rng.randint(1, 2)):
+                    price = _price(trip_rng, ride)
+                    add(Purchase(day, ride_shop, [(ride, Decimal(1), price)], "card"))
             continue
         if day >= next_grocery:
             items = GROCERY_AE if user.home == "AE" else GROCERY_IN
             shop = rng.choice(SHOPS[f"grocery_{home}"])
-            basket = _pick_groceries(rng, items, 3, 8, shop.price_level)
+            stock_up = (day.year, day.month) != stocked
+            basket = _pick_groceries(rng, items, 5, 7, shop.price_level, stock_up)
+            stocked = (day.year, day.month)
             add(Purchase(day, shop, basket, _payment(rng, user.home)))
-            next_grocery = day + dt.timedelta(days=rng.randint(2, 4))
+            next_grocery = day + GROCERY_EVERY
         if day >= next_dining:
             items = DINING_AE if user.home == "AE" else DINING_IN
             shop = rng.choice(SHOPS[f"dining_{home}"])
@@ -618,10 +760,16 @@ def build_plan(user: DemoUser, today: dt.date) -> Plan:
     for before, shop, lines in DURABLES[user.home]:
         if before < DAYS:
             one_off(today - dt.timedelta(days=before), shop, lines)
-    for first, _, flight, _ in away:
-        _, shop, lines = flight
-        booked = first - dt.timedelta(days=21)  # three weeks ahead, if inside the year
-        one_off(max(booked, start), shop, lines)
+    for spec, first in away:
+        booked = max(first - dt.timedelta(days=21), start)  # three weeks ahead, if inside the year
+        flight = [(spec.flight, Decimal(1), _price(trip_rng, spec.flight))]
+        add(Purchase(booked, spec.airline, flight, "card", fields=_flight_fields(spec, first)))
+        if spec.hotel is not None:
+            hotel_shop, stay, _ = spec.hotel
+            hotel_booked = max(first - dt.timedelta(days=14), start)
+            stay_lines = [(stay, Decimal(1), _price(trip_rng, stay))]
+            fields = _hotel_fields(spec.hotel, first, spec.length)
+            add(Purchase(hotel_booked, hotel_shop, stay_lines, "card", fields=fields))
 
     plan.purchases.sort(key=lambda p: (p.date, p.shop.name))
     for index, purchase in enumerate(plan.purchases):
@@ -646,11 +794,11 @@ def _category_ids(db: Session) -> dict[str, uuid.UUID]:
     return paths
 
 
-def _extras(shop: Shop, day: dt.date) -> dict[str, Any]:
+def _extras(shop: Shop, day: dt.date, printed: dict[str, Any] | None = None) -> dict[str, Any]:
     """The invoice's category and printed category fields. A subscription bill prints the period it
     pays for and when it renews: one period on from `day`."""
     extras: dict[str, Any] = {"category": shop.kind}
-    fields: dict[str, Any] = dict(shop.category_fields)
+    fields: dict[str, Any] = {**dict(shop.category_fields), **(printed or {})}
     period = Period(fields["period"]) if "period" in fields else None
     if shop.kind == SUBSCRIPTION and period is not None:
         renews = shift(day, period)
@@ -696,6 +844,7 @@ class Seeded:
     needs_review: int = 0
     recurring: int = 0  # recurring products found, over both users
     warranties: int = 0  # default warranties of durable items, over both users
+    trips: int = 0  # over both users
 
 
 @dataclass
@@ -787,7 +936,7 @@ def _save_purchase(
         line_total = _money(qty * unit_price)
         tax = _money(line_total * item.tax_rate / 100) if item.tax_rate else None
         category_id = ctx.categories.get(item.category.casefold())
-        nature = purchase_nature(
+        nature = item.nature or purchase_nature(
             ctx.natures.get(category_id) if category_id else None,
             line_total * rate,
             ctx.threshold,
@@ -829,7 +978,7 @@ def _save_purchase(
         grand_total_aed=_money(grand_total * rate),
         payment_method=purchase.payment,
         card_last4="4242" if purchase.payment == "card" else None,
-        extras=_extras(shop, purchase.date),
+        extras=_extras(shop, purchase.date, purchase.fields),
         provisional=False,
         created_at=uploaded,
     )
@@ -921,6 +1070,10 @@ def seed_demo(
             }
             for invoice_id in sorted(durable):  # S-20.1: default warranties of the laptop, TV…
                 seeded.warranties += refresh_invoice_warranties(scoped, user.id, invoice_id)
+            group_trips(scoped, user.id)
+            seeded.trips += len(
+                scoped.scalars(select(Trip.id).where(Trip.user_id == user.id)).all()
+            )
             scoped.commit()
     return seeded
 
@@ -947,7 +1100,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Seeded {seeded.users} demo users ({emails}): {seeded.invoices} invoices, "
         f"{seeded.line_items} line items, {seeded.needs_review} needing review, "
-        f"{seeded.recurring} recurring products, {seeded.warranties} warranties."
+        f"{seeded.recurring} recurring products, {seeded.warranties} warranties, "
+        f"{seeded.trips} trips."
     )
     return 0
 
