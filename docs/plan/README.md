@@ -152,7 +152,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| S-19.1 | [Product names](M5-analysis.md) | E19 | S-13.2 | M | Ready for test |
+| S-19.1 | [Product names](M5-analysis.md) | E19 | S-13.2 | M | Done |
 | S-19.2 | [Recurring purchase detection](M5-analysis.md) | E19 | S-19.1 | M | To do |
 | S-20.1 | [Warranty data](M5-analysis.md) | E20 | S-13.3, S-10.2 | M | To do |
 | S-20.2 | [Assets and warranties tab](M5-analysis.md) | E20 | S-20.1 | M | To do |
