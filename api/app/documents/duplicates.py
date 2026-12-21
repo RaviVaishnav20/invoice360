@@ -13,6 +13,10 @@ Of a matching pair, the document uploaded later (`documents.seq`) becomes `dupli
 the earlier one (`duplicate_of`). Its invoice is kept but no longer counted, since spending counts
 only `processed` and `needs_review` documents; the Overview shows it as a possible duplicate.
 
+An order screenshot is never the original of a real invoice: the screenshot is the duplicate,
+whichever came first (S-18.1). An invoice that doesn't count (an order screenshot already replaced
+by its invoice, `app.documents.screenshots`) is never compared.
+
 A pair is never marked when the user said they aren't duplicates ("Not a duplicate",
 `documents.not_duplicate_of` on either side), or when S-17.3 already decided about them as pages of
 one invoice (any `merge_suggestions` row for the pair).
@@ -34,6 +38,7 @@ from sqlalchemy.orm import Session
 
 from app.db import user_session
 from app.documents.merging import normalise_ref
+from app.documents.screenshots import ORDER_SCREENSHOT, is_real
 from app.documents.states import transition
 from app.models import Document, DocumentEvent, DocumentStatus, Invoice, MergeSuggestion
 
@@ -106,13 +111,19 @@ def _excluded(db: Session, a: Document, b: Document) -> bool:
     )
 
 
+def _screenshot_of(a: Invoice, b: Invoice) -> bool:
+    """`a` is an order screenshot and `b` a real invoice: `a` is the duplicate, whichever came
+    first."""
+    return a.doc_kind == ORDER_SCREENSHOT and is_real(b)
+
+
 def find_matches(db: Session, document: Document) -> list[Match]:
     """The pairs `document` makes with the user's other finished invoices, each with its later
     document as the duplicate. Changes nothing."""
     if document.status not in FINISHED:
         return []
     invoice = db.scalar(select(Invoice).where(Invoice.document_id == document.id))
-    if invoice is None or invoice.merchant_id is None:
+    if invoice is None or invoice.merchant_id is None or not invoice.counts_in_totals:
         return []
     rows = db.execute(
         select(Invoice, Document)
@@ -123,6 +134,7 @@ def find_matches(db: Session, document: Document) -> list[Match]:
         .where(
             Invoice.user_id == document.user_id,
             Invoice.merchant_id == invoice.merchant_id,
+            Invoice.counts_in_totals.is_(True),
             Document.id != document.id,
             Document.status.in_(FINISHED),
         )
@@ -133,7 +145,11 @@ def find_matches(db: Session, document: Document) -> list[Match]:
         reason = same_invoice(invoice, other_invoice)
         if reason is None or _excluded(db, document, other):
             continue
-        if other.seq < document.seq:
+        if _screenshot_of(invoice, other_invoice):
+            matches.append(Match(duplicate=document, original=other, reason=reason))
+        elif _screenshot_of(other_invoice, invoice):
+            matches.append(Match(duplicate=other, original=document, reason=reason))
+        elif other.seq < document.seq:
             matches.append(Match(duplicate=document, original=other, reason=reason))
         else:
             matches.append(Match(duplicate=other, original=document, reason=reason))

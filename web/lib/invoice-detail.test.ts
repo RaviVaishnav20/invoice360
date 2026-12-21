@@ -88,6 +88,20 @@ describe("parseInvoiceDetail", () => {
     expect(Object.keys(detail?.validation?.fields ?? {})).toHaveLength(3);
     expect(detail?.correctionsCount).toBe(2);
     expect(detail?.duplicateOf).toBeNull();
+    expect(detail?.countsInTotals).toBe(true);
+    expect(detail?.linkedInvoiceId).toBeNull();
+  });
+
+  it("reads the invoice that replaced an order screenshot", () => {
+    const detail = parseInvoiceDetail({
+      ...BODY,
+      doc_kind: "order_screenshot",
+      counts_in_totals: false,
+      linked_invoice_id: "inv-2",
+    });
+    expect(detail?.docKind).toBe("order_screenshot");
+    expect(detail?.countsInTotals).toBe(false);
+    expect(detail?.linkedInvoiceId).toBe("inv-2");
   });
 
   it("reads the invoice a near-duplicate repeats", () => {

@@ -5,7 +5,7 @@ merchant type such as `amazon.ae.tax_invoice`, or the `generic.{country}.{catego
 The system prompt is the active version's, filled with the category's description and the region
 rules of the document's country. The schema is the base layer joined with the category layer (the
 type's category) and the version's extension layer (`compose_schema`). The user message, repair and
-label texts are the generic ones in `schemas/types/generic/v2/`. When no type resolves (a country
+label texts are the generic ones in `schemas/types/generic/v3/`. When no type resolves (a country
 with no fallback types, or a registry that was never seeded), the generic prompt file is used with
 the triage category, and the invoice records no version.
 
@@ -63,8 +63,8 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("types") / "generic" / "v2"
-PROMPT_VERSION = "types/generic/v2"
+PROMPT_DIR = Path("types") / "generic" / "v3"
+PROMPT_VERSION = "types/generic/v3"
 SCHEMA_NAME = "invoice"
 
 # Text-layer caps: higher than triage's, because every line item is needed.
@@ -108,7 +108,7 @@ class Plan:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The generic prompt files in `<schemas_path>/types/generic/v2/`."""
+    """The generic prompt files in `<schemas_path>/types/generic/v3/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(

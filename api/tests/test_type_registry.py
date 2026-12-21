@@ -140,7 +140,7 @@ def test_seeding_creates_every_type_with_one_active_version(seeded: Session) -> 
     active = active_versions(db)
     assert set(active) == MERCHANT_TYPES | FALLBACKS
     assert all(active[k] == 1 for k in MERCHANT_TYPES)
-    assert all(active[k] == 2 for k in FALLBACKS)  # generic v2 is the prompt in use
+    assert all(active[k] == 3 for k in FALLBACKS)  # generic v3 is the prompt in use
 
     amazon = db.scalars(select(InvoiceType).where(InvoiceType.key == "amazon.ae.tax_invoice")).one()
     assert (amazon.family, amazon.country, amazon.merchant_or_bank) == ("invoice", "AE", "amazon")
@@ -156,7 +156,7 @@ def test_seeding_creates_every_type_with_one_active_version(seeded: Session) -> 
 
     grocery = db.scalars(select(InvoiceType).where(InvoiceType.key == "generic.in.grocery")).one()
     assert (grocery.doc_kind, grocery.category_or_account_type) == (None, "grocery")
-    assert version_of(db, "generic.in.grocery", 2).source == "types/generic/v2"
+    assert version_of(db, "generic.in.grocery", 3).source == "types/generic/v3"
 
 
 def test_aliases_are_seeded_with_their_normalised_form(seeded: Session) -> None:

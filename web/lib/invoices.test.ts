@@ -15,6 +15,7 @@ import {
   formatTotal,
   invoiceListPath,
   invoiceStatusLabel,
+  screenshotNote,
   isFiltered,
   nextSort,
   pageCount,
@@ -152,6 +153,8 @@ describe("parsing", () => {
         status: "needs_review",
         source: "upload",
         invoiceNo: null,
+        docKind: null,
+        countsInTotals: true,
       },
     ]);
   });
@@ -248,5 +251,28 @@ describe("possible duplicates (S-17.4)", () => {
   it("the Overview alert opens the list filtered to them", () => {
     const params = new URL(DUPLICATES_HREF, "http://x").searchParams;
     expect(filtersFromParams(params).status).toBe("duplicate");
+  });
+});
+
+describe("order screenshots (S-18.1)", () => {
+  it("reads whether a row counts", () => {
+    const row = (extra: Record<string, unknown>) =>
+      parseInvoicePage({ items: [{ id: "i1", ...extra }] }).items[0];
+    expect(row({ doc_kind: "order_screenshot", counts_in_totals: false })).toMatchObject({
+      docKind: "order_screenshot",
+      countsInTotals: false,
+    });
+    // Older answers without the field count, as every invoice did before.
+    expect(row({}).countsInTotals).toBe(true);
+  });
+
+  it("notes a provisional screenshot and a replaced one, nothing else", () => {
+    expect(screenshotNote({ docKind: "order_screenshot", countsInTotals: true })).toBe(
+      "Order screenshot",
+    );
+    expect(screenshotNote({ docKind: "order_screenshot", countsInTotals: false })).toBe(
+      "Replaced by invoice",
+    );
+    expect(screenshotNote({ docKind: "tax_invoice", countsInTotals: true })).toBeNull();
   });
 });

@@ -2,9 +2,9 @@
 
 Until the spend ledger takes over (M6), spend is read from invoices:
 
-- An invoice counts when its document is `processed` or `needs_review` and it has an AED amount
-  (`grand_total_aed`). One with a total but no AED amount yet (no rate) is left out and counted in
-  `not_converted`.
+- An invoice counts when its document is `processed` or `needs_review`, it counts in totals (not an
+  order screenshot replaced by its invoice, S-18.1) and it has an AED amount (`grand_total_aed`).
+  One with a total but no AED amount yet (no rate) is left out and counted in `not_converted`.
 - Its **spend day** is its own date, or the UTC day its document was uploaded: the same day its AED
   amount was converted at (`app.fx.convert.conversion_date`). Every date filter and bucket uses it.
 - **By category**, an invoice's AED amount is split over its lines in proportion to their
@@ -165,6 +165,7 @@ class Aggregator:
             .where(
                 Invoice.user_id == self.user_id,
                 Document.status.in_(INCLUDED),
+                Invoice.counts_in_totals.is_(True),
                 Invoice.grand_total_aed.is_not(None),
             )
         )
@@ -187,6 +188,7 @@ class Aggregator:
         ).where(
             v.user_id == self.user_id,
             v.document_status.in_(INCLUDED),
+            v.counts_in_totals.is_(True),
             v.grand_total_aed.is_not(None),
         )
         if self.countries:
@@ -370,6 +372,7 @@ class Aggregator:
             .where(
                 Invoice.user_id == self.user_id,
                 Document.status.in_(INCLUDED),
+                Invoice.counts_in_totals.is_(True),
                 Invoice.grand_total.is_not(None),
                 Invoice.grand_total_aed.is_(None),
             )
@@ -403,6 +406,7 @@ class Aggregator:
         not_converted = self.db.scalar(
             select(func.count()).where(
                 v.user_id == self.user_id,
+                v.counts_in_totals.is_(True),
                 v.grand_total.is_not(None),
                 v.grand_total_aed.is_(None),
             )

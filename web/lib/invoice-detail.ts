@@ -101,6 +101,10 @@ export type InvoiceDetail = {
   correctionsCount: number;
   /** A near-duplicate (status `duplicate`, S-17.4): the invoice it repeats, if it's still there. */
   duplicateOf: string | null;
+  /** False for an order screenshot replaced by its invoice (S-18.1), which `linkedInvoiceId`
+   * points at while it is still there. */
+  countsInTotals: boolean;
+  linkedInvoiceId: string | null;
 };
 
 function parseValidation(value: unknown): Validation | null {
@@ -164,6 +168,8 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     validation: parseValidation(b.validation),
     correctionsCount: typeof b.corrections_count === "number" ? b.corrections_count : 0,
     duplicateOf: text(b.duplicate_of),
+    countsInTotals: b.counts_in_totals !== false,
+    linkedInvoiceId: text(b.linked_invoice_id),
   };
 }
 

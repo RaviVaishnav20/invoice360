@@ -1,0 +1,15 @@
+{
+  "is_bill": true,
+  "not_a_bill_reason": null,
+  "legibility": "good",
+  "missing_parts": ["tax"],
+  "platform": "Amazon",
+  "language": "en",
+  "receipts_in_image": 1,
+  "source_kind": "screenshot",
+  "doc_kind": "order_screenshot",
+  "merchant_name": "Amazon.ae",
+  "country": "AE",
+  "currency": "AED",
+  "category": "ecommerce"
+}

@@ -9,6 +9,8 @@ document is routed:
 
 - not a bill → `not_a_bill`, with the model's short reason as `rejection_reason`;
 - a bank or card statement → parked as `processed` with a note, until statements arrive in M6;
+- a screenshot that doesn't show the total → `unclear_image`, asking for one that does (S-18.1).
+  Screenshots skip the quality gate's blur and lighting checks, so this is their legibility check;
 - several receipts in one image → `needs_review`, asking for one photo per receipt;
 - anything else → stays in `triage`, and the pipeline goes on to extraction.
 
@@ -33,6 +35,8 @@ from app.llm.router import CallContext, get_provider
 from app.models import Document, DocumentPage, DocumentStatus
 from app.pipeline.pages import document_text as pages_text
 from app.pipeline.pages import load_pages, page_images
+from app.pipeline.preprocess import SCREENSHOT
+from app.pipeline.quality import notify_unclear
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -52,6 +56,8 @@ TOTAL_TEXT_LIMIT = 16_000
 NOT_A_BILL_DEFAULT = "This doesn't look like a bill"
 STATEMENT_PARKED = "Statements supported in M6"
 SEVERAL_RECEIPTS = "Several receipts in one photo — please photograph separately"
+SCREENSHOT_NO_TOTAL = "Total not visible — take a screenshot that shows the total"
+SCREENSHOT_UNCLEAR_TITLE = "Screenshot has no total — take it again"
 
 
 @dataclass(frozen=True)
@@ -97,13 +103,25 @@ def build_request(
     return [{"role": "user", "content": content}], images
 
 
-def route(result: dict[str, Any]) -> tuple[DocumentStatus | None, str | None]:
+def is_screenshot(result: dict[str, Any], pages: list[DocumentPage]) -> bool:
+    """Triage saw a screenshot, or preprocessing marked a page as one (so the quality gate
+    skipped its blur and lighting checks)."""
+    return result.get("source_kind") == SCREENSHOT or any(
+        page.source_kind == SCREENSHOT for page in pages
+    )
+
+
+def route(
+    result: dict[str, Any], *, screenshot: bool = False
+) -> tuple[DocumentStatus | None, str | None]:
     """Where a triage result sends the document: a status that ends the pipeline and the reason
     shown with it, or (None, None) to go on to extraction."""
     if not result["is_bill"] or result["doc_kind"] == NOT_A_BILL:
         return DocumentStatus.NOT_A_BILL, result.get("not_a_bill_reason") or NOT_A_BILL_DEFAULT
     if result["doc_kind"] in STATEMENT_KINDS:
         return DocumentStatus.PROCESSED, STATEMENT_PARKED
+    if screenshot and "total" in result.get("missing_parts", []):
+        return DocumentStatus.UNCLEAR_IMAGE, SCREENSHOT_NO_TOTAL
     if result["receipts_in_image"] > 1:
         return DocumentStatus.NEEDS_REVIEW, SEVERAL_RECEIPTS
     return None, None
@@ -127,7 +145,7 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
         ),
     )
 
-    status, reason = route(result)
+    status, reason = route(result, screenshot=is_screenshot(result, pages))
     not_a_bill = status == DocumentStatus.NOT_A_BILL
     document.triage = {**result, "prompt_version": PROMPT_VERSION}
     document.doc_kind = NOT_A_BILL if not_a_bill else result["doc_kind"]
@@ -137,4 +155,9 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
         return
 
     log.info("triage: document %s → %s (%s)", document.id, status.value, document.doc_kind)
-    transition(db, document, status, {"stage": "triage", "doc_kind": document.doc_kind})
+    details = {"stage": "triage", "doc_kind": document.doc_kind}
+    if status == DocumentStatus.UNCLEAR_IMAGE:
+        details["reason"] = "total_not_visible"
+    transition(db, document, status, details)
+    if status == DocumentStatus.UNCLEAR_IMAGE:
+        notify_unclear(db, document, [], combined=False, title=SCREENSHOT_UNCLEAR_TITLE)

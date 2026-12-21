@@ -26,6 +26,18 @@ export function invoiceStatusLabel(status: string): string {
   return status === "duplicate" ? "Possible duplicate" : statusChip(status).label;
 }
 
+/**
+ * An order screenshot (S-18.1) counts until the invoice of its order arrives, then is replaced: a
+ * short note for the list and the detail page, or null for any other invoice.
+ */
+export function screenshotNote(invoice: {
+  docKind: string | null;
+  countsInTotals: boolean;
+}): string | null {
+  if (invoice.docKind !== "order_screenshot") return null;
+  return invoice.countsInTotals ? "Order screenshot" : "Replaced by invoice";
+}
+
 export const PAGE_SIZE = 50;
 
 export type InvoiceFilters = {
@@ -69,6 +81,9 @@ export type InvoiceRow = {
   status: string;
   source: string;
   invoiceNo: string | null;
+  docKind: string | null;
+  /** False for an order screenshot replaced by its invoice (S-18.1): not counted in spending. */
+  countsInTotals: boolean;
 };
 
 export type InvoicePage = {
@@ -213,6 +228,8 @@ export function parseInvoicePage(body: unknown): InvoicePage {
           status: text(r.status) ?? "processed",
           source: text(r.source) ?? "",
           invoiceNo: text(r.invoice_no),
+          docKind: text(r.doc_kind),
+          countsInTotals: r.counts_in_totals !== false,
         },
       ];
     }),

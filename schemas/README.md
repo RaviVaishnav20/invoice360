@@ -22,10 +22,12 @@ Never change a version that has been used. Add a new version instead. There are 
   description and `{region_rules}` with `regions/<cc>.md`, or `no_region.md` when no rules apply),
   `user.md` and `document_text.md` (the user message; `{page_count}`, `{pages}`) and `repair.md`
   (the one repair retry; `{errors}` lists failing paths and rule names, never values).
-- `types/generic/v2/`: the generic extraction prompt now in use (S-7.5). Same files as v1, plus
+- `types/generic/v2/`: the generic extraction prompt of S-7.5. Same files as v1, plus
   `part_label.md` and `page_label.md` (`{number}`, `{count}`): each image is sent after its label,
   "Part i of n; parts may overlap" for photos combined into one document or tiles of a tall image,
   "Page i of n" otherwise. The system prompt adds the rule to copy overlapping lines once.
+- `types/generic/v3/`: the generic extraction prompt now in use (S-18.1). Same files as v2; the
+  system prompt adds the rule to ignore a screenshot's status bar, app chrome and adverts.
 - `types/<key>/v<n>/`: invoice types with their own extractor (S-10.1), loaded into the registry by
   `make seed-types`. The folder name is the type key, `{merchant}.{country}.{doc_kind}`. Each
   version folder has:

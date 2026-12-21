@@ -72,7 +72,9 @@ ingest → preprocess → quality gate → triage → route
    - Checks blur (Laplacian variance), brightness and minimum size.
    - A clear fail becomes `unclear_image` with a reason. Borderline images continue, flagged.
    - Screenshots and digital PDF pages skip the blur and lighting checks (they are rendered, and
-     dark mode is dark on purpose); only their size is checked.
+     dark mode is dark on purpose); only their size is checked. For a screenshot, triage's
+     `missing_parts` takes the blur check's place: one that doesn't show the total becomes
+     `unclear_image` ("Total not visible").
 4. **Triage (small model):** returns:
    - whether it's a bill, and its `doc_kind`
    - legibility and missing parts
@@ -262,7 +264,13 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     personal upload token.
 - **Screenshots:**
   - Accepted kinds: invoice PDFs, order pages, payment confirmations.
-  - Order screenshots are provisional and get replaced when the real invoice arrives.
+  - Order screenshots are provisional and get replaced when the real invoice arrives: matched by
+    order number alone (a marketplace screenshot names the platform, the invoice the seller), in
+    either upload order. The screenshot keeps its status but stops counting
+    (`invoices.counts_in_totals = false`) and links to the invoice (`linked_invoice_id`); deleting
+    that invoice counts it again. A screenshot without an order number that the near-duplicate
+    check pairs with a real invoice is always the duplicate, whichever came first.
+  - The extraction prompt ignores the status bar, app chrome and adverts.
   - Tall screenshots are cut into tiles (§4.1).
 - **Bulk handling:**
   - one job per file, with live batch counts

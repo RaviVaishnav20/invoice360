@@ -177,7 +177,7 @@ def test_the_prompt_version_names_the_version_folder(seeded: Session) -> None:
     merchant = resolve_type(seeded, triage("Amazon.ae"))
     fallback = resolve_type(seeded, triage("Carrefour", category="grocery"))
     assert merchant is not None and merchant.prompt_version == "types/amazon.ae.tax_invoice/v1"
-    assert fallback is not None and fallback.prompt_version == "types/generic/v2"
+    assert fallback is not None and fallback.prompt_version == "types/generic/v3"
 
 
 # --- Through the extract stage ---
@@ -242,7 +242,7 @@ def test_an_unknown_store_is_read_with_the_fallback_and_marked_provisional(
     assert path_of(asha.id, document_id) == FULL_PATH
     [request] = router.requests
     assert "Merchant rules" not in request["system"]
-    assert request["context"].prompt_version == "types/generic/v2"
+    assert request["context"].prompt_version == "types/generic/v3"
     extraction, invoice = stored(asha.id, document_id)
     assert (extraction["type_key"], extraction["resolved_by"]) == ("generic.ae.grocery", "fallback")
     assert extraction["provisional"] is True

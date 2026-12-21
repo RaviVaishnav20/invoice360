@@ -111,6 +111,8 @@ class Invoice(Base):
         Index("ix_invoices_merchant_id", "merchant_id"),
         Index("ix_invoices_type_version_id", "type_version_id"),
         Index("ix_invoices_user_id_grand_total_aed", "user_id", "grand_total_aed"),
+        Index("ix_invoices_linked_invoice_id", "linked_invoice_id"),
+        Index("ix_invoices_user_id_order_no", "user_id", "order_no"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -153,6 +155,13 @@ class Invoice(Base):
         String(16), default=REVIEW_UNREVIEWED, server_default=REVIEW_UNREVIEWED
     )
     reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Whether it counts in spending (S-18.1): false for an order screenshot once the real invoice
+    # of its order arrived, which `linked_invoice_id` then points at (`app.documents.screenshots`).
+    counts_in_totals: Mapped[bool] = mapped_column(default=True, server_default="true")
+    # The invoice this one is linked to; kept null if that invoice is deleted.
+    linked_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoices.id", ondelete="SET NULL")
+    )
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
