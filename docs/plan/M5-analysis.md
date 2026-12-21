@@ -55,13 +55,13 @@ isn't.
 aren't printed.
 
 **Tasks**
-- [ ] `warranties` table, with row-level security.
-- [ ] Add warranty fields to the e-commerce/electronics category schema: period, provider, serial
+- [x] `warranties` table, with row-level security.
+- [x] Add warranty fields to the e-commerce/electronics category schema: period, provider, serial
   or IMEI, return window.
-- [ ] Extended-warranty lines link to their parent item (`parent_line`).
-- [ ] Category defaults in settings, e.g. electronics 12 months.
-- [ ] Every warranty records its source: invoice / default / user.
-- [ ] Start date = delivery date if printed, otherwise the invoice date.
+- [x] Extended-warranty lines link to their parent item (`parent_line`).
+- [x] Category defaults in settings, e.g. electronics 12 months.
+- [x] Every warranty records its source: invoice / default / user.
+- [x] Start date = delivery date if printed, otherwise the invoice date.
 
 **Acceptance criteria:** an invoice saying "1 Year Manufacturer Warranty" stores 12 months with
 source *invoice*, and an unstated laptop warranty uses the default with source *default*.

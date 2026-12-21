@@ -180,6 +180,7 @@ class LineItem(Base):
             ondelete="CASCADE",
         ),
         UniqueConstraint("invoice_id", "line_no", name="uq_line_items_invoice_id_line_no"),
+        UniqueConstraint("id", "user_id", name="uq_line_items_id_user_id"),
         CheckConstraint("line_no >= 1", name="line_no"),
         CheckConstraint("tax_rate >= 0 AND tax_rate <= 100", name="tax_rate"),
         CheckConstraint("hsn_code ~ '^[0-9]{4,8}$'", name="hsn_code"),
@@ -222,6 +223,11 @@ class LineItem(Base):
     )
     pack_size: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     pack_unit: Mapped[str | None] = mapped_column(String(8))
+    # For an extended warranty bought as its own line: the item it covers, on the same invoice
+    # (S-20.1, `app.warranties`).
+    parent_line_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("line_items.id", ondelete="SET NULL")
+    )
     # Category line fields (grocery `weighed`, pharmacy `batch_no`…) and type line extras.
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[dt.datetime] = _created_at()

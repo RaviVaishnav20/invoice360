@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.extraction.models import InvoiceExtraction
 from app.extraction.schema import (
     CATEGORIES,
+    CATEGORY_VERSIONS,
     compose_schema,
     load_base,
     load_category,
@@ -69,8 +70,13 @@ def _composed_for(sample: dict[str, Any], schemas_path: Path) -> dict[str, Any]:
 
 
 def test_every_category_file_exists(schemas_path: Path) -> None:
-    on_disk = {p.name.removesuffix(".v1.json") for p in (schemas_path / "categories").glob("*")}
+    on_disk = {p.name.split(".")[0] for p in (schemas_path / "categories").glob("*.json")}
     assert on_disk == CATEGORIES
+    for category, version in CATEGORY_VERSIONS.items():
+        assert (schemas_path / "categories" / f"{category}.v{version}.json").is_file(), category
+        # Versions in use before stay on disk (never change a version that has been used).
+        for older in range(1, version):
+            assert (schemas_path / "categories" / f"{category}.v{older}.json").is_file()
 
 
 @pytest.mark.parametrize("category", [None, *sorted(CATEGORIES)])

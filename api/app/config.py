@@ -20,6 +20,7 @@ from pydantic import (
     AnyHttpUrl,
     BaseModel,
     Field,
+    PositiveInt,
     SecretStr,
     ValidationError,
     field_validator,
@@ -226,6 +227,11 @@ class Settings(BaseSettings):
     # (standard deviation / mean) is below the limit, is recurring.
     recurring_min_purchases: int = Field(default=3, ge=3)
     recurring_max_cv: Decimal = Field(default=Decimal("0.5"), gt=0)
+
+    # --- Warranties (S-20.1, architecture §11) ---
+    # Months of warranty assumed for a durable item when the invoice prints none, by category name
+    # (case ignored; the item's own category first, then each parent up to the top), as JSON.
+    warranty_default_months: dict[str, PositiveInt] = {"Electronics": 12, "Appliances": 12}
 
     # Prices per deployment name, in USD per million tokens, as JSON:
     # {"claude-sonnet": {"input": 3, "output": 15}}. A deployment without a price is logged with

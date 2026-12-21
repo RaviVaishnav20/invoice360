@@ -109,3 +109,6 @@ comes up during a story that's outside its scope.
 | Backfill skips settled invoices | `make match-products` revisits every invoice with a line still without a product, including fee, service, dining and travel lines that never get one |
 | Demo products outlive the demo | S-19.2 matches demo line items to products; `make clear-demo` removes demo users and merchants but leaves those global products (and their aliases) behind |
 | Recurring detection right after a purchase | S-19.2 marks recurring products nightly only; a new purchase that completes the pattern shows as recurring the next morning |
+| Warranty defaults per user | S-20.1 reads category defaults from `WARRANTY_DEFAULT_MONTHS` for everyone; architecture §12 puts warranty defaults on each user's Settings tab |
+| User warranties survive a re-read | S-20.1 ties a warranty to its line item, so reading an invoice again (which replaces its line items) drops `user` warranties with them; S-20.2 should carry them over by line number |
+| Warranty card photos | `warranties.attachments` (architecture §16) is not built yet; S-20.2 or later |

@@ -11,7 +11,8 @@ A line item whose product the user buys regularly (`recurring_products`, S-19.2)
 
 An item without a category has no purchase nature. The value is worked out again whenever the
 item's category, amount or the invoice's rate may have changed; running it twice sets the same
-values.
+values. `refresh_invoice_natures` then works out the invoice's warranties again (S-20.1), since a
+default warranty depends on the purchase nature.
 """
 
 import uuid
@@ -26,6 +27,7 @@ from app.config import get_settings
 from app.fx.rates import AED
 from app.models import Category, Invoice, LineItem, PurchaseNature
 from app.products.recurring import keep_recurring_consumable
+from app.warranties.service import refresh_invoice_warranties
 
 # Top-level categories (case ignored) whose items are durable only from the AED threshold up.
 THRESHOLD_ROOTS = frozenset({"electronics", "appliances"})
@@ -105,7 +107,8 @@ def set_natures(db: Session, invoice: Invoice, lines: Sequence[LineItem]) -> Non
 
 
 def refresh_invoice_natures(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> None:
-    """Set `purchase_nature` on every line item of the invoice. The caller commits."""
+    """Set `purchase_nature` on every line item of the invoice, then its warranties. The caller
+    commits."""
     invoice = db.scalars(
         select(Invoice).where(Invoice.id == invoice_id, Invoice.user_id == user_id)
     ).one_or_none()
@@ -116,3 +119,4 @@ def refresh_invoice_natures(db: Session, user_id: uuid.UUID, invoice_id: uuid.UU
     ).all()
     set_natures(db, invoice, lines)
     db.flush()
+    refresh_invoice_warranties(db, user_id, invoice_id)

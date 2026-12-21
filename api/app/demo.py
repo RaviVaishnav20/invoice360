@@ -15,8 +15,9 @@ Everything is made up and deterministic (a fixed random seed per user and the da
 AI is called. Line-item categories come from the category tree by name (an item whose category
 the admin renamed or removed has none); purchase types and validation are worked out as the
 pipeline does; line items are matched to products without AI (S-19.1) and checked for recurring
-purchases (S-19.2). AED amounts use the stored exchange rate for the invoice date, or `FALLBACK_AED`
-when there is none (a fresh database), so `make recompute-fx` can correct them later.
+purchases (S-19.2); durable items get their category's default warranty (S-20.1). AED amounts use
+the stored exchange rate for the invoice date, or `FALLBACK_AED` when there is none (a fresh
+database), so `make recompute-fx` can correct them later.
 
 Demo rows are marked `users.is_demo` and `merchants.is_demo`. Every other row (batches, documents,
 invoices, line items) belongs to a demo user and goes with it: its documents exist only as rows,
@@ -51,6 +52,7 @@ from app.models import (
     Invoice,
     LineItem,
     Merchant,
+    PurchaseNature,
     User,
     UserRole,
     UserStatus,
@@ -59,6 +61,7 @@ from app.pipeline.save import normalise_merchant_name
 from app.products.recurring import detect_for_user
 from app.products.service import match_lines
 from app.validation.rules import Context, validate_invoice
+from app.warranties.service import refresh_invoice_warranties
 
 DEMO_PASSWORD_ENV = "DEMO_PASSWORD"  # noqa: S105 - name of the variable, not a password
 DEMO_FILENAME = "demo-invoice.pdf"
@@ -618,6 +621,7 @@ class Seeded:
     line_items: int = 0
     needs_review: int = 0
     recurring: int = 0  # recurring products found, over both users
+    warranties: int = 0  # default warranties of durable items, over both users
 
 
 @dataclass
@@ -780,6 +784,13 @@ def seed_demo(db: Session, password: str, today: dt.date | None = None) -> Seede
             lines = scoped.scalars(select(LineItem).where(LineItem.user_id == user.id)).all()
             match_lines(scoped, user.id, lines, use_ai=False)
             seeded.recurring += detect_for_user(scoped, user.id).recurring
+            durable = {
+                line.invoice_id
+                for line in lines
+                if line.purchase_nature == PurchaseNature.DURABLE.value
+            }
+            for invoice_id in sorted(durable):  # S-20.1: default warranties of the laptop, TV…
+                seeded.warranties += refresh_invoice_warranties(scoped, user.id, invoice_id)
             scoped.commit()
     return seeded
 
@@ -806,7 +817,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Seeded {seeded.users} demo users ({emails}): {seeded.invoices} invoices, "
         f"{seeded.line_items} line items, {seeded.needs_review} needing review, "
-        f"{seeded.recurring} recurring products."
+        f"{seeded.recurring} recurring products, {seeded.warranties} warranties."
     )
     return 0
 
