@@ -156,7 +156,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-19.2 | [Recurring purchase detection](M5-analysis.md) | E19 | S-19.1 | M | Done |
 | S-20.1 | [Warranty data](M5-analysis.md) | E20 | S-13.3, S-10.2 | M | Done |
 | S-20.2 | [Assets and warranties tab](M5-analysis.md) | E20 | S-20.1 | M | Done |
-| S-20.3 | [Warranty and return reminders](M5-analysis.md) | E20 | S-20.2, S-2.4 | S | Ready for test |
+| S-20.3 | [Warranty and return reminders](M5-analysis.md) | E20 | S-20.2, S-2.4 | S | Done |
 | S-21.1 | [Recurring spend tab](M5-analysis.md) | E21 | S-19.2 | M | To do |
 | S-21.2 | [Price trends and store comparison](M5-analysis.md) | E21 | S-21.1 | M | To do |
 | S-21.3 | [Subscriptions](M5-analysis.md) | E21 | S-21.1, S-13.1 | M | To do |
