@@ -656,7 +656,8 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `item_category_cache` (G) + `user_category_overrides` | normalised description → category |
 | `products` (G) + `product_aliases` (G) | key (brand + variant), display name, category, base unit (L/kg/pcs); normalised raw name → product, match method. Line items carry `product_id`, `pack_size`, `pack_unit` |
 | `recurring_products` | product, purchases (distinct days), avg_gap_days, gap_cv, first/last bought; rewritten nightly |
-| `warranties` | line_item, invoice, kind (standard/extended), start, end, period_months, source (invoice/default/user), provider, serial_no (serial or IMEI), return_by, attachments |
+| `warranties` | line_item, invoice, kind (standard/extended), start, end, period_months, source (invoice/default/user), provider, serial_no (serial or IMEI), return_by |
+| `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
 | `trips` + `trip_items` | name, destination, start, end; linked invoices and transactions |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank, encrypted_password, hint, ask_every_time, last_used_at |

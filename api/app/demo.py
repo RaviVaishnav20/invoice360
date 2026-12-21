@@ -20,13 +20,15 @@ the stored exchange rate for the invoice date, or `FALLBACK_AED` when there is n
 database), so `make recompute-fx` can correct them later.
 
 Demo rows are marked `users.is_demo` and `merchants.is_demo`. Every other row (batches, documents,
-invoices, line items) belongs to a demo user and goes with it: its documents exist only as rows,
-with no file to show.
+invoices, line items) belongs to a demo user and goes with it. Each document's file is a one-page
+PDF drawn from its invoice and marked "Demo data" (S-20.2), so the invoice downloads; it has no
+page images. Clearing the demo users deletes their files too.
 """
 
 import argparse
 import datetime as dt
 import hashlib
+import io
 import os
 import random
 import sys
@@ -35,6 +37,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 
+import pymupdf
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -42,6 +45,7 @@ from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.categorise.nature import CategoryNature, load_natures, purchase_nature
 from app.config import get_settings
 from app.db import get_sessionmaker, user_session
+from app.documents.keys import original_key
 from app.fx.convert import FILS, RATE_PLACES, to_aed
 from app.models import (
     Batch,
@@ -60,6 +64,7 @@ from app.models import (
 from app.pipeline.save import normalise_merchant_name
 from app.products.recurring import detect_for_user
 from app.products.service import match_lines
+from app.storage import Storage, get_storage
 from app.validation.rules import Context, validate_invoice
 from app.warranties.service import refresh_invoice_warranties
 
@@ -629,12 +634,56 @@ class _Context:
     categories: dict[str, uuid.UUID]
     natures: dict[uuid.UUID, CategoryNature]
     threshold: Decimal
+    storage: Storage
     merchants: dict[tuple[str, str], uuid.UUID] = field(default_factory=dict)
 
 
 def _aed_rate(db: Session, currency: str, on: dt.date) -> Decimal:
     found = to_aed(db, Decimal(1), currency, on).fx_rate
     return found if found is not None else FALLBACK_AED[currency].quantize(RATE_PLACES)
+
+
+def _money_text(amount: Decimal | None) -> str:
+    return "" if amount is None else f"{amount:,.2f}"
+
+
+def demo_pdf(invoice: Invoice, shop: Shop, lines: list[LineItem]) -> bytes:
+    """A one-page PDF of a demo invoice, marked as demo data."""
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=595, height=842)  # A4 in points
+        y = 60.0
+
+        def write(text: str, x: float = 50, size: float = 10, bold: bool = False) -> None:
+            page.insert_text((x, y), text, fontsize=size, fontname="hebo" if bold else "helv")
+
+        write("DEMO DATA - not a real invoice", size=9)
+        y += 30
+        write(shop.name, size=16, bold=True)
+        y += 22
+        write(f"{(shop.doc_kind or 'invoice').capitalize()} {invoice.invoice_no}")
+        y += 14
+        write(f"Date: {invoice.date:%d/%m/%Y}" if invoice.date else "Date:")
+        y += 30
+        write("Item", bold=True)
+        write("Qty", x=360, bold=True)
+        write(f"Amount ({invoice.currency})", x=440, bold=True)
+        for line in lines:
+            y += 16
+            if y > 760:
+                break
+            write(line.description_raw[:60])
+            write(f"{line.qty.normalize():f}" if line.qty is not None else "", x=360)
+            write(_money_text(line.line_total), x=440)
+        y += 28
+        if invoice.tax_total:
+            write("Tax", x=360)
+            write(_money_text(invoice.tax_total), x=440)
+            y += 16
+        write("Total", x=360, bold=True)
+        write(_money_text(invoice.grand_total), x=440, bold=True)
+        out = io.BytesIO()
+        pdf.save(out, garbage=3, deflate=True)
+        return out.getvalue()
 
 
 def _save_purchase(
@@ -724,21 +773,32 @@ def _save_purchase(
     if not invoice.validation["passed"]:
         document.status = DocumentStatus.NEEDS_REVIEW
         seeded.needs_review += 1
+    pdf = demo_pdf(invoice, shop, lines)
+    key = original_key(user_id, document.id, "pdf")
+    stored = ctx.storage.save(key, io.BytesIO(pdf))
+    document.original_key = key
+    document.size_bytes = stored.size
     seeded.invoices += 1
     seeded.line_items += len(lines)
 
 
-def clear_demo(db: Session) -> int:
-    """Delete every demo user (their data goes with them) and every merchant still marked demo.
-    Returns the number of users deleted."""
-    deleted = db.execute(delete(User).where(User.is_demo.is_(True)).returning(User.id)).all()
+def clear_demo(db: Session, storage: Storage | None = None) -> int:
+    """Delete every demo user (their data and files go with them) and every merchant still marked
+    demo. Returns the number of users deleted."""
+    storage = storage or get_storage()
+    deleted = db.scalars(delete(User).where(User.is_demo.is_(True)).returning(User.id)).all()
     db.execute(delete(Merchant).where(Merchant.is_demo.is_(True)))
     db.commit()
+    for user_id in deleted:
+        storage.delete_prefix(str(user_id))
     return len(deleted)
 
 
-def seed_demo(db: Session, password: str, today: dt.date | None = None) -> Seeded:
+def seed_demo(
+    db: Session, password: str, today: dt.date | None = None, storage: Storage | None = None
+) -> Seeded:
     """Replace the demo users and their data with a fresh year up to `today`."""
+    storage = storage or get_storage()
     if len(password) < MIN_PASSWORD_LENGTH:
         raise ValueError(
             f"{DEMO_PASSWORD_ENV} must be set and at least {MIN_PASSWORD_LENGTH} characters."
@@ -751,7 +811,7 @@ def seed_demo(db: Session, password: str, today: dt.date | None = None) -> Seede
     )
     if taken is not None:
         raise ValueError(f"{taken} is a real account; demo data won't replace it.")
-    clear_demo(db)
+    clear_demo(db, storage)
 
     seeded = Seeded()
     password_hash = hash_password(password)
@@ -774,6 +834,7 @@ def seed_demo(db: Session, password: str, today: dt.date | None = None) -> Seede
                 categories=_category_ids(scoped),
                 natures=load_natures(scoped),
                 threshold=get_settings().durable_min_aed,
+                storage=storage,
             )
             batch = Batch(user_id=user.id, source_channel="upload")
             scoped.add(batch)
