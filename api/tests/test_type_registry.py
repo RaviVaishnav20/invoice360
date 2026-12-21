@@ -89,7 +89,7 @@ def seeded(db: Session) -> Session:
 def test_the_seed_files_hold_the_merchant_types_and_every_fallback() -> None:
     keys = {seed.key for seed in read_seed_files(SCHEMAS)}
     assert keys == MERCHANT_TYPES | FALLBACKS
-    assert len(FALLBACKS) == 20  # 2 countries x (9 category layers + general)
+    assert len(FALLBACKS) == 22  # 2 countries x (10 category layers + general)
 
 
 @pytest.mark.parametrize("key", sorted(MERCHANT_TYPES))

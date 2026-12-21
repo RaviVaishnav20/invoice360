@@ -104,7 +104,7 @@ def test_category_fields_are_optional_and_nullable(schemas_path: Path) -> None:
 
 
 def test_unknown_category_is_a_config_error(schemas_path: Path) -> None:
-    for name in ("other", "travel", "../base/invoice"):
+    for name in ("other", "insurance", "../base/invoice"):
         with pytest.raises(LLMConfigError, match="no category layer"):
             load_category(schemas_path, name)
 

@@ -198,14 +198,17 @@ the upload queue, check the read terms, then open Recurring → Subscriptions an
 **Story:** As a user, I want airline tickets and hotel bookings read with their travel details.
 
 **Tasks**
-- [ ] `schemas/categories/travel.v1.json`:
+- [x] `schemas/categories/travel.v1.json`:
   - booking reference / PNR, ticket numbers, passengers
   - segments (from, to, date, flight number), base fare, taxes and fees, add-ons (bags, seats,
     meals)
   - hotel check-in, check-out and nights; booking channel
-- [ ] Document kinds `flight_ticket` and `hotel_booking`; purchase type `travel`.
-- [ ] Boarding passes and check-in reminders are classified `not_a_bill`.
-- [ ] Airline and booking-site types are generated automatically (M2).
+- [x] Document kinds `flight_ticket` and `hotel_booking`; purchase type `travel` (every line of a
+  booking, unless the user chose that line's category).
+- [x] Boarding passes and check-in reminders are classified `not_a_bill` (triage v3,
+  `schemas/triage/v3/`).
+- [x] Airline and booking-site types are generated automatically (M2): the travel layer makes
+  `generic.{ae,in}.travel` fallbacks, and the generator builds on it.
 
 **Acceptance criteria:** an Emirates e-ticket receipt extracts its route, date, passengers and fare
 breakdown.

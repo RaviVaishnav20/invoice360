@@ -72,6 +72,7 @@ FIXTURES = {
     "grocery_ae": "grocery",
     "grocery_long_ae": "grocery",
     "restaurant_ae": "restaurant",
+    "emirates_eticket_ae": "travel",
 }
 
 
@@ -157,7 +158,7 @@ def test_no_region_rules_for_another_country() -> None:
         assert "{" not in plan.system
 
 
-@pytest.mark.parametrize("category", ["travel", "other", None])
+@pytest.mark.parametrize("category", ["other", None])
 def test_a_category_without_a_layer_uses_the_base_only(category: str | None) -> None:
     plan = plan_for(SCHEMAS, load_prompt(SCHEMAS), triage_for(category))
     assert plan.category is None

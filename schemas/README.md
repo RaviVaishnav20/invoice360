@@ -17,9 +17,13 @@ Never change a version that has been used. Add a new version instead. There are 
 
 - `triage/v1/`: the triage stage (S-6.2): `prompt.md` (system), `user.md` and `document_text.md`
   (the user message; code fills in `{page_count}` and `{pages}`) and `schema.json`.
-- `triage/v2/`: the triage prompt now in use (S-21.4). Same files as v1; adds the `contract` kind
-  (a signed application form, service agreement or plan contract with a minimum term). A terms
-  leaflet on its own stays `not_a_bill`. v1 stays for the evaluation comparison.
+- `triage/v2/`: S-21.4. Same files as v1; adds the `contract` kind (a signed application form,
+  service agreement or plan contract with a minimum term). A terms leaflet on its own stays
+  `not_a_bill`.
+- `triage/v3/`: the triage prompt now in use (S-22.1). Same as v2, and says what a
+  `flight_ticket` and a `hotel_booking` are (the fare or price paid); a boarding pass, check-in
+  reminder, flight status notice or an itinerary with no price is `not_a_bill`. v1 and v2 stay for
+  the evaluation comparison.
 - `contracts/v1/`: reading a contract's terms (S-21.4), instead of an invoice: `prompt.md` (system;
   `{region_rules}` as for invoices), `schema.json` (provider, service, plan, fee and period, start,
   minimum term, printed end, notice, renewal, early-termination fee, last 4 of the account),
@@ -101,7 +105,10 @@ Never change a version that has been used. Add a new version instead. There are 
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
 - `categories/*.v<n>.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
   `retail`, `fuel`, `pharmacy`, `utility`, `services`, `subscription` (S-21.3: service, plan,
-  period, period dates and the printed renewal date). Travel comes in M5. The
+  period, period dates and the printed renewal date), `travel` (S-22.1: booking type, booking
+  reference or PNR, booking channel, passengers with ticket numbers, segments with route, dates
+  and flight number, base fare, taxes and fees with their breakdown, add-ons, and the hotel,
+  check-in, check-out, nights and rooms). The
   version in use of each is `CATEGORY_VERSIONS` in `api/app/extraction/schema.py`, recorded in
   each extraction as `schema.category_version`. `ecommerce.v2` and `retail.v2` (S-20.1) read
   warranties, serial numbers and IMEIs per line, and which item an extended warranty line covers;

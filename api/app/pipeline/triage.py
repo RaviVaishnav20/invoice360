@@ -2,8 +2,9 @@
 
 The call gets every page image in page order, plus the text layer of digital PDF pages (capped,
 and wrapped as document data so text in a PDF can't pose as instructions). The prompt, the user
-message and the schema are the versioned files in `schemas/triage/v2/` (v2 adds the `contract`
-kind, S-21.4; v1 stays for the evaluation comparison).
+message and the schema are the versioned files in `schemas/triage/v3/` (v2 adds the `contract`
+kind, S-21.4; v3 makes boarding passes and check-in reminders `not_a_bill`, S-22.1; v1 and v2
+stay for the evaluation comparison).
 
 The answer is stored whole in `documents.triage`; `doc_kind` is copied to its column. Then the
 document is routed:
@@ -44,8 +45,8 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("triage") / "v2"
-PROMPT_VERSION = "triage/v2"
+PROMPT_DIR = Path("triage") / "v3"
+PROMPT_VERSION = "triage/v3"
 SCHEMA_NAME = "triage"
 
 NOT_A_BILL = "not_a_bill"
@@ -74,7 +75,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The triage prompt files in `<schemas_path>/triage/v2/`."""
+    """The triage prompt files in `<schemas_path>/triage/v3/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(

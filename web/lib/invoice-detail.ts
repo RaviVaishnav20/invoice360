@@ -341,16 +341,57 @@ export function allProblems(validation: Validation | null): { path: string; mess
   );
 }
 
-/** The read-only extras as label/value rows: category fields and type fields, flattened. */
+const isEmpty = (v: unknown) => v === null || v === undefined || v === "";
+
+/** One object as a line of its values: `DXB → LHR · 2026-12-10 · EK 1`. Origin and destination
+ * (travel segments, S-22.1) are joined with an arrow; nested values are left out. */
+function objectText(o: Record<string, unknown>): string {
+  const parts: string[] = [];
+  const { origin, destination, ...rest } = o;
+  if (!isEmpty(origin) || !isEmpty(destination)) {
+    parts.push(
+      `${isEmpty(origin) ? "?" : String(origin)} → ${isEmpty(destination) ? "?" : String(destination)}`,
+    );
+  }
+  for (const v of Object.values(rest)) {
+    if (!isEmpty(v) && typeof v !== "object") parts.push(String(v));
+  }
+  return parts.join(" · ");
+}
+
+/** "Segments" → "Segment", for one row per item of a list. */
+function singular(label: string): string {
+  return label.endsWith("s") && !label.endsWith("ss") ? label.slice(0, -1) : label;
+}
+
+/** The read-only extras as label/value rows: category fields and type fields, flattened. A list
+ * of values is one row; a list of objects (passengers, segments) is one row per item. */
 export function extrasRows(extras: Record<string, unknown>): { label: string; value: string }[] {
   const rows: { label: string; value: string }[] = [];
+  const push = (label: string, value: string) => {
+    if (value) rows.push({ label, value });
+  };
   const add = (key: string, v: unknown) => {
-    if (v === null || v === undefined || v === "") return;
-    if (typeof v === "object") {
-      rows.push({ label: pathLabel(key), value: JSON.stringify(v) });
+    if (isEmpty(v)) return;
+    const label = pathLabel(key);
+    if (Array.isArray(v)) {
+      const items = v.filter((item) => !isEmpty(item));
+      if (items.every((item) => typeof item !== "object")) {
+        push(label, items.map(String).join(", "));
+        return;
+      }
+      items.forEach((item, i) => {
+        const text =
+          typeof item === "object" ? objectText(item as Record<string, unknown>) : String(item);
+        push(items.length > 1 ? `${singular(label)} ${i + 1}` : singular(label), text);
+      });
       return;
     }
-    rows.push({ label: pathLabel(key), value: String(v) });
+    if (typeof v === "object") {
+      push(label, objectText(v as Record<string, unknown>));
+      return;
+    }
+    push(label, String(v));
   };
   for (const [key, v] of Object.entries(extras)) {
     if ((key === "category_fields" || key === "type_fields") && v && typeof v === "object") {
