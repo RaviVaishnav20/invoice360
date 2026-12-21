@@ -37,6 +37,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.models.category import NATURE_VALUES
+from app.models.product import UNIT_VALUES
 
 MONEY = Numeric(14, 2)
 FINE = Numeric(16, 4)  # quantities and unit prices (a price per kg, a weight)
@@ -191,6 +192,8 @@ class LineItem(Base):
             f"purchase_nature IS NULL OR purchase_nature IN ({NATURE_VALUES})",
             name="purchase_nature",
         ),
+        CheckConstraint(f"pack_unit IS NULL OR pack_unit IN ({UNIT_VALUES})", name="pack_unit"),
+        CheckConstraint("pack_size IS NULL OR pack_size > 0", name="pack_size"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -212,6 +215,13 @@ class LineItem(Base):
     category_source: Mapped[str | None] = mapped_column(String(16))
     # durable, consumable… from the category and an AED threshold (S-13.3, `categorise.nature`).
     purchase_nature: Mapped[str | None] = mapped_column(String(16))
+    # The item's product, and the size of one unit bought in a base unit (S-19.1,
+    # `app.products`): "Amul Taaza 1L" → 1 L, "6 x 200ml" → 1.2 L.
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("products.id", ondelete="SET NULL"), index=True
+    )
+    pack_size: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    pack_unit: Mapped[str | None] = mapped_column(String(8))
     # Category line fields (grocery `weighed`, pharmacy `batch_no`…) and type line extras.
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[dt.datetime] = _created_at()

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "product_match",
+  "description": "For each numbered name, the known product it is, or 0 for none (architecture §11).",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "One entry per name number given, in any order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "integer",
+            "description": "The name's number, as given."
+          },
+          "match": {
+            "type": "integer",
+            "description": "The number of the known product listed under this name, or 0 if it is none of them."
+          }
+        },
+        "required": ["item", "match"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}

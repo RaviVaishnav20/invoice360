@@ -65,6 +65,10 @@ Never change a version that has been used. Add a new version instead. There are 
   and `items.md` (`{items}`, numbered descriptions wrapped as data), `schema.json` (code fills the
   `category` enum with the category numbers) and `rules.json`, the keyword rules tried before the
   cache and the AI call. A rule names its category by path; one whose category is gone is skipped.
+- `product_match/v1/`: product names (S-19.1, `app.products`), asked only for names that look like
+  a known product without being near-identical: `prompt.md` (system), `user.md` (`{count}`),
+  `items.md` (`{items}`: each numbered name with its pack size and its numbered known products,
+  wrapped as data) and `schema.json` (per name, a known product's number or 0 for a new product).
 - `generator/v1/`: the type generator (S-11.2, `app.registry.generator`), run when a type proposal
   reaches `TYPE_MIN_SAMPLES` samples:
   - `prompt.md` (system): code fills in `{merchant}`, `{country}`, `{doc_kind}`, `{category}`,

@@ -23,6 +23,7 @@ from app.models.fx_rate import FxRate, FxSource
 from app.models.invoice import Correction, Invoice, LineItem, Merchant
 from app.models.llm_call import LLMCall, LLMCallStatus
 from app.models.notification import Notification
+from app.models.product import MatchMethod, Product, ProductAlias, ProductUnit
 from app.models.type_registry import (
     Activation,
     InvoiceType,
@@ -59,11 +60,15 @@ __all__ = [
     "LLMCall",
     "LLMCallStatus",
     "LineItem",
+    "MatchMethod",
     "Merchant",
     "MergeSignal",
     "MergeState",
     "MergeSuggestion",
     "Notification",
+    "Product",
+    "ProductAlias",
+    "ProductUnit",
     "ProposalStatus",
     "PurchaseNature",
     "SourceChannel",

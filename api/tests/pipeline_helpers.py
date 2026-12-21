@@ -258,3 +258,15 @@ def fake_item_category(
     router = FakeRouter({"items": []} if answer is None else answer)
     monkeypatch.setattr(service, "get_provider", lambda stage: router)
     return router
+
+
+def fake_product_match(
+    monkeypatch: pytest.MonkeyPatch, answer: Answer | list[Answer] | None = None
+) -> FakeRouter:
+    """Make the product_match call (S-19.1) answer with a dict or an error. By default it matches
+    nothing (names it was asked about stay without a product)."""
+    from app.products import service
+
+    router = FakeRouter({"items": []} if answer is None else answer)
+    monkeypatch.setattr(service, "get_provider", lambda stage: router)
+    return router

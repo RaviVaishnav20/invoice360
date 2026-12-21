@@ -19,10 +19,10 @@ and shows tax paid.
 counts are right.
 
 **Tasks**
-- [ ] Global `products` and `product_aliases` tables, and `line_items.product_id`.
-- [ ] Matching order: exact alias → rapidfuzz on the normalised name (strip sizes and pack words,
+- [x] Global `products` and `product_aliases` tables, and `line_items.product_id`.
+- [x] Matching order: exact alias → rapidfuzz on the normalised name (strip sizes and pack words,
   keep brand + variant) → a batched AI call for unclear cases.
-- [ ] Store the unit (L, kg, pcs) and the pack size, so unit prices can be calculated.
+- [x] Store the unit (L, kg, pcs) and the pack size, so unit prices can be calculated.
 
 **Acceptance criteria:** "Amul Taaza 1L", "AMUL TONED MILK 1 LTR" and "Amul Taaza Toned Milk 1 L"
 map to one product with unit L and size 1.
