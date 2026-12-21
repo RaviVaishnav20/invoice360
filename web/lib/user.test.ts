@@ -59,6 +59,8 @@ describe("initials", () => {
     ["Ravi Kumar Sharma", "RS"],
     ["you", "Y"],
     ["  ", "?"],
+    ["Demo user (UAE)", "DU"],
+    ["( )", "?"],
   ])("%s → %s", (name, expected) => {
     expect(initials(name)).toBe(expected);
   });

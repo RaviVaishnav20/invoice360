@@ -51,7 +51,12 @@ export function roleLabel(role: Role): string {
 
 /** Up to two initials for the avatar, e.g. "Ravi Kumar" → "RK". */
 export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  // Words only: "Demo user (UAE)" is "DU", not "D(".
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.replace(/[^\p{L}\p{N}]/gu, ""))
+    .filter(Boolean);
   if (parts.length === 0) return "?";
   const first = parts[0][0];
   const last = parts.length > 1 ? parts[parts.length - 1][0] : "";

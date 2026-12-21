@@ -110,5 +110,6 @@ comes up during a story that's outside its scope.
 | Demo products outlive the demo | S-19.2 matches demo line items to products; `make clear-demo` removes demo users and merchants but leaves those global products (and their aliases) behind |
 | Recurring detection right after a purchase | S-19.2 marks recurring products nightly only; a new purchase that completes the pattern shows as recurring the next morning |
 | Warranty defaults per user | S-20.1 reads category defaults from `WARRANTY_DEFAULT_MONTHS` for everyone; architecture §12 puts warranty defaults on each user's Settings tab |
-| User warranties survive a re-read | S-20.1 ties a warranty to its line item, so reading an invoice again (which replaces its line items) drops `user` warranties with them; S-20.2 should carry them over by line number |
-| Warranty card photos | `warranties.attachments` (architecture §16) is not built yet; S-20.2 or later |
+| Assets tab while viewing as a user | Architecture §12 shows admins the Assets tab (payment type only); S-20.2 leaves it closed during "view as" until an `admin_spending_assets` view exists |
+| Photo files of dropped lines | When an edit deletes a line, or a re-read has no line with that number, its `asset_photos` rows go but the files stay under the document's folder until the document is deleted |
+| Brand and model on line items | Architecture §16 lists `line_items.brand` and `model`; nothing extracts them yet, so the Assets tab shows the matched product name instead |

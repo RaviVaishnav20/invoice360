@@ -32,7 +32,6 @@ describe("tabsFor", () => {
     expect(tabsFor("admin", true).map((t) => t.label)).toEqual([
       "Overview",
       "Invoices",
-      "Assets",
       "Recurring",
       "Insights",
     ]);
@@ -56,7 +55,7 @@ describe("phone and desktop", () => {
 });
 
 describe("allowedWhileViewing", () => {
-  it.each(["/overview", "/invoices", "/invoices/abc", "/assets", "/recurring", "/insights"])(
+  it.each(["/overview", "/invoices", "/invoices/abc", "/recurring", "/insights"])(
     "allows %s",
     (path) => {
       expect(allowedWhileViewing(path)).toBe(true);
@@ -70,6 +69,8 @@ describe("allowedWhileViewing", () => {
     "/categories",
     "/invoices/review",
     "/invoice-types",
+    "/assets",
+    "/assets/abc",
   ])("closes %s", (path) => {
     expect(allowedWhileViewing(path)).toBe(false);
   });

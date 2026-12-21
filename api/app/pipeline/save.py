@@ -5,7 +5,8 @@ base-layer fields go to their columns, and category fields and type extras to `e
 
 It is idempotent per document. The invoice is upserted on `document_id`, so it keeps its id (and
 its corrections) when the document is processed again, and its line items are replaced, never
-added to.
+added to. What the user said about an item (their warranty, sold or disposed, photos) moves to the
+new line with the same number (`app.assets.carry`, S-20.2).
 
 The total is converted to AED at the rate for the invoice date (`app.fx.convert`, S-12.2).
 
@@ -24,6 +25,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.assets import carry
 from app.extraction.models import InvoiceExtraction
 from app.extraction.models import LineItem as ExtractedLine
 from app.fx.convert import conversion_date, to_aed
@@ -214,6 +216,7 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         ).returning(Invoice.id)
     ).one()
 
+    kept = carry.snapshot(db, document.user_id, invoice_id)
     db.execute(delete(LineItem).where(LineItem.invoice_id == invoice_id))
     lines = [
         {**_line_row(line, n), "user_id": document.user_id, "invoice_id": invoice_id}
@@ -221,6 +224,7 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
     ]
     if lines:
         db.execute(insert(LineItem), lines)
+    carry.restore(db, document.user_id, invoice_id, kept)
     db.flush()
     log.info(
         "save: document %s saved as invoice %s with %d line(s)",

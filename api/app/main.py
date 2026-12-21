@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 
 from app.admin.router import router as admin_router
+from app.assets.router import router as assets_router
 from app.auth.router import router as auth_router
 from app.categories.router import router as categories_router
 from app.config import get_settings
@@ -35,6 +36,7 @@ def create_app() -> FastAPI:
     app.include_router(upload_tokens_router)
     app.include_router(invoices_router)
     app.include_router(overview_router)
+    app.include_router(assets_router)
     app.include_router(events_router)
     return app
 

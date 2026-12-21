@@ -61,8 +61,8 @@ so the session cookie belongs to the web app's address.
 | `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), removes the `e2e-temp-…@example.com` users that earlier runs created, gives the user three invoices from "E2E Corner Shop" (replaced on each run), and seeds the invoice types (`make seed-types`) |
 | `make tune-quality` | Grade the samples in `evals/private/` (bad photos under `negatives/`, good ones labelled `processed` or `needs_review`) with the quality checks and the current `QUALITY_*` settings. Prints a confusion table, metric ranges and the misgraded samples by folder name. No AI calls |
 | `make seed-types` | Loads the invoice types in `schemas/types/` into the type registry: the four seeded merchant types and the `generic.{ae,in}.{category}` fallbacks. Safe to run again: adds only what is missing, never changes a saved version, and switches on a newer version file unless the admin chose another version. See `schemas/README.md` |
-| `make seed-demo` | Creates two demo users, `demo-ae@example.com` (UAE, display currency AED) and `demo-in@example.com` (India, INR), password `DEMO_PASSWORD` (default `demo-local-password`), each with 12 months of made-up invoices up to today: groceries every 2–4 days, dining, fuel, pharmacy, monthly utilities and subscriptions, a few durables and a trip abroad, in AED, INR, USD and EUR. About one invoice in 40 has a wrong total, so it lands in the review queue. Replaces earlier demo data. No AI calls. The documents have no file, so the viewer shows nothing for them. AED amounts use stored rates, or fixed fallback rates when none are loaded |
-| `make clear-demo` | Deletes the demo users with all their data, and the merchants only demo data uses. A merchant a real invoice also uses is kept |
+| `make seed-demo` | Creates two demo users, `demo-ae@example.com` (UAE, display currency AED) and `demo-in@example.com` (India, INR), password `DEMO_PASSWORD` (default `demo-local-password`), each with 12 months of made-up invoices up to today: groceries every 2–4 days, dining, fuel, pharmacy, monthly utilities and subscriptions, a few durables and a trip abroad, in AED, INR, USD and EUR. About one invoice in 40 has a wrong total, so it lands in the review queue. Replaces earlier demo data. No AI calls. Each document's file is a one-page PDF marked "Demo data", so the invoice downloads (the viewer shows no pages for them). AED amounts use stored rates, or fixed fallback rates when none are loaded |
+| `make clear-demo` | Deletes the demo users with all their data and files, and the merchants only demo data uses. A merchant a real invoice also uses is kept |
 | `make fx-backfill FROM=2015-01-01` | Downloads the ECB history file and loads every reference rate from that date. Safe to run again: rates are updated in place, never duplicated. See [Exchange rates](#exchange-rates) |
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
 | `make recompute-fx` | Reconverts every invoice to AED at the rate for its date. Run it after loading older rates or entering a rate by hand |
@@ -397,6 +397,15 @@ source `default`. An extended warranty bought as its own line is linked to the i
 (`line_items.parent_line_id`) and adds an `extended` warranty that starts when the item's own
 ends. A warranty starts on the delivery date if printed, otherwise the invoice date. Rows with
 source `user` are never replaced. `make seed-demo` gives the demo laptops and TV default warranties.
+
+The Assets tab (`/assets`, API `api/app/assets/`) lists every durable item, or item with a
+warranty, on invoices that count in totals. Its chip comes from the warranty that ends last:
+active, expiring within 60 days, expired, or none. On an item's page the user can download the
+invoice, edit a warranty (its source becomes `user`), add up to 10 photos of warranty cards or
+serial labels, and mark it sold or disposed (`assets`, `asset_photos`). Photos are saved again as
+JPEG without metadata, at most 2560 px on the long edge, next to the invoice's files. When an
+invoice is read again, the user's warranties, sold or disposed mark and photos move to the new line
+with the same number.
 
 ## Services
 

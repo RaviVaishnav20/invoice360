@@ -75,14 +75,14 @@ source *invoice*, and an unstated laptop warranty uses the default with source *
 invoice one tap away.
 
 **Tasks**
-- [ ] List: item, brand/model, merchant, date, price in AED, warranty status chip (active /
+- [x] List: item, brand/model, merchant, date, price in AED, warranty status chip (active /
   expiring within 60 days / expired), expiry date, warranty source.
-- [ ] Detail page:
+- [x] Detail page:
   - download the invoice
   - attach photos of warranty cards or serial labels
   - edit warranty fields (source becomes *user*)
   - mark as sold or disposed
-- [ ] The "Paid with" field stays empty until M6 fills it.
+- [x] The "Paid with" field stays empty until M6 fills it.
 
 **Acceptance criteria:** demo durables appear with correct status chips, and the invoice downloads.
 
