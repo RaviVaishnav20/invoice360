@@ -407,6 +407,13 @@ JPEG without metadata, at most 2560 px on the long edge, next to the invoice's f
 invoice is read again, the user's warranties, sold or disposed mark and photos move to the new line
 with the same number.
 
+Reminders (`api/app/assets/reminders.py`): every day at 04:00 UTC (08:00 in the UAE), Celery beat
+runs `assets.send_reminders`. It sends an in-app notification once per item: in the 30 days before
+its warranty (the one that ends last) ends, and in the 2 days before its return window closes.
+Sold or disposed items are skipped. `reminders_sent` records each one, so it is never sent twice;
+a changed date sends a new one. Users turn each kind off under Settings → Notifications. To run
+it now: `docker compose exec api python -c "from app.assets.reminders import remind_all; print(remind_all())"`.
+
 ## Services
 
 | Service | Port | Notes |
@@ -417,7 +424,7 @@ with the same number.
 | `worker` | — | Celery worker for the `pipeline` queue (local document work), `WORKER_PIPELINE_CONCURRENCY` processes; same code and settings as `api`; restarts when a Python file in `api/app/` changes |
 | `worker-llm` | — | The same for the `llm` queue (stages that call a model), `WORKER_LLM_CONCURRENCY` processes |
 | `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes |
-| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update) to the `maintenance` queue; one instance only |
+| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the daily warranty and return reminders) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if

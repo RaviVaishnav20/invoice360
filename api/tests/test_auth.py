@@ -69,6 +69,8 @@ def test_login_success_sets_cookie_and_me_returns_user(client: TestClient, db: S
         "display_currency": "AED",
         "home_country": None,
         "must_change_password": False,
+        "notify_warranty_expiry": True,
+        "notify_return_window": True,
         "view_as": None,
     }
 

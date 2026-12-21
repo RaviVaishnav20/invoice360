@@ -13,6 +13,9 @@ export type CurrentUser = {
   homeCountry: string | null;
   /** Set after an admin creates the account or resets its password. */
   mustChangePassword: boolean;
+  /** Reminders (S-20.3): 30 days before a warranty ends, 2 days before a return window closes. */
+  notifyWarrantyExpiry: boolean;
+  notifyReturnWindow: boolean;
   /** Set while an admin views another user's spending (S-15.2). */
   viewAs: ViewedUser | null;
 };
@@ -34,6 +37,8 @@ export function parseUser(body: unknown): CurrentUser | null {
     displayCurrency: b.display_currency,
     homeCountry: b.home_country,
     mustChangePassword: b.must_change_password === true,
+    notifyWarrantyExpiry: b.notify_warranty_expiry !== false,
+    notifyReturnWindow: b.notify_return_window !== false,
     viewAs: parseViewedUser(b.view_as),
   };
 }

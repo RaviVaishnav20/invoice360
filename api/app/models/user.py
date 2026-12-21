@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, String, Text, false, func, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, String, Text, false, func, text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -53,6 +53,11 @@ class User(Base):
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
+    # Reminders (S-20.3): 30 days before a warranty ends, 2 days before a return window closes.
+    notify_warranty_expiry: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true()
+    )
+    notify_return_window: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Made by `make seed-demo` (S-14.1); `make clear-demo` deletes these users and all their data.
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

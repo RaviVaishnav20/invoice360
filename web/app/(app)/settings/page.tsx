@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
+import { NotificationForm } from "@/components/settings/notification-form";
 import { PasswordForm } from "@/components/settings/password-form";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { UploadTokens } from "@/components/settings/upload-tokens";
@@ -31,6 +32,20 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle>
+            <h2>Notifications</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Suspense
+            fallback={<div aria-busy="true" className="h-28 animate-pulse rounded-lg bg-muted" />}
+          >
+            <Notifications />
+          </Suspense>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>
             <h2>Password</h2>
           </CardTitle>
         </CardHeader>
@@ -55,4 +70,9 @@ export default function SettingsPage() {
 async function Profile() {
   const user = await requireUser();
   return <ProfileForm user={user} />;
+}
+
+async function Notifications() {
+  const user = await requireUser();
+  return <NotificationForm user={user} />;
 }
