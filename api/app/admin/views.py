@@ -76,6 +76,8 @@ INVOICES = Table(
     Column("subscription_plan", String),
     Column("subscription_period", String),
     Column("subscription_renewal_date", String),
+    Column("restaurant_tip", String),  # S-23.1, restaurant bills only
+    Column("restaurant_service_charge", String),  # S-23.1, restaurant bills only
 )
 LINE_ITEMS = Table(
     "admin_spending_line_items",
@@ -113,6 +115,7 @@ MERCHANTS = Table(
     Column("id", Uuid),
     Column("name", String),
     Column("country", String),
+    Column("platform", String),  # S-23.1
 )
 CATEGORIES = Table(
     "admin_spending_categories",

@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
+from app.insights.dining import RESTAURANT
 from app.models import Document, DocumentStatus, Invoice
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
@@ -143,10 +144,17 @@ class Aggregator:
     # --- Building blocks ---
 
     def _included(self) -> CTE:
-        """The invoices that count as spend, with their spend day."""
+        """The invoices that count as spend, with their spend day. Also their rate, category, and
+        a restaurant bill's tip and service charge as printed (for Insights, S-23.1)."""
         if self.source.views:
             return self._included_from_view()
         uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
+        category = Invoice.extras["category"].astext
+
+        def restaurant(name: str) -> Any:
+            """A restaurant bill's printed charge, as the admin view gives it (migration 0044)."""
+            return case((category == RESTAURANT, Invoice.extras["category_fields"][name].astext))
+
         query = (
             select(
                 Invoice.id,
@@ -157,6 +165,10 @@ class Aggregator:
                 Invoice.grand_total_aed.label("aed"),
                 func.coalesce(Invoice.date, uploaded_day).label("day"),
                 Invoice.created_at,
+                Invoice.fx_rate,
+                category.label("category"),
+                restaurant("tip").label("tip"),
+                restaurant("service_charge").label("service_charge"),
             )
             .join(
                 Document,
@@ -185,6 +197,10 @@ class Aggregator:
             v.grand_total_aed.label("aed"),
             v.spend_day.label("day"),
             v.created_at,
+            v.fx_rate,
+            v.category,
+            v.restaurant_tip.label("tip"),
+            v.restaurant_service_charge.label("service_charge"),
         ).where(
             v.user_id == self.user_id,
             v.document_status.in_(INCLUDED),

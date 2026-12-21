@@ -1,0 +1,136 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
+import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { DiningPanel } from "@/components/insights/dining";
+import { PlatformsPanel, TopMerchantsPanel } from "@/components/insights/merchants";
+import { TripsPanel } from "@/components/insights/trips";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { callApi } from "@/lib/api";
+import {
+  DEFAULT_INSIGHTS_RANGE,
+  DINING_PATH,
+  MERCHANTS_PATH,
+  insightsPath,
+  insightsRangeFromParams,
+  insightsRangeToParams,
+  parseDining,
+  parseMerchants,
+  type Dining,
+  type InsightsRange,
+  type Merchants,
+} from "@/lib/insights";
+
+type Loaded = { path: string; dining: Dining; merchants: Merchants };
+
+/**
+ * The Insights tab: dining, top merchants and platforms for a date range kept in the URL (S-23.1),
+ * then trips (S-22.3), which have their own dates. Every sum is worked out by the API.
+ */
+export function Insights() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const range = insightsRangeFromParams(new URLSearchParams(searchParams.toString()));
+  const diningPath = insightsPath(DINING_PATH, range);
+  const merchantsPath = insightsPath(MERCHANTS_PATH, range);
+
+  const [data, setData] = useState<Loaded | null>(null);
+  const [error, setError] = useState<{ path: string; message: string } | null>(null);
+
+  function go(next: InsightsRange) {
+    const query = insightsRangeToParams(next).toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }
+
+  useEffect(() => {
+    let live = true;
+    void Promise.all([
+      callApi<unknown>("GET", diningPath),
+      callApi<unknown>("GET", merchantsPath),
+    ]).then(([dining, merchants]) => {
+      if (!live) return;
+      if (dining.ok && merchants.ok) {
+        setData({
+          path: diningPath,
+          dining: parseDining(dining.data),
+          merchants: parseMerchants(merchants.data),
+        });
+        setError(null);
+      } else {
+        const message = !dining.ok ? dining.message : !merchants.ok ? merchants.message : "";
+        setError({ path: diningPath, message });
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [diningPath, merchantsPath]);
+
+  const loading = data?.path !== diningPath && error?.path !== diningPath;
+  const isFiltered = Boolean(range.dateFrom || range.dateTo);
+
+  return (
+    <div className="flex flex-col gap-4" aria-busy={loading}>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">Insights</h1>
+        {data && <DisplayCurrencyBadge currency={data.dining.displayCurrency} />}
+      </div>
+
+      <form
+        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        onSubmit={(e) => e.preventDefault()}
+        aria-label="Date range"
+      >
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="insights-from">From</Label>
+          <Input
+            id="insights-from"
+            type="date"
+            value={range.dateFrom || data?.dining.dateFrom || ""}
+            onChange={(e) => go({ ...range, dateFrom: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="insights-to">To</Label>
+          <Input
+            id="insights-to"
+            type="date"
+            value={range.dateTo || data?.dining.dateTo || ""}
+            onChange={(e) => go({ ...range, dateTo: e.target.value })}
+          />
+        </div>
+        {isFiltered && (
+          <div className="flex items-end">
+            <Button type="button" variant="ghost" onClick={() => go(DEFAULT_INSIGHTS_RANGE)}>
+              Last 12 months
+            </Button>
+          </div>
+        )}
+      </form>
+
+      {error && error.path === diningPath && (
+        <p role="alert" className="text-sm text-destructive">
+          {error.message}
+        </p>
+      )}
+      {data === null && error === null && <p className="text-sm text-muted-foreground">Loading…</p>}
+
+      {data && (
+        <>
+          <DiningPanel data={data.dining} />
+          <div className="grid gap-4 lg:grid-cols-2">
+            <TopMerchantsPanel data={data.merchants} />
+            <PlatformsPanel data={data.merchants} />
+          </div>
+        </>
+      )}
+
+      <TripsPanel />
+    </div>
+  );
+}

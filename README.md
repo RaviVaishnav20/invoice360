@@ -502,6 +502,21 @@ it by hand. During "view as" an admin sees trips read-only, without the invoices
 
 Run `make migrate` after pulling this, and `make seed-demo` to see the demo Mumbai trip.
 
+### Dining, merchants and platforms (S-23.1)
+
+Insights opens with a date range (default: the last 12 months) for three panels. **Dining** shows
+what you spent eating out, the number of visits, the average bill, and the tips and service
+charges printed on restaurant bills, with the same by month. A bill counts as dining when it's a
+restaurant's, or when most of its lines are dining; it counts in full, tax and tip included. A
+refund lowers the spend but isn't a visit. **Top merchants** lists the 10 merchants you spent most
+at, with purchases, the average bill and the last visit. **Platforms** groups merchants that name
+a platform (Amazon, Uber…) by country, so Amazon UAE and Amazon India sit side by side, with the
+amount as printed next to the AED one. Spend is counted as on the Overview. During "view as" an
+admin sees the same panels (API: `GET /insights/dining`, `GET /insights/merchants`).
+
+Run `make migrate` after pulling this, and `make seed-demo` again: demo restaurant bills now carry
+tips and service charges, and the UAE demo user has two Amazon India orders.
+
 ## Services
 
 | Service | Port | Notes |
