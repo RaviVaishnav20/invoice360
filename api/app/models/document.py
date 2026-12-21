@@ -25,10 +25,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -155,9 +156,14 @@ class Document(Base):
     # Stage → provider for that stage's next run, set by "Reprocess with…" (S-8.3). The stage
     # takes it out when it runs, so it applies once.
     llm_override: Mapped[dict[str, str] | None] = mapped_column(JSONB)
-    # The first upload of the same bytes. Kept null if that document is deleted.
+    # The first upload of the same bytes, or of the same invoice in another form (a near-duplicate,
+    # S-17.4). Kept null if that document is deleted.
     duplicate_of: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("documents.id", ondelete="SET NULL")
+    )
+    # Documents the user said this one is not a duplicate of (S-17.4): never marked so again.
+    not_duplicate_of: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), default=list, server_default="{}"
     )
     # The order documents were stored in: a batch is shown and merged in this order (S-17.3).
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False))

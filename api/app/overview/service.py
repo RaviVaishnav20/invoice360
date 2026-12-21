@@ -345,12 +345,6 @@ class Aggregator:
 
     # --- Alerts (all time, whatever the filters) ---
 
-    def _documents(self, status: str) -> int:
-        query = select(func.count()).where(
-            Document.user_id == self.user_id, Document.status == status
-        )
-        return self.db.scalar(query.select_from(Document)) or 0
-
     def alerts(self) -> tuple[int, int, int]:
         if self.source.views:
             return self._alerts_from_views()
@@ -380,8 +374,21 @@ class Aggregator:
                 Invoice.grand_total_aed.is_(None),
             )
         )
-        duplicates = self._documents(DocumentStatus.DUPLICATE.value)
-        return needs_review or 0, duplicates, not_converted or 0
+        # Near-duplicates only (S-17.4): a `duplicate` with an invoice. An exact re-upload is
+        # certain, not "possible", and has no invoice.
+        duplicates = self.db.scalar(
+            select(func.count())
+            .select_from(Invoice)
+            .join(
+                Document,
+                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+            )
+            .where(
+                Invoice.user_id == self.user_id,
+                Document.status == DocumentStatus.DUPLICATE.value,
+            )
+        )
+        return needs_review or 0, duplicates or 0, not_converted or 0
 
     def _alerts_from_views(self) -> tuple[int, int, int]:
         """`alerts` from the admin spending views (the invoices view holds only invoices whose
@@ -402,9 +409,7 @@ class Aggregator:
         )
         d = views.DOCUMENTS.c
         duplicates = self.db.scalar(
-            select(func.count()).where(
-                d.user_id == self.user_id, d.status == DocumentStatus.DUPLICATE.value
-            )
+            select(func.count()).where(d.user_id == self.user_id, d.near_duplicate.is_(True))
         )
         return needs_review or 0, duplicates or 0, not_converted or 0
 

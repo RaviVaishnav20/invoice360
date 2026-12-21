@@ -25,7 +25,14 @@ from app.models import AuditLog, Document, Invoice, User, UserRole
 from app.overview import service
 from app.registry.admin import system_session
 from tests.helpers import make_user, signed_in
-from tests.test_overview import TODAY, add_invoice, asha, sample  # noqa: F401 - fixtures
+from tests.test_overview import (  # noqa: F401 - fixtures
+    TODAY,
+    add_duplicate_document,
+    add_invoice,
+    add_near_duplicate,
+    asha,
+    sample,
+)
 
 FAKE_ID = "00000000-0000-0000-0000-000000000001"
 NOT_WHILE_VIEWING = {"detail": "Not available while viewing as another user."}
@@ -251,6 +258,19 @@ def test_overview_matches_the_users_own(
     assert own.status_code == seen.status_code == 200
     assert seen.json() == own.json()
     assert own.json()["display_currency"] == "INR"
+
+
+def test_possible_duplicates_match_the_users_own(
+    asha: User,  # noqa: F811
+    asha_client: TestClient,
+    viewing: TestClient,
+) -> None:
+    """Near-duplicates only, never exact re-uploads, read from the documents view (S-17.4)."""
+    add_near_duplicate(asha.id)
+    add_duplicate_document(asha.id)
+    own = asha_client.get("/overview").json()["alerts"]
+    assert own["possible_duplicates"] == 1
+    assert viewing.get("/overview").json()["alerts"] == own
 
 
 def test_overview_category_drill_down_matches(

@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { callApi } from "@/lib/api";
 import { detailHref } from "@/lib/invoice-detail";
-import { formatInvoiceDate, formatTotal } from "@/lib/invoices";
+import { DUPLICATES_HREF, formatInvoiceDate, formatTotal } from "@/lib/invoices";
 import {
   DEFAULT_OVERVIEW_FILTERS,
   categoryName,
@@ -293,7 +293,7 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
         </AlertChip>
       )}
       {alerts.possibleDuplicates > 0 && (
-        <AlertChip href="/upload" testId="alert-duplicates">
+        <AlertChip href={DUPLICATES_HREF} testId="alert-duplicates">
           {alerts.possibleDuplicates} possible duplicate{alerts.possibleDuplicates === 1 ? "" : "s"}
         </AlertChip>
       )}

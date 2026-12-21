@@ -99,6 +99,8 @@ export type InvoiceDetail = {
   extras: Record<string, unknown>;
   validation: Validation | null;
   correctionsCount: number;
+  /** A near-duplicate (status `duplicate`, S-17.4): the invoice it repeats, if it's still there. */
+  duplicateOf: string | null;
 };
 
 function parseValidation(value: unknown): Validation | null {
@@ -161,6 +163,7 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     extras: record(b.extras),
     validation: parseValidation(b.validation),
     correctionsCount: typeof b.corrections_count === "number" ? b.corrections_count : 0,
+    duplicateOf: text(b.duplicate_of),
   };
 }
 

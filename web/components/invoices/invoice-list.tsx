@@ -18,12 +18,14 @@ import { detailHref } from "@/lib/invoice-detail";
 import { REVIEW_HREF } from "@/lib/review";
 import {
   DEFAULT_FILTERS,
+  INVOICE_STATUSES,
   categoryLabel,
   filtersFromParams,
   filtersToParams,
   formatInvoiceDate,
   formatTotal,
   invoiceListPath,
+  invoiceStatusLabel,
   isFiltered,
   nextSort,
   pageCount,
@@ -36,7 +38,6 @@ import {
   type InvoicePage,
   type SortKey,
 } from "@/lib/invoices";
-import { statusChip } from "@/lib/upload";
 
 const SEARCH_DELAY_MS = 300;
 
@@ -207,10 +208,7 @@ export function InvoiceList() {
           label="Status"
           value={filters.status}
           onChange={(status) => go(withFilter(filters, { status }))}
-          options={["processed", "needs_review"].map((s) => ({
-            value: s,
-            label: statusChip(s).label,
-          }))}
+          options={INVOICE_STATUSES.map((s) => ({ value: s, label: invoiceStatusLabel(s) }))}
         />
         {isFiltered(filters) && (
           <div className="flex items-end">

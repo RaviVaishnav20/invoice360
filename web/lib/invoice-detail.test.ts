@@ -87,6 +87,13 @@ describe("parseInvoiceDetail", () => {
     expect(detail?.validation?.passed).toBe(false);
     expect(Object.keys(detail?.validation?.fields ?? {})).toHaveLength(3);
     expect(detail?.correctionsCount).toBe(2);
+    expect(detail?.duplicateOf).toBeNull();
+  });
+
+  it("reads the invoice a near-duplicate repeats", () => {
+    const detail = parseInvoiceDetail({ ...BODY, status: "duplicate", duplicate_of: "inv-1" });
+    expect(detail?.status).toBe("duplicate");
+    expect(detail?.duplicateOf).toBe("inv-1");
   });
 
   it("refuses a body without ids", () => {

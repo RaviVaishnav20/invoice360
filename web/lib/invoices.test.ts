@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_FILTERS,
+  DUPLICATES_HREF,
+  INVOICE_STATUSES,
   PAGE_SIZE,
   categoryLabel,
   filtersFromParams,
@@ -12,6 +14,7 @@ import {
   formatRate,
   formatTotal,
   invoiceListPath,
+  invoiceStatusLabel,
   isFiltered,
   nextSort,
   pageCount,
@@ -232,5 +235,18 @@ describe("formatting", () => {
     expect(sourceLabel("whatsapp")).toBe("Whatsapp");
     expect(categoryLabel("home_improvement")).toBe("Home improvement");
     expect(categoryLabel(null)).toBe("—");
+  });
+});
+
+describe("possible duplicates (S-17.4)", () => {
+  it("can be listed, under their own name", () => {
+    expect(INVOICE_STATUSES).toContain("duplicate");
+    expect(invoiceStatusLabel("duplicate")).toBe("Possible duplicate");
+    expect(invoiceStatusLabel("needs_review")).not.toBe("Possible duplicate");
+  });
+
+  it("the Overview alert opens the list filtered to them", () => {
+    const params = new URL(DUPLICATES_HREF, "http://x").searchParams;
+    expect(filtersFromParams(params).status).toBe("duplicate");
   });
 });
