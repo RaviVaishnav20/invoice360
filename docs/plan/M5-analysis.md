@@ -150,29 +150,29 @@ is right for spending (nothing was paid) but loses its terms. "It is a bill — 
 count it as a charge, which is wrong.
 
 **Tasks**
-- [ ] Triage v2 (`schemas/triage/v2/`): add the `contract` document kind (signed application
+- [x] Triage v2 (`schemas/triage/v2/`): add the `contract` document kind (signed application
   forms, service agreements, plan contracts with a minimum term), with `is_bill` true and a
   new status path that never creates an invoice. Keep v1 for the eval comparison.
-- [ ] Contract schema and prompt (`schemas/contracts/v1/`): provider, service (internet, mobile,
+- [x] Contract schema and prompt (`schemas/contracts/v1/`): provider, service (internet, mobile,
   TV, gym…), plan, monthly or periodic fee and currency, start date, minimum term in months, end
   date, notice period in days, auto-renews (yes/no), early-termination fee, account or contract
   number (last 4 only).
-- [ ] `contracts` table (user data: `user_id`, row-level security, isolation test), filled by a
+- [x] `contracts` table (user data: `user_id`, row-level security, isolation test), filled by a
   pipeline stage that runs instead of invoice extraction for `contract` documents; re-running it
   updates the same row. The document ends as `processed` with no invoice.
-- [ ] Link a contract to its provider's merchant (same resolution as invoices), so the
+- [x] Link a contract to its provider's merchant (same resolution as invoices), so the
   Subscriptions list shows "Contract until 14 Dec 2027" on that merchant's subscription, and a
   contract with no matching bills yet shows as its own row (fee per period, "No bills yet").
-- [ ] A contract's provider counts as a subscription even when its bills are utility or telecom
+- [x] A contract's provider counts as a subscription even when its bills are utility or telecom
   (the S-21.3 pattern exclusion doesn't apply once a contract says it renews).
-- [ ] Reminders (S-20.3 job): 30 days before the minimum term ends, and before the notice
+- [x] Reminders (S-20.3 job): 30 days before the minimum term ends, and before the notice
   deadline (end date minus notice period) when the contract auto-renews; Settings toggle.
-- [ ] Contract view: the document with its read terms, editable (corrections logged as for
+- [x] Contract view: the document with its read terms, editable (corrections logged as for
   invoices); a user can turn an existing `not_a_bill` document into a contract ("It is a
   contract").
-- [ ] Admin "view as": provider, service, plan, fee, dates only, through an
+- [x] Admin "view as": provider, service, plan, fee, dates only, through an
   `admin_spending_contracts` view; never the contract number or the document (§13).
-- [ ] Contracts never add to spend totals: only bills and (from M6) statement lines do.
+- [x] Contracts never add to spend totals: only bills and (from M6) statement lines do.
 
 **Acceptance criteria:**
 - uploading a 1-year Etisalat contract shows it as a contract (not "not a bill"), with start and

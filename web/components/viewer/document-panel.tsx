@@ -1,15 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
 import { ACCEPT_ATTR } from "@/lib/upload";
 import {
+  contractHref,
   fixesFor,
+  isContractUrl,
   openUrl,
   parseDocumentDetail,
   processAnywayUrl,
@@ -89,6 +92,7 @@ export function DocumentPanel({
           </p>
         ) : doc ? (
           <>
+            <ContractBar doc={doc} />
             <FixBar
               key={`fix:${doc.id}:${doc.version}`}
               doc={doc}
@@ -106,6 +110,25 @@ export function DocumentPanel({
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** For a service contract read from the document: a link to its terms (S-21.4). */
+function ContractBar({ doc }: { doc: ViewerDocument }) {
+  const href = contractHref(doc);
+  if (!href) return null;
+  return (
+    <div
+      data-testid="contract-bar"
+      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+    >
+      <p className="text-sm text-muted-foreground">
+        A contract. It isn&apos;t counted as spending.
+      </p>
+      <Link href={href} className={buttonVariants({ variant: "outline", size: "sm" })}>
+        View contract
+      </Link>
+    </div>
   );
 }
 
@@ -194,6 +217,16 @@ function FixBar({
               onClick={() => void run(processAnywayUrl(doc.id))}
             >
               It is a bill — process anyway
+            </Button>
+          )}
+          {fixes.isContract && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void run(isContractUrl(doc.id))}
+            >
+              It is a contract
             </Button>
           )}
           <input

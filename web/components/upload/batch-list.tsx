@@ -20,7 +20,7 @@ import {
   groupByStatus,
   isRunning,
   mergeTargets,
-  mergedNote,
+  documentNote,
   parseBatchDetail,
   parseBatchList,
   progressStart,
@@ -514,7 +514,7 @@ function BatchCard({
                         doc={doc}
                         now={now}
                         onOpen={() => onOpenDocument(doc.id)}
-                        note={mergedNote(doc, detail.documents)}
+                        note={documentNote(doc, detail.documents)}
                         action={
                           targets.has(doc.id) && (
                             <Button

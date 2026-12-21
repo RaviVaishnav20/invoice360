@@ -228,6 +228,32 @@ def fake_extract(
     return router
 
 
+CONTRACT_FIXTURES = Path(__file__).parent / "fixtures" / "contracts"
+
+
+def contract_fixture(name: str = "etisalat_ae") -> dict[str, Any]:
+    """A recorded contract answer (S-21.4) from `fixtures/contracts/<name>.json`."""
+    data: dict[str, Any] = json.loads((CONTRACT_FIXTURES / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+def fake_contract(
+    monkeypatch: pytest.MonkeyPatch, answer: str | Answer | list[Answer] = "etisalat_ae"
+) -> FakeRouter:
+    """Make the contract read (S-21.4) answer with a fixture name, a dict, an error, or a list
+    of them in turn (for the repair path)."""
+    from app.pipeline import contract
+
+    router = FakeRouter(contract_fixture(answer) if isinstance(answer, str) else answer)
+
+    def get_provider(stage: Any, override: Any = None) -> FakeRouter:
+        router.overrides.append(override)
+        return router
+
+    monkeypatch.setattr(contract, "get_provider", get_provider)
+    return router
+
+
 GENERATOR_FIXTURES = Path(__file__).parent / "fixtures" / "generator"
 
 

@@ -9,6 +9,7 @@
     POST   /documents/{id}/replace           replace the file of a stopped document (S-6.3)
     POST   /documents/{id}/pages/{n}/replace replace one photo of a combined document (S-6.3)
     POST   /documents/{id}/process-anyway    a `not_a_bill` document is a bill after all (S-6.3)
+    POST   /documents/{id}/is-contract       a `not_a_bill` document is a service contract (S-21.4)
     POST   /documents/{id}/split             undo the merges into this document (S-17.3)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
@@ -45,6 +46,7 @@ from app.documents.fixes import (
     Conflict,
     FixError,
     PageMissing,
+    mark_contract,
     process_anyway,
     replace_file,
     replace_page,
@@ -59,7 +61,7 @@ from app.documents.service import (
     upload_documents,
 )
 from app.documents.states import InvalidTransition
-from app.models import Document, DocumentEvent, DocumentPage, DocumentStatus
+from app.models import Contract, Document, DocumentEvent, DocumentPage, DocumentStatus
 from app.storage import Storage, get_storage
 
 router = APIRouter(prefix="/documents", tags=["documents"], responses={401: {}})
@@ -136,6 +138,8 @@ class DocumentDetail(DocumentOut):
     events: list[EventOut]
     # Pages that failed the quality check while the document is `unclear_image` (S-6.3).
     failed_pages: list[int]
+    # The contract whose terms were read from it, for a `contract` document (S-21.4).
+    contract_id: uuid.UUID | None
 
 
 class DocumentList(BaseModel):
@@ -260,6 +264,11 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
             "pages": [PageOut.model_validate(p) for p in pages],
             "events": [EventOut.model_validate(e) for e in events],
             "failed_pages": _failed_pages(document),
+            "contract_id": db.scalar(
+                select(Contract.id).where(
+                    Contract.document_id == document.id, Contract.user_id == user_id
+                )
+            ),
         }
     )
 
@@ -394,6 +403,22 @@ def process_document_anyway(
     document = _get_document(db, user.id, document_id)
     try:
         process_anyway(db, document)
+    except (FixError, InvalidTransition) as exc:
+        db.rollback()
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/is-contract",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}},
+)
+def mark_document_contract(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
+    """The user says a document marked `not_a_bill` is a service contract: read its terms."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        mark_contract(db, document)
     except (FixError, InvalidTransition) as exc:
         db.rollback()
         raise _fix_failed(exc) from None

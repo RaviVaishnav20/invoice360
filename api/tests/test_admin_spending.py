@@ -33,6 +33,8 @@ VIEWS = (
     # S-21.1: the Recurring tab.
     "admin_spending_products",
     "admin_spending_recurring_products",
+    # S-21.4: contracts' provider, plan, fee and dates.
+    "admin_spending_contracts",
 )
 BASE_TABLES = (
     "invoices",
@@ -54,6 +56,8 @@ BASE_TABLES = (
     "products",
     "product_aliases",
     "recurring_products",
+    "contracts",
+    "contract_corrections",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {
@@ -68,6 +72,9 @@ HIDDEN = {
     "storage_key",
     "password_hash",
     "email",
+    "account_last4",
+    "early_termination_fee",
+    "notice_days",
 }
 
 

@@ -17,7 +17,9 @@ message is delivered again after a crash), so a repeated message never moves a d
 When the last stage finishes, a document read with a generic fallback is read again if a type of
 its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`); otherwise it is compared
 with its neighbours in its batch, and merged with one that holds more pages of the same invoice
-(S-17.3, `app.documents.merging`). If it is still finished after that, an order screenshot and the
+(S-17.3, `app.documents.merging`). A service contract's terms are read by the extract stage
+instead of an invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`).
+If it is still finished after that, an order screenshot and the
 real invoice of the same order are linked (S-18.1, `app.documents.screenshots`), and it is checked
 for being the same invoice as one uploaded before in another form (S-17.4,
 `app.documents.duplicates`).
@@ -49,6 +51,7 @@ from app.db import user_session
 from app.documents.states import InvalidTransition, transition
 from app.llm.base import LLMProviderError
 from app.models import Document, DocumentStatus
+from app.pipeline.contract import CONTRACT, extract_contract
 from app.pipeline.extract import extract_document
 from app.pipeline.preprocess import preprocess_document
 from app.pipeline.quality import quality_document
@@ -165,7 +168,11 @@ STAGE_WORK: dict[str, StageWork] = {
     "preprocess": lambda db, stage, document: preprocess_document(db, document),
     "quality": lambda db, stage, document: quality_document(db, document),
     "triage": lambda db, stage, document: triage_document(db, document),
-    "extract": lambda db, stage, document: extract_document(db, document),
+    "extract": lambda db, stage, document: (
+        extract_contract(db, document)
+        if document.doc_kind == CONTRACT
+        else extract_document(db, document)
+    ),
     "validate": lambda db, stage, document: validate_document(db, document),
 }
 

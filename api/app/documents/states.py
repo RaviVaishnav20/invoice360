@@ -16,6 +16,8 @@ the one before it) and splitting (merged → triage, to be read on its own again
 S-17.4 adds near-duplicates (processed or needs_review → duplicate) and "Not a duplicate"
 (duplicate → the status it had before).
 S-18.1 adds triage → unclear_image, for a screenshot that doesn't show the total.
+S-21.4 adds extracting → processed, for a contract (its terms are read; there is no invoice to
+validate).
 """
 
 import json
@@ -45,7 +47,8 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.TRIAGE: frozenset(
         {S.EXTRACTING, S.NOT_A_BILL, S.PROCESSED, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED}
     ),
-    S.EXTRACTING: frozenset({S.VALIDATING, S.FAILED}),
+    # → processed: a contract, whose terms were read instead of an invoice (S-21.4).
+    S.EXTRACTING: frozenset({S.VALIDATING, S.PROCESSED, S.FAILED}),
     S.VALIDATING: frozenset({S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
     # → queued: the file (or one page) was replaced, or an admin retried (S-6.3, S-5.1).
     S.FAILED: frozenset({S.QUEUED}),

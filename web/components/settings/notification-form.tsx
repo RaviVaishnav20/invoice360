@@ -7,7 +7,7 @@ import { callApi } from "@/lib/api";
 import type { CurrentUser } from "@/lib/user";
 import { useHydrated } from "@/lib/use-hydrated";
 
-type Preference = "notify_warranty_expiry" | "notify_return_window";
+type Preference = "notify_warranty_expiry" | "notify_return_window" | "notify_contract_end";
 
 const OPTIONS: { key: Preference; label: string; hint: string }[] = [
   {
@@ -20,15 +20,21 @@ const OPTIONS: { key: Preference; label: string; hint: string }[] = [
     label: "Return window closing",
     hint: "2 days before the last day to return an item.",
   },
+  {
+    key: "notify_contract_end",
+    label: "Contract end and notice dates",
+    hint: "30 days before a contract's minimum term ends, and a week before its notice deadline.",
+  },
 ];
 
-/** Reminder preferences (S-20.3). Each switch saves as soon as it changes. */
+/** Reminder preferences (S-20.3, S-21.4). Each switch saves as soon as it changes. */
 export function NotificationForm({ user }: { user: CurrentUser }) {
   const router = useRouter();
   const hydrated = useHydrated();
   const [values, setValues] = useState<Record<Preference, boolean>>({
     notify_warranty_expiry: user.notifyWarrantyExpiry,
     notify_return_window: user.notifyReturnWindow,
+    notify_contract_end: user.notifyContractEnd,
   });
   const [pending, setPending] = useState<Preference | null>(null);
   const [error, setError] = useState<string | null>(null);

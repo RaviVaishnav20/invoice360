@@ -2,7 +2,8 @@
 
     GET /recurring   monthly consumables spend for the last 12 months, next month's estimate and
                      the top recurring products (`app.recurring.service`), and the user's
-                     subscriptions with their next renewal (S-21.3, `app.recurring.subscriptions`).
+                     subscriptions with their next renewal (S-21.3, `app.recurring.subscriptions`)
+                     and their contracts (S-21.4).
     GET /recurring/products/{product_id}/prices
                      a product's price per L, kg or piece over the last 12 months and its average
                      price per store over the last 90 days (S-21.2, `app.recurring.prices`). 404
@@ -63,14 +64,17 @@ class SubscriptionOut(BaseModel):
     amount: Amount  # the last charge
     original_amount: Decimal | None
     original_currency: str | None
-    charges: int
-    first_charged_on: dt.date
-    last_charged_on: dt.date
-    last_invoice_id: uuid.UUID
+    charges: int  # 0: a contract with no bills yet (S-21.4)
+    first_charged_on: dt.date | None  # None only with no charges
+    last_charged_on: dt.date | None
+    last_invoice_id: uuid.UUID | None
     next_renewal_on: dt.date | None
     renewal_source: str | None  # invoice (printed) or estimated (last charge plus one period)
     active: bool  # False: no charge since the renewal was due
     monthly: Amount | None  # None when ended or the period is unknown
+    counted: bool  # in monthly_total; False when only a contract makes it a subscription
+    contract_id: uuid.UUID | None  # the provider's contract (S-21.4)
+    contract_ends_on: dt.date | None  # the end of its minimum term
 
 
 class SubscriptionsOut(BaseModel):
@@ -148,6 +152,9 @@ def _subscription(s: subscriptions.Subscription) -> SubscriptionOut:
         renewal_source=s.renewal_source,
         active=s.active,
         monthly=_amount(s.monthly) if s.monthly else None,
+        counted=s.counted,
+        contract_id=s.contract_id,
+        contract_ends_on=s.contract_ends_on,
     )
 
 

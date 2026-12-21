@@ -6,6 +6,8 @@
   was made from. The other photos stay, and the pipeline runs again on all of them.
 - **Process anyway**, for a `not_a_bill` document, records that the user says it is a bill and
   sends it on to extraction.
+- **It is a contract**, for a `not_a_bill` document, records that the user says it is a service
+  contract and sends it on to have its terms read, never as a charge (S-21.4).
 
 Replace and retake are open to a document in a status the user can fix (`REPLACEABLE`). The new
 file is stored under a new key before the database changes; if they don't commit, it is deleted
@@ -33,6 +35,7 @@ from app.documents.service import (
 )
 from app.documents.states import REPLACEABLE, transition
 from app.models import Document, DocumentPage, DocumentStatus
+from app.pipeline.contract import CONTRACT
 from app.pipeline.tasks import queue_stage, start_pipeline
 from app.storage import FileTooLarge, Storage, StoredFile
 
@@ -42,6 +45,7 @@ S = DocumentStatus
 
 NOT_REPLACEABLE = "Only a document that stopped with a problem can be replaced."
 NOT_A_BILL_ONLY = "Only a document marked as not a bill can be processed anyway."
+NOT_A_BILL_ONLY_CONTRACT = "Only a document marked as not a bill can be made a contract."
 ONE_FILE = "This document is a single file. Use Replace file instead."
 PAGE_NOT_FOUND = "Page not found."
 PAGE_MUST_BE_PHOTO = "A page must be a photo. Use jpg, png, webp or heic."
@@ -278,6 +282,24 @@ def process_anyway(db: Session, document: Document) -> None:
     document.rejection_reason = None
     db.commit()
     log.info("document %s: processing anyway", document.id)
+    try:
+        queue_stage("extract", str(document.user_id), str(document.id))
+    except Exception:  # saved as triage; it can be queued again later
+        log.exception("could not queue document %s", document.id)
+
+
+def mark_contract(db: Session, document: Document) -> None:
+    """The user says a `not_a_bill` document is a service contract: read its terms (S-21.4).
+    Raises `Conflict`."""
+    if document.status != S.NOT_A_BILL:
+        raise Conflict(NOT_A_BILL_ONLY_CONTRACT)
+    transition(db, document, S.TRIAGE, {"action": "mark_contract"})
+    # The model's answer stays on record, marked as overruled.
+    document.triage = {**(document.triage or {}), "user_says_contract": True}
+    document.doc_kind = CONTRACT
+    document.rejection_reason = None
+    db.commit()
+    log.info("document %s: marked as a contract", document.id)
     try:
         queue_stage("extract", str(document.user_id), str(document.id))
     except Exception:  # saved as triage; it can be queued again later

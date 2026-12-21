@@ -58,6 +58,9 @@ class User(Base):
         Boolean, default=True, server_default=true()
     )
     notify_return_window: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Contract reminders (S-21.4): 30 days before a minimum term ends, and before the notice
+    # deadline of a contract that renews on its own.
+    notify_contract_end: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Made by `make seed-demo` (S-14.1); `make clear-demo` deletes these users and all their data.
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

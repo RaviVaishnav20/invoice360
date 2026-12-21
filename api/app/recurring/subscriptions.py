@@ -25,6 +25,17 @@ count as spend (as on the Overview: `app.overview.service.Aggregator`) from the 
   converts it by period (weekly x 52 / 12, quarterly / 3, yearly / 12); the total adds up the
   subscriptions still running with a known period.
 
+**Contracts** (S-21.4, `app.pipeline.contract`): a processed contract belongs to its provider's
+merchant (the latest one by start date, when there are several).
+
+- A subscription of that merchant shows the contract's end ("Contract until …").
+- A merchant whose bills would otherwise be left out (utility and telecom bills, or no steady
+  pattern) is shown because the contract says it is a plan, with the contract's fee period when the
+  bills show none. It is **not counted** in the total, so uploading a contract never changes it.
+- A contract still running (no end, an end not passed yet, or one that renews on its own) whose
+  merchant has no charges is its own row: the contract's fee per period, no charges ("No bills
+  yet"), not counted either.
+
 Category names are matched case-folded at the top of the tree ("Subscriptions", "Utilities and
 telecom"); a renamed category is no longer used for detection. For an admin's "view as" the same
 queries read the `admin_spending_*` views, whose subscription columns are filled only for
@@ -47,7 +58,7 @@ from sqlalchemy.orm import Session
 
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
-from app.models import Invoice
+from app.models import Document, DocumentStatus, Invoice
 from app.overview import service as overview
 from app.overview.service import Aggregator, Money
 
@@ -124,6 +135,21 @@ class Charge:
     renewal_date: dt.date | None
 
 
+@dataclass(frozen=True)
+class ContractTerms:
+    id: uuid.UUID
+    merchant_id: uuid.UUID | None
+    provider: str | None
+    plan: str | None
+    fee: Decimal | None
+    currency: str | None
+    fee_aed: Decimal | None
+    fee_period: str | None
+    start_date: dt.date | None
+    end_date: dt.date | None
+    auto_renews: bool | None  # None during "view as" (the admin view doesn't show it)
+
+
 @dataclass
 class Subscription:
     key: str
@@ -135,14 +161,17 @@ class Subscription:
     amount: Money  # the last charge
     original_amount: Decimal | None
     original_currency: str | None
-    charges: int
-    first_charged_on: dt.date
-    last_charged_on: dt.date
-    last_invoice_id: uuid.UUID
+    charges: int  # 0: a contract with no bills yet
+    first_charged_on: dt.date | None  # None only with no charges
+    last_charged_on: dt.date | None
+    last_invoice_id: uuid.UUID | None
     next_renewal_on: dt.date | None
     renewal_source: Basis | None
     active: bool
     monthly: Money | None  # None: ended, or the period is unknown
+    counted: bool = True  # in the monthly total; False when only a contract makes it one
+    contract_id: uuid.UUID | None = None
+    contract_ends_on: dt.date | None = None
 
 
 @dataclass
@@ -171,12 +200,32 @@ def subscriptions(
     now = overview.today()
     agg = Aggregator(db, user_id, display_currency, (), source)
     charges = _charges(agg, now)
-    items = [s for group in _groups(charges) if (s := _subscription(group, now)) is not None]
+    contracts = _contracts(agg)
+    by_merchant = {c.merchant_id: c for c in contracts if c.merchant_id is not None}
+    items: list[Subscription] = []
+    billed: set[uuid.UUID] = set()
+    for group in _groups(charges):
+        merchant_id = group[-1].merchant_id
+        contract = by_merchant.get(merchant_id) if merchant_id is not None else None
+        if contract is not None:
+            billed.add(contract.id)
+        item = _subscription(group, now)
+        if item is None and contract is not None:
+            item = _subscription(group, now, contract)
+            if item is not None:
+                item.counted = False
+        if item is not None and contract is not None:
+            item.contract_id, item.contract_ends_on = contract.id, contract.end_date
+        if item is not None:
+            items.append(item)
+    items.extend(
+        _contract_only(agg, c, now) for c in contracts if c.id not in billed and _running(c, now)
+    )
     items.sort(key=_order)
     total = Money()
     counted = 0
     for item in items:
-        if item.monthly is not None:
+        if item.monthly is not None and item.counted:
             total.add(item.monthly.aed, item.monthly.display)
             counted += 1
     return Subscriptions(items=items, monthly_total=total.rounded(), counted=counted)
@@ -186,7 +235,8 @@ def _order(s: Subscription) -> tuple[Any, ...]:
     if s.active:
         renewal = s.next_renewal_on or dt.date.max
         return (0, renewal, s.name.casefold(), s.key)
-    return (1, -s.last_charged_on.toordinal(), s.name.casefold(), s.key)
+    last = s.last_charged_on or dt.date.min
+    return (1, -last.toordinal(), s.name.casefold(), s.key)
 
 
 # --- Reading the charges ---
@@ -401,11 +451,20 @@ def _stable(charges: Sequence[Charge]) -> bool:
     return True
 
 
-def _subscription(charges: list[Charge], now: dt.date) -> Subscription | None:
+def _subscription(
+    charges: list[Charge], now: dt.date, contract: ContractTerms | None = None
+) -> Subscription | None:
+    """The subscription these charges make, or None. With `contract`, the merchant's charges make
+    one even when they wouldn't on their own (see the module)."""
     last = charges[-1]
     period: Period | None
     period_source: Basis | None
-    if any(c.marked for c in charges):
+    if contract is not None:
+        period = _pattern(charges, Period, stable=False)
+        period_source = Basis.PATTERN if period else None
+        if period is None and (printed := _period(contract.fee_period)) is not None:
+            period, period_source = printed, Basis.INVOICE
+    elif any(c.marked for c in charges):
         printed = next((c.period for c in reversed(charges) if c.period), None)
         if printed is not None:
             period, period_source = printed, Basis.INVOICE
@@ -466,3 +525,98 @@ def _next_renewal(last: Charge, period: Period | None) -> tuple[dt.date | None, 
     if period is not None:
         return shift(last.day, period), Basis.ESTIMATED
     return None, None
+
+
+# --- Contracts (S-21.4) ---
+
+
+def _contracts(agg: Aggregator) -> list[ContractTerms]:
+    """The user's processed contracts, latest first per merchant (start date, then upload)."""
+    source = agg.source
+    c = source.contracts.c
+    columns = [
+        c.id,
+        c.merchant_id,
+        c.provider,
+        c.plan,
+        c.fee,
+        c.currency,
+        c.fee_aed,
+        c.fee_period,
+        c.start_date,
+        c.end_date,
+    ]
+    if source.views:  # the view has processed contracts only, and no renewal terms
+        query = select(*columns).where(c.user_id == agg.user_id)
+    else:
+        query = (
+            select(*columns, c.auto_renews)
+            .join(Document, and_(Document.id == c.document_id, Document.user_id == c.user_id))
+            .where(c.user_id == agg.user_id, Document.status == DocumentStatus.PROCESSED)
+        )
+    rows = agg.db.execute(query.order_by(c.start_date.desc().nulls_last(), c.id)).all()
+    seen: set[uuid.UUID] = set()
+    out: list[ContractTerms] = []
+    for row in rows:
+        if row.merchant_id is not None:
+            if row.merchant_id in seen:
+                continue
+            seen.add(row.merchant_id)
+        out.append(
+            ContractTerms(
+                id=row.id,
+                merchant_id=row.merchant_id,
+                provider=_text(row.provider),
+                plan=_text(row.plan),
+                fee=row.fee,
+                currency=row.currency,
+                fee_aed=row.fee_aed,
+                fee_period=row.fee_period,
+                start_date=row.start_date,
+                end_date=row.end_date,
+                auto_renews=getattr(row, "auto_renews", None),
+            )
+        )
+    return out
+
+
+def _running(contract: ContractTerms, now: dt.date) -> bool:
+    """Still running: no end, an end not passed yet, or one that renews on its own."""
+    return contract.end_date is None or contract.end_date >= now or contract.auto_renews is True
+
+
+def _contract_only(agg: Aggregator, contract: ContractTerms, now: dt.date) -> Subscription:
+    """A contract with no bills yet, as a row of its own; never counted in the total."""
+    day = contract.start_date or now
+    money = Money(
+        contract.fee_aed or Decimal(0),
+        agg.display.total(contract.fee, contract.currency, contract.fee_aed, day),
+    )
+    period = _period(contract.fee_period)
+    monthly = None
+    if period is not None and contract.fee_aed is not None:
+        factor = MONTHLY_FACTOR[period]
+        display = None if money.display is None else money.display * factor
+        monthly = Money(money.aed * factor, display).rounded()
+    return Subscription(
+        key=f"contract:{contract.id}",
+        name=contract.provider or "Contract",
+        merchant=contract.provider,
+        plan=contract.plan,
+        period=period,
+        period_source=Basis.INVOICE if period else None,
+        amount=money.rounded(),
+        original_amount=contract.fee,
+        original_currency=contract.currency,
+        charges=0,
+        first_charged_on=None,
+        last_charged_on=None,
+        last_invoice_id=None,
+        next_renewal_on=None,
+        renewal_source=None,
+        active=True,
+        monthly=monthly,
+        counted=False,
+        contract_id=contract.id,
+        contract_ends_on=contract.end_date,
+    )
