@@ -146,7 +146,7 @@ def test_an_invoice_goes_on_to_extraction(
     document = document_of(asha.id, document_id)
     assert document.doc_kind == "tax_invoice"
     assert document.rejection_reason is None
-    assert document.triage == {**triage_fixture("amazon_invoice"), "prompt_version": "triage/v1"}
+    assert document.triage == {**triage_fixture("amazon_invoice"), "prompt_version": PROMPT_VERSION}
     assert document.triage["merchant_name"] == "Amazon.ae"
     assert document.triage["country"] == "AE"
 

@@ -78,6 +78,8 @@ class BatchDocumentOut(BaseModel):
     failed_stage: str | None
     # The document of this batch its pages were added to, when `merged` (S-17.3).
     merged_into: uuid.UUID | None
+    # What triage said it is (`contract` for a service contract, S-21.4); None before triage.
+    doc_kind: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -169,6 +171,7 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
                 rejection_reason=d.rejection_reason,
                 failed_stage=stages.get(d.id),
                 merged_into=d.merged_into,
+                doc_kind=d.doc_kind,
                 created_at=d.created_at,
                 updated_at=d.updated_at,
             )

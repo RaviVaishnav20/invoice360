@@ -11,6 +11,8 @@ import {
   openUrl,
   pageUrl,
   parseDocumentDetail,
+  contractHref,
+  isContractUrl,
   readFixReply,
   rotateRight,
   viewSource,
@@ -31,6 +33,7 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   reason: null,
   failedPages: [],
   version: "",
+  contractId: null,
   ...over,
 });
 
@@ -62,7 +65,12 @@ describe("parseDocumentDetail", () => {
       reason: null,
       failedPages: [],
       version: "",
+      contractId: null,
     });
+  });
+
+  it("reads the contract read from a contract document (S-21.4)", () => {
+    expect(parseDocumentDetail({ id: "d1", contract_id: "c1" })?.contractId).toBe("c1");
   });
 
   it("reads the reason, the failed pages and the file's version", () => {
@@ -174,6 +182,18 @@ describe("page, zoom and rotation", () => {
   });
 });
 
+describe("contractHref", () => {
+  it("links to a processed document's contract only", () => {
+    expect(contractHref(doc({ status: "processed", contractId: "c 1" }))).toBe("/contracts/c%201");
+    expect(contractHref(doc({ status: "extracting", contractId: "c1" }))).toBeNull();
+    expect(contractHref(doc({ status: "processed" }))).toBeNull();
+  });
+
+  it("has the 'It is a contract' URL", () => {
+    expect(isContractUrl("d1")).toBe("/documents/d1/is-contract");
+  });
+});
+
 describe("fixesFor", () => {
   const photos = [
     { pageNo: 1, mime: "image/jpeg" },
@@ -185,6 +205,7 @@ describe("fixesFor", () => {
       reason: null,
       replace: false,
       processAnyway: false,
+      isContract: false,
       retakePages: [],
     });
     expect(fixesFor(doc({ status: "processed" })).replace).toBe(false);
@@ -193,7 +214,13 @@ describe("fixesFor", () => {
   it("offers replace for an unclear photo, with its reason", () => {
     const reason = "Too blurry — hold steady and retake";
     const fixes = fixesFor(doc({ status: "unclear_image", reason, mime: "image/jpeg" }));
-    expect(fixes).toEqual({ reason, replace: true, processAnyway: false, retakePages: [] });
+    expect(fixes).toEqual({
+      reason,
+      replace: true,
+      processAnyway: false,
+      isContract: false,
+      retakePages: [],
+    });
   });
 
   it("offers 'Retake page N' for the failed pages of a combined document", () => {
@@ -207,7 +234,13 @@ describe("fixesFor", () => {
   it("offers 'process anyway' and replace for not a bill", () => {
     const reason = "Photo of a person";
     const fixes = fixesFor(doc({ status: "not_a_bill", reason }));
-    expect(fixes).toEqual({ reason, replace: true, processAnyway: true, retakePages: [] });
+    expect(fixes).toEqual({
+      reason,
+      replace: true,
+      processAnyway: true,
+      isContract: true,
+      retakePages: [],
+    });
   });
 
   it("explains a failure that has no stored reason", () => {

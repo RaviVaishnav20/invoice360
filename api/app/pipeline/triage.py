@@ -2,7 +2,8 @@
 
 The call gets every page image in page order, plus the text layer of digital PDF pages (capped,
 and wrapped as document data so text in a PDF can't pose as instructions). The prompt, the user
-message and the schema are the versioned files in `schemas/triage/v1/`.
+message and the schema are the versioned files in `schemas/triage/v2/` (v2 adds the `contract`
+kind, S-21.4; v1 stays for the evaluation comparison).
 
 The answer is stored whole in `documents.triage`; `doc_kind` is copied to its column. Then the
 document is routed:
@@ -12,6 +13,8 @@ document is routed:
 - a screenshot that doesn't show the total → `unclear_image`, asking for one that does (S-18.1).
   Screenshots skip the quality gate's blur and lighting checks, so this is their legibility check;
 - several receipts in one image → `needs_review`, asking for one photo per receipt;
+- a service contract → stays in `triage`; the extract stage reads its terms instead of an invoice
+  (S-21.4, `app.pipeline.contract`);
 - anything else → stays in `triage`, and the pipeline goes on to extraction.
 
 Running the stage again makes a new call and overwrites the same fields, never adds rows (the
@@ -41,12 +44,13 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("triage") / "v1"
-PROMPT_VERSION = "triage/v1"
+PROMPT_DIR = Path("triage") / "v2"
+PROMPT_VERSION = "triage/v2"
 SCHEMA_NAME = "triage"
 
 NOT_A_BILL = "not_a_bill"
 STATEMENT_KINDS = frozenset({"bank_statement", "card_statement"})
+CONTRACT = "contract"
 
 # Text-layer caps, so a long PDF can't blow up the cost of a classification call.
 PAGE_TEXT_LIMIT = 4_000
@@ -70,7 +74,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The triage prompt files in `<schemas_path>/triage/v1/`."""
+    """The triage prompt files in `<schemas_path>/triage/v2/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(
@@ -120,6 +124,8 @@ def route(
         return DocumentStatus.NOT_A_BILL, result.get("not_a_bill_reason") or NOT_A_BILL_DEFAULT
     if result["doc_kind"] in STATEMENT_KINDS:
         return DocumentStatus.PROCESSED, STATEMENT_PARKED
+    if result["doc_kind"] == CONTRACT:
+        return None, None  # its terms are read by the extract stage (S-21.4)
     if screenshot and "total" in result.get("missing_parts", []):
         return DocumentStatus.UNCLEAR_IMAGE, SCREENSHOT_NO_TOTAL
     if result["receipts_in_image"] > 1:

@@ -1,0 +1,15 @@
+{
+  "is_bill": false,
+  "not_a_bill_reason": "Terms and conditions, no customer or start date",
+  "legibility": "good",
+  "missing_parts": [],
+  "platform": null,
+  "language": "en",
+  "receipts_in_image": 0,
+  "source_kind": "digital_pdf",
+  "doc_kind": "not_a_bill",
+  "merchant_name": "du",
+  "country": "AE",
+  "currency": null,
+  "category": null
+}

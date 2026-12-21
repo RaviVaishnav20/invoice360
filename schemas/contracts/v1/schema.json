@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "contract",
+  "description": "The terms of a service contract (S-21.4): who provides what, for how much, and for how long. Nothing here is a charge.",
+  "type": "object",
+  "properties": {
+    "provider": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "The company giving the service, as printed. Null if not shown."
+    },
+    "service": {
+      "type": ["string", "null"],
+      "enum": ["mobile", "internet", "tv", "bundle", "gym", "other", null],
+      "description": "What kind of service: mobile (a phone line), internet (home broadband), tv, bundle (two or more of these in one plan), gym, or other. Null if it can't be told."
+    },
+    "plan": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "The plan or package name, as printed. Null if not shown."
+    },
+    "fee": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]+\\.[0-9]{2}$",
+      "description": "The recurring fee for the plan, as printed, two decimals; a Rental or MRC column counts. Never a one-off fee. Null if not printed."
+    },
+    "currency": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the fee's currency, e.g. AED, INR; without a symbol, the currency of the contract's other amounts. Null if no fee is printed."
+    },
+    "fee_period": {
+      "type": ["string", "null"],
+      "enum": ["monthly", "quarterly", "yearly", "other", null],
+      "description": "How often the fee is charged. Null if not printed."
+    },
+    "start_date": {
+      "type": ["string", "null"],
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "The date the contract or service starts, else the date it was signed, as YYYY-MM-DD. Null if not shown."
+    },
+    "min_term_months": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 120,
+      "description": "The minimum or commitment period in months; 0 when the contract says it has none. Null if not printed."
+    },
+    "end_date": {
+      "type": ["string", "null"],
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "The end of the minimum term as YYYY-MM-DD, only when printed. Never worked out, and never an ID document's expiry date."
+    },
+    "notice_days": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 365,
+      "description": "Days of notice needed to cancel or not renew. Null if not printed."
+    },
+    "auto_renews": {
+      "type": ["boolean", "null"],
+      "description": "True if the contract renews or continues on its own after the term, false if it says it ends, null if it doesn't say."
+    },
+    "early_termination_fee": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]+\\.[0-9]{2}$",
+      "description": "The fixed amount printed for ending the contract early, two decimals, in the fee's currency. Null when it is a formula or not printed."
+    },
+    "account_last4": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}$",
+      "description": "Last 4 digits of the account, contract or service number. Never more than 4 digits. Null if not printed."
+    }
+  },
+  "required": [
+    "provider",
+    "service",
+    "plan",
+    "fee",
+    "currency",
+    "fee_period",
+    "start_date",
+    "min_term_months",
+    "end_date",
+    "notice_days",
+    "auto_renews",
+    "early_termination_fee",
+    "account_last4"
+  ],
+  "additionalProperties": false
+}

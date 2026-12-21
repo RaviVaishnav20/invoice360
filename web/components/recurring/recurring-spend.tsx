@@ -7,6 +7,7 @@ import { ChevronRight } from "lucide-react";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { NumberCard, Panel } from "@/components/overview/panels";
 import { ConsumablesChart } from "@/components/recurring/consumables-chart";
+import { useViewAs } from "@/components/shell/view-as";
 import { callApi } from "@/lib/api";
 import { formatInvoiceDate } from "@/lib/invoices";
 import { shownAmount } from "@/lib/overview";
@@ -21,8 +22,10 @@ import {
   perPeriod,
   productHref,
   purchasesLabel,
+  contractLabel,
   renewalLabel,
   subscriptionAmount,
+  subscriptionHref,
   subscriptionDetails,
   subscriptionsNote,
   type Recurring,
@@ -184,6 +187,7 @@ function SubscriptionsPanel({
   currency: string;
 }) {
   const today = localToday();
+  const viewingAs = useViewAs() !== null;
   const { items, monthlyTotal, counted } = subscriptions;
   return (
     <Panel title="Subscriptions" testId="subscriptions">
@@ -209,31 +213,48 @@ function SubscriptionsPanel({
             {items.map((s) => {
               const details = subscriptionDetails(s);
               const per = perPeriod(s.period);
+              const contract = contractLabel(s);
+              // A contract's own page is private to its owner: no link to it during "view as".
+              const href = viewingAs && !s.lastInvoiceId ? null : subscriptionHref(s);
+              const className = `-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 ${
+                href ? "hover:bg-muted" : ""
+              } ${s.active ? "" : "text-muted-foreground"}`;
+              const body = (
+                <>
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{s.name}</span>
+                    {details && (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {details}
+                      </span>
+                    )}
+                    <span className="block text-xs text-muted-foreground" data-testid="renewal">
+                      {renewalLabel(s, today)}
+                    </span>
+                    {contract && (
+                      <span className="block text-xs text-muted-foreground" data-testid="contract">
+                        {contract}
+                      </span>
+                    )}
+                  </span>
+                  <span className="ml-auto shrink-0 text-right">
+                    <span className="block tabular-nums">{subscriptionAmount(s, currency)}</span>
+                    {per && <span className="text-xs text-muted-foreground">{per}</span>}
+                  </span>
+                  {href && (
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                </>
+              );
               return (
                 <li key={s.key} data-testid="subscription">
-                  <Link
-                    href={`/invoices/${encodeURIComponent(s.lastInvoiceId)}`}
-                    className={`-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-muted ${
-                      s.active ? "" : "text-muted-foreground"
-                    }`}
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{s.name}</span>
-                      {details && (
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {details}
-                        </span>
-                      )}
-                      <span className="block text-xs text-muted-foreground" data-testid="renewal">
-                        {renewalLabel(s, today)}
-                      </span>
-                    </span>
-                    <span className="ml-auto shrink-0 text-right">
-                      <span className="block tabular-nums">{subscriptionAmount(s, currency)}</span>
-                      {per && <span className="text-xs text-muted-foreground">{per}</span>}
-                    </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  </Link>
+                  {href ? (
+                    <Link href={href} className={className}>
+                      {body}
+                    </Link>
+                  ) : (
+                    <div className={className}>{body}</div>
+                  )}
                 </li>
               );
             })}

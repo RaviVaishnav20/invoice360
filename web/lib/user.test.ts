@@ -23,6 +23,7 @@ describe("parseUser", () => {
       mustChangePassword: true,
       notifyWarrantyExpiry: true,
       notifyReturnWindow: true,
+      notifyContractEnd: true,
       viewAs: null,
     });
   });
@@ -32,6 +33,8 @@ describe("parseUser", () => {
       parseUser({ ...body, notify_warranty_expiry: false, notify_return_window: true }),
     ).toMatchObject({ notifyWarrantyExpiry: false, notifyReturnWindow: true });
     expect(parseUser(body)).toMatchObject({ notifyWarrantyExpiry: true, notifyReturnWindow: true });
+    expect(parseUser({ ...body, notify_contract_end: false })?.notifyContractEnd).toBe(false);
+    expect(parseUser(body)?.notifyContractEnd).toBe(true);
   });
 
   it("reads the user an admin is viewing as", () => {

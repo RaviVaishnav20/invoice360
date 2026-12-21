@@ -1,4 +1,4 @@
-"""Warranty and return reminders (S-20.3, architecture §11): the daily job.
+"""Warranty, return and contract reminders (S-20.3, S-21.4, architecture §11): the daily job.
 
 For each user, over the items the Assets tab lists that are still owned:
 
@@ -6,10 +6,17 @@ For each user, over the items the Assets tab lists that are still owned:
   extended) ends, until the day it ends.
 - **return**: from `RETURN_DAYS` days before the last day to return the item, until that day.
 
+And over the user's processed contracts (S-21.4):
+
+- **contract_end**: from `CONTRACT_DAYS` days before the minimum term ends, until the day it ends.
+- **contract_notice**: from `NOTICE_DAYS` days before the last day to give notice (the end of the
+  term minus the notice period), until that day; only for a contract that renews on its own.
+
 A reminder is sent on any day in its window, not only on the first, so a missed run or an invoice
 uploaded late still gets one. `reminders_sent` makes it exactly one: its key names the invoice, the
-line number and the date, so a changed date gets a new reminder. The user turns each kind off in
-Settings (`users.notify_warranty_expiry`, `users.notify_return_window`).
+line number (or the contract) and the date, so a changed date gets a new reminder. The user turns
+each kind off in Settings (`users.notify_warranty_expiry`, `users.notify_return_window`,
+`users.notify_contract_end` for both contract kinds).
 
 Each user runs in their own session and transaction, scoped to them.
 """
@@ -25,8 +32,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.assets.service import AssetRow, list_assets, today
+from app.contracts.terms import notice_by
 from app.db import get_sessionmaker, user_session
-from app.models import ReminderSent, User, UserStatus
+from app.models import Contract, Document, DocumentStatus, ReminderSent, User, UserStatus
 from app.models.asset import AssetStatus
 from app.notifications.service import notify
 
@@ -34,6 +42,8 @@ log = logging.getLogger(__name__)
 
 WARRANTY_DAYS = 30
 RETURN_DAYS = 2
+CONTRACT_DAYS = 30
+NOTICE_DAYS = 7
 NOTIFICATION_TYPE = "reminder"
 MAX_ITEM_LENGTH = 120
 
@@ -41,6 +51,8 @@ MAX_ITEM_LENGTH = 120
 class ReminderKind(StrEnum):
     WARRANTY = "warranty"
     RETURN = "return"
+    CONTRACT_END = "contract_end"
+    CONTRACT_NOTICE = "contract_notice"
 
 
 @dataclass(frozen=True)
@@ -55,9 +67,21 @@ class Due:
 
 
 @dataclass(frozen=True)
+class ContractDue:
+    kind: ReminderKind
+    contract: Contract
+    on: dt.date  # the end of the minimum term, or the last day to give notice
+
+    @property
+    def key(self) -> str:
+        return f"{self.kind.value}:{self.contract.id}:{self.on}"
+
+
+@dataclass(frozen=True)
 class Preferences:
     warranty: bool = True
     returns: bool = True
+    contracts: bool = True
 
 
 @dataclass
@@ -112,31 +136,93 @@ def _message(reminder: Due, day: dt.date) -> tuple[str, str]:
     return f"Return window closes {when}: {item}", f"The last day to return it is {date}."
 
 
+def contracts_due(contracts: list[Contract], day: dt.date) -> list[ContractDue]:
+    """The contract reminders whose window includes `day`, before checking what was sent."""
+    out: list[ContractDue] = []
+    for contract in contracts:
+        end = contract.end_date
+        if end is not None and _in_window(end, CONTRACT_DAYS, day):
+            out.append(ContractDue(ReminderKind.CONTRACT_END, contract, end))
+        deadline = notice_by(contract.end_date, contract.notice_days, contract.auto_renews)
+        if deadline is not None and _in_window(deadline, NOTICE_DAYS, day):
+            out.append(ContractDue(ReminderKind.CONTRACT_NOTICE, contract, deadline))
+    return out
+
+
+def _contracts(db: Session, user_id: uuid.UUID) -> list[Contract]:
+    return list(
+        db.scalars(
+            select(Contract)
+            .join(
+                Document,
+                (Document.id == Contract.document_id) & (Document.user_id == Contract.user_id),
+            )
+            .where(Contract.user_id == user_id, Document.status == DocumentStatus.PROCESSED)
+            .order_by(Contract.end_date, Contract.id)
+        )
+    )
+
+
+def _contract_name(contract: Contract) -> str:
+    name = " ".join(p for p in (contract.provider, contract.plan) if p).strip() or "A contract"
+    return name if len(name) <= MAX_ITEM_LENGTH else name[: MAX_ITEM_LENGTH - 1] + "…"
+
+
+def _contract_message(reminder: ContractDue, day: dt.date) -> tuple[str, str]:
+    name = _contract_name(reminder.contract)
+    when = _days(reminder.on, day)
+    date = f"{reminder.on.day} {reminder.on:%b %Y}"
+    if reminder.kind == ReminderKind.CONTRACT_END:
+        return f"Contract ends {when}: {name}", f"The minimum term ends on {date}."
+    return (
+        f"Notice deadline {when}: {name}",
+        f"It renews on its own. To stop it, give notice by {date}.",
+    )
+
+
+def _claim(db: Session, user_id: uuid.UUID, key: str, day: dt.date) -> bool:
+    """Record a reminder as sent; False when it was sent before."""
+    claimed = db.scalar(
+        insert(ReminderSent)
+        .values(user_id=user_id, key=key, sent_on=day)
+        .on_conflict_do_nothing(constraint="uq_reminders_sent_user_id_key")
+        .returning(ReminderSent.id)
+    )
+    return claimed is not None
+
+
 def remind_user(db: Session, user_id: uuid.UUID, prefs: Preferences, day: dt.date) -> int:
     """Send the user's due reminders not sent before. `db` is scoped to the user; the caller
     commits. Returns how many were sent."""
-    if not (prefs.warranty or prefs.returns):
-        return 0
     sent = 0
-    for reminder in due(list_assets(db, user_id), prefs, day):
-        claimed = db.scalar(
-            insert(ReminderSent)
-            .values(user_id=user_id, key=reminder.key, sent_on=day)
-            .on_conflict_do_nothing(constraint="uq_reminders_sent_user_id_key")
-            .returning(ReminderSent.id)
-        )
-        if claimed is None:
-            continue  # sent before
-        title, body = _message(reminder, day)
-        notify(
-            db,
-            user_id,
-            title,
-            body=body,
-            link=f"/assets/{reminder.row.line.id}",
-            type=NOTIFICATION_TYPE,
-        )
-        sent += 1
+    if prefs.warranty or prefs.returns:
+        for reminder in due(list_assets(db, user_id), prefs, day):
+            if not _claim(db, user_id, reminder.key, day):
+                continue  # sent before
+            title, body = _message(reminder, day)
+            notify(
+                db,
+                user_id,
+                title,
+                body=body,
+                link=f"/assets/{reminder.row.line.id}",
+                type=NOTIFICATION_TYPE,
+            )
+            sent += 1
+    if prefs.contracts:
+        for contract_reminder in contracts_due(_contracts(db, user_id), day):
+            if not _claim(db, user_id, contract_reminder.key, day):
+                continue
+            title, body = _contract_message(contract_reminder, day)
+            notify(
+                db,
+                user_id,
+                title,
+                body=body,
+                link=f"/contracts/{contract_reminder.contract.id}",
+                type=NOTIFICATION_TYPE,
+            )
+            sent += 1
     return sent
 
 
@@ -145,14 +231,19 @@ def remind_all(day: dt.date | None = None) -> RunResult:
     day = day or today()
     with get_sessionmaker()() as db:
         users = db.execute(
-            select(User.id, User.notify_warranty_expiry, User.notify_return_window)
+            select(
+                User.id,
+                User.notify_warranty_expiry,
+                User.notify_return_window,
+                User.notify_contract_end,
+            )
             .where(User.status == UserStatus.ACTIVE)
             .order_by(User.created_at)
         ).all()
     out = RunResult(users=len(users))
-    for user_id, warranty, returns in users:
+    for user_id, warranty, returns, contracts in users:
         with user_session(user_id) as db:
-            out.sent += remind_user(db, user_id, Preferences(warranty, returns), day)
+            out.sent += remind_user(db, user_id, Preferences(warranty, returns, contracts), day)
             db.commit()
     log.info("reminders: %d user(s), %d sent", out.users, out.sent)
     return out

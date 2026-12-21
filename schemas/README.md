@@ -17,6 +17,14 @@ Never change a version that has been used. Add a new version instead. There are 
 
 - `triage/v1/`: the triage stage (S-6.2): `prompt.md` (system), `user.md` and `document_text.md`
   (the user message; code fills in `{page_count}` and `{pages}`) and `schema.json`.
+- `triage/v2/`: the triage prompt now in use (S-21.4). Same files as v1; adds the `contract` kind
+  (a signed application form, service agreement or plan contract with a minimum term). A terms
+  leaflet on its own stays `not_a_bill`. v1 stays for the evaluation comparison.
+- `contracts/v1/`: reading a contract's terms (S-21.4), instead of an invoice: `prompt.md` (system;
+  `{region_rules}` as for invoices), `schema.json` (provider, service, plan, fee and period, start,
+  minimum term, printed end, notice, renewal, early-termination fee, last 4 of the account),
+  and `user.md`, `document_text.md`, `repair.md`, `no_region.md`, `part_label.md` and
+  `page_label.md` (copies of the generic v4 files).
 - `types/generic/v1/`: the first generic extraction prompt (S-7.2), used for every invoice until its
   type has its own: `prompt.md` (system; code fills in `{category}` with the category layer's
   description and `{region_rules}` with `regions/<cc>.md`, or `no_region.md` when no rules apply),

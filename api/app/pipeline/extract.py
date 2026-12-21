@@ -262,7 +262,10 @@ def read_with_plan(
 
 def extract_document(db: Session, document: Document, storage: Storage | None = None) -> None:
     """The extract stage's work for one document: read it into JSON and store it."""
+    from app.pipeline.contract import drop_contract  # imports this module
+
     storage = storage or get_storage()
+    drop_contract(db, document)  # read as a contract before (S-21.4)
     schemas_path = get_settings().schemas_path
     prompt = load_prompt(schemas_path)
     triage = document.triage or {}

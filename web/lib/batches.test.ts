@@ -5,6 +5,7 @@ import {
   changesMerges,
   countChips,
   deleteQuestion,
+  documentNote,
   failedReason,
   finishedCount,
   groupByStatus,
@@ -294,6 +295,38 @@ describe("time left", () => {
     expect(timeLeftLabel(250)).toBe("About 4 min left");
     expect(timeLeftLabel(3600)).toBe("About 1 h left");
     expect(timeLeftLabel(4800)).toBe("About 1 h 20 min left");
+  });
+});
+
+describe("documentNote", () => {
+  const row = (status: string, docKind: string | null): RecentDocument => ({
+    id: "c1",
+    filename: "contract.pdf",
+    mime: "application/pdf",
+    status,
+    pageCount: 2,
+    hasFile: true,
+    createdAt: "",
+    reason: null,
+    version: "",
+    mergedInto: null,
+    docKind,
+  });
+
+  it("marks a finished contract as not spending (S-21.4)", () => {
+    expect(documentNote(row("processed", "contract"), [])).toBe(
+      "Contract · not counted as spending",
+    );
+    expect(documentNote(row("extracting", "contract"), [])).toBeNull();
+    expect(documentNote(row("processed", "tax_invoice"), [])).toBeNull();
+  });
+
+  it("reads the kind from the batch", () => {
+    const detail = parseBatchDetail({
+      id: "b1",
+      documents: [{ id: "c1", status: "processed", doc_kind: "contract" }],
+    });
+    expect(detail?.documents[0].docKind).toBe("contract");
   });
 });
 

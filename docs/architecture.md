@@ -130,7 +130,13 @@ marked `user_says_bill`.
 ### 4.3 Document kinds
 
 `tax_invoice, receipt, order_confirmation, order_screenshot, payment_proof, flight_ticket,
-hotel_booking, refund, subscription, bank_statement, card_statement, not_a_bill`
+hotel_booking, refund, subscription, contract, bank_statement, card_statement, not_a_bill`
+
+A `contract` (triage v2, S-21.4) is a signed application form, service agreement or plan contract
+with a minimum term. Its terms are read into `contracts` by the extract stage
+(`schemas/contracts/v1/`) instead of an invoice, and the document ends `processed` with no invoice:
+nothing was paid on it, so it never adds to spend. A user can turn a `not_a_bill` document into a
+contract ("It is a contract").
 
 ## 5. Schemas and the type registry
 
@@ -522,6 +528,13 @@ reads spend from it.
     (last 3 charges) or yearly (last 2), utilities excluded; next renewal is the printed date, else
     last charge plus one period; ended after a grace period without a charge; a monthly-equivalent
     total of the running ones
+  - contracts (S-21.4): a processed contract joins its provider's merchant. That merchant's
+    subscription shows "Contract until <end of the minimum term>"; a merchant whose bills alone
+    wouldn't make a subscription (utility and telecom bills) is shown because of the contract, but
+    left out of the monthly total; a running contract with no bills is its own row ("No bills
+    yet"), also left out. So uploading a contract never changes a total. The end of the term is the
+    printed date, else start plus the term. Reminders: 30 days before the term ends, and a week
+    before the notice deadline (end minus notice period) of a contract that renews on its own
 - **Travel:**
   - PNR or booking reference links a booking site's invoice and the airline ticket; the one with
     the fuller breakdown wins
@@ -575,10 +588,12 @@ reads spend from it.
     `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
     `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
     overview (S-15.1) reads the same views.
-  - The views (migrations 0026, 0027, 0038, 0039, 0040): `admin_spending_invoices` (with the
+  - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041): `admin_spending_invoices` (with the
     service, plan, period and renewal date of subscription bills only),
     `admin_spending_line_items` (with the matched product and pack size), `admin_spending_documents` (id, owner, status and time only) and
-    `admin_spending_recurring_products` for spending, and `admin_spending_merchants`,
+    `admin_spending_recurring_products` and `admin_spending_contracts` (provider, service, plan,
+    fee and dates of processed contracts; never the account number, notice or early-termination
+    terms, or the document) for spending, and `admin_spending_merchants`,
     `admin_spending_categories`, `admin_spending_products` and `admin_spending_fx_rates` for the
     names and rates a page needs. So a whole view-as read runs as `app_admin`.
   - "View as" belongs to one admin session and is kept in Redis next to it. While it's open, only
@@ -682,6 +697,8 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `mail_messages` | account, gmail_message_id (unique), thread_id, from, subject, date, snippet, attachments meta, ai_label (JSONB), group_key, decision, decided_at, documents |
 | `sender_rules` | sender or domain, rule (always_process / always_skip) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
+| `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |
+| `contract_corrections` | contract, field, old, new (S-21.4) |
 
 **Views:**
 - `spend_ledger` (§10)

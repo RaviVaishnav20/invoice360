@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  contractLabel,
   estimateNote,
   frequencyLabel,
   hasNoSpend,
@@ -18,6 +19,7 @@ import {
   quantityLabel,
   renewalLabel,
   storeLabel,
+  subscriptionHref,
   subscriptionAmount,
   subscriptionDetails,
   subscriptionsNote,
@@ -381,5 +383,41 @@ describe("subscriptions", () => {
 
   it("gives today's local date", () => {
     expect(localToday(new Date(2026, 0, 5, 23, 30))).toBe("2026-01-05");
+  });
+});
+
+describe("subscriptions with a contract (S-21.4)", () => {
+  const withContract = (overrides: Record<string, unknown> = {}) =>
+    oneSubscription({ contract_id: "c1", contract_ends_on: "2027-12-14", ...overrides });
+
+  it("reads the contract and whether it is counted", () => {
+    expect(withContract({ counted: false })).toMatchObject({
+      contractId: "c1",
+      contractEndsOn: "2027-12-14",
+      counted: false,
+    });
+    expect(oneSubscription()).toMatchObject({ contractId: null, counted: true });
+  });
+
+  it("says until when, and when it isn't in the total", () => {
+    expect(contractLabel(withContract())).toBe("Contract until 14 Dec 2027");
+    expect(contractLabel(withContract({ counted: false }))).toBe(
+      "Contract until 14 Dec 2027 · not in the total",
+    );
+    expect(contractLabel(withContract({ contract_ends_on: null }))).toBe("Contract");
+    expect(contractLabel(oneSubscription())).toBe("");
+  });
+
+  it("shows a contract with no bills yet, opening the contract", () => {
+    const none = withContract({
+      charges: 0,
+      last_charged_on: null,
+      last_invoice_id: null,
+      counted: false,
+    });
+    expect(none.lastChargedOn).toBeNull();
+    expect(renewalLabel(none, "2026-12-15")).toBe("No bills yet");
+    expect(subscriptionHref(none)).toBe("/contracts/c1");
+    expect(subscriptionHref(withContract())).toBe("/invoices/inv-1");
   });
 });

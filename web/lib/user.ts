@@ -16,6 +16,7 @@ export type CurrentUser = {
   /** Reminders (S-20.3): 30 days before a warranty ends, 2 days before a return window closes. */
   notifyWarrantyExpiry: boolean;
   notifyReturnWindow: boolean;
+  notifyContractEnd: boolean;
   /** Set while an admin views another user's spending (S-15.2). */
   viewAs: ViewedUser | null;
 };
@@ -39,6 +40,7 @@ export function parseUser(body: unknown): CurrentUser | null {
     mustChangePassword: b.must_change_password === true,
     notifyWarrantyExpiry: b.notify_warranty_expiry !== false,
     notifyReturnWindow: b.notify_return_window !== false,
+    notifyContractEnd: b.notify_contract_end !== false,
     viewAs: parseViewedUser(b.view_as),
   };
 }

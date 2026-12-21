@@ -233,6 +233,8 @@ export type RecentDocument = {
   version: string;
   /** The document its pages were added to, when `merged` (S-17.3). */
   mergedInto?: string | null;
+  /** What triage said it is, e.g. `contract` (S-21.4). */
+  docKind?: string | null;
 };
 
 /** `GET /documents` → its items; rows that don't fit are dropped. */

@@ -9,6 +9,7 @@ from app.models.category import (
     PurchaseNature,
     UserCategoryOverride,
 )
+from app.models.contract import Contract, ContractCorrection
 from app.models.document import (
     Batch,
     Document,
@@ -57,6 +58,8 @@ __all__ = [
     "Batch",
     "Category",
     "CategorySource",
+    "Contract",
+    "ContractCorrection",
     "Correction",
     "Document",
     "DocumentEvent",

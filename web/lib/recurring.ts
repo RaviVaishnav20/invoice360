@@ -29,13 +29,16 @@ export type Subscription = {
   amount: Amount; // the last charge
   originalAmount: string | null;
   originalCurrency: string | null;
-  charges: number;
-  lastChargedOn: string;
-  lastInvoiceId: string;
+  charges: number; // 0: a contract with no bills yet (S-21.4)
+  lastChargedOn: string | null; // null only with no charges
+  lastInvoiceId: string | null;
   nextRenewalOn: string | null;
   renewalSource: "invoice" | "estimated" | null;
   active: boolean; // false: no charge since the renewal was due
   monthly: Amount | null; // null when ended or the period is unknown
+  counted: boolean; // in the monthly total; false when only a contract makes it one (S-21.4)
+  contractId: string | null; // the provider's contract (S-21.4)
+  contractEndsOn: string | null; // the end of its minimum term
 };
 
 export type Subscriptions = {
@@ -82,13 +85,16 @@ function parseSubscription(v: unknown): Subscription {
     originalAmount: str(s.original_amount),
     originalCurrency: str(s.original_currency),
     charges: typeof s.charges === "number" ? s.charges : 0,
-    lastChargedOn: str(s.last_charged_on) ?? "",
-    lastInvoiceId: str(s.last_invoice_id) ?? "",
+    lastChargedOn: str(s.last_charged_on),
+    lastInvoiceId: str(s.last_invoice_id),
     nextRenewalOn: str(s.next_renewal_on),
     renewalSource:
       renewalSource === "invoice" || renewalSource === "estimated" ? renewalSource : null,
     active: s.active === true,
     monthly: s.monthly ? amount(s.monthly) : null,
+    counted: s.counted !== false,
+    contractId: str(s.contract_id),
+    contractEndsOn: str(s.contract_ends_on),
   };
 }
 
@@ -212,6 +218,7 @@ export function subscriptionDetails(s: Subscription): string {
  * charge plus one period), "Was due 10 Dec 2026" (past, no charge yet), "Renewal date unknown",
  * or for an ended one "No charge since 1 Aug 2026". `today` is YYYY-MM-DD. */
 export function renewalLabel(s: Subscription, today: string): string {
+  if (s.charges === 0) return "No bills yet";
   if (!s.active) return `No charge since ${formatInvoiceDate(s.lastChargedOn)}`;
   if (!s.nextRenewalOn) return "Renewal date unknown";
   const day = formatInvoiceDate(s.nextRenewalOn);
@@ -225,6 +232,23 @@ export function subscriptionAmount(s: Subscription, displayCurrency: string): st
     currency: displayCurrency,
     amount: s.amount.display,
   });
+}
+
+/** Its contract (S-21.4): "Contract until 14 Dec 2027", and "not in the total" when only the
+ * contract makes it a subscription. Empty without a contract. */
+export function contractLabel(s: Subscription): string {
+  if (!s.contractId) return "";
+  const until = s.contractEndsOn
+    ? `Contract until ${formatInvoiceDate(s.contractEndsOn)}`
+    : "Contract";
+  return s.counted ? until : `${until} · not in the total`;
+}
+
+/** Where a row opens: its last bill, else its contract (a contract with no bills yet). */
+export function subscriptionHref(s: Subscription): string | null {
+  if (s.lastInvoiceId) return `/invoices/${encodeURIComponent(s.lastInvoiceId)}`;
+  if (s.contractId) return `/contracts/${encodeURIComponent(s.contractId)}`;
+  return null;
 }
 
 /** "a month across 4 subscriptions", next to the monthly total. */

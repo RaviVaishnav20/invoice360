@@ -25,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.sql import FromClause
 
-from app.models import Category, FxRate, LineItem, Merchant, Product, RecurringProduct
+from app.models import Category, Contract, FxRate, LineItem, Merchant, Product, RecurringProduct
 
 # Only for building queries: these tables are never created here (the views come from migrations).
 _views = MetaData()
@@ -131,6 +131,22 @@ RECURRING_PRODUCTS = Table(  # S-21.1
     Column("first_bought_on", Date),
     Column("last_bought_on", Date),
 )
+CONTRACTS = Table(  # S-21.4: processed contracts' provider, plan, fee and dates only
+    "admin_spending_contracts",
+    _views,
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("merchant_id", Uuid),
+    Column("provider", String),
+    Column("service", String),
+    Column("plan", String),
+    Column("fee", Numeric),
+    Column("currency", String),
+    Column("fee_aed", Numeric),
+    Column("fee_period", String),
+    Column("start_date", Date),
+    Column("end_date", Date),
+)
 FX_RATES = Table(
     "admin_spending_fx_rates",
     _views,
@@ -152,6 +168,7 @@ class Source:
     fx_rates: FromClause
     products: FromClause
     recurring_products: FromClause
+    contracts: FromClause  # S-21.4; the user's table also holds unfinished ones
 
 
 USER_TABLES = Source(
@@ -162,6 +179,7 @@ USER_TABLES = Source(
     fx_rates=FxRate.__table__,
     products=Product.__table__,
     recurring_products=RecurringProduct.__table__,
+    contracts=Contract.__table__,
 )
 ADMIN_VIEWS = Source(
     views=True,
@@ -171,4 +189,5 @@ ADMIN_VIEWS = Source(
     fx_rates=FX_RATES,
     products=PRODUCTS,
     recurring_products=RECURRING_PRODUCTS,
+    contracts=CONTRACTS,
 )

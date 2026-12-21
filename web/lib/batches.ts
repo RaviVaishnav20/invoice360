@@ -115,6 +115,7 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
           (status === "failed" ? failedReason(text(d.failed_stage)) : null),
         version: fileVersion(d.sha256),
         mergedInto: text(d.merged_into),
+        docKind: text(d.doc_kind),
       },
     ];
   });
@@ -313,6 +314,19 @@ export function mergedNote(
   if (doc.status !== "merged" || !doc.mergedInto) return null;
   const into = documents.find((d) => d.id === doc.mergedInto);
   return into ? `Merged into ${into.filename}` : "Merged into another document";
+}
+
+/** The note under a row: where a merged document went (S-17.3), or that a finished document is a
+ * contract, read for its terms and never counted as spending (S-21.4). */
+export function documentNote(
+  doc: Pick<RecentDocument, "status" | "mergedInto" | "docKind">,
+  documents: readonly RecentDocument[],
+): string | null {
+  const merged = mergedNote(doc, documents);
+  if (merged) return merged;
+  return doc.docKind === "contract" && doc.status === "processed"
+    ? "Contract · not counted as spending"
+    : null;
 }
 
 /** The "Merge?" question for a suggestion, naming its two files; null if either is gone. */

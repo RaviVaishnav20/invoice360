@@ -27,6 +27,8 @@ export type ViewerDocument = {
   failedPages: number[];
   /** Changes when the file is replaced, so the browser doesn't show the old one from cache. */
   version: string;
+  /** The contract read from it, for a service contract (S-21.4); null otherwise. */
+  contractId: string | null;
 };
 
 /** What to draw: a PDF (with pdf.js), a list of images (one per page), or nothing to show. */
@@ -65,6 +67,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
       ? d.failed_pages.filter((n): n is number => typeof n === "number" && n >= 1)
       : [],
     version: fileVersion(d.sha256),
+    contractId: text(d.contract_id),
   };
 }
 
@@ -105,6 +108,8 @@ export type Fixes = {
   replace: boolean;
   /** "It is a bill — process anyway". */
   processAnyway: boolean;
+  /** "It is a contract": read its terms, never as a charge (S-21.4). */
+  isContract: boolean;
   /** "Retake page N", for a document combined from several photos: the pages that failed. */
   retakePages: number[];
 };
@@ -117,6 +122,7 @@ export function fixesFor(doc: ViewerDocument): Fixes {
     reason: shownReason(doc),
     replace,
     processAnyway: doc.status === "not_a_bill",
+    isContract: doc.status === "not_a_bill",
     retakePages: replace && combined ? doc.failedPages : [],
   };
 }
@@ -126,6 +132,14 @@ export const retakeUrl = (id: string, pageNo: number) =>
   `/documents/${encodeURIComponent(id)}/pages/${pageNo}/replace`;
 export const processAnywayUrl = (id: string) =>
   `/documents/${encodeURIComponent(id)}/process-anyway`;
+export const isContractUrl = (id: string) => `/documents/${encodeURIComponent(id)}/is-contract`;
+
+/** The page of the contract read from `doc`, once it is processed; null otherwise. */
+export function contractHref(doc: ViewerDocument): string | null {
+  return doc.contractId && doc.status === "processed"
+    ? `/contracts/${encodeURIComponent(doc.contractId)}`
+    : null;
+}
 
 // --- Page, zoom and rotation ---
 
