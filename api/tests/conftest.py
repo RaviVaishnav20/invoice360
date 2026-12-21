@@ -41,6 +41,8 @@ os.environ["APP_BASE_URL"] = "http://localhost:3000"
 # Uploaded files go to a throwaway folder, never the dev storage volume.
 TEST_STORAGE_PATH = Path(tempfile.mkdtemp(prefix="invoice360-test-files-"))
 os.environ["STORAGE_PATH"] = str(TEST_STORAGE_PATH)
+# The developer's AI rate limits (S-17.2) don't apply: tests that want one build their own limiter.
+os.environ["LLM_RATE_LIMITS"] = "{}"
 
 # Point the app at the test database before any test imports app code that caches settings.
 get_settings.cache_clear()

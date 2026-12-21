@@ -142,7 +142,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-16.3 | [Several pages per invoice from the camera](M4-mobile-bulk.md) | E16 | S-16.2, S-7.5 | M | Done |
 | S-16.4 | [Sharing into the app](M4-mobile-bulk.md) | E16 | S-16.2 | M | Done |
 | S-17.1 | [Folder and ZIP upload](M4-mobile-bulk.md) | E17 | S-3.2 | M | Done |
-| S-17.2 | [Throughput controls](M4-mobile-bulk.md) | E17 | S-17.1, S-4.3 | M | To do |
+| S-17.2 | [Throughput controls](M4-mobile-bulk.md) | E17 | S-17.1, S-4.3 | M | Ready for test |
 | S-17.3 | [Combining and merging pages](M4-mobile-bulk.md) | E17 | S-17.1, S-6.2 | M | To do |
 | S-17.4 | [Near-duplicate detection](M4-mobile-bulk.md) | E17 | S-7.3 | S | To do |
 | S-18.1 | [Screenshot handling](M4-mobile-bulk.md) | E18 | S-5.4, S-6.2 | M | To do |

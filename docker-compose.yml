@@ -45,15 +45,18 @@ services:
       redis:
         condition: service_healthy
 
-  worker:
+  # Celery workers, one per queue so each has its own concurrency (S-17.2), set in .env:
+  # WORKER_PIPELINE_CONCURRENCY, WORKER_LLM_CONCURRENCY and WORKER_MAINTENANCE_CONCURRENCY. Same
+  # code, settings and files as the API; each restarts when a Python file under app/ changes, like
+  # the API's --reload.
+  worker: &worker
     build: ./api
-    # Celery: runs the pipeline stages. Same code, settings and files as the API; restarts when a
-    # Python file under app/ changes, like the API's --reload.
+    # Local document work: preprocessing, quality checks, validation.
     command:
       - watchfiles
       - --filter
       - python
-      - celery -A app.worker worker -Q pipeline,llm,maintenance --concurrency 2 -l info
+      - celery -A app.worker worker -Q pipeline -n pipeline@%h --concurrency ${WORKER_PIPELINE_CONCURRENCY:-2} -l info
       - app
     env_file: .env
     volumes:
@@ -68,6 +71,26 @@ services:
       # The API container applies migrations at start.
       api:
         condition: service_started
+
+  worker-llm:
+    <<: *worker
+    # Stages that call a model; the AI rate limiter (LLM_RATE_LIMITS) sits in front of them.
+    command:
+      - watchfiles
+      - --filter
+      - python
+      - celery -A app.worker worker -Q llm -n llm@%h --concurrency ${WORKER_LLM_CONCURRENCY:-2} -l info
+      - app
+
+  worker-maintenance:
+    <<: *worker
+    # Scheduled jobs sent by beat: the type watchdog, the daily exchange rates.
+    command:
+      - watchfiles
+      - --filter
+      - python
+      - celery -A app.worker worker -Q maintenance -n maintenance@%h --concurrency ${WORKER_MAINTENANCE_CONCURRENCY:-1} -l info
+      - app
 
   beat:
     build: ./api

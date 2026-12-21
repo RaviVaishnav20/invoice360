@@ -12,6 +12,7 @@ from app.llm.base import (
     LLMProvider,
     LLMProviderError,
     LLMRefusalError,
+    RateLimited,
     SchemaValidationError,
     Usage,
 )
@@ -25,6 +26,7 @@ __all__ = [
     "LLMProvider",
     "LLMProviderError",
     "LLMRefusalError",
+    "RateLimited",
     "SchemaValidationError",
     "Usage",
 ]

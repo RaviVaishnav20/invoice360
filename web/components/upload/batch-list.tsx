@@ -20,10 +20,14 @@ import {
   isRunning,
   parseBatchDetail,
   parseBatchList,
+  progressStart,
   retryLabel,
+  secondsLeft,
   sourceLabel,
+  timeLeftLabel,
   type BatchDetail,
   type BatchSummary,
+  type ProgressMark,
 } from "@/lib/batches";
 import { applyStatusEvent, type StatusEvent } from "@/lib/events";
 import { timeAgo } from "@/lib/notifications";
@@ -35,6 +39,8 @@ const RECONCILE_MS = 2_000;
 /** Calls to load the list again within this long load it once. */
 const RELOAD_COALESCE_MS = 250;
 const MAX_LIMIT = 100;
+/** While a batch runs, the time left is worked out again this often, even with no news. */
+const TICK_MS = 15_000;
 
 /**
  * The user's batches, newest first, each with its counts by status (S-14.3). Counts move live
@@ -52,6 +58,14 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
   const [details, setDetails] = useState<Record<string, BatchDetail>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const anyRunning = batches?.some(isRunning) ?? false;
+  useEffect(() => {
+    if (!anyRunning) return;
+    const timer = setInterval(() => setTick(Date.now()), TICK_MS);
+    return () => clearInterval(timer);
+  }, [anyRunning]);
+  const now = Math.max(loadedAt, tick);
   // Loads the list again, once for a burst of calls (e.g. events from a batch not shown yet).
   const pendingReload = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reload = useCallback(() => {
@@ -220,7 +234,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
               batch={batch}
               detail={details[batch.id]}
               open={expanded.has(batch.id)}
-              now={loadedAt}
+              now={now}
               onToggle={() => toggle(batch.id)}
               onOpenDocument={setOpenId}
               onRetried={() => {
@@ -279,6 +293,17 @@ function BatchCard({
   const failed = batch.counts.failed ?? 0;
   const panelId = `batch-${batch.id}`;
 
+  // Where the pace is measured from: set when the card first shows the batch running, and again
+  // when a finished batch starts running again (a retry).
+  const [pace, setPace] = useState<{ running: boolean; start: ProgressMark | null }>(() => ({
+    running,
+    start: running ? progressStart(batch, now, false) : null,
+  }));
+  if (pace.running !== running) {
+    setPace({ running, start: running ? progressStart(batch, now, true) : null });
+  }
+  const timeLeft = pace.start ? timeLeftLabel(secondsLeft(pace.start, batch, now)) : null;
+
   async function retry() {
     setBusy("retry");
     setActionError(null);
@@ -324,6 +349,7 @@ function BatchCard({
             {running
               ? `${finished} of ${documentCount(batch.total)} done`
               : documentCount(batch.total)}
+            {running && timeLeft && <span data-testid="batch-time-left"> · {timeLeft}</span>}
           </span>
           {running && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />}
         </span>

@@ -117,10 +117,10 @@ malicious ZIP (path traversal) is refused.
 **Story:** As a user, I want big batches to finish on their own without hitting AI rate limits.
 
 **Tasks**
-- [ ] Worker concurrency per queue, from settings.
-- [ ] A token-bucket rate limiter per provider (requests and tokens per minute), shared in Redis.
-- [ ] Backoff and requeue on 429.
-- [ ] The batch view shows estimated time left.
+- [x] Worker concurrency per queue, from settings.
+- [x] A token-bucket rate limiter per provider (requests and tokens per minute), shared in Redis.
+- [x] Backoff and requeue on 429.
+- [x] The batch view shows estimated time left.
 
 **Acceptance criteria:** a 50-file batch completes with no failures from rate limits, even with low
 limits configured.

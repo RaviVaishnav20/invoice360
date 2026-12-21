@@ -218,6 +218,62 @@ export function applyEventToBatches(
   return { batches: next, known: true };
 }
 
+// --- Time left (S-17.2) ---
+
+/** How far a batch had got at a moment: the start its pace is measured from. */
+export type ProgressMark = { at: number; finished: number };
+
+/** A batch created longer ago than this is measured from when the page saw it, not its start. */
+const MAX_START_AGE_MS = 60 * 60 * 1000;
+/** No estimate until the pace has been measured over this long. */
+const MIN_ELAPSED_MS = 5_000;
+
+/**
+ * Where to measure a running batch's pace from: its creation, when it is recent and has been
+ * running since the page saw it; otherwise this moment (an old batch being retried).
+ */
+export function progressStart(
+  batch: Pick<BatchSummary, "createdAt" | "counts">,
+  now: number,
+  sawItIdle: boolean,
+): ProgressMark {
+  const created = Date.parse(batch.createdAt);
+  if (
+    !sawItIdle &&
+    Number.isFinite(created) &&
+    created <= now &&
+    now - created < MAX_START_AGE_MS
+  ) {
+    return { at: created, finished: 0 };
+  }
+  return { at: now, finished: finishedCount(batch) };
+}
+
+/** Seconds left at the pace since `start`, or null when there's too little to go on. */
+export function secondsLeft(
+  start: ProgressMark,
+  batch: Pick<BatchSummary, "counts" | "total">,
+  now: number,
+): number | null {
+  const finished = finishedCount(batch);
+  const remaining = batch.total - finished;
+  const done = finished - start.finished;
+  const elapsed = now - start.at;
+  if (remaining <= 0 || done <= 0 || elapsed < MIN_ELAPSED_MS) return null;
+  return (remaining * elapsed) / done / 1000;
+}
+
+/** "About 4 min left", or null with no estimate. */
+export function timeLeftLabel(seconds: number | null): string | null {
+  if (seconds === null || !Number.isFinite(seconds)) return null;
+  if (seconds < 60) return "Less than a minute left";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `About ${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `About ${hours} h ${rest} min left` : `About ${hours} h left`;
+}
+
 // --- Labels ---
 
 const SOURCES: Readonly<Record<string, string>> = {

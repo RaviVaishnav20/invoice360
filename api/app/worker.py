@@ -2,6 +2,9 @@
 
     celery -A app.worker worker -Q pipeline,llm,maintenance
 
+docker compose runs one worker per queue (`worker`, `worker-llm`, `worker-maintenance`), each with
+its own concurrency from `WORKER_<QUEUE>_CONCURRENCY` (S-17.2).
+
 Redis is the broker. Results aren't kept: tasks record their outcome in the database. Queues:
 `pipeline` (local document work), `llm` (stages that call a model) and `maintenance` (scheduled
 jobs). Celery beat (`celery -A app.worker beat`, its own container) sends the scheduled jobs in

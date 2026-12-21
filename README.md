@@ -94,6 +94,16 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **AI costs:** every AI call attempt is a row in `llm_calls` (stage, provider, model, status,
   tokens, latency, cost in USD and AED). Prices come from `LLM_PRICES` (JSON, USD per million
   tokens per deployment) and `USD_AED_RATE`; a deployment without a price is logged without cost.
+- **AI rate limits (S-17.2):** `LLM_RATE_LIMITS` sets requests and tokens per minute per provider
+  (JSON, e.g. `{"claude": {"rpm": 50, "tpm": 200000}}`; a provider left out is not limited). Every
+  worker shares the limit through Redis (`api/app/llm/ratelimit.py`). A call waits up to
+  `LLM_RATE_MAX_WAIT_SECONDS` (20) for room. If the wait would be longer, or the provider still
+  answers 429 after its retries, the stage goes back on the queue with a growing delay, up to
+  `LLM_REQUEUE_MAX` (10) times, before the document is marked `failed`. A call our limiter holds
+  back writes no `llm_calls` row.
+- **Worker concurrency:** each queue has its own worker container and process count:
+  `WORKER_PIPELINE_CONCURRENCY` (2), `WORKER_LLM_CONCURRENCY` (2) and
+  `WORKER_MAINTENANCE_CONCURRENCY` (1). Run `make up` again after changing them.
 - **New invoice types:** a document read with a generic fallback is added to a proposal for its
   merchant's key (`type_proposals`, samples counted across all users). `TYPE_MIN_SAMPLES`
   (default 2) is how many a proposal needs before a type is generated for it. The draft is then
@@ -304,7 +314,8 @@ row, and after the commit publishes the change to the user's Redis channel. `GET
 (server-sent events) streams only the signed-in user's changes, each with its document's
 `batch_id`, so the batch counts and status chips on the Upload tab update without a reload. A stage that keeps failing leaves the document `failed`. Admins see
 failed documents (user, stage and error type, never the file) under Admin → Failed documents, and
-can retry them. `make logs` shows the worker's messages. In tests, tasks run inline
+can retry them. A running batch shows its estimated time left, from its pace so far. `make logs`
+shows the workers' messages. In tests, tasks run inline
 (`task_always_eager`) and the stubs don't wait.
 
 ## Exchange rates
@@ -351,7 +362,9 @@ invoice whose rate changes.
 | `web` | 3000 | Next.js dev server; source in `web/` is mounted, so edits reload |
 | `api` | 8000 | FastAPI with uvicorn `--reload`; source in `api/` is mounted; uploaded files in the `file-data` volume at `/data/files` |
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
-| `worker` | — | Celery worker for the document pipeline (queues `pipeline`, `llm`, `maintenance`); same code and settings as `api`; restarts when a Python file in `api/app/` changes |
+| `worker` | — | Celery worker for the `pipeline` queue (local document work), `WORKER_PIPELINE_CONCURRENCY` processes; same code and settings as `api`; restarts when a Python file in `api/app/` changes |
+| `worker-llm` | — | The same for the `llm` queue (stages that call a model), `WORKER_LLM_CONCURRENCY` processes |
+| `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes |
 | `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
