@@ -5,6 +5,8 @@ without real documents (S-14.1, architecture §17).
   (password from `DEMO_PASSWORD`) with 12 months of invoices up to today:
   - groceries every 2-4 days (staples such as milk on every trip, so they show as recurring),
     dining, fuel, a pharmacy run now and then
+  - each grocery store has its own price level (Lulu and DMart cheaper, Spinneys and BigBasket
+    dearer), so the same product's store comparison (S-21.2) has a clear order
   - monthly utilities, telecom and subscriptions
   - a few durables and one trip abroad
   - AE and IN merchants; AED, INR, USD and EUR
@@ -137,6 +139,7 @@ class Shop:
     kind: str  # invoices.extras.category: grocery, restaurant, utility…
     doc_kind: str  # receipt or invoice
     platform: str | None = None
+    price_level: Decimal = Decimal(1)  # prices here, against the item's usual range
 
 
 @dataclass
@@ -225,13 +228,15 @@ PHARMACY_IN: tuple[Item, ...] = (
 SHOPS = {
     "grocery_ae": (
         Shop("Carrefour Hypermarket", "AE", "AED", "grocery", "receipt"),
-        Shop("Lulu Hypermarket", "AE", "AED", "grocery", "receipt"),
-        Shop("Spinneys", "AE", "AED", "grocery", "receipt"),
+        Shop("Lulu Hypermarket", "AE", "AED", "grocery", "receipt", price_level=Decimal("0.94")),
+        Shop("Spinneys", "AE", "AED", "grocery", "receipt", price_level=Decimal("1.08")),
     ),
     "grocery_in": (
-        Shop("DMart", "IN", "INR", "grocery", "receipt"),
+        Shop("DMart", "IN", "INR", "grocery", "receipt", price_level=Decimal("0.95")),
         Shop("Reliance Fresh", "IN", "INR", "grocery", "receipt"),
-        Shop("BigBasket", "IN", "INR", "grocery", "invoice", "BigBasket"),
+        Shop(
+            "BigBasket", "IN", "INR", "grocery", "invoice", "BigBasket", price_level=Decimal("1.06")
+        ),
     ),
     "dining_ae": (
         Shop("Operation Falafel", "AE", "AED", "restaurant", "receipt"),
@@ -444,10 +449,11 @@ TRIPS: dict[str, tuple[tuple[int, int, _ONE_OFF, str], ...]] = {
 DINING_ITEMS = {"dining_ae": DINING_AE, "dining_in": DINING_IN, "dining_fr": DINING_FR}
 
 
-def _price(rng: random.Random, item: Item) -> Decimal:
-    if item.low == item.high:
+def _price(rng: random.Random, item: Item, level: Decimal = Decimal(1)) -> Decimal:
+    if item.low == item.high and level == 1:
         return item.low
-    cents = rng.randint(int(item.low * 100), int(item.high * 100))
+    drawn = rng.randint(int(item.low * 100), int(item.high * 100))
+    cents = int((drawn * level).to_integral_value(ROUND_HALF_UP))
     if item.high >= 100:  # whole amounts for larger prices
         cents -= cents % 100
     return Decimal(cents) / 100
@@ -474,13 +480,13 @@ def _pick_lines(
 
 
 def _pick_groceries(
-    rng: random.Random, items: tuple[Item, ...], low: int, high: int
+    rng: random.Random, items: tuple[Item, ...], low: int, high: int, level: Decimal
 ) -> list[tuple[Item, Decimal, Decimal]]:
-    """The staples, then more lines up to `low` to `high` in all."""
+    """The staples, then more lines up to `low` to `high` in all, at a store's price `level`."""
     staples = tuple(item for item in items if item.description in STAPLES)
     others = tuple(item for item in items if item.description not in STAPLES)
     chosen = [*staples, *rng.sample(others, k=max(0, rng.randint(low, high) - len(staples)))]
-    return [(item, _qty(rng, item), _price(rng, item)) for item in chosen]
+    return [(item, _qty(rng, item), _price(rng, item, level)) for item in chosen]
 
 
 def _days(start: dt.date, end: dt.date) -> Iterator[dt.date]:
@@ -544,7 +550,8 @@ def build_plan(user: DemoUser, today: dt.date) -> Plan:
         if day >= next_grocery:
             items = GROCERY_AE if user.home == "AE" else GROCERY_IN
             shop = rng.choice(SHOPS[f"grocery_{home}"])
-            add(Purchase(day, shop, _pick_groceries(rng, items, 3, 8), _payment(rng, user.home)))
+            basket = _pick_groceries(rng, items, 3, 8, shop.price_level)
+            add(Purchase(day, shop, basket, _payment(rng, user.home)))
             next_grocery = day + dt.timedelta(days=rng.randint(2, 4))
         if day >= next_dining:
             items = DINING_AE if user.home == "AE" else DINING_IN

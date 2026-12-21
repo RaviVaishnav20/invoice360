@@ -3,9 +3,9 @@
 While a session is viewing as a user:
 
 - Only endpoints marked with `@view_as_allowed` answer: the spending reads (Overview, Invoices,
-  Recurring), `GET /auth/me`, and ending view-as. Every other endpoint, every write included,
-  returns 403 (`app.auth.deps.get_current_user`). The list is deny-by-default, so a new endpoint
-  is closed until someone marks it.
+  Recurring and its product prices), `GET /auth/me`, and ending view-as. Every other endpoint,
+  every write included, returns 403 (`app.auth.deps.get_current_user`). The list is
+  deny-by-default, so a new endpoint is closed until someone marks it.
 - The spending reads run as `app_admin` on the `admin_spending_*` views (`app.admin.views`).
 - Starting and ending are written to the audit log (`view_as.start`, `view_as.end`).
 

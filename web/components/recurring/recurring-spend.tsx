@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { NumberCard, Panel } from "@/components/overview/panels";
@@ -15,6 +17,7 @@ import {
   hasNoSpend,
   longMonth,
   parseRecurring,
+  productHref,
   purchasesLabel,
   type Recurring,
 } from "@/lib/recurring";
@@ -113,6 +116,11 @@ export function RecurringSpend() {
           </Panel>
 
           <Panel title="Bought regularly" testId="products">
+            {data.products.length > 0 && (
+              <p className="-mt-1 text-xs text-muted-foreground">
+                Open a product to see its price over time and which store is cheaper.
+              </p>
+            )}
             {data.products.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Nothing yet. A product shows up here once you&apos;ve bought it 3 times at fairly
@@ -121,30 +129,32 @@ export function RecurringSpend() {
             ) : (
               <ul className="divide-y text-sm">
                 {data.products.map((p) => (
-                  <li
-                    key={p.id}
-                    className="flex items-center justify-between gap-3 py-2"
-                    data-testid="product"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{p.name}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {frequencyLabel(p.avgGapDays)} · {purchasesLabel(p.purchases)} · last{" "}
-                        {formatInvoiceDate(p.lastBoughtOn)}
+                  <li key={p.id} data-testid="product">
+                    <Link
+                      href={productHref(p.id)}
+                      className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-muted"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{p.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {frequencyLabel(p.avgGapDays)} · {purchasesLabel(p.purchases)} · last{" "}
+                          {formatInvoiceDate(p.lastBoughtOn)}
+                        </span>
                       </span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      {p.monthly ? (
-                        <>
-                          <span className="block tabular-nums">
-                            {shownAmount(p.monthly, currency)}
-                          </span>
-                          <span className="text-xs text-muted-foreground">a month</span>
-                        </>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">New this month</span>
-                      )}
-                    </span>
+                      <span className="ml-auto shrink-0 text-right">
+                        {p.monthly ? (
+                          <>
+                            <span className="block tabular-nums">
+                              {shownAmount(p.monthly, currency)}
+                            </span>
+                            <span className="text-xs text-muted-foreground">a month</span>
+                          </>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">New this month</span>
+                        )}
+                      </span>
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    </Link>
                   </li>
                 ))}
               </ul>
