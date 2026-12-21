@@ -389,6 +389,15 @@ variation is below `RECURRING_MAX_CV` (0.5). It stores the average gap in days i
 `recurring_products` and sets those items' purchase type to `consumable`. `make detect-recurring`
 runs it now.
 
+Each item's warranty is stored in `warranties` (`api/app/warranties/`), worked out again whenever
+an invoice is read or edited. A period printed on the invoice ("1 Year Manufacturer Warranty") is
+stored with source `invoice`. A durable item without one gets its category's default from
+`WARRANTY_DEFAULT_MONTHS` (JSON, by category name; Electronics and Appliances 12 months) with
+source `default`. An extended warranty bought as its own line is linked to the item it covers
+(`line_items.parent_line_id`) and adds an `extended` warranty that starts when the item's own
+ends. A warranty starts on the delivery date if printed, otherwise the invoice date. Rows with
+source `user` are never replaced. `make seed-demo` gives the demo laptops and TV default warranties.
+
 ## Services
 
 | Service | Port | Notes |

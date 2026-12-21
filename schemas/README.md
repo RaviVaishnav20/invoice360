@@ -91,8 +91,12 @@ Never change a version that has been used. Add a new version instead. There are 
   with how many documents each was corrected on; no values). The samples are then the corrected
   documents, with their corrected values. Logged as prompt version `generator/improve/v1`.
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
-- `categories/*.v1.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
-  `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5.
+- `categories/*.v<n>.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
+  `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5. The
+  version in use of each is `CATEGORY_VERSIONS` in `api/app/extraction/schema.py`, recorded in
+  each extraction as `schema.category_version`. `ecommerce.v2` and `retail.v2` (S-20.1) read
+  warranties, serial numbers and IMEIs per line, and which item an extended warranty line covers;
+  `app.warranties` turns them into `warranties` rows.
 - `regions/ae.md`, `regions/in.md`: region rules (S-7.1), added as text to every extraction
   prompt for a document from that country.
 - `smoke/v1/`: the `make smoke-llm` check.
@@ -157,21 +161,31 @@ Line items (`description` is required, and so are the other fields, which can be
 | `tax_rate` | string | Tax rate in percent, e.g. "5.00" (not 0.05). Null if not printed. |
 | `tax_amount` | amount | Tax on the line as printed. Null if not printed. |
 
-### Categories: `categories/<name>.v1.json`
+### Categories: `categories/<name>.v<n>.json` (the version in use)
 
 Every field is optional and nullable. Fields sit under `category_fields`; line-item fields sit directly on each line.
 
-#### ecommerce
+#### ecommerce (v2)
 
-Category layer: Online shop orders and their tax invoices.
+Category layer: Online shop orders and their tax invoices. Warranties, serial numbers and IMEIs are read per line. (v1 had `warranty`, `serial_no` and `imei` once for the whole invoice.)
 
 | Field | Type | Meaning |
 |---|---|---|
 | `seller` | string | The seller named on the invoice, when the platform sells for others (e.g. 'Sold by'). Null if not shown. |
 | `delivery_date` | date | Delivery or dispatch date as YYYY-MM-DD, if printed. |
-| `warranty` | string | Warranty as printed, e.g. '1 year manufacturer warranty'. Null if not shown. |
-| `serial_no` | string | Serial number printed for the item. Null if not shown. |
-| `imei` | string | IMEI of a phone, 15 digits, if printed. |
+| `return_by` | date | Last day to return or exchange as YYYY-MM-DD, if printed. |
+| `return_days` | integer | Return or exchange window in days, if printed (e.g. '14 days'). |
+
+Line-item fields:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `warranty` | string | Warranty for this item as printed, e.g. '1 Year Manufacturer Warranty'. Null if not shown. |
+| `warranty_months` | integer | The printed warranty period in months (1 year is 12). Null if no period is printed; never guessed. |
+| `warranty_provider` | string | Who gives the warranty, as printed: the brand, the seller or an insurer. Null if not shown. |
+| `serial_no` | string | Serial number printed for this item. Null if not shown. |
+| `imei` | string | IMEI of a phone on this line, 15 digits, if printed. |
+| `extended_warranty_for` | integer | Only when this line is an extended warranty, protection or care plan bought for another item: that item's line number, counting the printed lines from 1. Null otherwise. |
 
 #### fuel
 
@@ -229,12 +243,13 @@ Category layer: Restaurants, cafes and food delivery.
 | `municipality_fee` | amount | Municipality or tourism fee printed (common in Dubai). Null if none. |
 | `tip` | amount | Tip or gratuity printed. Null if none is printed. |
 
-#### retail
+#### retail (v2)
 
-Category layer: Shops selling goods in person: clothing, electronics, home, books.
+Category layer: Shops selling goods in person: clothing, electronics, home, books. Warranties, serial numbers and IMEIs are read per line.
 
 | Field | Type | Meaning |
 |---|---|---|
+| `delivery_date` | date | Delivery or dispatch date as YYYY-MM-DD, if printed. |
 | `return_by` | date | Last day to return or exchange as YYYY-MM-DD, if printed. |
 | `return_days` | integer | Return or exchange window in days, if printed (e.g. '14 days'). |
 | `loyalty_points` | string | Loyalty points earned on this receipt, if printed. |
@@ -244,6 +259,12 @@ Line-item fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `sku` | string | Item code, SKU or barcode printed on the line. Null if not shown. |
+| `warranty` | string | Warranty for this item as printed, e.g. '1 Year Manufacturer Warranty'. Null if not shown. |
+| `warranty_months` | integer | The printed warranty period in months (1 year is 12). Null if no period is printed; never guessed. |
+| `warranty_provider` | string | Who gives the warranty, as printed: the brand, the seller or an insurer. Null if not shown. |
+| `serial_no` | string | Serial number printed for this item. Null if not shown. |
+| `imei` | string | IMEI of a phone on this line, 15 digits, if printed. |
+| `extended_warranty_for` | integer | Only when this line is an extended warranty, protection or care plan bought for another item: that item's line number, counting the printed lines from 1. Null otherwise. |
 
 #### services
 

@@ -46,6 +46,7 @@ from app.extraction.models import InvoiceExtraction
 from app.extraction.schema import (
     BASE_VERSION,
     CATEGORIES,
+    CATEGORY_VERSIONS,
     REGIONS,
     compose_schema,
     load_base,
@@ -281,7 +282,12 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
         "type_key": plan.type_key,
         "type_version_id": str(plan.type_version_id) if plan.type_version_id else None,
         "resolved_by": plan.resolved_by,
-        "schema": {"base": BASE_VERSION, "category": plan.category, "region": plan.region},
+        "schema": {
+            "base": BASE_VERSION,
+            "category": plan.category,
+            "category_version": CATEGORY_VERSIONS.get(plan.category or ""),
+            "region": plan.region,
+        },
         "repaired": repaired,
         "provisional": plan.provisional,  # True until the type has its own version (§5.4)
     }

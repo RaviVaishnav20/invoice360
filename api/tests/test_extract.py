@@ -199,7 +199,7 @@ def test_an_invoice_is_extracted_and_stored(
     assert stored == {
         "data": extract_fixture("grocery_ae"),
         "prompt_version": PROMPT_VERSION,
-        "schema": {"base": 1, "category": "grocery", "region": "AE"},
+        "schema": {"base": 1, "category": "grocery", "category_version": 1, "region": "AE"},
         "repaired": False,
         "provisional": True,
         # The registry hasn't been seeded in this test: no type resolves.

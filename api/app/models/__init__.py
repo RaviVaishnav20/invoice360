@@ -43,6 +43,7 @@ from app.models.type_registry import (
 )
 from app.models.upload_token import UploadToken
 from app.models.user import User, UserRole, UserStatus
+from app.models.warranty import Warranty, WarrantyKind, WarrantySource
 
 __all__ = [
     "Activation",
@@ -88,4 +89,7 @@ __all__ = [
     "UserCategoryOverride",
     "UserRole",
     "UserStatus",
+    "Warranty",
+    "WarrantyKind",
+    "WarrantySource",
 ]

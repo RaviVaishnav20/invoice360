@@ -25,12 +25,20 @@ from app.llm.base import JsonSchema, LLMConfigError
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
 
 BASE_VERSION = 1
-CATEGORY_VERSION = 1
 
-# Category layers that exist as files. Travel and subscription come in M5.
-CATEGORIES = frozenset(
-    {"ecommerce", "grocery", "restaurant", "retail", "fuel", "pharmacy", "utility", "services"}
-)
+# The category layers that exist as files, and the version of each in use. ecommerce and retail
+# v2 read warranties per line (S-20.1). Travel and subscription come in M5.
+CATEGORY_VERSIONS: dict[str, int] = {
+    "ecommerce": 2,
+    "grocery": 1,
+    "restaurant": 1,
+    "retail": 2,
+    "fuel": 1,
+    "pharmacy": 1,
+    "utility": 1,
+    "services": 1,
+}
+CATEGORIES = frozenset(CATEGORY_VERSIONS)
 REGIONS = frozenset({"AE", "IN"})
 
 # Keys that only make sense at a schema's root, removed from layers placed under `allOf`.
@@ -44,14 +52,16 @@ def load_base(schemas_path: Path, version: int = BASE_VERSION) -> JsonSchema:
 
 
 @cache
-def load_category(schemas_path: Path, category: str, version: int = CATEGORY_VERSION) -> JsonSchema:
-    """A category layer, `<schemas_path>/categories/<category>.v<version>.json`.
+def load_category(schemas_path: Path, category: str, version: int | None = None) -> JsonSchema:
+    """A category layer, `<schemas_path>/categories/<category>.v<version>.json`; by default the
+    version in use (`CATEGORY_VERSIONS`).
 
     `category` must be one of `CATEGORIES`; anything else (including names from triage that have
     no layer, like `other`) is a `LLMConfigError`, so callers decide what to fall back to.
     """
     if category not in CATEGORIES:
         raise LLMConfigError(f"no category layer for {category!r}")
+    version = CATEGORY_VERSIONS[category] if version is None else version
     return _read_json(schemas_path / "categories" / f"{category}.v{version}.json")
 
 
