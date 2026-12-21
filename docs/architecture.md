@@ -598,7 +598,7 @@ reads spend from it.
 
 | Stage | Model class |
 |---|---|
-| triage, email_label, item_category | small (e.g. Haiku-class / GPT mini-class) |
+| triage, email_label, item_category, product_match | small (e.g. Haiku-class / GPT mini-class) |
 | extract, statement_extract | mid (e.g. Sonnet-class) |
 | generate_type | strongest available |
 
@@ -654,7 +654,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `fx_rates` (G) | date, base, quote, rate, source |
 | `categories` (G) | parent, name, default_purchase_nature |
 | `item_category_cache` (G) + `user_category_overrides` | normalised description → category |
-| `products` (G) + `product_aliases` (G) | canonical name, category, unit |
+| `products` (G) + `product_aliases` (G) | key (brand + variant), display name, category, base unit (L/kg/pcs); normalised raw name → product, match method. Line items carry `product_id`, `pack_size`, `pack_unit` |
 | `warranties` | line_item, start, end, period_months, source, provider, return_by, attachments |
 | `trips` + `trip_items` | name, destination, start, end; linked invoices and transactions |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |

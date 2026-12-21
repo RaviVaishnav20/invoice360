@@ -46,6 +46,7 @@ class Stage(StrEnum):
     TRIAGE = "triage"
     EMAIL_LABEL = "email_label"
     ITEM_CATEGORY = "item_category"
+    PRODUCT_MATCH = "product_match"
     EXTRACT = "extract"
     STATEMENT_EXTRACT = "statement_extract"
     GENERATE_TYPE = "generate_type"
@@ -164,6 +165,8 @@ class Settings(BaseSettings):
     llm_email_label_model_class: ModelClass = "small"
     llm_item_category_provider: Provider = "claude"
     llm_item_category_model_class: ModelClass = "small"
+    llm_product_match_provider: Provider = "claude"
+    llm_product_match_model_class: ModelClass = "small"
     llm_extract_provider: Provider = "claude"
     llm_extract_model_class: ModelClass = "mid"
     llm_statement_extract_provider: Provider = "claude"
@@ -179,6 +182,8 @@ class Settings(BaseSettings):
     llm_email_label_fallback_model_class: ModelClass | None = None
     llm_item_category_fallback_provider: Provider | None = None
     llm_item_category_fallback_model_class: ModelClass | None = None
+    llm_product_match_fallback_provider: Provider | None = None
+    llm_product_match_fallback_model_class: ModelClass | None = None
     llm_extract_fallback_provider: Provider | None = None
     llm_extract_fallback_model_class: ModelClass | None = None
     llm_statement_extract_fallback_provider: Provider | None = None

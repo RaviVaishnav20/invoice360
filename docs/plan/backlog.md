@@ -104,3 +104,6 @@ comes up during a story that's outside its scope.
 | Cross-currency payment proofs | S-18.2 compares amounts only in the same currency; a card payment in AED for an INR bill (or the reverse) isn't linked. The AED amounts with a wider tolerance could match them |
 | Payment rule in merchant and generated prompts | S-18.2 adds how to read a payment confirmation to the generic prompt (v4) only, like the screenshot rule of S-18.1 |
 | Link a payment proof by hand | S-18.2 links proofs automatically only; a "Link to invoice" / "Unlink" action on the detail page would fix a wrong or missed match |
+| Show and fix products on the detail page | S-19.1 matches line items to products in the background only; the invoice detail page doesn't show an item's product or pack size, and a wrong match can't be changed or split by hand |
+| Product matching at scale | S-19.1 loads every product key into memory for rapidfuzz on each run; fine for 1–10 users, but a large catalogue would want a pg_trgm prefilter |
+| Backfill skips settled invoices | `make match-products` revisits every invoice with a line still without a product, including fee, service, dining and travel lines that never get one |

@@ -66,6 +66,7 @@ so the session cookie belongs to the web app's address.
 | `make fx-backfill FROM=2015-01-01` | Downloads the ECB history file and loads every reference rate from that date. Safe to run again: rates are updated in place, never duplicated. See [Exchange rates](#exchange-rates) |
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
 | `make recompute-fx` | Reconverts every invoice to AED at the rate for its date. Run it after loading older rates or entering a rate by hand |
+| `make match-products` | Matches line items saved before products existed (or left unmatched) to products. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
 | `make eval-compare [SET=…] [STAGE=triage\|extract\|all]` | **Real AI calls, once per provider.** Runs the same labelled samples with Claude and then with GPT (each pinned for every stage, no fallback) and writes `evals/reports/compare-<timestamp>.md` and `.json`: accuracy, cost per document and latency per stage side by side, with a suggested provider and fallback for each stage as `.env` lines. See `evals/README.md` |
 | `make eval-draft-labels SET=…` | **Real AI calls.** Runs the full pipeline on the set's samples that have no `expected.json` and writes `expected.draft.json` next to each, to check, fix and rename |
@@ -366,6 +367,20 @@ its category's default, whenever it is categorised, recategorised or edited. An 
 Electronics or Appliances is durable only from `DURABLE_MIN_AED` (500) in AED up; a cheaper one is
 consumable. Without a category it has none. `make recompute-fx` also updates the items of any
 invoice whose rate changes.
+
+### Products
+
+After categorising, each line item bought as a product (not a fee, service, dining or travel line)
+is matched to a product (`api/app/products/`), so "Amul Taaza 1L" and "AMUL TONED MILK 1 LTR" count
+as one. The description is read into a key (brand and variant, without size or pack words such as
+pack, pouch or btl), a display name, and a pack size in a base unit (`L`, `kg` or `pcs`): "6 x
+200ml" is 1.2 L. The line keeps its own `pack_size` and `pack_unit`, so prices per litre or per kg
+can be compared across sizes. Matching tries, in order: a known alias (the same raw name, any
+user), the same key, a near-identical key (rapidfuzz), then one batched `product_match` AI call
+for names that only look like a known product; anything else becomes a new product. Answers are
+stored as aliases in the global `product_aliases` table, so each raw name is matched once. Renamed
+or added lines are matched in the background after an edit. `make match-products` fills in older
+invoices.
 
 ## Services
 

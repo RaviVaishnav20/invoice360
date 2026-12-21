@@ -647,7 +647,8 @@ def save_invoice_edit(
         db.rollback()
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     db.commit()
-    if result.uncategorised:  # added or renamed items get the AI pass in the background (S-13.2)
+    # Added or renamed items get the AI pass (S-13.2) and a product (S-19.1) in the background.
+    if result.uncategorised or result.unmatched:
         queue_categorise(user.id, invoice_id)
     if result.corrections:  # corrections improve the invoice's type over time (S-11.5)
         improve.queue_check(

@@ -57,6 +57,7 @@ from app.llm.router import CallContext, StageRouter, get_provider
 from app.models import Document, DocumentPage
 from app.pipeline.pages import document_text, load_pages, page_images, page_labels
 from app.pipeline.save import save_invoice
+from app.products.service import match_invoice
 from app.registry.proposals import ready_for_generation, record_sample
 from app.registry.resolve import Resolution, resolve_type
 from app.storage import Storage, get_storage
@@ -289,6 +290,8 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
     # §4.1 stage 8 (enrich), first part: a category for every line item (S-13.2). Best effort:
     # an AI failure leaves items uncategorised and never fails the stage.
     categorise_invoice(db, document.user_id, invoice_id, document_id=document.id)
+    # Second part: a product for every item bought as one (S-19.1); also best effort.
+    match_invoice(db, document.user_id, invoice_id, document_id=document.id)
     if resolution is not None and resolution.provisional:
         proposal = record_sample(triage, document.id)  # §5.4: samples for a type of its own
         if proposal is not None and ready_for_generation(proposal):

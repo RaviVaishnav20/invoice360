@@ -274,9 +274,12 @@ def _edit_lines(
             if not _same(old, new):
                 out.add(f"line_items/{position[line.id]}/{name}", json_value(old), json_value(new))
                 setattr(line, column, new)
-        if renamed:  # a different item now: categorise it again (S-13.2)
+        if renamed:  # a different item now: categorise it again (S-13.2) and find its product
             line.category_id = None
             line.category_source = None
+            line.product_id = None  # S-19.1: matched in the background task
+            line.pack_size = None
+            line.pack_unit = None
             to_categorise.append(line)
     db.flush()
     return to_categorise
@@ -286,6 +289,7 @@ def _edit_lines(
 class EditResult:
     corrections: int  # corrections written
     uncategorised: bool  # an added or renamed item still needs the AI pass (S-13.2)
+    unmatched: bool = False  # an added or renamed item needs a product (S-19.1)
 
 
 def apply_edit(
@@ -332,4 +336,4 @@ def apply_edit(
         sorted({row.field_path for row in out.rows}),
         "passed" if result["passed"] else f"needs review on {failed}",
     )
-    return EditResult(len(out.rows), categorised.uncategorised > 0)
+    return EditResult(len(out.rows), categorised.uncategorised > 0, bool(changed_items))
