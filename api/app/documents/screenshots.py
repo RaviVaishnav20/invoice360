@@ -11,10 +11,11 @@ order number (compared as `normalise_ref` writes it) with the user's other finis
 - an order screenshot that still counts is replaced by the earliest real invoice of its order;
 - a real invoice replaces every screenshot of its order that still counts.
 
-A real invoice is any kind but `order_screenshot` and `payment_proof` (a payment proof is linked
-by `app.documents.payments`). Payment proofs linked to a screenshot move to the invoice that
-replaces it. Only the order number is compared, not the merchant: on a marketplace the screenshot
-names the platform (Amazon) while the invoice names the seller.
+A real invoice is any kind but `order_screenshot`, `payment_proof` (a payment proof is linked by
+`app.documents.payments`) and `refund` (money back, linked by `app.documents.bookings`). Payment
+proofs linked to a screenshot move to the invoice that replaces it. Only the order number is
+compared, not the merchant: on a marketplace the screenshot names the platform (Amazon) while the
+invoice names the seller.
 
 This runs before the near-duplicate check (`app.documents.duplicates`), which leaves invoices that
 don't count alone. It takes a lock per user and running it again changes nothing. Deleting the real
@@ -30,8 +31,9 @@ from sqlalchemy import and_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.documents.merging import normalise_ref
+from app.documents.refs import normalise_ref
 from app.models import Document, DocumentStatus, Invoice
+from app.models.invoice import REFUND
 
 log = logging.getLogger(__name__)
 
@@ -40,8 +42,9 @@ S = DocumentStatus
 FINISHED = (S.PROCESSED.value, S.NEEDS_REVIEW.value)
 ORDER_SCREENSHOT = "order_screenshot"
 PAYMENT_PROOF = "payment_proof"
-# Never the real invoice of an order: a screenshot, or a payment proof (`app.documents.payments`).
-NOT_REAL = frozenset({ORDER_SCREENSHOT, PAYMENT_PROOF})
+# Never the real invoice of an order: a screenshot, a payment proof (`app.documents.payments`), or
+# a refund of it (`app.documents.bookings`).
+NOT_REAL = frozenset({ORDER_SCREENSHOT, PAYMENT_PROOF, REFUND})
 # Kinds that stop counting while linked to another invoice, and count again when it is deleted.
 LINKED_KINDS = (ORDER_SCREENSHOT, PAYMENT_PROOF)
 

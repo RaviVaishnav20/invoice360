@@ -10,6 +10,12 @@ new line with the same number (`app.assets.carry`, S-20.2).
 
 The total is converted to AED at the rate for the invoice date (`app.fx.convert`, S-12.2).
 
+A refund (`doc_kind = refund`: a travel refund or a shop's credit note, S-22.2) is money back, so
+it is stored negative: when it is printed as a positive amount, every amount of the invoice and its
+lines changes sign. Every total that adds up invoices then goes down by it, and the validators'
+sums still hold. The booking references and PNRs it prints are kept in `booking_refs`, for
+`app.documents.bookings`.
+
 The merchant is found or created in the global `merchants` table by normalised name + country
 (`normalise_merchant_name`), so "Carrefour Hypermarket L.L.C." and "CARREFOUR HYPERMARKET" are one
 merchant in the UAE and another in India.
@@ -26,10 +32,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.assets import carry
+from app.documents.refs import normalise_ref
 from app.extraction.models import InvoiceExtraction
 from app.extraction.models import LineItem as ExtractedLine
 from app.fx.convert import conversion_date, to_aed
 from app.models import Document, Invoice, LineItem, Merchant
+from app.models.invoice import REFUND
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +68,9 @@ _LEGAL_SUFFIXES = (
 _NOT_WORD = re.compile(r"[^\w]+")
 _HSN = re.compile(r"^[0-9]{4,8}$")
 NAME_MAX = 255
+
+_HEADER_AMOUNTS = ("subtotal", "tax_total", "discount", "shipping", "grand_total")
+_LINE_AMOUNTS = ("unit_price", "line_total", "tax_amount")
 
 
 def normalise_merchant_name(name: str) -> str:
@@ -150,6 +161,45 @@ def _line_row(line: ExtractedLine, line_no: int) -> dict[str, Any]:
     }
 
 
+def booking_refs(category_fields: dict[str, Any]) -> list[str]:
+    """The booking reference, the supplier references and each segment's PNR a travel document
+    prints, as `normalise_ref` writes them, each once, in printed order."""
+    raw: list[Any] = [category_fields.get("booking_reference")]
+    supplier = category_fields.get("supplier_references")
+    if isinstance(supplier, list):
+        raw.extend(supplier)
+    segments = category_fields.get("segments")
+    if isinstance(segments, list):
+        raw.extend(seg.get("pnr") for seg in segments if isinstance(seg, dict))
+    refs: list[str] = []
+    for value in raw:
+        ref = normalise_ref(value) if isinstance(value, str) else None
+        if ref is not None and ref not in refs:
+            refs.append(ref)
+    return refs
+
+
+def as_refund(invoice: InvoiceExtraction) -> InvoiceExtraction:
+    """A refund printed as a positive amount, with every amount of the invoice and its lines
+    negated; one already printed negative is left as it is. Signs change rather than taking
+    absolute values, so a cancellation fee kept back still adds up."""
+    total = invoice.grand_total if invoice.grand_total is not None else invoice.subtotal
+    if total is None or total <= 0:
+        return invoice
+
+    def flip(model: Any, names: tuple[str, ...]) -> dict[str, Any]:
+        return {n: -v for n in names if (v := getattr(model, n)) is not None}
+
+    return invoice.model_copy(
+        update={
+            **flip(invoice, _HEADER_AMOUNTS),
+            "line_items": [
+                line.model_copy(update=flip(line, _LINE_AMOUNTS)) for line in invoice.line_items
+            ],
+        }
+    )
+
+
 def _uuid(value: Any) -> uuid.UUID | None:
     """A UUID stored as text in the extraction, or None."""
     try:
@@ -166,6 +216,8 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         raise ValueError(f"document {document.id} has no extraction to save")
     data = extraction["data"]
     invoice = InvoiceExtraction.model_validate(data)
+    if document.doc_kind == REFUND:
+        invoice = as_refund(invoice)
     triage = document.triage or {}
 
     country = country_of(triage, invoice.currency)
@@ -187,6 +239,7 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         "doc_kind": document.doc_kind,
         "invoice_no": invoice.invoice_no,
         "order_no": invoice.order_no,
+        "booking_refs": booking_refs(invoice.category_fields),
         "date": invoice.date,
         "country": country,
         "currency": invoice.currency,

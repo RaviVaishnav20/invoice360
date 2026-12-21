@@ -75,13 +75,14 @@ def natures(user_id: uuid.UUID, invoice_id: uuid.UUID) -> dict[str, str | None]:
 
 
 def test_the_travel_layer_is_in_use_and_joined_to_the_base() -> None:
-    assert CATEGORY_VERSIONS["travel"] == 1
+    assert CATEGORY_VERSIONS["travel"] == 2  # v2 (S-22.2) reads supplier references and PNRs
     plan = plan_for(SCHEMAS, load_prompt(SCHEMAS), {**triage_fixture("flight_ticket")})
     assert plan.category == "travel"
     assert len(plan.schema["allOf"]) == 2
     fields = plan.schema["allOf"][1]["properties"]["category_fields"]["properties"]
     assert {
         "booking_reference",
+        "supplier_references",
         "booking_channel",
         "passengers",
         "segments",
@@ -94,7 +95,7 @@ def test_the_travel_layer_is_in_use_and_joined_to_the_base() -> None:
         "nights",
     } <= set(fields)
     segment = fields["segments"]["items"]["properties"]
-    assert {"origin", "destination", "departure_date", "flight_number"} <= set(segment)
+    assert {"origin", "destination", "departure_date", "flight_number", "pnr"} <= set(segment)
     assert "ticket_number" in fields["passengers"]["items"]["properties"]
     assert "Document category: travel" in plan.system
 

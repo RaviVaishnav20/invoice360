@@ -219,9 +219,9 @@ breakdown.
 **Story:** As a user, I want one booking counted once, and refunds to reduce what I spent.
 
 **Tasks**
-- [ ] Documents sharing a PNR or booking reference are linked. The one with the fuller breakdown
+- [x] Documents sharing a PNR or booking reference are linked. The one with the fuller breakdown
   counts; the rest are excluded.
-- [ ] `refund` document kind (travel and shopping credit notes): a negative amount linked to the
+- [x] `refund` document kind (travel and shopping credit notes): a negative amount linked to the
   original invoice when found.
 
 **Acceptance criteria:** a MakeMyTrip invoice plus an IndiGo e-ticket with the same PNR count once,

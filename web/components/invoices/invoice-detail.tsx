@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
@@ -195,42 +195,61 @@ export function InvoiceView({
 /**
  * An order screenshot (S-18.1) counts until the invoice of its order arrives, then that invoice
  * replaces it. A payment proof (S-18.2) counts, with no item details, until it is linked to the
- * invoice it paid. Either way, once linked it no longer counts.
+ * invoice it paid. Either way, once linked it no longer counts. A booking's document that another
+ * one counts for (S-22.2) isn't counted either. A refund (S-22.2) counts as a negative amount,
+ * linked to the purchase it refunds when that is found.
  */
 function LinkBanner({ detail }: { detail: Detail }) {
   const note = linkNote(detail);
   if (!note) return null;
   const proof = detail.docKind === "payment_proof";
+  const refund = detail.docKind === "refund";
+  const booking = !proof && !refund && detail.docKind !== "order_screenshot";
+  const open = detail.linkedInvoiceId ? (
+    <>
+      {" "}
+      <Link
+        href={`/invoices/${encodeURIComponent(detail.linkedInvoiceId)}`}
+        className="font-medium underline underline-offset-2"
+        data-testid="link-invoice"
+      >
+        (open it)
+      </Link>
+    </>
+  ) : null;
+  let message: ReactNode;
+  if (refund) {
+    message = detail.linkedInvoiceId ? (
+      <>Refund of a purchase{open}. It reduces your spending.</>
+    ) : (
+      "Refund. It reduces your spending."
+    );
+  } else if (detail.countsInTotals) {
+    message = proof
+      ? "Payment proof with no item details. It counts until the invoice it paid arrives."
+      : `${note}. It counts until the invoice of this order arrives.`;
+  } else if (booking) {
+    message = (
+      <>
+        Another document of this booking counts instead{open}. This one isn&apos;t counted in your
+        spending.
+      </>
+    );
+  } else {
+    message = (
+      <>
+        {proof ? "Payment for an invoice" : note}
+        {open}. It isn&apos;t counted in your spending.
+      </>
+    );
+  }
   return (
     <div
       role="status"
       className="rounded-lg border bg-muted/40 px-4 py-3 text-sm"
       data-testid="link-banner"
     >
-      {detail.countsInTotals ? (
-        <p>
-          {proof
-            ? "Payment proof with no item details. It counts until the invoice it paid arrives."
-            : `${note}. It counts until the invoice of this order arrives.`}
-        </p>
-      ) : (
-        <p>
-          {proof ? "Payment for an invoice" : note}
-          {detail.linkedInvoiceId ? (
-            <>
-              {" "}
-              <Link
-                href={`/invoices/${encodeURIComponent(detail.linkedInvoiceId)}`}
-                className="font-medium underline underline-offset-2"
-                data-testid="link-invoice"
-              >
-                (open it)
-              </Link>
-            </>
-          ) : null}
-          . It isn&apos;t counted in your spending.
-        </p>
-      )}
+      <p>{message}</p>
     </div>
   );
 }

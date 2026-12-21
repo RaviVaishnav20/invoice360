@@ -16,7 +16,9 @@ only `processed` and `needs_review` documents; the Overview shows it as a possib
 An order screenshot or a payment proof is never the original of a real invoice: it is the
 duplicate, whichever came first (S-18.1, S-18.2). An invoice that doesn't count (an order
 screenshot already replaced by its invoice, `app.documents.screenshots`, or a payment proof linked
-to the invoice it paid, `app.documents.payments`) is never compared.
+to the invoice it paid, `app.documents.payments`, or a booking's document that another one of
+the booking stands for, `app.documents.bookings`) is never compared. A refund is compared only with
+refunds (S-22.2): a credit note often prints the number of the invoice it refunds.
 
 A pair is never marked when the user said they aren't duplicates ("Not a duplicate",
 `documents.not_duplicate_of` on either side), or when S-17.3 already decided about them as pages of
@@ -38,10 +40,11 @@ from sqlalchemy import and_, exists, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.documents.merging import normalise_ref
+from app.documents.refs import normalise_ref
 from app.documents.screenshots import LINKED_KINDS, is_real
 from app.documents.states import transition
 from app.models import Document, DocumentEvent, DocumentStatus, Invoice, MergeSuggestion
+from app.models.invoice import REFUND
 
 log = logging.getLogger(__name__)
 
@@ -73,6 +76,8 @@ def same_invoice(a: Invoice, b: Invoice) -> str | None:
     """Why `a` and `b` are the same invoice ("invoice_no" or "date_total"), or None."""
     if a.merchant_id is None or a.merchant_id != b.merchant_id:
         return None
+    if (a.doc_kind == REFUND) != (b.doc_kind == REFUND):
+        return None  # a credit note may print the number of the invoice it refunds
     ref_a, ref_b = normalise_ref(a.invoice_no), normalise_ref(b.invoice_no)
     if ref_a is not None and ref_b is not None:
         return "invoice_no" if ref_a == ref_b else None

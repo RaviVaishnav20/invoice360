@@ -472,6 +472,17 @@ that line's category yourself. Boarding passes and check-in reminders are "Not a
 Airline and booking-site types are generated from the travel layer like any other new merchant.
 After pulling this, run `make seed-types` once to add the `generic.{ae,in}.travel` fallback types.
 
+### One booking, several documents, and refunds (S-22.2)
+
+A booking often arrives as several documents, such as MakeMyTrip's invoice and IndiGo's e-ticket.
+Travel layer v2 (`travel.v2.json`) reads the booking site's own booking ID and, separately, the
+airline PNRs and hotel confirmation numbers it prints. Documents sharing any of these references
+are one booking: the one with the fuller breakdown (most lines and fare and tax details) counts,
+and the others show "Same booking, counted once" and link to it. A refund or credit note (document
+kind `refund`) is stored as a negative amount, so it reduces spending and its categories. It is
+linked to the purchase it refunds (same booking reference, else same order number). Deleting the
+document that counts hands the booking to the next one. Run `make migrate` after pulling this.
+
 ## Services
 
 | Service | Port | Notes |

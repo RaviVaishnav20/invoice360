@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Category, Invoice, LineItem, PurchaseNature, Warranty
+from app.models.invoice import REFUND
 from app.models.warranty import WarrantyKind, WarrantySource
 
 log = logging.getLogger(__name__)
@@ -310,11 +311,16 @@ def refresh_invoice_warranties(db: Session, user_id: uuid.UUID, invoice_id: uuid
     ).one_or_none()
     if invoice is None:
         return 0
-    lines = db.scalars(
-        select(LineItem)
-        .where(LineItem.invoice_id == invoice_id, LineItem.user_id == user_id)
-        .order_by(LineItem.line_no)
-    ).all()
+    # A refund's lines are items given back, not bought (S-22.2): they get no warranty.
+    lines = (
+        []
+        if invoice.doc_kind == REFUND
+        else db.scalars(
+            select(LineItem)
+            .where(LineItem.invoice_id == invoice_id, LineItem.user_id == user_id)
+            .order_by(LineItem.line_no)
+        ).all()
+    )
     paths = category_paths(db) if lines else {}
     plan = plan_warranties(
         PlanInvoice(invoice.date, _fields(invoice.extras)),

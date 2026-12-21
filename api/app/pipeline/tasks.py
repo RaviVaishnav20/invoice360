@@ -216,8 +216,10 @@ def _finished(user_id: str, document_id: str) -> None:
     was in the pipeline (S-11.3); otherwise merge it with a neighbour in its batch that holds more
     pages of the same invoice, or suggest it (S-17.3); then let it replace, or be replaced by, an
     order screenshot of the same order (S-18.1); then link it with the payment proofs it matches
-    (S-18.2); then check it for near-duplicates (S-17.4).
+    (S-18.2); then count its booking once and link refunds to their purchases (S-22.2); then check
+    it for near-duplicates (S-17.4).
     Never fails the stage, which is already committed."""
+    from app.documents.bookings import link_bookings
     from app.documents.duplicates import check_document
     from app.documents.merging import merge_neighbours  # both import the pipeline
     from app.documents.payments import link_payments
@@ -248,6 +250,14 @@ def _finished(user_id: str, document_id: str) -> None:
     except Exception as exc:  # noqa: BLE001 - logged by class name only
         log.error(
             "could not check document %s for payment proofs (%s)", document_id, type(exc).__name__
+        )
+    try:
+        link_bookings(uuid.UUID(user_id), uuid.UUID(document_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error(
+            "could not check document %s for bookings and refunds (%s)",
+            document_id,
+            type(exc).__name__,
         )
     if not CHECK_DUPLICATES:
         return

@@ -32,7 +32,6 @@ suggestion is kept as it is.
 
 import io
 import logging
-import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -45,6 +44,7 @@ from sqlalchemy.orm import Session
 from app.db import user_session
 from app.documents.filetypes import PDF
 from app.documents.keys import document_prefix, page_key
+from app.documents.refs import normalise_ref
 from app.documents.states import transition
 from app.models import (
     Correction,
@@ -74,8 +74,6 @@ SETTLED = frozenset({MergeState.DISMISSED, MergeState.SPLIT})
 # Added to page numbers while closing a gap left by a split.
 RENUMBER_OFFSET = 100_000
 
-_NOT_REF = re.compile(r"[^0-9a-z]+")
-
 
 class MergeError(Exception):
     """A merge or split the user asked for can't be done now."""
@@ -103,13 +101,6 @@ class Candidate:
     @property
     def has_header(self) -> bool:
         return self.merchant is not None or bool(self.refs)
-
-
-def normalise_ref(value: str | None) -> str | None:
-    """`INV-1042`, `#inv 1042` → `inv1042`. Leading zeros are kept: they're part of the number."""
-    if not value:
-        return None
-    return _NOT_REF.sub("", value.casefold()) or None
 
 
 def _batch_lock(db: Session, batch_id: uuid.UUID) -> None:

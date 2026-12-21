@@ -284,6 +284,16 @@ describe("payment proofs (S-18.2)", () => {
     );
     expect(linkNote({ docKind: "payment_proof", countsInTotals: false })).toBe("Linked to invoice");
   });
+});
+
+describe("bookings and refunds (S-22.2)", () => {
+  it("notes a refund and a booking's document that another one counts for", () => {
+    expect(linkNote({ docKind: "refund", countsInTotals: true })).toBe("Refund");
+    expect(linkNote({ docKind: "flight_ticket", countsInTotals: false })).toBe(
+      "Same booking, counted once",
+    );
+    expect(linkNote({ docKind: "flight_ticket", countsInTotals: true })).toBeNull();
+  });
 
   it("reads whether a proof counts", () => {
     const [row] = parseInvoicePage({

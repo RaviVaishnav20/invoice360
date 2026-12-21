@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 from app.db import user_session
 from app.documents.screenshots import FINISHED, PAYMENT_PROOF, user_lock
 from app.models import Document, Invoice, Merchant
+from app.models.invoice import REFUND
 
 log = logging.getLogger(__name__)
 
@@ -100,8 +101,8 @@ def _merchant(invoice: Invoice, merchants: dict[uuid.UUID, Merchant]) -> Merchan
 
 
 def is_target(invoice: Invoice) -> bool:
-    """An invoice a proof can be linked to: anything that counts but another proof."""
-    return invoice.counts_in_totals and invoice.doc_kind != PAYMENT_PROOF
+    """An invoice a proof can be linked to: anything that counts but another proof or a refund."""
+    return invoice.counts_in_totals and invoice.doc_kind not in (PAYMENT_PROOF, REFUND)
 
 
 def _finished_counting(

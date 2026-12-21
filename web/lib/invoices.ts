@@ -30,7 +30,10 @@ export function invoiceStatusLabel(status: string): string {
  * A short note for the list and the detail page, or null for any other invoice:
  * - an order screenshot (S-18.1) counts until the invoice of its order arrives, then is replaced;
  * - a payment proof (S-18.2) counts, with no item details, until it is linked to the invoice it
- *   paid.
+ *   paid;
+ * - a refund (S-22.2) always counts, as a negative amount;
+ * - any other invoice that doesn't count is one document of a booking another one counts for
+ *   (S-22.2).
  */
 export function linkNote(invoice: {
   docKind: string | null;
@@ -42,6 +45,8 @@ export function linkNote(invoice: {
   if (invoice.docKind === "payment_proof") {
     return invoice.countsInTotals ? "Payment proof, no item details" : "Linked to invoice";
   }
+  if (invoice.docKind === "refund") return "Refund";
+  if (!invoice.countsInTotals) return "Same booking, counted once";
   return null;
 }
 
