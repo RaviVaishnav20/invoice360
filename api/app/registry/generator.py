@@ -148,7 +148,7 @@ def load_generator_prompt(schemas_path: Path) -> GeneratorPrompt:
             sample=read("sample.md"),
             image_label=read("image_label.md"),
             type_prompt=read("type_prompt.md"),
-            no_region=(schemas_path / "types" / "generic" / "v2" / "no_region.md")
+            no_region=(schemas_path / "types" / "generic" / "v3" / "no_region.md")
             .read_text(encoding="utf-8")
             .strip(),
             schema=json.loads(read("schema.json")),

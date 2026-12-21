@@ -15,6 +15,7 @@ S-17.3 adds merging (processed or needs_review → merged, for the document whos
 the one before it) and splitting (merged → triage, to be read on its own again).
 S-17.4 adds near-duplicates (processed or needs_review → duplicate) and "Not a duplicate"
 (duplicate → the status it had before).
+S-18.1 adds triage → unclear_image, for a screenshot that doesn't show the total.
 """
 
 import json
@@ -40,7 +41,10 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.PREPROCESSING: frozenset({S.QUALITY, S.PASSWORD_NEEDED, S.FAILED}),
     S.QUALITY: frozenset({S.TRIAGE, S.UNCLEAR_IMAGE, S.FAILED}),
     # processed: a statement parked until M6; needs_review: several receipts in one photo.
-    S.TRIAGE: frozenset({S.EXTRACTING, S.NOT_A_BILL, S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
+    # unclear_image: a screenshot that doesn't show the total (S-18.1).
+    S.TRIAGE: frozenset(
+        {S.EXTRACTING, S.NOT_A_BILL, S.PROCESSED, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED}
+    ),
     S.EXTRACTING: frozenset({S.VALIDATING, S.FAILED}),
     S.VALIDATING: frozenset({S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
     # → queued: the file (or one page) was replaced, or an admin retried (S-6.3, S-5.1).

@@ -59,10 +59,12 @@ _INVOICES = text(
     """
     SELECT user_id,
            count(*) FILTER (
-               WHERE grand_total_aed IS NOT NULL AND spend_day BETWEEN :range_from AND :today
+               WHERE counts_in_totals AND grand_total_aed IS NOT NULL
+                 AND spend_day BETWEEN :range_from AND :today
            ) AS invoice_count,
            coalesce(sum(grand_total_aed) FILTER (
-               WHERE grand_total_aed IS NOT NULL AND spend_day BETWEEN :month_from AND :today
+               WHERE counts_in_totals AND grand_total_aed IS NOT NULL
+                 AND spend_day BETWEEN :month_from AND :today
            ), 0) AS spend_this_month_aed,
            count(*) FILTER (WHERE document_status = 'needs_review') AS needs_review
     FROM admin_spending_invoices

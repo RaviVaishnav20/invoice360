@@ -17,8 +17,10 @@ message is delivered again after a crash), so a repeated message never moves a d
 When the last stage finishes, a document read with a generic fallback is read again if a type of
 its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`); otherwise it is compared
 with its neighbours in its batch, and merged with one that holds more pages of the same invoice
-(S-17.3, `app.documents.merging`). If it is still finished after that, it is checked for being the
-same invoice as one uploaded before in another form (S-17.4, `app.documents.duplicates`).
+(S-17.3, `app.documents.merging`). If it is still finished after that, an order screenshot and the
+real invoice of the same order are linked (S-18.1, `app.documents.screenshots`), and it is checked
+for being the same invoice as one uploaded before in another form (S-17.4,
+`app.documents.duplicates`).
 
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
 limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
@@ -205,10 +207,12 @@ def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | No
 def _finished(user_id: str, document_id: str) -> None:
     """A document finished the pipeline: read it again if a type of its own switched on while it
     was in the pipeline (S-11.3); otherwise merge it with a neighbour in its batch that holds more
-    pages of the same invoice, or suggest it (S-17.3); then check it for near-duplicates (S-17.4).
+    pages of the same invoice, or suggest it (S-17.3); then let it replace, or be replaced by, an
+    order screenshot of the same order (S-18.1); then check it for near-duplicates (S-17.4).
     Never fails the stage, which is already committed."""
     from app.documents.duplicates import check_document
     from app.documents.merging import merge_neighbours  # both import the pipeline
+    from app.documents.screenshots import replace_screenshots
     from app.registry.shadow import catch_up
 
     try:
@@ -222,6 +226,14 @@ def _finished(user_id: str, document_id: str) -> None:
         merge_neighbours(uuid.UUID(user_id), uuid.UUID(document_id))
     except Exception as exc:  # noqa: BLE001 - logged by class name only
         log.error("could not check document %s for merges (%s)", document_id, type(exc).__name__)
+    try:
+        replace_screenshots(uuid.UUID(user_id), uuid.UUID(document_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error(
+            "could not check document %s for order screenshots (%s)",
+            document_id,
+            type(exc).__name__,
+        )
     if not CHECK_DUPLICATES:
         return
     try:

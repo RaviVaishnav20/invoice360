@@ -167,12 +167,12 @@ invoice.
 **Story:** As a user, I want screenshots of invoices and order pages accepted and handled sensibly.
 
 **Tasks**
-- [ ] For screenshots, the quality gate relies on triage's "total visible" instead of the blur
+- [x] For screenshots, the quality gate relies on triage's "total visible" instead of the blur
   check.
-- [ ] `order_screenshot` invoices are provisional (`counts_in_totals = true`). When a real invoice
+- [x] `order_screenshot` invoices are provisional (`counts_in_totals = true`). When a real invoice
   with the same order number arrives, it replaces the screenshot, which is then linked and
   excluded.
-- [ ] The prompt ignores the status bar and app chrome.
+- [x] The prompt ignores the status bar and app chrome.
 
 **Acceptance criteria:** an Amazon order-page screenshot counts until the real invoice arrives,
 then it's replaced.

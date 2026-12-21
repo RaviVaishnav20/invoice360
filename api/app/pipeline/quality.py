@@ -275,23 +275,30 @@ UNCLEAR_NOTIFICATION = "unclear_image"
 
 
 def unclear_notice(
-    document_id: uuid.UUID, failed_pages: list[int], *, combined: bool
+    document_id: uuid.UUID, failed_pages: list[int], *, combined: bool, title: str | None = None
 ) -> tuple[str, str]:
     """The title and link of the notification for a document that failed the check: "Retake page
-    N" opening the Scan screen at that page for a combined document, otherwise the document."""
+    N" opening the Scan screen at that page for a combined document, otherwise the document (with
+    `title`, or "Photo unclear — retake it")."""
     link = f"/scan?document={document_id}"
     if combined and failed_pages:
         label = "page" if len(failed_pages) == 1 else "pages"
-        title = f"Retake {label} {', '.join(map(str, failed_pages))}"
-        return title, f"{link}&retake={failed_pages[0]}"
-    return "Photo unclear — retake it", link
+        retake = f"Retake {label} {', '.join(map(str, failed_pages))}"
+        return retake, f"{link}&retake={failed_pages[0]}"
+    return title or "Photo unclear — retake it", link
 
 
 def notify_unclear(
-    db: Session, document: Document, failed_pages: list[int], *, combined: bool
+    db: Session,
+    document: Document,
+    failed_pages: list[int],
+    *,
+    combined: bool,
+    title: str | None = None,
 ) -> None:
-    """Tell the user the document needs a new photo, unless the same notice is still unread."""
-    title, link = unclear_notice(document.id, failed_pages, combined=combined)
+    """Tell the user the document needs a new photo, unless the same notice is still unread.
+    Triage uses it too, for a screenshot without a total (S-18.1)."""
+    title, link = unclear_notice(document.id, failed_pages, combined=combined, title=title)
     unread = db.scalar(
         select(Notification.id).where(
             Notification.user_id == document.user_id,

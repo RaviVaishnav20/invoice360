@@ -59,6 +59,8 @@ INVOICES = Table(
     Column("category", String),
     Column("source", String),
     Column("reviewed_at", DateTime(timezone=True)),
+    Column("counts_in_totals", Boolean),
+    Column("linked_invoice_id", Uuid),
 )
 LINE_ITEMS = Table(
     "admin_spending_line_items",

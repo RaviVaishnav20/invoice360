@@ -29,6 +29,7 @@ import {
   isFiltered,
   nextSort,
   pageCount,
+  screenshotNote,
   parseFacets,
   parseInvoicePage,
   sourceLabel,
@@ -287,6 +288,14 @@ export function InvoiceList() {
                 </td>
                 <td className="px-3 py-2">
                   <StatusChip status={row.status} />
+                  {screenshotNote(row) && (
+                    <div
+                      className="mt-1 text-xs text-muted-foreground"
+                      data-testid="screenshot-note"
+                    >
+                      {screenshotNote(row)}
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-2">{sourceLabel(row.source)}</td>
               </tr>

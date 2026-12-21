@@ -76,6 +76,9 @@ class InvoiceRow(BaseModel):
     status: DocumentStatus
     source: str
     invoice_no: str | None
+    doc_kind: str | None = None
+    # False for an order screenshot replaced by its invoice (S-18.1): not counted in spending.
+    counts_in_totals: bool = True
 
 
 class InvoiceList(BaseModel):
@@ -161,6 +164,10 @@ class InvoiceDetail(BaseModel):
     # A near-duplicate (status `duplicate`, S-17.4): the invoice it is a duplicate of, if it's
     # still there.
     duplicate_of: uuid.UUID | None = None
+    # False for an order screenshot replaced by its invoice (S-18.1), which `linked_invoice_id`
+    # points at while it is still there.
+    counts_in_totals: bool = True
+    linked_invoice_id: uuid.UUID | None = None
 
 
 NOT_FOUND = "Invoice not found."
@@ -201,6 +208,8 @@ class _Columns:
     order_no: Any
     uploaded_at: Any
     created_at: Any
+    doc_kind: Any
+    counts_in_totals: Any
 
     def sort_column(self, key: str) -> Any:
         """Sorting by a nullable column puts empty values last both ways, then the newest saved."""
@@ -239,6 +248,8 @@ def _user_columns() -> _Columns:
         order_no=Invoice.order_no,
         uploaded_at=Document.created_at,
         created_at=Invoice.created_at,
+        doc_kind=Invoice.doc_kind,
+        counts_in_totals=Invoice.counts_in_totals,
     )
 
 
@@ -264,6 +275,8 @@ def _view_columns() -> _Columns:
         order_no=v.order_no,
         uploaded_at=v.uploaded_at,
         created_at=v.created_at,
+        doc_kind=v.doc_kind,
+        counts_in_totals=v.counts_in_totals,
     )
 
 
@@ -288,6 +301,8 @@ def _base(cols: _Columns, user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
             cols.source_channel.label("source"),
             cols.invoice_no.label("invoice_no"),
             cols.uploaded_at.label("uploaded_at"),
+            cols.doc_kind.label("doc_kind"),
+            cols.counts_in_totals.label("counts_in_totals"),
         )
         .select_from(cols.source)
         .where(cols.user_id == user_id)
@@ -519,6 +534,8 @@ def invoice_detail(
         validation=invoice.validation,
         corrections_count=corrections or 0,
         duplicate_of=duplicate_of,
+        counts_in_totals=invoice.counts_in_totals,
+        linked_invoice_id=invoice.linked_invoice_id,
     )
 
 
@@ -597,6 +614,8 @@ def spending_detail(
         ],
         validation=None,
         corrections_count=0,
+        counts_in_totals=row.counts_in_totals,
+        linked_invoice_id=row.linked_invoice_id,
     )
 
 

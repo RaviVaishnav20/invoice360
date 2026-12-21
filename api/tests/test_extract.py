@@ -219,7 +219,7 @@ def test_an_unknown_store_records_the_generic_fallback_version(
     expected = db.scalar(
         select(InvoiceTypeVersion.id)
         .join(InvoiceType, InvoiceType.id == InvoiceTypeVersion.type_id)
-        .where(InvoiceType.key == "generic.ae.grocery", InvoiceTypeVersion.version == 2)
+        .where(InvoiceType.key == "generic.ae.grocery", InvoiceTypeVersion.version == 3)
     )
     # A store with no type of its own (S-10.2 resolves Amazon to its own type).
     fake_triage(
