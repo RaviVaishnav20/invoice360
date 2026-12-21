@@ -99,12 +99,12 @@ uploads a screenshot using a token; a revoked token stops working.
 **Story:** As a user, I want to upload a whole folder or ZIP of old bills at once.
 
 **Tasks**
-- [ ] Folder picker (`webkitdirectory`) and ZIP upload.
-- [ ] Safe unzip on the server:
+- [x] Folder picker (`webkitdirectory`) and ZIP upload.
+- [x] Safe unzip on the server:
   - ZIP slip protection
   - file count, total size and compression-ratio limits
   - unsupported files skipped and listed
-- [ ] Everything goes into one batch.
+- [x] Everything goes into one batch.
 
 **Acceptance criteria:** a ZIP of 50 mixed files creates a batch listing what was skipped, and a
 malicious ZIP (path traversal) is refused.

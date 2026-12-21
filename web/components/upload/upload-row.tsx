@@ -8,6 +8,8 @@ export type Row = {
   key: string;
   name: string;
   size: number;
+  /** A file that was inside an uploaded ZIP (S-17.1): shown under it, without a size. */
+  inArchive?: boolean;
   /** The size before it was compressed in the browser (S-16.2), when it was. */
   originalSize?: number;
   /** 0–1 while the file goes up. */
@@ -24,12 +26,15 @@ export function UploadRow({ row }: { row: Row }) {
     <li
       data-testid="upload-row"
       data-outcome={row.outcome}
-      className="flex flex-col gap-1.5 rounded-lg border p-3"
+      data-in-archive={row.inArchive || undefined}
+      className={cn("flex flex-col gap-1.5 rounded-lg border p-3", row.inArchive && "ml-6 py-2")}
     >
       <div className="flex items-center gap-2 text-sm">
         <RowIcon row={row} />
         <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{sizeLabel(row)}</span>
+        {!row.inArchive && (
+          <span className="shrink-0 text-xs text-muted-foreground">{sizeLabel(row)}</span>
+        )}
       </div>
       {row.phase === "done" ? (
         <p

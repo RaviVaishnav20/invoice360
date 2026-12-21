@@ -1,35 +1,43 @@
 "use client";
 
 import { useId, useRef, useState, type DragEvent } from "react";
-import { UploadCloud } from "lucide-react";
+import { FolderOpen, UploadCloud } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { UploadRow, type Row } from "@/components/upload/upload-row";
+import { fromDrop, fromInput, type Picked } from "@/lib/folder";
 import {
   ACCEPTED_TYPES,
-  ACCEPT_ATTR,
-  precheck,
+  UPLOAD_ACCEPT_ATTR,
+  archiveSummary,
   precheckCombined,
+  precheckUpload,
   resultLabel,
   uploadFiles,
   uploadIntoOneBatch,
+  type FileResult,
   type UploadAttempt,
 } from "@/lib/upload";
 import { useHydrated } from "@/lib/use-hydrated";
 
-type Item = { key: string; file: File };
+type Item = { key: string; file: File; name: string };
+
+// Lets the folder picker through React's attribute types (`webkitdirectory` isn't in them).
+const FOLDER_PICKER = { webkitdirectory: "", directory: "" } as Record<string, string>;
 
 let nextKey = 0;
 
 /**
  * Drop area and file picker. Each file goes up as its own request (so each has a real progress
  * bar) and all of them join one batch: the first stored file's reply gives the batch id. With
- * "These are one invoice" ticked, the files go up together as one document.
+ * "These are one invoice" ticked, the files go up together as one document. A folder's files go up
+ * the same way; a ZIP goes up as one request and its reply lists each file in it (S-17.1).
  */
 export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
   const hydrated = useHydrated();
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
   const combineId = useId();
   const [combine, setCombine] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -41,6 +49,11 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
 
   /** Show the reply to one request on the rows of its files, matched by position. */
   function settle(items: readonly Item[], attempt: UploadAttempt) {
+    const unpacked = attempt.ok ? attempt.data.results.filter((r) => r.archive) : [];
+    if (items.length === 1 && unpacked.length > 0) {
+      settleZip(items[0], unpacked);
+      return;
+    }
     setRows((current) =>
       current.map((row) => {
         const index = items.findIndex((i) => i.key === row.key);
@@ -63,6 +76,38 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
     );
   }
 
+  /** A ZIP's row shows a summary, with a row under it for each file that was in it. */
+  function settleZip(item: Item, results: readonly FileResult[]) {
+    const outcome = results.some((r) => r.status === "stored")
+      ? "stored"
+      : results.some((r) => r.status === "duplicate")
+        ? "duplicate"
+        : "rejected";
+    setRows((current) =>
+      current.flatMap((row) => {
+        if (row.key !== item.key) return [row];
+        const children: Row[] = results.map((r, i) => ({
+          key: `${item.key}-${i}`,
+          name: r.filename,
+          size: 0,
+          inArchive: true,
+          progress: 1,
+          phase: "done",
+          outcome: r.status,
+          message: resultLabel(r),
+        }));
+        const summary: Row = {
+          ...row,
+          phase: "done",
+          progress: 1,
+          outcome,
+          message: archiveSummary(results),
+        };
+        return [summary, ...children];
+      }),
+    );
+  }
+
   async function send(items: readonly Item[], batchId: string | null, together: boolean) {
     const keys = items.map((i) => i.key);
     update(keys, { phase: "uploading" });
@@ -75,13 +120,13 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
     return attempt;
   }
 
-  async function start(files: File[]) {
+  async function start(files: Picked[]) {
     if (files.length === 0) return;
-    const items: Item[] = files.map((file) => ({ key: `f${nextKey++}`, file }));
+    const items: Item[] = files.map(({ file, name }) => ({ key: `f${nextKey++}`, file, name }));
     setRows((current) => [
-      ...items.map(({ key, file }) => ({
+      ...items.map(({ key, file, name }) => ({
         key,
-        name: file.name,
+        name,
         size: file.size,
         progress: 0,
         phase: "waiting" as const,
@@ -92,7 +137,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
     // Files over the size limit are refused here, without sending them.
     const refused = new Map<string, string>();
     for (const item of items) {
-      const reason = precheck(item.file);
+      const reason = precheckUpload(item.file);
       if (reason) refused.set(item.key, reason);
     }
     for (const [key, reason] of refused) {
@@ -127,7 +172,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);
-    void start(Array.from(event.dataTransfer.files));
+    void fromDrop(event.dataTransfer).then(start);
   }
 
   return (
@@ -154,23 +199,50 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
       >
         <UploadCloud className="size-10 text-muted-foreground" aria-hidden />
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Drop invoices here</p>
-          <p className="text-xs text-muted-foreground">{ACCEPTED_TYPES}, up to 25 MB each</p>
+          <p className="text-sm font-medium">Drop invoices, a folder or a ZIP here</p>
+          <p className="text-xs text-muted-foreground">
+            {ACCEPTED_TYPES}, up to 25 MB each · ZIP up to 99 MB
+          </p>
         </div>
-        <Button type="button" disabled={!hydrated} onClick={() => inputRef.current?.click()}>
-          Choose files
-        </Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button type="button" disabled={!hydrated} onClick={() => inputRef.current?.click()}>
+            Choose files
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!hydrated}
+            onClick={() => folderRef.current?.click()}
+          >
+            <FolderOpen aria-hidden />
+            Choose folder
+          </Button>
+        </div>
         <input
           ref={inputRef}
           type="file"
           multiple
-          accept={ACCEPT_ATTR}
+          accept={UPLOAD_ACCEPT_ATTR}
           aria-label="Choose files"
           className="sr-only"
           tabIndex={-1}
           onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
+            const files = fromInput(Array.from(e.target.files ?? []));
             e.target.value = ""; // so the same file can be picked again
+            void start(files);
+          }}
+        />
+        <input
+          ref={folderRef}
+          type="file"
+          multiple
+          {...FOLDER_PICKER}
+          aria-label="Choose folder"
+          className="sr-only"
+          tabIndex={-1}
+          onChange={(e) => {
+            const files = fromInput(Array.from(e.target.files ?? []));
+            e.target.value = "";
             void start(files);
           }}
         />

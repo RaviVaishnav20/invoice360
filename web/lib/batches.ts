@@ -19,7 +19,11 @@ export type BatchDetail = BatchSummary & {
   documents: RecentDocument[];
   /** Invoices read from its documents: deleting the batch deletes them too. */
   invoiceCount: number;
+  /** Files of the batch that were not stored, e.g. a ZIP's unsupported files (S-17.1). */
+  skipped: SkippedFile[];
 };
+
+export type SkippedFile = { filename: string; reason: string };
 
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
@@ -108,7 +112,12 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
       },
     ];
   });
-  return { ...summary, documents, invoiceCount: count(b.invoice_count) };
+  const skippedRows: unknown[] = Array.isArray(b.skipped) ? b.skipped : [];
+  const skipped = skippedRows.flatMap((row: unknown): SkippedFile[] => {
+    const filename = text(record(row).filename);
+    return filename ? [{ filename, reason: text(record(row).reason) ?? "Not uploaded." }] : [];
+  });
+  return { ...summary, documents, invoiceCount: count(b.invoice_count), skipped };
 }
 
 // --- Counts and groups ---

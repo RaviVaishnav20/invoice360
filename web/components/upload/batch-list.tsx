@@ -415,6 +415,21 @@ function BatchCard({
                   </ul>
                 </div>
               ))}
+              {detail.skipped.length > 0 && (
+                <div className="flex flex-col gap-1.5" data-testid="skipped-files">
+                  <h3 className="text-xs font-medium text-muted-foreground">
+                    Skipped · {detail.skipped.length}
+                  </h3>
+                  <ul className="flex flex-col divide-y rounded-lg border">
+                    {detail.skipped.map((file, i) => (
+                      <li key={i} className="flex flex-col gap-0.5 px-3 py-2 text-sm">
+                        <span className="truncate font-medium">{file.filename}</span>
+                        <span className="text-xs text-muted-foreground">{file.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
         </div>

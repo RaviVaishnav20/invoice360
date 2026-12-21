@@ -407,6 +407,7 @@ def test_an_unsupported_type_is_rejected(asha_client: TestClient, owner_engine: 
             "document_id": None,
             "duplicate_of": None,
             "reason": service.UNSUPPORTED_TYPE,
+            "archive": None,
         }
     ]
     assert count(owner_engine, "batches") == 0
