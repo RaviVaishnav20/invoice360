@@ -61,6 +61,11 @@ INVOICES = Table(
     Column("reviewed_at", DateTime(timezone=True)),
     Column("counts_in_totals", Boolean),
     Column("linked_invoice_id", Uuid),
+    # Subscription bills only (S-21.3, migration 0040); null for every other category.
+    Column("subscription_service", String),
+    Column("subscription_plan", String),
+    Column("subscription_period", String),
+    Column("subscription_renewal_date", String),
 )
 LINE_ITEMS = Table(
     "admin_spending_line_items",

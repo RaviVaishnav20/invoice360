@@ -517,7 +517,11 @@ reads spend from it.
     unit, else pieces); lines in another unit than the product's are left out
   - the same product's price in different stores: over the last 90 days, AED paid divided by the
     quantity bought there, cheapest first
-  - subscriptions with renewal dates
+  - subscriptions with renewal dates (S-21.3), worked out on read: bills of kind or category
+    `subscription`, lines mostly in "Subscriptions", or a merchant charging a steady amount monthly
+    (last 3 charges) or yearly (last 2), utilities excluded; next renewal is the printed date, else
+    last charge plus one period; ended after a grace period without a charge; a monthly-equivalent
+    total of the running ones
 - **Travel:**
   - PNR or booking reference links a booking site's invoice and the airline ticket; the one with
     the fuller breakdown wins
@@ -571,7 +575,8 @@ reads spend from it.
     `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
     `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
     overview (S-15.1) reads the same views.
-  - The views (migrations 0026, 0027, 0038, 0039): `admin_spending_invoices`,
+  - The views (migrations 0026, 0027, 0038, 0039, 0040): `admin_spending_invoices` (with the
+    service, plan, period and renewal date of subscription bills only),
     `admin_spending_line_items` (with the matched product and pack size), `admin_spending_documents` (id, owner, status and time only) and
     `admin_spending_recurring_products` for spending, and `admin_spending_merchants`,
     `admin_spending_categories`, `admin_spending_products` and `admin_spending_fx_rates` for the

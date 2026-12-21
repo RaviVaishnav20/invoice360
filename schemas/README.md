@@ -92,7 +92,8 @@ Never change a version that has been used. Add a new version instead. There are 
   documents, with their corrected values. Logged as prompt version `generator/improve/v1`.
 - `base/invoice.v1.json`: the invoice base layer (S-7.1).
 - `categories/*.v<n>.json`: category layers (S-7.1): `ecommerce`, `grocery`, `restaurant`,
-  `retail`, `fuel`, `pharmacy`, `utility`, `services`. Travel and subscription come in M5. The
+  `retail`, `fuel`, `pharmacy`, `utility`, `services`, `subscription` (S-21.3: service, plan,
+  period, period dates and the printed renewal date). Travel comes in M5. The
   version in use of each is `CATEGORY_VERSIONS` in `api/app/extraction/schema.py`, recorded in
   each extraction as `schema.category_version`. `ecommerce.v2` and `retail.v2` (S-20.1) read
   warranties, serial numbers and IMEIs per line, and which item an extended warranty line covers;

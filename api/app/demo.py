@@ -7,7 +7,9 @@ without real documents (S-14.1, architecture §17).
     dining, fuel, a pharmacy run now and then
   - each grocery store has its own price level (Lulu and DMart cheaper, Spinneys and BigBasket
     dearer), so the same product's store comparison (S-21.2) has a clear order
-  - monthly utilities, telecom and subscriptions
+  - monthly utilities, telecom and subscriptions (Netflix and iCloud+ as subscription bills with
+    their period and renewal date, S-21.3; Dropbox only by its "Subscriptions" lines), and one
+    yearly subscription
   - a few durables and one trip abroad
   - AE and IN merchants; AED, INR, USD and EUR
 - `python -m app.demo clear` (`make clear-demo`) deletes them, and every merchant only demo data
@@ -38,6 +40,7 @@ import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 import pymupdf
 from sqlalchemy import delete, select
@@ -66,6 +69,7 @@ from app.models import (
 from app.pipeline.save import normalise_merchant_name
 from app.products.recurring import detect_for_user
 from app.products.service import match_lines
+from app.recurring.subscriptions import SUBSCRIPTION, Period, shift
 from app.storage import Storage, get_storage
 from app.validation.rules import Context, validate_invoice
 from app.warranties.service import refresh_invoice_warranties
@@ -140,6 +144,15 @@ class Shop:
     doc_kind: str  # receipt or invoice
     platform: str | None = None
     price_level: Decimal = Decimal(1)  # prices here, against the item's usual range
+    # Printed category fields, e.g. a subscription's service, plan and period (S-21.3).
+    category_fields: tuple[tuple[str, str], ...] = ()
+
+
+def _subscription(
+    name: str, country: str, currency: str, service: str, plan: str, period: str
+) -> Shop:
+    fields = (("service", service), ("plan", plan), ("period", period))
+    return Shop(name, country, currency, "subscription", "invoice", name, category_fields=fields)
 
 
 @dataclass
@@ -287,9 +300,15 @@ MONTHLY: dict[str, tuple[tuple[Shop, Item, int, bool], ...]] = {
             False,
         ),
         (
-            Shop("Netflix", "AE", "AED", "services", "invoice", "Netflix"),
+            _subscription("Netflix", "AE", "AED", "Netflix", "Standard", "monthly"),
             _item("NETFLIX STANDARD", "Subscriptions", "39", None, AE_VAT),
             3,
+            False,
+        ),
+        (
+            _subscription("Apple", "AE", "AED", "iCloud+", "200 GB", "monthly"),
+            _item("ICLOUD+ 200GB", "Subscriptions", "10.99", None, AE_VAT),
+            9,
             False,
         ),
         (
@@ -319,9 +338,15 @@ MONTHLY: dict[str, tuple[tuple[Shop, Item, int, bool], ...]] = {
             False,
         ),
         (
-            Shop("Netflix", "IN", "INR", "services", "invoice", "Netflix"),
+            _subscription("Netflix", "IN", "INR", "Netflix", "Standard", "monthly"),
             _item("NETFLIX STANDARD", "Subscriptions", "499", None, "18"),
             3,
+            False,
+        ),
+        (
+            _subscription("Apple", "IN", "INR", "iCloud+", "200 GB", "monthly"),
+            _item("ICLOUD+ 200GB", "Subscriptions", "219", None, "18"),
+            9,
             False,
         ),
         (
@@ -329,6 +354,24 @@ MONTHLY: dict[str, tuple[tuple[Shop, Item, int, bool], ...]] = {
             _item("DROPBOX PLUS MONTHLY", "Subscriptions", "11.99"),
             15,
             False,
+        ),
+    ),
+}
+
+# Yearly subscriptions, paid once inside the demo year: (days before today, shop, item).
+YEARLY: dict[str, tuple[tuple[int, Shop, Item], ...]] = {
+    "AE": (
+        (
+            200,
+            _subscription("Microsoft", "AE", "AED", "Microsoft 365", "Family", "yearly"),
+            _item("MICROSOFT 365 FAMILY 12 MONTHS", "Subscriptions", "359", None, AE_VAT),
+        ),
+    ),
+    "IN": (
+        (
+            300,
+            _subscription("Amazon", "IN", "INR", "Amazon Prime", "Annual", "yearly"),
+            _item("AMAZON PRIME ANNUAL MEMBERSHIP", "Subscriptions", "1499", None, "18"),
         ),
     ),
 }
@@ -569,6 +612,9 @@ def build_plan(user: DemoUser, today: dt.date) -> Plan:
             add(Purchase(day, shop, _pick_lines(rng, items, 1, 3), _payment(rng, user.home)))
             next_pharmacy = day + dt.timedelta(days=rng.randint(20, 40))
 
+    for before, shop, item in YEARLY[user.home]:
+        if before < DAYS:
+            one_off(today - dt.timedelta(days=before), shop, ((item, "1"),))
     for before, shop, lines in DURABLES[user.home]:
         if before < DAYS:
             one_off(today - dt.timedelta(days=before), shop, lines)
@@ -598,6 +644,22 @@ def _category_ids(db: Session) -> dict[str, uuid.UUID]:
         path = row.name if parent is None else f"{names.get(parent, '')}/{row.name}"
         paths[path.casefold()] = row.id
     return paths
+
+
+def _extras(shop: Shop, day: dt.date) -> dict[str, Any]:
+    """The invoice's category and printed category fields. A subscription bill prints the period it
+    pays for and when it renews: one period on from `day`."""
+    extras: dict[str, Any] = {"category": shop.kind}
+    fields: dict[str, Any] = dict(shop.category_fields)
+    period = Period(fields["period"]) if "period" in fields else None
+    if shop.kind == SUBSCRIPTION and period is not None:
+        renews = shift(day, period)
+        fields["period_start"] = day.isoformat()
+        fields["period_end"] = (renews - dt.timedelta(days=1)).isoformat()
+        fields["renewal_date"] = renews.isoformat()
+    if fields:
+        extras["category_fields"] = fields
+    return extras
 
 
 def _merchant(db: Session, shop: Shop, cache: dict[tuple[str, str], uuid.UUID]) -> uuid.UUID:
@@ -767,7 +829,7 @@ def _save_purchase(
         grand_total_aed=_money(grand_total * rate),
         payment_method=purchase.payment,
         card_last4="4242" if purchase.payment == "card" else None,
-        extras={"category": shop.kind},
+        extras=_extras(shop, purchase.date),
         provisional=False,
         created_at=uploaded,
     )

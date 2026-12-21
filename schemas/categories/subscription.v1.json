@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "category subscription v1",
+  "description": "Category layer: Subscription and membership bills that renew on their own: streaming, cloud storage, software, news, gym and club memberships. Joined to the invoice base with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "category_fields": {
+      "type": "object",
+      "description": "Fields for the subscription category.",
+      "properties": {
+        "service": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "The product subscribed to, as printed, e.g. Netflix, iCloud+, Microsoft 365, YouTube Premium. Null if it is only the merchant's name."
+        },
+        "plan": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100,
+          "description": "The plan or tier, as printed, e.g. Standard, 200 GB, Family."
+        },
+        "period": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "weekly",
+            "monthly",
+            "quarterly",
+            "yearly",
+            null
+          ],
+          "description": "How often it renews, from words such as monthly, per month, annual, per year, 3 months. Null if not printed."
+        },
+        "period_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "First day of the period this bill pays for as YYYY-MM-DD."
+        },
+        "period_end": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Last day of the period this bill pays for as YYYY-MM-DD."
+        },
+        "renewal_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "The next renewal or charge date as YYYY-MM-DD, only if printed (e.g. 'renews on', 'next billing date')."
+        }
+      }
+    }
+  }
+}

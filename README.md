@@ -61,7 +61,7 @@ so the session cookie belongs to the web app's address.
 | `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), removes the `e2e-temp-…@example.com` users that earlier runs created, gives the user three invoices from "E2E Corner Shop" (replaced on each run), and seeds the invoice types (`make seed-types`) |
 | `make tune-quality` | Grade the samples in `evals/private/` (bad photos under `negatives/`, good ones labelled `processed` or `needs_review`) with the quality checks and the current `QUALITY_*` settings. Prints a confusion table, metric ranges and the misgraded samples by folder name. No AI calls |
 | `make seed-types` | Loads the invoice types in `schemas/types/` into the type registry: the four seeded merchant types and the `generic.{ae,in}.{category}` fallbacks. Safe to run again: adds only what is missing, never changes a saved version, and switches on a newer version file unless the admin chose another version. See `schemas/README.md` |
-| `make seed-demo` | Creates two demo users, `demo-ae@example.com` (UAE, display currency AED) and `demo-in@example.com` (India, INR), password `DEMO_PASSWORD` (default `demo-local-password`), each with 12 months of made-up invoices up to today: groceries every 2–4 days, dining, fuel, pharmacy, monthly utilities and subscriptions, a few durables and a trip abroad, in AED, INR, USD and EUR. About one invoice in 40 has a wrong total, so it lands in the review queue. Replaces earlier demo data. No AI calls. Each document's file is a one-page PDF marked "Demo data", so the invoice downloads (the viewer shows no pages for them). AED amounts use stored rates, or fixed fallback rates when none are loaded |
+| `make seed-demo` | Creates two demo users, `demo-ae@example.com` (UAE, display currency AED) and `demo-in@example.com` (India, INR), password `DEMO_PASSWORD` (default `demo-local-password`), each with 12 months of made-up invoices up to today: groceries every 2–4 days, dining, fuel, pharmacy, monthly utilities and subscriptions (Netflix, iCloud+, Dropbox) plus one yearly subscription, a few durables and a trip abroad, in AED, INR, USD and EUR. About one invoice in 40 has a wrong total, so it lands in the review queue. Replaces earlier demo data. No AI calls. Each document's file is a one-page PDF marked "Demo data", so the invoice downloads (the viewer shows no pages for them). AED amounts use stored rates, or fixed fallback rates when none are loaded |
 | `make clear-demo` | Deletes the demo users with all their data and files, and the merchants only demo data uses. A merchant a real invoice also uses is kept |
 | `make fx-backfill FROM=2015-01-01` | Downloads the ECB history file and loads every reference rate from that date. Safe to run again: rates are updated in place, never duplicated. See [Exchange rates](#exchange-rates) |
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
@@ -440,6 +440,25 @@ Each product in "Bought regularly" opens its prices page (`/recurring/products/<
 In the demo data each grocery store has its own price level (Lulu and DMart cheaper, Spinneys and
 BigBasket dearer), so milk's store ranking has a clear order. Migration 0039 adds `pack_size` and
 `pack_unit` to `admin_spending_line_items`, so the page also works while viewing as a user.
+
+**Subscriptions** (S-21.3, `api/app/recurring/subscriptions.py`, part of `GET /recurring`) lists
+each subscription with its amount (AED first, the original currency next to it), period, next
+renewal and the monthly-equivalent total. Worked out when the tab opens; nothing is stored.
+- **Found by:** document kind or category `subscription` (the category schema
+  `schemas/categories/subscription.v1.json` reads service, plan, period, period dates and renewal
+  date); lines mostly in the "Subscriptions" category; or a merchant whose last 3 charges are about
+  a month apart, or last 2 about a year apart, at a steady amount (within 20%). Utility and telecom
+  bills never count as a pattern.
+- **Next renewal:** the printed renewal date, else the last charge plus one period ("Expected").
+  No charge for a grace period after it was due (10 days for monthly, 30 for yearly) marks it as
+  ended: listed last, greyed, left out of the total.
+- **Demo data:** Netflix and iCloud+ bills with their period and renewal date, Dropbox found by its
+  lines, and one yearly subscription (Microsoft 365 in the UAE, Amazon Prime in India).
+
+Migration 0040 adds the subscription fields (service, plan, period, renewal date) to
+`admin_spending_invoices`, filled for subscription bills only, so the list also shows while viewing
+as a user. After pulling this, run `make seed-types` once to add the `generic.{ae,in}.subscription`
+fallback types.
 
 ## Services
 
