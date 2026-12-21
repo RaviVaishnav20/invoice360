@@ -45,6 +45,7 @@ from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
 from app.models import LineItem, MatchMethod, Product, ProductAlias, ProductUnit, PurchaseNature
 from app.products.normalise import ParsedName, parse
+from app.products.recurring import keep_recurring_consumable
 from app.registry.admin import system_session
 
 log = logging.getLogger(__name__)
@@ -410,6 +411,7 @@ def match_invoice(
         query = query.where(LineItem.product_id.is_(None))
     lines = db.scalars(query.order_by(LineItem.line_no)).all()
     result = match_lines(db, user_id, lines, document_id=document_id, use_ai=use_ai)
+    keep_recurring_consumable(db, user_id, lines)  # S-19.2
     log.info(
         "products: invoice %s: %s, %d unmatched, %d skipped, %d asked",
         invoice_id,

@@ -3,7 +3,8 @@ without real documents (S-14.1, architecture §17).
 
 - `python -m app.demo seed` (`make seed-demo`) creates, or re-creates, the users in `DEMO_USERS`
   (password from `DEMO_PASSWORD`) with 12 months of invoices up to today:
-  - groceries every 2-4 days, dining, fuel, a pharmacy run now and then
+  - groceries every 2-4 days (staples such as milk on every trip, so they show as recurring),
+    dining, fuel, a pharmacy run now and then
   - monthly utilities, telecom and subscriptions
   - a few durables and one trip abroad
   - AE and IN merchants; AED, INR, USD and EUR
@@ -13,7 +14,8 @@ without real documents (S-14.1, architecture §17).
 Everything is made up and deterministic (a fixed random seed per user and the day it runs), and no
 AI is called. Line-item categories come from the category tree by name (an item whose category
 the admin renamed or removed has none); purchase types and validation are worked out as the
-pipeline does. AED amounts use the stored exchange rate for the invoice date, or `FALLBACK_AED`
+pipeline does; line items are matched to products without AI (S-19.1) and checked for recurring
+purchases (S-19.2). AED amounts use the stored exchange rate for the invoice date, or `FALLBACK_AED`
 when there is none (a fresh database), so `make recompute-fx` can correct them later.
 
 Demo rows are marked `users.is_demo` and `merchants.is_demo`. Every other row (batches, documents,
@@ -54,6 +56,8 @@ from app.models import (
     UserStatus,
 )
 from app.pipeline.save import normalise_merchant_name
+from app.products.recurring import detect_for_user
+from app.products.service import match_lines
 from app.validation.rules import Context, validate_invoice
 
 DEMO_PASSWORD_ENV = "DEMO_PASSWORD"  # noqa: S105 - name of the variable, not a password
@@ -170,6 +174,10 @@ GROCERY_IN: tuple[Item, ...] = (
     _item("TOOR DAL 1KG", "Groceries", "150", "180", "5"),
     _item("ATTA 5KG", "Groceries", "230", "280", "5"),
     _item("BASMATI RICE 5KG", "Groceries", "550", "700", "5"),
+)
+# Bought on every grocery trip (S-19.2: milk shows as recurring about every 3 days).
+STAPLES: frozenset[str] = frozenset(
+    {"ALMARAI FRESH MILK 2L", "ARABIC BREAD 6PCS", "AMUL TAAZA MILK 1L", "BROWN BREAD 400G"}
 )
 DINING_AE: tuple[Item, ...] = (
     _item("FALAFEL WRAP", "Dining", "12.00", "16.00", AE_VAT),
@@ -457,6 +465,16 @@ def _pick_lines(
     return [(item, _qty(rng, item), _price(rng, item)) for item in chosen]
 
 
+def _pick_groceries(
+    rng: random.Random, items: tuple[Item, ...], low: int, high: int
+) -> list[tuple[Item, Decimal, Decimal]]:
+    """The staples, then more lines up to `low` to `high` in all."""
+    staples = tuple(item for item in items if item.description in STAPLES)
+    others = tuple(item for item in items if item.description not in STAPLES)
+    chosen = [*staples, *rng.sample(others, k=max(0, rng.randint(low, high) - len(staples)))]
+    return [(item, _qty(rng, item), _price(rng, item)) for item in chosen]
+
+
 def _days(start: dt.date, end: dt.date) -> Iterator[dt.date]:
     day = start
     while day <= end:
@@ -518,7 +536,7 @@ def build_plan(user: DemoUser, today: dt.date) -> Plan:
         if day >= next_grocery:
             items = GROCERY_AE if user.home == "AE" else GROCERY_IN
             shop = rng.choice(SHOPS[f"grocery_{home}"])
-            add(Purchase(day, shop, _pick_lines(rng, items, 3, 8), _payment(rng, user.home)))
+            add(Purchase(day, shop, _pick_groceries(rng, items, 3, 8), _payment(rng, user.home)))
             next_grocery = day + dt.timedelta(days=rng.randint(2, 4))
         if day >= next_dining:
             items = DINING_AE if user.home == "AE" else DINING_IN
@@ -599,6 +617,7 @@ class Seeded:
     invoices: int = 0
     line_items: int = 0
     needs_review: int = 0
+    recurring: int = 0  # recurring products found, over both users
 
 
 @dataclass
@@ -758,6 +777,10 @@ def seed_demo(db: Session, password: str, today: dt.date | None = None) -> Seede
             for number, purchase in enumerate(build_plan(spec, today).purchases, start=1):
                 _save_purchase(scoped, user.id, batch.id, number, purchase, ctx, seeded)
             scoped.commit()
+            lines = scoped.scalars(select(LineItem).where(LineItem.user_id == user.id)).all()
+            match_lines(scoped, user.id, lines, use_ai=False)
+            seeded.recurring += detect_for_user(scoped, user.id).recurring
+            scoped.commit()
     return seeded
 
 
@@ -782,7 +805,8 @@ def main(argv: list[str] | None = None) -> int:
     emails = ", ".join(u.email for u in DEMO_USERS)
     print(
         f"Seeded {seeded.users} demo users ({emails}): {seeded.invoices} invoices, "
-        f"{seeded.line_items} line items, {seeded.needs_review} needing review."
+        f"{seeded.line_items} line items, {seeded.needs_review} needing review, "
+        f"{seeded.recurring} recurring products."
     )
     return 0
 

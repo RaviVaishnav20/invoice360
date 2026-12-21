@@ -8,7 +8,8 @@ its own concurrency from `WORKER_<QUEUE>_CONCURRENCY` (S-17.2).
 Redis is the broker. Results aren't kept: tasks record their outcome in the database. Queues:
 `pipeline` (local document work), `llm` (stages that call a model) and `maintenance` (scheduled
 jobs). Celery beat (`celery -A app.worker beat`, its own container) sends the scheduled jobs in
-`beat_schedule`: the hourly type watchdog (S-11.4) and the daily ECB rate update (S-12.1).
+`beat_schedule`: the hourly type watchdog (S-11.4), the daily ECB rate update (S-12.1) and the
+nightly recurring-purchase detection (S-19.2).
 Messages are acknowledged after the task finishes, so a worker that dies mid-task leaves the
 message to be delivered again; stages are idempotent.
 """
@@ -33,6 +34,7 @@ def create_celery() -> Celery:
         "app.registry.improve",
         "app.fx.tasks",
         "app.categorise.tasks",
+        "app.products.tasks",
     ]
     app = Celery("invoice360", broker=broker, include=tasks)
     app.conf.update(
@@ -62,6 +64,11 @@ def create_celery() -> Celery:
                 "task": "fx.update",
                 # ECB publishes around 16:00 CET on business days; this runs after, Mon to Fri.
                 "schedule": crontab(hour=16, minute=30, day_of_week="1-5"),
+                "options": {"queue": "maintenance"},
+            },
+            "detect-recurring": {
+                "task": "products.detect_recurring",
+                "schedule": crontab(hour=22, minute=15),  # nightly: 02:15 in the UAE
                 "options": {"queue": "maintenance"},
             },
         },

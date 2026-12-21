@@ -6,6 +6,9 @@ only when its value in AED is at least `DURABLE_MIN_AED` (default 500). A cheape
 charger) is `consumable`. When its AED value can't be worked out (no line total, or no rate for
 the invoice currency yet) it keeps the category default.
 
+A line item whose product the user buys regularly (`recurring_products`, S-19.2) is always
+`consumable`.
+
 An item without a category has no purchase nature. The value is worked out again whenever the
 item's category, amount or the invoice's rate may have changed; running it twice sets the same
 values.
@@ -22,6 +25,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.fx.rates import AED
 from app.models import Category, Invoice, LineItem, PurchaseNature
+from app.products.recurring import keep_recurring_consumable
 
 # Top-level categories (case ignored) whose items are durable only from the AED threshold up.
 THRESHOLD_ROOTS = frozenset({"electronics", "appliances"})
@@ -97,6 +101,7 @@ def set_natures(db: Session, invoice: Invoice, lines: Sequence[LineItem]) -> Non
         value_aed = value * rate if value is not None and rate is not None else None
         nature = purchase_nature(category, value_aed, threshold)
         line.purchase_nature = nature.value if nature else None
+    keep_recurring_consumable(db, invoice.user_id, lines)
 
 
 def refresh_invoice_natures(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> None:

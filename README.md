@@ -67,6 +67,7 @@ so the session cookie belongs to the web app's address.
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
 | `make recompute-fx` | Reconverts every invoice to AED at the rate for its date. Run it after loading older rates or entering a rate by hand |
 | `make match-products` | Matches line items saved before products existed (or left unmatched) to products. Makes real AI calls for unclear names; `NO_AI=1` skips them |
+| `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
 | `make eval-compare [SET=…] [STAGE=triage\|extract\|all]` | **Real AI calls, once per provider.** Runs the same labelled samples with Claude and then with GPT (each pinned for every stage, no fallback) and writes `evals/reports/compare-<timestamp>.md` and `.json`: accuracy, cost per document and latency per stage side by side, with a suggested provider and fallback for each stage as `.env` lines. See `evals/README.md` |
 | `make eval-draft-labels SET=…` | **Real AI calls.** Runs the full pipeline on the set's samples that have no `expected.json` and writes `expected.draft.json` next to each, to check, fix and rename |
@@ -381,6 +382,12 @@ for names that only look like a known product; anything else becomes a new produ
 stored as aliases in the global `product_aliases` table, so each raw name is matched once. Renamed
 or added lines are matched in the background after an edit. `make match-products` fills in older
 invoices.
+
+Every night (22:15 UTC, the `maintenance` queue) a job marks the products each user buys
+regularly: bought on at least `RECURRING_MIN_PURCHASES` (3) days, with gaps whose coefficient of
+variation is below `RECURRING_MAX_CV` (0.5). It stores the average gap in days in
+`recurring_products` and sets those items' purchase type to `consumable`. `make detect-recurring`
+runs it now.
 
 ## Services
 

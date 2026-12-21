@@ -35,9 +35,9 @@ map to one product with unit L and size 1.
 **Story:** As a user, I want the app to learn what I buy regularly.
 
 **Tasks**
-- [ ] A nightly job, per user and product: if bought ≥ 3 times with fairly regular gaps
+- [x] A nightly job, per user and product: if bought ≥ 3 times with fairly regular gaps
   (coefficient of variation below a setting), mark it recurring and store the average gap in days.
-- [ ] Update `purchase_nature = consumable` for those items.
+- [x] Update `purchase_nature = consumable` for those items.
 
 **Acceptance criteria:** with demo data, milk is detected as recurring every ~3 days, and a laptop
 isn't.
