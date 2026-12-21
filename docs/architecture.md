@@ -138,6 +138,10 @@ with a minimum term. Its terms are read into `contracts` by the extract stage
 nothing was paid on it, so it never adds to spend. A user can turn a `not_a_bill` document into a
 contract ("It is a contract").
 
+A `flight_ticket` is an e-ticket or ticket receipt with the fare paid, and a `hotel_booking` a
+confirmation or invoice with the price (triage v3, S-22.1). A boarding pass, a check-in reminder, a
+flight status notice or an itinerary with no price is `not_a_bill`: the purchase is on the ticket.
+
 ## 5. Schemas and the type registry
 
 ### 5.1 Three layers
@@ -507,6 +511,9 @@ reads spend from it.
   - consumable (recurring): confirmed by history, i.e. the same product bought 3+ times at fairly
     regular intervals
   - dining, service, travel, fee
+  - every line of a travel booking (kind `flight_ticket` or `hotel_booking`, or read under the
+    `travel` category) is travel, whatever its category, unless the user chose that line's
+    category (S-22.1)
 - **Products:** raw names are normalised to products (aliases, rapidfuzz, then a batched AI call)
   and cached so each raw name is classified once.
 - **Warranties:**

@@ -201,6 +201,43 @@ describe("extrasRows", () => {
       { label: "Trn", value: "100000000000003" },
     ]);
   });
+
+  it("shows travel lists as one readable row per item, never as JSON", () => {
+    expect(
+      extrasRows({
+        category_fields: {
+          booking_reference: "K7QX2M",
+          passengers: [{ name: "SHARMA/ASHA MS", passenger_type: "adult", ticket_number: null }],
+          segments: [
+            {
+              origin: "DXB",
+              destination: "LHR",
+              departure_date: "2027-01-14",
+              flight_number: "EK 1",
+              cabin: null,
+            },
+            {
+              origin: "LHR",
+              destination: "DXB",
+              departure_date: "2027-01-28",
+              flight_number: "EK 2",
+              cabin: null,
+            },
+          ],
+          add_ons: [],
+          tags: ["a", null, "b"],
+          seat: { row: 32, letter: "A" },
+        },
+      }),
+    ).toEqual([
+      { label: "Booking reference", value: "K7QX2M" },
+      { label: "Passenger", value: "SHARMA/ASHA MS · adult" },
+      { label: "Segment 1", value: "DXB → LHR · 2027-01-14 · EK 1" },
+      { label: "Segment 2", value: "LHR → DXB · 2027-01-28 · EK 2" },
+      { label: "Tags", value: "a, b" },
+      { label: "Seat", value: "32 · A" },
+    ]);
+  });
 });
 
 describe("links", () => {

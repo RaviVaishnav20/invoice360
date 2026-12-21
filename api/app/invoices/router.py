@@ -47,7 +47,16 @@ from app.documents.duplicates import NotADuplicate, not_a_duplicate
 from app.fx.convert import DisplayConverter, conversion_date
 from app.invoices.editing import EDITABLE, BadEdit, InvoiceEdit, NotEditable, apply_edit
 from app.invoices.review import NotInReview, approve, reprocess
-from app.models import Category, Correction, Document, DocumentStatus, Invoice, LineItem, Merchant
+from app.models import (
+    Category,
+    Correction,
+    Document,
+    DocumentStatus,
+    Invoice,
+    LineItem,
+    Merchant,
+    PurchaseNature,
+)
 from app.registry import improve
 
 router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
@@ -120,8 +129,17 @@ class LineItemOut(BaseModel):
     category_id: uuid.UUID | None
     category: str | None
     category_source: str | None
-    # durable, consumable, dining, service, travel or fee (S-13.3); None while uncategorised.
+    # durable, consumable, dining, service, travel or fee (S-13.3); None while uncategorised,
+    # except on a travel booking, whose lines are all travel (S-22.1).
     purchase_nature: str | None
+
+
+def shown_nature(category_id: uuid.UUID | None, nature: str | None) -> str | None:
+    """A line's purchase type, or None while it has no category (a removed category leaves the
+    old value behind). A travel booking's lines are travel without a category (S-22.1)."""
+    if category_id is not None or nature == PurchaseNature.TRAVEL.value:
+        return nature
+    return None
 
 
 class LineCategory(BaseModel):
@@ -528,7 +546,7 @@ def invoice_detail(
                 category_id=line.category_id,
                 category=labels.get(line.category_id) if line.category_id else None,
                 category_source=line.category_source if line.category_id else None,
-                purchase_nature=line.purchase_nature if line.category_id else None,
+                purchase_nature=shown_nature(line.category_id, line.purchase_nature),
             )
             for line in lines
         ],
@@ -609,7 +627,7 @@ def spending_detail(
                 category_id=line.category_id,
                 category=labels.get(line.category_id) if line.category_id else None,
                 category_source=None,
-                purchase_nature=line.purchase_nature if line.category_id else None,
+                purchase_nature=shown_nature(line.category_id, line.purchase_nature),
             )
             for line in lines
         ],

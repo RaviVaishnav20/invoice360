@@ -109,7 +109,8 @@ CASES: list[tuple[str, dict[str, Any], str | None, MatchedBy | None]] = [
     ("other country", triage("Myntra"), "generic.ae.ecommerce", M.FALLBACK),
     ("not close enough", triage("Amazon UAE Dubai"), "generic.ae.ecommerce", M.FALLBACK),
     ("different store", triage("Amazon Fresh"), "generic.ae.ecommerce", M.FALLBACK),
-    ("no layer", triage("Emirates", category="travel"), "generic.ae.general", M.FALLBACK),
+    ("travel layer", triage("Emirates", category="travel"), "generic.ae.travel", M.FALLBACK),
+    ("no layer", triage("Some shop", category="other"), "generic.ae.general", M.FALLBACK),
     ("no category", triage("Some shop", category=None), "generic.ae.general", M.FALLBACK),
     ("no merchant", triage(None), "generic.ae.ecommerce", M.FALLBACK),
     # No fallback types for other countries, or with no country at all.

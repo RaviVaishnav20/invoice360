@@ -460,6 +460,18 @@ Migration 0040 adds the subscription fields (service, plan, period, renewal date
 as a user. After pulling this, run `make seed-types` once to add the `generic.{ae,in}.subscription`
 fallback types.
 
+### Travel bookings (S-22.1)
+
+Airline e-tickets and hotel bookings are read with the travel category layer
+(`schemas/categories/travel.v1.json`): booking reference or PNR, booking channel, passengers and
+their ticket numbers, each segment's route, date and flight number, the base fare, taxes and fees
+(with each tax code), add-ons such as bags and seats, and a hotel's check-in, check-out and nights.
+The invoice page lists them, one row per passenger and segment. Every line of a flight ticket or
+hotel booking gets the purchase type `travel` (so a fare never becomes a product), unless you chose
+that line's category yourself. Boarding passes and check-in reminders are "Not a bill" (triage v3).
+Airline and booking-site types are generated from the travel layer like any other new merchant.
+After pulling this, run `make seed-types` once to add the `generic.{ae,in}.travel` fallback types.
+
 ## Services
 
 | Service | Port | Notes |

@@ -9,6 +9,11 @@ the invoice currency yet) it keeps the category default.
 A line item whose product the user buys regularly (`recurring_products`, S-19.2) is always
 `consumable`.
 
+Every line of a travel booking (S-22.1: an invoice of kind `flight_ticket` or `hotel_booking`, or
+read under the `travel` category) is `travel`, whatever its category: the fare, the taxes and the
+bags are all part of the trip. A line whose category the user chose (`user`, or their own
+`override` for that description) keeps its category's nature instead.
+
 An item without a category has no purchase nature. The value is worked out again whenever the
 item's category, amount or the invoice's rate may have changed; running it twice sets the same
 values. `refresh_invoice_natures` then works out the invoice's warranties again (S-20.1), since a
@@ -25,12 +30,18 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.fx.rates import AED
-from app.models import Category, Invoice, LineItem, PurchaseNature
+from app.models import Category, CategorySource, Invoice, LineItem, PurchaseNature
 from app.products.recurring import keep_recurring_consumable
 from app.warranties.service import refresh_invoice_warranties
 
 # Top-level categories (case ignored) whose items are durable only from the AED threshold up.
 THRESHOLD_ROOTS = frozenset({"electronics", "appliances"})
+
+# Invoices whose every line is travel (S-22.1), by document kind or extraction category.
+TRAVEL_DOC_KINDS = frozenset({"flight_ticket", "hotel_booking"})
+TRAVEL_CATEGORY = "travel"
+# Category sources that are the user's own choice, never overridden by the travel rule.
+USER_CHOSEN = frozenset({CategorySource.USER.value, CategorySource.OVERRIDE.value})
 
 
 @dataclass(frozen=True)
@@ -79,6 +90,12 @@ def aed_rate(invoice: Invoice) -> Decimal | None:
     return invoice.fx_rate
 
 
+def is_travel_booking(invoice: Invoice) -> bool:
+    """True for a flight ticket or hotel booking, or anything read under the travel category."""
+    category = (invoice.extras or {}).get("category")
+    return invoice.doc_kind in TRAVEL_DOC_KINDS or category == TRAVEL_CATEGORY
+
+
 def purchase_nature(
     category: CategoryNature | None, value_aed: Decimal | None, threshold_aed: Decimal
 ) -> PurchaseNature | None:
@@ -97,7 +114,11 @@ def set_natures(db: Session, invoice: Invoice, lines: Sequence[LineItem]) -> Non
     natures = load_natures(db)
     threshold = get_settings().durable_min_aed
     rate = aed_rate(invoice)
+    travel = is_travel_booking(invoice)
     for line in lines:
+        if travel and line.category_source not in USER_CHOSEN:
+            line.purchase_nature = PurchaseNature.TRAVEL.value
+            continue
         category = natures.get(line.category_id) if line.category_id else None
         value = line_value(line)
         value_aed = value * rate if value is not None and rate is not None else None
