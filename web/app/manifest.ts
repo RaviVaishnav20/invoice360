@@ -1,6 +1,10 @@
 import type { MetadataRoute } from "next";
 
-/** The installable app (S-16.2): it opens on Scan, so a bill is two taps away. */
+/**
+ * The installable app (S-16.2): it opens on Scan, so a bill is two taps away. On Android it is
+ * also a share target (S-16.4): sharing a PDF or screenshot to it posts the files to /share,
+ * which the API stores as a batch before opening the Upload tab.
+ */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
@@ -23,6 +27,33 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: "maskable",
       },
     ],
+    share_target: {
+      action: "/share",
+      method: "POST",
+      enctype: "multipart/form-data",
+      params: {
+        title: "title",
+        text: "text",
+        files: [
+          {
+            name: "files",
+            accept: [
+              "application/pdf",
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/heic",
+              ".pdf",
+              ".jpg",
+              ".jpeg",
+              ".png",
+              ".webp",
+              ".heic",
+            ],
+          },
+        ],
+      },
+    },
     shortcuts: [
       {
         name: "Scan a bill",

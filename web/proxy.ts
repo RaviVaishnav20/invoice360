@@ -16,7 +16,8 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except the API pass-through, Next.js assets, public files and public pages.
+  // /share (the Android share target) goes to the API, which sends a signed-out user to sign-in.
   matcher: [
-    "/((?!api/|_next/|favicon\\.ico$|sign-in$|status$|sw\\.js$|offline\\.html$|.*\\.(?:png|svg|ico|webmanifest)$).*)",
+    "/((?!api/|_next/|favicon\\.ico$|sign-in$|status$|share$|sw\\.js$|offline\\.html$|.*\\.(?:png|svg|ico|webmanifest)$).*)",
   ],
 };

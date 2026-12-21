@@ -118,18 +118,24 @@ class _Upload:
     """One upload request: shared state for its files, and cleanup when it fails."""
 
     def __init__(
-        self, db: Session, storage: Storage, user_id: uuid.UUID, batch_id: uuid.UUID | None
+        self,
+        db: Session,
+        storage: Storage,
+        user_id: uuid.UUID,
+        batch_id: uuid.UUID | None,
+        channel: SourceChannel,
     ) -> None:
         self.db = db
         self.storage = storage
         self.user_id = user_id
         self.batch_id = batch_id
+        self.channel = channel
         self.written: list[str] = []  # document prefixes to delete if the commit fails
 
     def batch(self) -> uuid.UUID:
         """The batch for this upload, created with its first document."""
         if self.batch_id is None:
-            batch = Batch(user_id=self.user_id, source_channel=SourceChannel.UPLOAD)
+            batch = Batch(user_id=self.user_id, source_channel=self.channel)
             self.db.add(batch)
             self.db.flush()
             self.batch_id = batch.id
@@ -180,7 +186,7 @@ class _Upload:
             id=document_id,
             user_id=self.user_id,
             batch_id=self.batch(),
-            source_channel=SourceChannel.UPLOAD,
+            source_channel=self.channel,
             original_filename=filename,
             mime=mime,
             size_bytes=size,
@@ -306,8 +312,10 @@ def upload_documents(
     *,
     batch_id: uuid.UUID | None = None,
     combine: bool = False,
+    channel: SourceChannel = SourceChannel.UPLOAD,
 ) -> UploadResult:
-    """Store `files` for `user_id` and commit. `db` must be scoped to that user. Raises
+    """Store `files` for `user_id` and commit. `db` must be scoped to that user. `channel` is
+    where the files came from (the Upload tab, the Android share target, the iOS Shortcut). Raises
     `UploadError` when the request as a whole is refused; otherwise returns one result per file."""
     if not files:
         raise UploadError("Choose at least one file.")
@@ -324,7 +332,7 @@ def upload_documents(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {"key": f"documents:{user_id}"},
     )
-    upload = _Upload(db, storage, user_id, batch_id)
+    upload = _Upload(db, storage, user_id, batch_id, channel)
     try:
         if combine and len(files) > 1:
             results = upload.combined(files)

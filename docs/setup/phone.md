@@ -182,6 +182,15 @@ Installing needs the HTTPS hostname: browsers refuse to install from a plain `ht
 than `localhost`. The service worker (`web/public/sw.js`) caches only the app's scripts, styles and
 icons; pages and anything under `/api/` always come from the server.
 
+## Share into the app
+
+- **Android:** once the app is installed (above), **Invoice 360** is in the share menu of other apps
+  (S-16.4). Share a PDF or screenshot from WhatsApp, Gmail or Files: the app opens on **Upload**
+  with a note of how many documents were added. The share posts the files to `/share`, which the
+  web app passes on to the API. If you are signed out, sign in and share again.
+- **iPhone:** iOS doesn't let web apps receive shares. Use the Shortcut:
+  [ios-shortcut.md](ios-shortcut.md).
+
 ## Why there are no CORS settings
 
 The browser only talks to the web app at `https://<hostname>`. The web app passes `/api/*` on to the

@@ -77,9 +77,9 @@ notification.
 **Story:** As a user, I want to send a PDF or screenshot from WhatsApp or email straight to the app.
 
 **Tasks**
-- [ ] Android: Web Share Target in the manifest, posting multipart to `/share`, which creates a
+- [x] Android: Web Share Target in the manifest, posting multipart to `/share`, which creates a
   batch.
-- [ ] iOS:
+- [x] iOS:
   - `upload_tokens` table: personal tokens that can be revoked, created in Settings
   - `POST /upload-token/documents`
   - `docs/setup/ios-shortcut.md` with the steps to build the Shortcut

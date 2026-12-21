@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 import { PasswordForm } from "@/components/settings/password-form";
 import { ProfileForm } from "@/components/settings/profile-form";
+import { UploadTokens } from "@/components/settings/upload-tokens";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth";
 
@@ -35,6 +36,16 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent>
           <PasswordForm />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h2>iPhone Shortcut</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <UploadTokens />
         </CardContent>
       </Card>
     </div>

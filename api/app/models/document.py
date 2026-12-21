@@ -52,6 +52,8 @@ class DocumentStatus(StrEnum):
 
 class SourceChannel(StrEnum):
     UPLOAD = "upload"
+    SHARE = "share"  # Android share target (S-16.4)
+    SHORTCUT = "shortcut"  # iOS Shortcut with an upload token (S-16.4)
 
 
 def _in(column: str, values: type[StrEnum]) -> str:

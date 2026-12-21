@@ -14,14 +14,14 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import APP_ADMIN_ROLE, get_settings
 from app.db import get_engine, user_session
 from app.fx.rates import set_manual
 from app.main import app
-from app.models import AuditLog, Invoice, User, UserRole
+from app.models import AuditLog, Document, Invoice, User, UserRole
 from app.overview import service
 from app.registry.admin import system_session
 from tests.helpers import make_user, signed_in
@@ -41,6 +41,9 @@ ALLOWED = {
 }
 # Need no session at all.
 PUBLIC = {("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")}
+# Answer for themselves (S-16.4): the share target redirects instead of returning 403 (tested
+# below), and the Shortcut upload uses a token, not the session.
+OWN_ANSWER = {("POST", "/share"), ("POST", "/upload-token/documents")}
 
 
 @pytest.fixture(autouse=True)
@@ -163,7 +166,7 @@ def test_the_allowlist_and_public_routes_exist() -> None:
 
 
 @pytest.mark.parametrize(
-    "route", sorted(api_routes() - ALLOWED - PUBLIC), ids=lambda r: f"{r[0]} {r[1]}"
+    "route", sorted(api_routes() - ALLOWED - PUBLIC - OWN_ANSWER), ids=lambda r: f"{r[0]} {r[1]}"
 )
 def test_every_other_endpoint_returns_403(
     db: Session, viewing: TestClient, route: tuple[str, str]
@@ -174,6 +177,21 @@ def test_every_other_endpoint_returns_403(
     assert response.status_code == 403, (method, path, response.text)
     assert response.json() == NOT_WHILE_VIEWING
     assert len(audit(db)) == before  # nothing was done
+
+
+def test_sharing_into_the_app_while_viewing_stores_nothing(
+    db: Session,
+    asha: User,  # noqa: F811
+    viewing: TestClient,
+) -> None:
+    jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + bytes(64)
+    response = viewing.post(
+        "/share", files=[("files", ("a.jpg", jpeg, "image/jpeg"))], follow_redirects=False
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == "/upload?shared=failed"
+    with user_session(asha.id) as session:
+        assert session.scalar(select(func.count()).select_from(Document)) == 0
 
 
 def test_an_invoice_edit_is_refused_and_changes_nothing(
