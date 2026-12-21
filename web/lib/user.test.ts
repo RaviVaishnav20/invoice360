@@ -21,8 +21,17 @@ describe("parseUser", () => {
       displayCurrency: "AED",
       homeCountry: null,
       mustChangePassword: true,
+      notifyWarrantyExpiry: true,
+      notifyReturnWindow: true,
       viewAs: null,
     });
+  });
+
+  it("reads the reminder preferences, on unless turned off", () => {
+    expect(
+      parseUser({ ...body, notify_warranty_expiry: false, notify_return_window: true }),
+    ).toMatchObject({ notifyWarrantyExpiry: false, notifyReturnWindow: true });
+    expect(parseUser(body)).toMatchObject({ notifyWarrantyExpiry: true, notifyReturnWindow: true });
   });
 
   it("reads the user an admin is viewing as", () => {

@@ -92,9 +92,9 @@ invoice one tap away.
 **Story:** As a user, I want to be reminded before a warranty ends or a return window closes.
 
 **Tasks**
-- [ ] A daily job sends a notification 30 days before warranty expiry and 2 days before a return
+- [x] A daily job sends a notification 30 days before warranty expiry and 2 days before a return
   window closes.
-- [ ] Notification preferences in Settings.
+- [x] Notification preferences in Settings.
 
 **Acceptance criteria:** a warranty ending in 30 days triggers exactly one notification.
 

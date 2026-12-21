@@ -67,6 +67,8 @@ class UserOut(BaseModel):
     display_currency: str
     home_country: str | None
     must_change_password: bool
+    notify_warranty_expiry: bool
+    notify_return_window: bool
     # The user an admin is viewing as, read-only (S-15.2); only `GET /auth/me` fills it.
     view_as: ViewedUser | None = None
 
@@ -77,6 +79,8 @@ class ProfileUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
     display_currency: DisplayCurrency | None = None
     home_country: HomeCountry | None = None
+    notify_warranty_expiry: bool | None = None
+    notify_return_window: bool | None = None
 
 
 class PasswordChange(BaseModel):
@@ -192,6 +196,10 @@ def update_me(
         user.display_currency = body.display_currency
     if "home_country" in body.model_fields_set:
         user.home_country = body.home_country
+    if body.notify_warranty_expiry is not None:
+        user.notify_warranty_expiry = body.notify_warranty_expiry
+    if body.notify_return_window is not None:
+        user.notify_return_window = body.notify_return_window
     db.commit()
     return user
 

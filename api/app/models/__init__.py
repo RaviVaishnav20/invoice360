@@ -31,6 +31,7 @@ from app.models.product import (
     ProductUnit,
     RecurringProduct,
 )
+from app.models.reminder import ReminderSent
 from app.models.type_registry import (
     Activation,
     InvoiceType,
@@ -83,6 +84,7 @@ __all__ = [
     "ProposalStatus",
     "PurchaseNature",
     "RecurringProduct",
+    "ReminderSent",
     "SourceChannel",
     "TypeFamily",
     "TypeOrigin",
