@@ -49,9 +49,24 @@ class LLMConfigError(LLMError):
 class LLMProviderError(LLMError):
     """The provider refused the request, or it kept failing after every retry."""
 
-    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+    def __init__(
+        self, message: str, *, status_code: int | None = None, retry_after: float | None = None
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.retry_after = retry_after  # seconds the server (or our limiter) asked us to wait
+
+
+class RateLimited(LLMProviderError):
+    """Our own per-provider rate limiter has no room for the call within the wait allowed
+    (S-17.2). Treated like a 429: the call was never sent."""
+
+    def __init__(self, provider: str, retry_after: float) -> None:
+        super().__init__(
+            f"{provider}: rate limit reached, next room in {retry_after:.1f}s",
+            status_code=429,
+            retry_after=retry_after,
+        )
 
 
 class LLMRefusalError(LLMError):

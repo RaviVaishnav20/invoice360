@@ -129,6 +129,7 @@ class ClaudeFoundryProvider(LLMProvider):
             raise LLMProviderError(
                 f"Claude returned HTTP {exc.status_code} ({type(exc).__name__})",
                 status_code=exc.status_code,
+                retry_after=retry_after_seconds(exc.response.headers),
             ) from None
         except anthropic.APIConnectionError as exc:
             raise LLMProviderError(f"Could not reach Claude ({type(exc).__name__})") from None

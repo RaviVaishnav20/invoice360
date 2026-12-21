@@ -62,6 +62,13 @@ class ModelPrice(BaseModel):
     output: Decimal = Field(ge=0)
 
 
+class RateLimit(BaseModel):
+    """A provider's quota per minute. 0 means no limit on that measure."""
+
+    rpm: int = Field(default=0, ge=0)  # requests per minute
+    tpm: int = Field(default=0, ge=0)  # tokens per minute, input and output together
+
+
 class Settings(BaseSettings):
     # Empty values count as unset, so `DATABASE_URL=` is reported as missing.
     model_config = SettingsConfigDict(extra="ignore", env_ignore_empty=True)
@@ -130,6 +137,17 @@ class Settings(BaseSettings):
     llm_retry_base_seconds: float = 1.0  # backoff: random wait up to base * 2^retry
     llm_retry_max_seconds: float = 30.0  # longest single wait, Retry-After included
     llm_max_output_tokens: int = 16000
+
+    # --- Throughput (S-17.2, architecture §7) ---
+    # Per-provider quota, shared by every worker through Redis, as JSON:
+    # {"claude": {"rpm": 50, "tpm": 200000}}. A provider left out is not limited.
+    llm_rate_limits: dict[Provider, RateLimit] = {}
+    # A call waits in place for its turn up to this long; a longer wait puts its job back on the
+    # queue instead, so a worker isn't held.
+    llm_rate_max_wait_seconds: float = Field(default=20.0, ge=0)
+    # How often a document's AI stage is put back on the queue after a 429 (from the provider,
+    # after its retries, or from the limiter) before the document is marked failed.
+    llm_requeue_max: int = Field(default=10, ge=0)
 
     # Deployment names per provider and model class.
     claude_deployment_small: str = "claude-haiku"

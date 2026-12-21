@@ -17,12 +17,16 @@ message is delivered again after a crash), so a repeated message never moves a d
 When the last stage finishes, a document read with a generic fallback is read again if a type of
 its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`).
 
-Database and Redis connection errors are retried with backoff; when a stage gives up, the document
+A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
+limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
+`LLM_REQUEUE_MAX` times; the document keeps its status meanwhile. Database and Redis connection
+errors are retried with backoff; when a stage gives up, the document
 becomes `failed` with the stage and the error's class name (never its message, which may quote
 document content).
 """
 
 import logging
+import random
 import time
 import uuid
 from collections.abc import Callable
@@ -35,8 +39,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import user_session
 from app.documents.states import InvalidTransition, transition
+from app.llm.base import LLMProviderError
 from app.models import Document, DocumentStatus
 from app.pipeline.extract import extract_document
 from app.pipeline.preprocess import preprocess_document
@@ -53,6 +59,26 @@ S = DocumentStatus
 STUB_STAGE_SECONDS = 1.0
 
 RETRY_ON = (OperationalError, RedisConnectionError)
+
+# Delay before a rate-limited stage runs again: random between half of and BASE * 2^n, capped
+# (S-17.2).
+REQUEUE_BASE_SECONDS = 15.0
+REQUEUE_MAX_SECONDS = 300.0
+
+
+def requeue_delay(requeues: int, retry_after: float | None) -> float:
+    """Seconds before requeue number `requeues` (0-based) runs: jittered, so a batch that hit
+    the limit together doesn't come back together. A longer wait asked for by the server or our
+    limiter wins, still capped."""
+    ceiling = min(REQUEUE_MAX_SECONDS, REQUEUE_BASE_SECONDS * (2**requeues))
+    delay = random.uniform(ceiling / 2, ceiling)  # noqa: S311 - jitter, not security
+    if retry_after is not None:
+        delay = max(delay, retry_after)
+    return min(delay, REQUEUE_MAX_SECONDS)
+
+
+def is_rate_limited(exc: BaseException) -> bool:
+    return isinstance(exc, LLMProviderError) and exc.status_code == 429
 
 
 @dataclass(frozen=True)
@@ -184,7 +210,22 @@ def _finished(user_id: str, document_id: str) -> None:
 
 def _make_task(stage: Stage) -> Task[Any, Any]:
     def run(self: UserDocumentTask, user_id: str, document_id: str) -> bool:
-        return run_stage(stage, user_id, document_id)
+        try:
+            return run_stage(stage, user_id, document_id)
+        except LLMProviderError as exc:
+            if not is_rate_limited(exc):
+                raise
+            delay = requeue_delay(self.request.retries, exc.retry_after)
+            log.warning(
+                "stage %s: rate limited for document %s; back on the queue in %.0fs",
+                stage.name,
+                document_id,
+                delay,
+            )
+            # Past LLM_REQUEUE_MAX this raises `exc`, and on_failure marks the document failed.
+            raise self.retry(
+                exc=exc, countdown=delay, max_retries=get_settings().llm_requeue_max
+            ) from None
 
     run.__name__ = stage.name
     return celery_app.task(

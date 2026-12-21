@@ -16,6 +16,11 @@ connection, timeout), refuses, or returns output that fails the schema, the stag
 An admin's "reprocess with…" (S-8.3) passes `override`, a provider for one run: it replaces the
 primary and turns the fallback off, so the answer comes from the model that was asked for.
 
+Before each attempt the router takes room from the provider's shared rate limiter (S-17.2,
+`app.llm.ratelimit`), waiting briefly if needed. When the limiter has no room in time it raises
+`RateLimited` (a 429 that was never sent): that falls back like a 429, writes no `llm_calls` row,
+and the pipeline puts the job back on the queue.
+
 Every attempt writes one `llm_calls` row, in its own transaction, with its status, tokens,
 latency and cost in USD and AED. The row never holds the prompt, the output or error text from
 the model, only names, counts and our own error messages.
@@ -49,6 +54,7 @@ from app.llm.base import (
     Usage,
     elapsed_ms,
 )
+from app.llm.ratelimit import RateLimiter, estimate_tokens, limiter_for
 from app.models import LLMCall, LLMCallStatus
 
 log = logging.getLogger(__name__)
@@ -102,10 +108,12 @@ class StageRouter:
         providers: ProviderFactory | None = None,
         sessions: SessionFactory | None = None,
         override: Provider | None = None,
+        limiter: RateLimiter | None = None,
     ) -> None:
         self.stage = stage
         self.override = override
         self._settings = settings or get_settings()
+        self._limiter = limiter or limiter_for(self._settings)
         self._providers = providers or _default_provider
         self._sessions = sessions or call_log_session
 
@@ -159,6 +167,7 @@ class StageRouter:
     ) -> tuple[dict[str, Any], Usage]:
         provider_name, model = route
         system, messages, images, schema, schema_name = request
+        reserved = self._limiter.acquire(provider_name, estimate_tokens(system, messages, images))
         row = LLMCall(
             user_id=context.user_id,
             document_id=context.document_id,
@@ -179,6 +188,7 @@ class StageRouter:
             row.status = _status(exc)
             row.error = str(exc)[:500]
             row.http_status = exc.status_code if isinstance(exc, LLMProviderError) else None
+            self._settle(provider_name, reserved, exc.usage)
             self._finish(row, exc.usage, elapsed_ms(started))
             raise
         except Exception as exc:
@@ -187,8 +197,15 @@ class StageRouter:
             self._finish(row, None, elapsed_ms(started))
             raise
         row.status = LLMCallStatus.OK
+        self._settle(provider_name, reserved, usage)
         cost = self._finish(row, usage, usage.latency_ms)
         return data, replace(usage, cost_usd=cost)
+
+    def _settle(self, provider: Provider, reserved: int, usage: Usage | None) -> None:
+        """Count the call's real tokens against the provider's limit. A failed call without usage
+        keeps its estimate."""
+        if usage is not None:
+            self._limiter.settle(provider, reserved, usage.input_tokens + usage.output_tokens)
 
     def _finish(self, row: LLMCall, usage: Usage | None, latency_ms: int) -> Decimal | None:
         """Fill in tokens and cost, write the row, and return the cost in USD."""

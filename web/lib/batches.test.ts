@@ -10,7 +10,10 @@ import {
   isRunning,
   parseBatchDetail,
   parseBatchList,
+  progressStart,
   retryLabel,
+  secondsLeft,
+  timeLeftLabel,
   sourceLabel,
   type BatchSummary,
 } from "./batches";
@@ -248,5 +251,44 @@ describe("labels", () => {
     expect(retryLabel(3)).toBe("Retry 3 failed");
     expect(sourceLabel("upload")).toBe("Upload");
     expect(sourceLabel("other")).toBe("other");
+  });
+});
+
+describe("time left", () => {
+  const created = Date.parse("2026-12-20T10:00:00Z");
+  const at = (seconds: number) => created + seconds * 1000;
+
+  it("measures a new batch from its creation", () => {
+    const batch = summary("b1", { processed: 10, queued: 40 });
+    expect(progressStart(batch, at(100), false)).toEqual({ at: created, finished: 0 });
+  });
+
+  it("measures an old or restarted batch from now, with what was already finished", () => {
+    const batch = summary("b1", { processed: 10, queued: 5 });
+    expect(progressStart(batch, at(7200), false)).toEqual({ at: at(7200), finished: 10 });
+    expect(progressStart(batch, at(100), true)).toEqual({ at: at(100), finished: 10 });
+  });
+
+  it("works out the time left at the pace so far", () => {
+    const start = { at: created, finished: 0 };
+    // 10 finished in 100s: 40 more take 400s.
+    expect(
+      secondsLeft(start, summary("b1", { processed: 8, failed: 2, triage: 40 }), at(100)),
+    ).toBe(400);
+  });
+
+  it("gives no estimate before anything finished, too early, or when done", () => {
+    const start = { at: created, finished: 0 };
+    expect(secondsLeft(start, summary("b1", { queued: 50 }), at(100))).toBeNull();
+    expect(secondsLeft(start, summary("b1", { processed: 1, queued: 49 }), at(2))).toBeNull();
+    expect(secondsLeft(start, summary("b1", { processed: 50 }), at(100))).toBeNull();
+  });
+
+  it("labels the time left", () => {
+    expect(timeLeftLabel(null)).toBeNull();
+    expect(timeLeftLabel(30)).toBe("Less than a minute left");
+    expect(timeLeftLabel(250)).toBe("About 4 min left");
+    expect(timeLeftLabel(3600)).toBe("About 1 h left");
+    expect(timeLeftLabel(4800)).toBe("About 1 h 20 min left");
   });
 });
