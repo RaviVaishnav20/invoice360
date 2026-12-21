@@ -112,7 +112,10 @@ Never change a version that has been used. Add a new version instead. There are 
   version in use of each is `CATEGORY_VERSIONS` in `api/app/extraction/schema.py`, recorded in
   each extraction as `schema.category_version`. `ecommerce.v2` and `retail.v2` (S-20.1) read
   warranties, serial numbers and IMEIs per line, and which item an extended warranty line covers;
-  `app.warranties` turns them into `warranties` rows.
+  `app.warranties` turns them into `warranties` rows. `travel.v2` (S-22.2) adds
+  `supplier_references` (the airline PNR or hotel confirmation number a booking site prints next
+  to its own booking ID, or the original booking's reference on a refund) and a `pnr` per segment,
+  so documents of one booking can be matched (`app.documents.bookings`).
 - `regions/ae.md`, `regions/in.md`: region rules (S-7.1), added as text to every extraction
   prompt for a document from that country.
 - `smoke/v1/`: the `make smoke-llm` check.

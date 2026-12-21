@@ -34,6 +34,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.documents import archive as zips
+from app.documents.bookings import regroup_for_deleted
 from app.documents.filetypes import ALLOWED_DESCRIPTION, PDF, SNIFF_BYTES, FileType, sniff
 from app.documents.keys import document_prefix, original_key, part_key
 from app.documents.screenshots import restore_for_deleted
@@ -451,6 +452,7 @@ def delete_document(db: Session, storage: Storage, document: Document) -> None:
         ids += level
     prefixes = [document_prefix(document.user_id, d) for d in ids]
     restore_for_deleted(db, document.user_id, ids)  # its invoice no longer replaces a screenshot
+    regroup_for_deleted(db, document.user_id, ids)  # nor stands for a booking or a purchase
     db.delete(document)
     db.commit()
     for prefix in prefixes:

@@ -42,6 +42,7 @@ from app.models import (
     PurchaseNature,
     Warranty,
 )
+from app.models.invoice import REFUND
 from app.models.warranty import WarrantyKind, WarrantySource
 from app.warranties.service import MAX_MONTHS, add_months
 
@@ -142,6 +143,7 @@ def _is_asset(user_id: uuid.UUID) -> ColumnElement[bool]:
         LineItem.parent_line_id.is_(None),
         or_(LineItem.purchase_nature == PurchaseNature.DURABLE.value, has_warranty),
         Invoice.counts_in_totals.is_(True),
+        Invoice.doc_kind.is_distinct_from(REFUND),  # items given back (S-22.2)
         Document.status.in_(INCLUDED),
     )
 

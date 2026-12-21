@@ -45,6 +45,8 @@ FX_RATE = Numeric(24, 12)
 
 REVIEW_UNREVIEWED = "unreviewed"
 REVIEW_REVIEWED = "reviewed"
+# The kind of a refund or credit note: money back, stored negative (S-22.2).
+REFUND = "refund"
 
 
 def _uuid_pk() -> Mapped[uuid.UUID]:
@@ -114,6 +116,7 @@ class Invoice(Base):
         Index("ix_invoices_user_id_grand_total_aed", "user_id", "grand_total_aed"),
         Index("ix_invoices_linked_invoice_id", "linked_invoice_id"),
         Index("ix_invoices_user_id_order_no", "user_id", "order_no"),
+        Index("ix_invoices_booking_refs", "booking_refs", postgresql_using="gin"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -129,6 +132,11 @@ class Invoice(Base):
     doc_kind: Mapped[str | None] = mapped_column(String(32))
     invoice_no: Mapped[str | None] = mapped_column(Text)
     order_no: Mapped[str | None] = mapped_column(Text)
+    # Every booking reference and PNR printed (travel category fields), as `normalise_ref` writes
+    # them; documents sharing one are the same booking (S-22.2, `app.documents.bookings`).
+    booking_refs: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), default=list, server_default=text("'{}'::text[]")
+    )
     date: Mapped[dt.date | None] = mapped_column(Date)
     country: Mapped[str | None] = mapped_column(String(2))
     currency: Mapped[str | None] = mapped_column(String(3))

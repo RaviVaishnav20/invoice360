@@ -543,9 +543,22 @@ reads spend from it.
     printed date, else start plus the term. Reminders: 30 days before the term ends, and a week
     before the notice deadline (end minus notice period) of a contract that renews on its own
 - **Travel:**
-  - PNR or booking reference links a booking site's invoice and the airline ticket; the one with
-    the fuller breakdown wins
-  - refunds link to the original booking
+  - PNR or booking reference links a booking site's invoice and the airline ticket (S-22.2,
+    `app.documents.bookings`). Travel layer v2 reads the booking site's own ID
+    (`booking_reference`) apart from the airline PNRs and hotel confirmation numbers it prints
+    (`supplier_references`, each segment's `pnr`); all of them, normalised, are
+    `invoices.booking_refs`. Documents sharing one, directly or through another, are one booking.
+    The one with the fuller breakdown (lines, plus subtotal, tax total, base fare, taxes and fees,
+    tax breakdown and add-ons) counts; on a tie the earliest uploaded. The others stop counting
+    and point at it. Decided again whenever a document of the booking finishes or is deleted
+  - refunds (kind `refund`: travel refunds and shop credit notes) are stored negative: an amount
+    printed positive has every amount of the invoice and its lines negated, so the validators'
+    sums hold and every total goes down. A refund keeps counting and links to the purchase it
+    refunds: same booking reference, else same order number (the booking's counting document
+    stands for the others); of several, the latest on or before the refund date. It is never an
+    order's real invoice (S-18.1), a payment proof's target (S-18.2), or a near-duplicate of a
+    purchase (S-17.4); its lines get no warranty and are never assets. On the Overview it is
+    shared out over its negative lines, so it reduces the categories it refunds
   - trips are grouped automatically from dates, destination and foreign-currency spend; users can
     rename, merge or split them
 - **Tax paid:** GST (CGST/SGST/IGST) and VAT totals by month and country.
@@ -676,7 +689,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |
 | `llm_calls` | document, stage, provider, model, prompt_version, is_fallback, tokens in/out, latency_ms, cost in USD and AED (6 decimals: a call costs fractions of a cent), status; `user_id` NULL for system calls |
 | `merchants` (G) | name, platform, country, tax_id, aliases |
-| `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_ref, date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |
+| `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_refs (every booking reference and PNR, normalised, S-22.2), date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |
 | `line_items` | invoice, description_raw, product, qty, unit, unit_price, line_total, tax_rate, tax_amount, hsn_code, category, purchase_nature, brand, model, serial_no, parent_line (extended warranty) |
 | `corrections` | invoice, field_path, old_value, new_value |
 | `invoice_types` (G) | key, family (invoice/statement), display_name, merchant_or_bank, country, category_or_account_type, doc_kind, status, origin |

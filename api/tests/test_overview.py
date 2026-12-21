@@ -313,6 +313,24 @@ def test_merchants_countries_and_recent(client: TestClient, sample: dict[str, uu
     }
 
 
+def test_a_refund_reduces_the_categories_it_refunds(client: TestClient, asha: User) -> None:
+    # S-22.2: a refund is stored negative, lines included. A purchase's discount line still
+    # doesn't share its total; a refund's charge kept back (a positive line) doesn't either.
+    gadgets, food = add_category("Gadgets"), add_category("Food")
+    day = dt.date(2026, 5, 1)
+    bought: list[tuple[str, uuid.UUID | None]] = [
+        ("200.00", gadgets),
+        ("110.00", food),
+        ("-10.00", food),  # a discount
+    ]
+    add_invoice(asha.id, date=day, total="300.00", lines=bought)
+    add_invoice(asha.id, date=day, total="-150.00", lines=[("-200.00", gadgets), ("50.00", food)])
+    body = get(client)
+    items = {i["name"]: aed(i) for i in body["categories"]["items"]}
+    assert items == {"Gadgets": "43.55", "Food": "106.45"}  # 193.55 - 150, 106.45
+    assert body["cards"]["in_range"]["aed"] == "150.00"
+
+
 def test_top_ten_merchants(client: TestClient, db: Session, asha: User) -> None:
     for n in range(12):
         shop = add_merchant(db, f"Shop {n:02d}")

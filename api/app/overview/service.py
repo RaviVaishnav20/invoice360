@@ -288,25 +288,34 @@ class Aggregator:
                 raise CategoryNotFound(parent_id)
         has_children = {node.parent_id for node in nodes.values()}
 
-        # Each line's share of its invoice: line_total / the invoice's positive line totals.
+        # Each line's share of its invoice: line_total / the invoice's line totals of the same sign
+        # as its total. A purchase's discount lines are left out; a refund (S-22.2), stored
+        # negative, is shared by its negative lines, so it reduces the categories it refunds.
         li = self.source.line_items.c
+        sign = func.sign(li.line_total)
         lines = (
             select(
                 li.invoice_id,
                 li.category_id,
                 li.line_total,
-                func.sum(li.line_total).over(partition_by=li.invoice_id).label("lines_total"),
+                sign.label("sign"),
+                func.sum(li.line_total)
+                .over(partition_by=(li.invoice_id, sign))
+                .label("lines_total"),
             )
-            .where(li.user_id == self.user_id, li.line_total > 0)
+            .where(li.user_id == self.user_id, li.line_total != 0)
             .cte("lines")
         )
         amount = case(
             (lines.c.invoice_id.is_(None), self.base.c.aed),
             else_=self.base.c.aed * lines.c.line_total / lines.c.lines_total,
         )
+        joined = and_(
+            lines.c.invoice_id == self.base.c.id, lines.c.sign == func.sign(self.base.c.aed)
+        )
         rows = self.db.execute(
             select(lines.c.category_id, self.base.c.day, func.sum(amount), literal(0))
-            .select_from(self.base.outerjoin(lines, lines.c.invoice_id == self.base.c.id))
+            .select_from(self.base.outerjoin(lines, joined))
             .where(self._between(start, end))
             .group_by(lines.c.category_id, self.base.c.day)
         ).all()

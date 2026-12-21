@@ -29,7 +29,8 @@ BASE_VERSION = 1
 # The category layers that exist as files, and the version of each in use. ecommerce and retail
 # v2 read warranties per line (S-20.1). subscription (S-21.3) reads the service, plan, period and
 # renewal date. travel (S-22.1) reads the booking reference, passengers, segments, fare breakdown,
-# add-ons and hotel stay.
+# add-ons and hotel stay; v2 (S-22.2) also reads the airline PNRs and hotel confirmation numbers a
+# booking site prints, so documents of one booking can be matched.
 CATEGORY_VERSIONS: dict[str, int] = {
     "ecommerce": 2,
     "grocery": 1,
@@ -40,7 +41,7 @@ CATEGORY_VERSIONS: dict[str, int] = {
     "utility": 1,
     "services": 1,
     "subscription": 1,
-    "travel": 1,
+    "travel": 2,
 }
 CATEGORIES = frozenset(CATEGORY_VERSIONS)
 REGIONS = frozenset({"AE", "IN"})
