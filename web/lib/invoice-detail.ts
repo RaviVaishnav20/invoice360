@@ -101,8 +101,8 @@ export type InvoiceDetail = {
   correctionsCount: number;
   /** A near-duplicate (status `duplicate`, S-17.4): the invoice it repeats, if it's still there. */
   duplicateOf: string | null;
-  /** False for an order screenshot replaced by its invoice (S-18.1), which `linkedInvoiceId`
-   * points at while it is still there. */
+  /** False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
+   * the invoice it paid (S-18.2), which `linkedInvoiceId` points at while it is still there. */
   countsInTotals: boolean;
   linkedInvoiceId: string | null;
 };

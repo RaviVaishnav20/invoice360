@@ -44,7 +44,7 @@ import {
   type LineField,
   type Problem,
 } from "@/lib/invoice-detail";
-import { categoryLabel, screenshotNote } from "@/lib/invoices";
+import { categoryLabel, linkNote } from "@/lib/invoices";
 import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@/lib/viewer";
 
 const NUMERIC: ReadonlySet<string> = new Set([
@@ -144,14 +144,14 @@ export function InvoiceView({
   if (readOnly) {
     return (
       <div className="flex flex-col gap-4">
-        <ScreenshotBanner detail={detail} />
+        <LinkBanner detail={detail} />
         <InvoiceSummary detail={detail} />
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-4">
-      <ScreenshotBanner detail={detail} />
+      <LinkBanner detail={detail} />
       {detail.status === "duplicate" && (
         <DuplicateBanner
           detail={detail}
@@ -193,30 +193,36 @@ export function InvoiceView({
 }
 
 /**
- * An order screenshot (S-18.1): it counts until the invoice of its order arrives, then that invoice
- * replaces it and it no longer counts.
+ * An order screenshot (S-18.1) counts until the invoice of its order arrives, then that invoice
+ * replaces it. A payment proof (S-18.2) counts, with no item details, until it is linked to the
+ * invoice it paid. Either way, once linked it no longer counts.
  */
-function ScreenshotBanner({ detail }: { detail: Detail }) {
-  const note = screenshotNote(detail);
+function LinkBanner({ detail }: { detail: Detail }) {
+  const note = linkNote(detail);
   if (!note) return null;
+  const proof = detail.docKind === "payment_proof";
   return (
     <div
       role="status"
       className="rounded-lg border bg-muted/40 px-4 py-3 text-sm"
-      data-testid="screenshot-banner"
+      data-testid="link-banner"
     >
       {detail.countsInTotals ? (
-        <p>{note}. It counts until the invoice of this order arrives.</p>
+        <p>
+          {proof
+            ? "Payment proof with no item details. It counts until the invoice it paid arrives."
+            : `${note}. It counts until the invoice of this order arrives.`}
+        </p>
       ) : (
         <p>
-          {note}
+          {proof ? "Payment for an invoice" : note}
           {detail.linkedInvoiceId ? (
             <>
               {" "}
               <Link
                 href={`/invoices/${encodeURIComponent(detail.linkedInvoiceId)}`}
                 className="font-medium underline underline-offset-2"
-                data-testid="screenshot-invoice"
+                data-testid="link-invoice"
               >
                 (open it)
               </Link>

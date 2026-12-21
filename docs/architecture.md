@@ -270,6 +270,15 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     (`invoices.counts_in_totals = false`) and links to the invoice (`linked_invoice_id`); deleting
     that invoice counts it again. A screenshot without an order number that the near-duplicate
     check pairs with a real invoice is always the duplicate, whichever came first.
+  - Payment confirmations (`payment_proof`: UPI, card or bank screens) hold the payee as merchant,
+    the amount, date and method. When a document finishes, a proof that still counts is linked to
+    the invoice it paid: same currency, totals within 1%, dates at most 2 days apart, similar
+    merchant names (equal, one's words inside the other's, or close in spelling). Of several, the
+    closest date wins, then the closest amount. A linked proof stops counting and points at the
+    invoice (`linked_invoice_id`); an unmatched one counts, marked "no item details". An invoice
+    arriving later takes the proofs that match it; a proof linked to an order screenshot moves to
+    the invoice that replaces it; deleting the invoice counts the proof again. A proof is never the
+    original in the near-duplicate check (§10.1).
   - The extraction prompt ignores the status bar, app chrome and adverts.
   - Tall screenshots are cut into tiles (§4.1).
 - **Bulk handling:**

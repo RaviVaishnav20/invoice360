@@ -146,7 +146,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-17.3 | [Combining and merging pages](M4-mobile-bulk.md) | E17 | S-17.1, S-6.2 | M | Done |
 | S-17.4 | [Near-duplicate detection](M4-mobile-bulk.md) | E17 | S-7.3 | S | Done |
 | S-18.1 | [Screenshot handling](M4-mobile-bulk.md) | E18 | S-5.4, S-6.2 | M | Done |
-| S-18.2 | [Payment confirmations](M4-mobile-bulk.md) | E18 | S-18.1 | M | To do |
+| S-18.2 | [Payment confirmations](M4-mobile-bulk.md) | E18 | S-18.1 | M | Ready for test |
 
 ### M5
 

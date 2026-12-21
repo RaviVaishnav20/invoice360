@@ -156,7 +156,8 @@ class Invoice(Base):
     )
     reviewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     # Whether it counts in spending (S-18.1): false for an order screenshot once the real invoice
-    # of its order arrived, which `linked_invoice_id` then points at (`app.documents.screenshots`).
+    # of its order arrived, or a payment proof linked to the invoice it paid (S-18.2), which
+    # `linked_invoice_id` then points at (`app.documents.screenshots`, `app.documents.payments`).
     counts_in_totals: Mapped[bool] = mapped_column(default=True, server_default="true")
     # The invoice this one is linked to; kept null if that invoice is deleted.
     linked_invoice_id: Mapped[uuid.UUID | None] = mapped_column(

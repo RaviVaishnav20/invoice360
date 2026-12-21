@@ -27,15 +27,22 @@ export function invoiceStatusLabel(status: string): string {
 }
 
 /**
- * An order screenshot (S-18.1) counts until the invoice of its order arrives, then is replaced: a
- * short note for the list and the detail page, or null for any other invoice.
+ * A short note for the list and the detail page, or null for any other invoice:
+ * - an order screenshot (S-18.1) counts until the invoice of its order arrives, then is replaced;
+ * - a payment proof (S-18.2) counts, with no item details, until it is linked to the invoice it
+ *   paid.
  */
-export function screenshotNote(invoice: {
+export function linkNote(invoice: {
   docKind: string | null;
   countsInTotals: boolean;
 }): string | null {
-  if (invoice.docKind !== "order_screenshot") return null;
-  return invoice.countsInTotals ? "Order screenshot" : "Replaced by invoice";
+  if (invoice.docKind === "order_screenshot") {
+    return invoice.countsInTotals ? "Order screenshot" : "Replaced by invoice";
+  }
+  if (invoice.docKind === "payment_proof") {
+    return invoice.countsInTotals ? "Payment proof, no item details" : "Linked to invoice";
+  }
+  return null;
 }
 
 export const PAGE_SIZE = 50;
@@ -82,7 +89,8 @@ export type InvoiceRow = {
   source: string;
   invoiceNo: string | null;
   docKind: string | null;
-  /** False for an order screenshot replaced by its invoice (S-18.1): not counted in spending. */
+  /** False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
+   * the invoice it paid (S-18.2): not counted in spending. */
   countsInTotals: boolean;
 };
 
