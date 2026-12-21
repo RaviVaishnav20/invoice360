@@ -84,7 +84,7 @@ def list_batches(
 def batch_documents(db: Session, user_id: uuid.UUID, batch_id: uuid.UUID) -> list[Document]:
     return list(
         db.scalars(
-            _documents_of(user_id, batch_id).order_by(Document.created_at, Document.id)
+            _documents_of(user_id, batch_id).order_by(Document.seq)  # upload order (S-17.3)
         ).all()
     )
 

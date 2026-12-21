@@ -178,11 +178,14 @@ temporary folder instead.
 | `GET /documents/{id}` | One document with its pages and status events |
 | `GET /documents/{id}/file` | The file as uploaded (404 for a combined document) |
 | `GET /documents/{id}/pages/{n}` | Page `n`, from 1 |
-| `DELETE /documents/{id}` | The document, its pages, events and files |
+| `DELETE /documents/{id}` | The document, its pages, events and files, and any documents merged into it |
+| `POST /documents/{id}/split` | Undo the merges into a document: each merged document is its own again, and all are read again; 409 when nothing was merged into it or it is still being processed |
 | `GET /batches` | The user's batches (one per upload), newest first, with document counts by status; `limit` (max 100), `offset` |
 | `GET /batches/{id}` | One batch with its documents, each with the reason it stopped (or the stage it failed at), and how many invoices were read from them |
 | `POST /batches/{id}/retry` | Queue the batch's `failed` documents again from the first stage; returns how many |
 | `DELETE /batches/{id}` | The batch, its documents (with their invoices) and their files |
+| `POST /batches/{id}/suggestions/{sid}/merge` | Merge a "Merge?" pair: the second document's pages are added to the first, which is read again; 409 if either changed meanwhile |
+| `POST /batches/{id}/suggestions/{sid}/dismiss` | The pair are separate invoices: never suggest it again |
 
 An exact repeat of a file (same SHA-256, same user) is stored as `duplicate`, pointing at the
 first upload. Try it with curl (sign in first; the cookie is kept in `cookies.txt`):
@@ -229,6 +232,15 @@ file in it is checked like a single upload. Files that were not stored (unsuppor
 inside the ZIP, damaged entries) are listed on the batch (`batches.skipped`, migration 0029), and
 the batch shows them under "Skipped". Office files (`.docx`, `.xlsx`), which are ZIPs inside, are
 not opened. They stay "not a supported file type".
+
+**Merging pages (S-17.3).** When a document in a batch finishes processing, it is compared with
+the documents just before and after it, in upload order (ZIP order for a ZIP). Two photos with the
+same merchant and the same invoice or order number are merged into one document, pages in order,
+and read again. The second shows as "Merged" under the first. If either invoice was already
+reviewed or corrected, the pair is only suggested. Weaker signals (the first has no total, the next
+has no header) show a "Merge?" card in the batch with **Merge** and **Keep separate**. **Split** on
+a document undoes its merges. A pair that was kept separate or split is never merged or suggested
+again. PDFs and statements are never merged. Code: `api/app/documents/merging.py`, migration 0030.
 
 The browser reaches the API through the web app's `/api` pass-through. Next.js buffers each request
 body there and cuts it at `experimental.proxyClientMaxBodySize` (set to 100 MB in

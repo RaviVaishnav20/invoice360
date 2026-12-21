@@ -13,7 +13,14 @@ from tests.helpers import make_user
 from tests.pipeline_helpers import Listener, events_of, make_document, status_of
 
 S = DocumentStatus
-ALLOWED = [(a, b) for a, targets in TRANSITIONS.items() if a is not None for b in sorted(targets)]
+ALLOWED = [
+    (a, b)
+    for a, targets in TRANSITIONS.items()
+    if a is not None
+    for b in sorted(targets)
+    # A merged document must point at the one it was merged into: tested in test_merging.py.
+    if S.MERGED not in (a, b)
+]
 NOT_ALLOWED = [(a, b) for a in S for b in S if b not in TRANSITIONS.get(a, frozenset())]
 
 

@@ -1,6 +1,7 @@
-"""Uploaded documents: batches, documents, their pages and status events (S-3.1, §4, §16).
+"""Uploaded documents: batches, documents, their pages and status events (S-3.1, §4, §16), and
+merge suggestions between neighbouring documents of a batch (S-17.3).
 
-All four are user-owned tables with row-level security: read and write them only through a
+All five are user-owned tables with row-level security: read and write them only through a
 session scoped to the user (`UserDB` in endpoints, `user_session` in scripts and jobs).
 
 Pages and events reference their document by `(document_id, user_id)`, and documents their batch
@@ -18,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     String,
@@ -48,6 +50,8 @@ class DocumentStatus(StrEnum):
     DUPLICATE = "duplicate"
     PASSWORD_NEEDED = "password_needed"  # noqa: S105 - a status, not a password
     FAILED = "failed"
+    # Its pages were added to the document before it in its batch (S-17.3): see `merged_into`.
+    MERGED = "merged"
 
 
 class SourceChannel(StrEnum):
@@ -111,9 +115,20 @@ class Document(Base):
         CheckConstraint(
             "duplicate_of IS NULL OR status = 'duplicate'", name="duplicate_of_only_for_duplicates"
         ),
+        ForeignKeyConstraint(
+            ["merged_into", "user_id"],
+            ["documents.id", "documents.user_id"],
+            name="fk_documents_merged_into_documents",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "(status = 'merged') = (merged_into IS NOT NULL)", name="merged_into_only_for_merged"
+        ),
         Index("ix_documents_user_id_created_at", "user_id", "created_at"),
         Index("ix_documents_user_id_sha256", "user_id", "sha256"),
         Index("ix_documents_batch_id", "batch_id"),
+        Index("ix_documents_batch_id_seq", "batch_id", "seq"),
+        Index("ix_documents_merged_into", "merged_into"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -144,6 +159,10 @@ class Document(Base):
     duplicate_of: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("documents.id", ondelete="SET NULL")
     )
+    # The order documents were stored in: a batch is shown and merged in this order (S-17.3).
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False))
+    # The document this one's pages were added to (status `merged`, S-17.3). Deleted with it.
+    merged_into: Mapped[uuid.UUID | None] = mapped_column()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -204,3 +223,62 @@ class DocumentEvent(Base):
     to_status: Mapped[str] = mapped_column(String(32))
     details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MergeSignal(StrEnum):
+    """Why two neighbouring documents may be one invoice (S-17.3, `app.documents.merging`)."""
+
+    STRONG = "strong"  # same merchant and the same invoice or order number
+    WEAK = "weak"  # the first has no total, the next no header, and the merchants don't differ
+
+
+class MergeState(StrEnum):
+    SUGGESTED = "suggested"  # shown as "Merge?" in the batch
+    MERGED = "merged"
+    DISMISSED = "dismissed"  # never suggested again
+    SPLIT = "split"  # merged, then split by the user: never merged again
+
+
+class MergeSuggestion(Base):
+    """Two neighbouring documents of a batch that may be one invoice, and what became of them.
+    `first_id` comes before `second_id` in the batch. One row per pair."""
+
+    __tablename__ = "merge_suggestions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["batch_id", "user_id"],
+            ["batches.id", "batches.user_id"],
+            name="fk_merge_suggestions_batch_id_batches",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["first_id", "user_id"],
+            ["documents.id", "documents.user_id"],
+            name="fk_merge_suggestions_first_id_documents",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["second_id", "user_id"],
+            ["documents.id", "documents.user_id"],
+            name="fk_merge_suggestions_second_id_documents",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("first_id", "second_id", name="uq_merge_suggestions_first_id_second_id"),
+        CheckConstraint(_in("signal", MergeSignal), name="signal"),
+        CheckConstraint(_in("state", MergeState), name="state"),
+        CheckConstraint("first_id <> second_id", name="two"),
+        Index("ix_merge_suggestions_batch_id", "batch_id"),
+        Index("ix_merge_suggestions_second_id", "second_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    batch_id: Mapped[uuid.UUID] = mapped_column()
+    first_id: Mapped[uuid.UUID] = mapped_column()
+    second_id: Mapped[uuid.UUID] = mapped_column()
+    signal: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

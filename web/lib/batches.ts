@@ -21,7 +21,12 @@ export type BatchDetail = BatchSummary & {
   invoiceCount: number;
   /** Files of the batch that were not stored, e.g. a ZIP's unsupported files (S-17.1). */
   skipped: SkippedFile[];
+  /** "Merge?" suggestions between its documents (S-17.3). */
+  suggestions: MergeSuggestion[];
 };
+
+/** Two neighbouring documents of a batch that may be one invoice (S-17.3). */
+export type MergeSuggestion = { id: string; firstId: string; secondId: string };
 
 export type SkippedFile = { filename: string; reason: string };
 
@@ -109,6 +114,7 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
           text(d.rejection_reason) ??
           (status === "failed" ? failedReason(text(d.failed_stage)) : null),
         version: fileVersion(d.sha256),
+        mergedInto: text(d.merged_into),
       },
     ];
   });
@@ -117,7 +123,19 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
     const filename = text(record(row).filename);
     return filename ? [{ filename, reason: text(record(row).reason) ?? "Not uploaded." }] : [];
   });
-  return { ...summary, documents, invoiceCount: count(b.invoice_count), skipped };
+  const suggestionRows: unknown[] = Array.isArray(b.suggestions) ? b.suggestions : [];
+  const suggestions = suggestionRows.flatMap((row: unknown): MergeSuggestion[] => {
+    const s = record(row);
+    const [id, firstId, secondId] = [text(s.id), text(s.first_id), text(s.second_id)];
+    return id && firstId && secondId ? [{ id, firstId, secondId }] : [];
+  });
+  return {
+    ...summary,
+    documents,
+    invoiceCount: count(b.invoice_count),
+    skipped,
+    suggestions,
+  };
 }
 
 // --- Counts and groups ---
@@ -147,6 +165,7 @@ const STATUS_ORDER: readonly string[] = [
   "validating",
   "processed",
   "duplicate",
+  "merged",
 ];
 
 function rank(status: string): number {
@@ -272,6 +291,39 @@ export function timeLeftLabel(seconds: number | null): string | null {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? `About ${hours} h ${rest} min left` : `About ${hours} h left`;
+}
+
+// --- Merging (S-17.3) ---
+
+/** Whether moving from or to `status` changes which documents are merged: load the batch again. */
+export function changesMerges(event: Pick<StatusEvent, "fromStatus" | "toStatus">): boolean {
+  return event.toStatus === "merged" || event.fromStatus === "merged";
+}
+
+/** IDs of the documents something was merged into: these can be split. */
+export function mergeTargets(documents: readonly RecentDocument[]): ReadonlySet<string> {
+  return new Set(documents.flatMap((d) => (d.mergedInto ? [d.mergedInto] : [])));
+}
+
+/** "Merged into photo-1.jpg", under a merged document; null for any other. */
+export function mergedNote(
+  doc: Pick<RecentDocument, "status" | "mergedInto">,
+  documents: readonly RecentDocument[],
+): string | null {
+  if (doc.status !== "merged" || !doc.mergedInto) return null;
+  const into = documents.find((d) => d.id === doc.mergedInto);
+  return into ? `Merged into ${into.filename}` : "Merged into another document";
+}
+
+/** The "Merge?" question for a suggestion, naming its two files; null if either is gone. */
+export function suggestionQuestion(
+  suggestion: MergeSuggestion,
+  documents: readonly RecentDocument[],
+): string | null {
+  const first = documents.find((d) => d.id === suggestion.firstId);
+  const second = documents.find((d) => d.id === suggestion.secondId);
+  if (!first || !second) return null;
+  return `Merge ${first.filename} and ${second.filename}? They may be one invoice.`;
 }
 
 // --- Labels ---

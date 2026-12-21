@@ -15,7 +15,9 @@ Every task runs as the document's user: its database session is scoped to that u
 A stage only acts on a document in the status it expects (the previous stage's, or its own when a
 message is delivered again after a crash), so a repeated message never moves a document twice.
 When the last stage finishes, a document read with a generic fallback is read again if a type of
-its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`).
+its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`); otherwise it is compared
+with its neighbours in its batch, and merged with one that holds more pages of the same invoice
+(S-17.3, `app.documents.merging`).
 
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
 limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
@@ -197,15 +199,23 @@ def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | No
 
 def _finished(user_id: str, document_id: str) -> None:
     """A document finished the pipeline: read it again if a type of its own switched on while it
-    was in the pipeline (S-11.3). Never fails the stage, which is already committed."""
-    from app.registry.shadow import catch_up  # the registry imports the pipeline
+    was in the pipeline (S-11.3); otherwise merge it with a neighbour in its batch that holds more
+    pages of the same invoice, or suggest it (S-17.3). Never fails the stage, which is already
+    committed."""
+    from app.documents.merging import merge_neighbours  # both import the pipeline
+    from app.registry.shadow import catch_up
 
     try:
-        catch_up(uuid.UUID(user_id), uuid.UUID(document_id))
+        if catch_up(uuid.UUID(user_id), uuid.UUID(document_id)):
+            return  # read again; checked for merges when that finishes
     except Exception as exc:  # noqa: BLE001 - logged by class name only
         log.error(
             "could not check document %s for a new type (%s)", document_id, type(exc).__name__
         )
+    try:
+        merge_neighbours(uuid.UUID(user_id), uuid.UUID(document_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error("could not check document %s for merges (%s)", document_id, type(exc).__name__)
 
 
 def _make_task(stage: Stage) -> Task[Any, Any]:

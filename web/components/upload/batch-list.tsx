@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronRight, Loader2, Merge, RotateCcw, Split, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -12,21 +12,26 @@ import { callApi } from "@/lib/api";
 import {
   BATCH_LIMIT,
   applyEventToBatches,
+  changesMerges,
   countChips,
   deleteQuestion,
   documentCount,
   finishedCount,
   groupByStatus,
   isRunning,
+  mergeTargets,
+  mergedNote,
   parseBatchDetail,
   parseBatchList,
   progressStart,
   retryLabel,
   secondsLeft,
   sourceLabel,
+  suggestionQuestion,
   timeLeftLabel,
   type BatchDetail,
   type BatchSummary,
+  type MergeSuggestion,
   type ProgressMark,
 } from "@/lib/batches";
 import { applyStatusEvent, type StatusEvent } from "@/lib/events";
@@ -34,6 +39,15 @@ import { timeAgo } from "@/lib/notifications";
 import { hasReason } from "@/lib/upload";
 import { useDocumentEvents } from "@/lib/use-document-events";
 
+/** A document in these can't be split yet: the API only splits finished documents. */
+const IN_PIPELINE: ReadonlySet<string> = new Set([
+  "queued",
+  "preprocessing",
+  "quality",
+  "triage",
+  "extracting",
+  "validating",
+]);
 /** After live changes stop for this long, everything shown loads again to be exact. */
 const RECONCILE_MS = 2_000;
 /** Calls to load the list again within this long load it once. */
@@ -133,7 +147,11 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
       const detail = detailsRef.current[batchId];
       if (detail) {
         // The event carries only the status: a new document or a reason needs the batch again.
-        if (!applyStatusEvent(detail.documents, event).known || hasReason(event.toStatus)) {
+        if (
+          !applyStatusEvent(detail.documents, event).known ||
+          hasReason(event.toStatus) ||
+          changesMerges(event)
+        ) {
           void loadDetail(batchId);
         } else {
           setDetails((current) => {
@@ -241,6 +259,10 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
                 void loadDetail(batch.id);
                 reload();
               }}
+              onMergesChanged={() => {
+                void loadDetail(batch.id);
+                reload();
+              }}
               onDeleted={() => removed(batch.id)}
             />
           ))}
@@ -274,6 +296,7 @@ function BatchCard({
   onToggle,
   onOpenDocument,
   onRetried,
+  onMergesChanged,
   onDeleted,
 }: {
   batch: BatchSummary;
@@ -283,15 +306,17 @@ function BatchCard({
   onToggle: () => void;
   onOpenDocument: (id: string) => void;
   onRetried: () => void;
+  onMergesChanged: () => void;
   onDeleted: () => void;
 }) {
-  const [busy, setBusy] = useState<"retry" | "delete" | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const finished = finishedCount(batch);
   const running = isRunning(batch);
   const percent = batch.total > 0 ? Math.round((finished / batch.total) * 100) : 100;
   const failed = batch.counts.failed ?? 0;
   const panelId = `batch-${batch.id}`;
+  const targets = detail ? mergeTargets(detail.documents) : new Set<string>();
 
   // Where the pace is measured from: set when the card first shows the batch running, and again
   // when a finished batch starts running again (a retry).
@@ -311,6 +336,28 @@ function BatchCard({
     setBusy(null);
     if (result.ok) onRetried();
     else setActionError(result.message);
+  }
+
+  /** Runs one merge action: "merge" or "dismiss" a suggestion, or "split" a document. */
+  async function mergeAction(key: string, path: string) {
+    setBusy(key);
+    setActionError(null);
+    const result = await callApi<unknown>("POST", path);
+    setBusy(null);
+    if (result.ok) onMergesChanged();
+    else setActionError(result.message);
+  }
+
+  function answer(suggestion: MergeSuggestion, action: "merge" | "dismiss") {
+    const base = `/batches/${encodeURIComponent(batch.id)}/suggestions`;
+    void mergeAction(
+      `${action}-${suggestion.id}`,
+      `${base}/${encodeURIComponent(suggestion.id)}/${action}`,
+    );
+  }
+
+  function split(documentId: string) {
+    void mergeAction(`split-${documentId}`, `/documents/${encodeURIComponent(documentId)}/split`);
   }
 
   async function remove() {
@@ -419,6 +466,37 @@ function BatchCard({
                   </p>
                 )}
               </div>
+              {detail.suggestions.map((suggestion) => {
+                const question = suggestionQuestion(suggestion, detail.documents);
+                if (!question) return null;
+                return (
+                  <div
+                    key={suggestion.id}
+                    data-testid="merge-suggestion"
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2.5"
+                  >
+                    <p className="min-w-0 flex-1 text-sm">{question}</p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy !== null}
+                      onClick={() => answer(suggestion, "merge")}
+                    >
+                      <Merge aria-hidden />
+                      Merge
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy !== null}
+                      onClick={() => answer(suggestion, "dismiss")}
+                    >
+                      Keep separate
+                    </Button>
+                  </div>
+                );
+              })}
               {groupByStatus(detail.documents).map((group) => (
                 <div
                   key={group.status}
@@ -436,6 +514,21 @@ function BatchCard({
                         doc={doc}
                         now={now}
                         onOpen={() => onOpenDocument(doc.id)}
+                        note={mergedNote(doc, detail.documents)}
+                        action={
+                          targets.has(doc.id) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy !== null || IN_PIPELINE.has(doc.status)}
+                              onClick={() => split(doc.id)}
+                            >
+                              <Split aria-hidden />
+                              Split
+                            </Button>
+                          )
+                        }
                       />
                     ))}
                   </ul>
