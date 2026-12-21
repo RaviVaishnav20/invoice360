@@ -133,12 +133,12 @@ limits configured.
 **Story:** As a user, I want images that belong to one invoice merged, even in a bulk upload.
 
 **Tasks**
-- [ ] After triage, look at consecutive documents in a batch:
+- [x] After triage, look at consecutive documents in a batch:
   - same merchant and same invoice/order number → merge automatically into one document (pages in
     order) and re-extract
   - weaker signals (same merchant, the first has no total, the next has no header) → a "Merge?"
     suggestion in the batch view
-- [ ] "Split" action to undo a merge.
+- [x] "Split" action to undo a merge.
 
 **Acceptance criteria:** two photos of the same invoice in a ZIP become one invoice; a suggested
 pair can be merged or dismissed.

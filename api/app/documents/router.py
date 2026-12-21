@@ -9,6 +9,7 @@
     POST   /documents/{id}/replace           replace the file of a stopped document (S-6.3)
     POST   /documents/{id}/pages/{n}/replace replace one photo of a combined document (S-6.3)
     POST   /documents/{id}/process-anyway    a `not_a_bill` document is a bill after all (S-6.3)
+    POST   /documents/{id}/split             undo the merges into this document (S-17.3)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their documents; the explicit `user_id` filters are a second layer. Another user's
@@ -48,6 +49,7 @@ from app.documents.fixes import (
     replace_file,
     replace_page,
 )
+from app.documents.merging import Changed, MergeError, NotMerged, split
 from app.documents.service import (
     MAX_FILES,
     BatchNotFound,
@@ -103,6 +105,8 @@ class DocumentOut(BaseModel):
     page_count: int
     has_file: bool
     duplicate_of: uuid.UUID | None
+    # The document this one's pages were added to, when `merged` (S-17.3).
+    merged_into: uuid.UUID | None
     rejection_reason: str | None
     created_at: datetime
     updated_at: datetime
@@ -393,4 +397,25 @@ def process_document_anyway(
     except (FixError, InvalidTransition) as exc:
         db.rollback()
         raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/split",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}},
+)
+def split_document(
+    document_id: uuid.UUID, user: CurrentUser, db: UserDB, storage: StorageDep
+) -> DocumentDetail:
+    """Undo the merges into this document: every document merged into it is its own again, and
+    all of them are read again. 409 when nothing was merged into it, or it is still being
+    processed."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        split(db, document, storage)
+    except (MergeError, InvalidTransition) as exc:
+        db.rollback()
+        message = str(exc) if isinstance(exc, (Changed, NotMerged)) else CHANGED_MEANWHILE
+        raise HTTPException(http.HTTP_409_CONFLICT, message) from None
     return _fresh_detail(db, user.id, document_id)

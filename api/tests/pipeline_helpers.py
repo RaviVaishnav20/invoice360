@@ -188,9 +188,10 @@ class FakeRouter:
 
 
 def fake_triage(
-    monkeypatch: pytest.MonkeyPatch, answer: str | dict[str, Any] | Exception = "amazon_invoice"
+    monkeypatch: pytest.MonkeyPatch, answer: str | Answer | list[Answer] = "amazon_invoice"
 ) -> FakeRouter:
-    """Make the triage stage answer with a fixture name, a dict or an error."""
+    """Make the triage stage answer with a fixture name, a dict, an error, or a list of them in
+    turn (one per document)."""
     from app.pipeline import triage
 
     router = FakeRouter(triage_fixture(answer) if isinstance(answer, str) else answer)

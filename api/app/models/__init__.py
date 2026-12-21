@@ -14,6 +14,9 @@ from app.models.document import (
     DocumentEvent,
     DocumentPage,
     DocumentStatus,
+    MergeSignal,
+    MergeState,
+    MergeSuggestion,
     SourceChannel,
 )
 from app.models.fx_rate import FxRate, FxSource
@@ -57,6 +60,9 @@ __all__ = [
     "LLMCallStatus",
     "LineItem",
     "Merchant",
+    "MergeSignal",
+    "MergeState",
+    "MergeSuggestion",
     "Notification",
     "ProposalStatus",
     "PurchaseNature",

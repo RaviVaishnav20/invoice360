@@ -4,6 +4,8 @@
     GET    /batches/{id}         one batch with its documents
     POST   /batches/{id}/retry   queue its failed documents again
     DELETE /batches/{id}         delete it, its documents (and their invoices) and their files
+    POST   /batches/{id}/suggestions/{sid}/merge    merge a "Merge?" pair (S-17.3)
+    POST   /batches/{id}/suggestions/{sid}/dismiss  they're separate: never suggest it again
 
 Another user's batch is a 404, never a 403, so its existence isn't revealed. Status counts update
 live in the browser from `GET /events`, whose messages carry each document's `batch_id`.
@@ -29,12 +31,20 @@ from app.documents.batches import (
     list_batches,
     retry_failed,
 )
-from app.models import Batch, DocumentStatus
+from app.documents.merging import (
+    Changed,
+    accept,
+    dismiss,
+    get_suggestion,
+    open_suggestions,
+)
+from app.models import Batch, DocumentStatus, MergeSignal, MergeSuggestion
 from app.storage import Storage, get_storage
 
 router = APIRouter(prefix="/batches", tags=["batches"], responses={401: {}})
 
 NOT_FOUND = "Batch not found."
+SUGGESTION_NOT_FOUND = "Suggestion not found."
 
 StorageDep = Annotated[Storage, Depends(get_storage)]
 
@@ -66,8 +76,23 @@ class BatchDocumentOut(BaseModel):
     rejection_reason: str | None
     # For a failed document: the pipeline stage it failed at.
     failed_stage: str | None
+    # The document of this batch its pages were added to, when `merged` (S-17.3).
+    merged_into: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+
+
+class SuggestionOut(BaseModel):
+    """Two neighbouring documents that may be one invoice: "Merge?" (S-17.3)."""
+
+    id: uuid.UUID
+    first_id: uuid.UUID
+    second_id: uuid.UUID
+    signal: MergeSignal
+
+
+class MergeOut(BaseModel):
+    document_id: uuid.UUID  # the document the pages were added to
 
 
 class SkippedOut(BaseModel):
@@ -81,6 +106,8 @@ class BatchDetail(BatchOut):
     skipped: list[SkippedOut]
     # Invoices read from its documents: deleting the batch deletes them too.
     invoice_count: int
+    # "Merge?" suggestions between its documents, both still their own (S-17.3).
+    suggestions: list[SuggestionOut]
 
 
 class RetryOut(BaseModel):
@@ -141,6 +168,7 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
                 status=DocumentStatus(d.status),
                 rejection_reason=d.rejection_reason,
                 failed_stage=stages.get(d.id),
+                merged_into=d.merged_into,
                 created_at=d.created_at,
                 updated_at=d.updated_at,
             )
@@ -148,6 +176,12 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
         ],
         skipped=[SkippedOut.model_validate(s) for s in batch.skipped],
         invoice_count=invoice_count(db, user.id, batch.id),
+        suggestions=[
+            SuggestionOut(
+                id=s.id, first_id=s.first_id, second_id=s.second_id, signal=MergeSignal(s.signal)
+            )
+            for s in open_suggestions(db, user.id, batch.id)
+        ],
     )
 
 
@@ -162,3 +196,46 @@ def retry_batch(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> RetryOut:
 def remove_batch(batch_id: uuid.UUID, user: CurrentUser, db: UserDB, storage: StorageDep) -> None:
     """Delete the batch, its documents and their invoices, and their files."""
     delete_batch(db, storage, _batch(db, user.id, batch_id))
+
+
+def _suggestion(
+    db: Session, user_id: uuid.UUID, batch_id: uuid.UUID, suggestion_id: uuid.UUID
+) -> MergeSuggestion:
+    batch = _batch(db, user_id, batch_id)
+    suggestion = get_suggestion(db, user_id, batch.id, suggestion_id)
+    if suggestion is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, SUGGESTION_NOT_FOUND)
+    return suggestion
+
+
+@router.post(
+    "/{batch_id}/suggestions/{suggestion_id}/merge",
+    response_model=MergeOut,
+    responses={404: {}, 409: {}},
+)
+def merge_suggestion(
+    batch_id: uuid.UUID,
+    suggestion_id: uuid.UUID,
+    user: CurrentUser,
+    db: UserDB,
+    storage: StorageDep,
+) -> MergeOut:
+    """Merge the pair: the second document's pages are added to the first, which is read again.
+    409 when either document changed meanwhile."""
+    suggestion = _suggestion(db, user.id, batch_id, suggestion_id)
+    try:
+        return MergeOut(document_id=accept(db, suggestion, storage))
+    except Changed as exc:
+        raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
+
+
+@router.post(
+    "/{batch_id}/suggestions/{suggestion_id}/dismiss",
+    status_code=http.HTTP_204_NO_CONTENT,
+    responses={404: {}},
+)
+def dismiss_suggestion(
+    batch_id: uuid.UUID, suggestion_id: uuid.UUID, user: CurrentUser, db: UserDB
+) -> None:
+    """The two documents are separate invoices: don't suggest merging them again."""
+    dismiss(db, _suggestion(db, user.id, batch_id, suggestion_id))

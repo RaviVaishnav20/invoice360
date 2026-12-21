@@ -94,7 +94,10 @@ ingest → preprocess → quality gate → triage → route
 ### 4.2 Document statuses
 
 `queued, preprocessing, quality, triage, extracting, validating, processed, needs_review,
-not_a_bill, unclear_image, duplicate, password_needed, failed`
+not_a_bill, unclear_image, duplicate, password_needed, failed, merged`
+
+`merged`: the document's pages were added to the document before it in its batch (§7), which it
+points at (`merged_into`). Splitting moves it back to `triage` to be read on its own.
 
 Every change is recorded in `document_events`. Transitions are guarded, so a document can't jump
 to an invalid state.
@@ -259,6 +262,13 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - concurrency limits and a rate limiter per AI provider, with backoff on 429 errors
   - consecutive images with the same merchant and invoice number are merged automatically;
     weaker signals produce a "Merge?" suggestion
+  - the check runs when a document finishes the pipeline, against its neighbours in upload order
+    (`documents.seq`) that have finished too, so it uses the extracted invoice and order numbers
+    and never touches a document still being worked on. A merge copies the second document's
+    pages after the first's and extracts the first again; the second becomes `merged`. If the
+    user already reviewed or corrected either invoice, the pair is only suggested. Weak signals:
+    the first has no total, the next has no header, and the merchants don't differ. "Split" undoes
+    a merge; a split or dismissed pair is never merged or suggested again (`merge_suggestions`)
 - **Phone access:**
   - Phones need HTTPS, which the HTTPS hostname provides (Caddy with a real certificate via DNS
     challenge, or a Cloudflare Tunnel).
@@ -604,9 +614,10 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, seq (upload order), merged_into |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
+| `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |
 | `llm_calls` | document, stage, provider, model, prompt_version, is_fallback, tokens in/out, latency_ms, cost in USD and AED (6 decimals: a call costs fractions of a cent), status; `user_id` NULL for system calls |
 | `merchants` (G) | name, platform, country, tax_id, aliases |
 | `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_ref, date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |

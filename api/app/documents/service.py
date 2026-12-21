@@ -435,11 +435,24 @@ def upload_documents(
 
 
 def delete_document(db: Session, storage: Storage, document: Document) -> None:
-    """Delete `document` (its pages and events cascade) and then its files."""
-    prefix = document_prefix(document.user_id, document.id)
+    """Delete `document` (its pages and events cascade, and so do documents merged into it,
+    S-17.3) and then the files of all of them."""
+    ids = [document.id]
+    level = [document.id]
+    while level:  # a merged document may itself hold merged ones
+        level = list(
+            db.scalars(
+                select(Document.id).where(
+                    Document.user_id == document.user_id, Document.merged_into.in_(level)
+                )
+            ).all()
+        )
+        ids += level
+    prefixes = [document_prefix(document.user_id, d) for d in ids]
     db.delete(document)
     db.commit()
-    try:
-        storage.delete_prefix(prefix)
-    except Exception:  # the row is gone; leftover files are only wasted space
-        log.exception("could not delete the files of a deleted document")
+    for prefix in prefixes:
+        try:
+            storage.delete_prefix(prefix)
+        except Exception:  # the row is gone; leftover files are only wasted space
+            log.exception("could not delete the files of a deleted document")

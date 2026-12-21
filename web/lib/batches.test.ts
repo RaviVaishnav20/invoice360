@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyEventToBatches,
+  changesMerges,
   countChips,
   deleteQuestion,
   failedReason,
   finishedCount,
   groupByStatus,
   isRunning,
+  mergeTargets,
+  mergedNote,
   parseBatchDetail,
   parseBatchList,
   progressStart,
@@ -15,6 +18,7 @@ import {
   secondsLeft,
   timeLeftLabel,
   sourceLabel,
+  suggestionQuestion,
   type BatchSummary,
 } from "./batches";
 import type { StatusEvent } from "./events";
@@ -290,5 +294,69 @@ describe("time left", () => {
     expect(timeLeftLabel(250)).toBe("About 4 min left");
     expect(timeLeftLabel(3600)).toBe("About 1 h left");
     expect(timeLeftLabel(4800)).toBe("About 1 h 20 min left");
+  });
+});
+
+describe("merging", () => {
+  const doc = (id: string, status: string, mergedInto: string | null = null): RecentDocument => ({
+    id,
+    filename: `${id}.jpg`,
+    mime: "image/jpeg",
+    status,
+    pageCount: 1,
+    hasFile: true,
+    createdAt: "",
+    reason: null,
+    version: "",
+    mergedInto,
+  });
+  const documents = [doc("p1", "processed"), doc("p2", "merged", "p1"), doc("p3", "processed")];
+
+  it("parses suggestions and merged_into, dropping rows that don't fit", () => {
+    const detail = parseBatchDetail({
+      id: "b1",
+      documents: [
+        { id: "p1", status: "processed" },
+        { id: "p2", status: "merged", merged_into: "p1" },
+      ],
+      suggestions: [
+        { id: "s1", first_id: "p1", second_id: "p2", signal: "weak" },
+        { id: "s2", first_id: "p1" },
+      ],
+    });
+    expect(detail?.suggestions).toEqual([{ id: "s1", firstId: "p1", secondId: "p2" }]);
+    expect(detail?.documents.map((d) => d.mergedInto)).toEqual([null, "p1"]);
+    expect(parseBatchDetail({ id: "b1" })?.suggestions).toEqual([]);
+  });
+
+  it("names the document a merged one went into", () => {
+    expect(mergedNote(documents[1], documents)).toBe("Merged into p1.jpg");
+    expect(mergedNote(doc("x", "merged", "gone"), documents)).toBe("Merged into another document");
+    expect(mergedNote(documents[0], documents)).toBeNull();
+  });
+
+  it("knows which documents can be split", () => {
+    expect([...mergeTargets(documents)]).toEqual(["p1"]);
+  });
+
+  it("asks about a suggestion by its file names", () => {
+    expect(suggestionQuestion({ id: "s", firstId: "p1", secondId: "p3" }, documents)).toBe(
+      "Merge p1.jpg and p3.jpg? They may be one invoice.",
+    );
+    expect(suggestionQuestion({ id: "s", firstId: "p1", secondId: "nope" }, documents)).toBeNull();
+  });
+
+  it("reloads the batch when a document is merged or split", () => {
+    expect(changesMerges(event("b1", "processed", "merged"))).toBe(true);
+    expect(changesMerges(event("b1", "merged", "triage"))).toBe(true);
+    expect(changesMerges(event("b1", "triage", "extracting"))).toBe(false);
+  });
+
+  it("shows merged documents last, as finished", () => {
+    expect(finishedCount({ counts: { merged: 1, processed: 1 } })).toBe(2);
+    expect(countChips({ merged: 1, processed: 1 }).map((c) => [c.status, c.label])).toEqual([
+      ["processed", "Processed"],
+      ["merged", "Merged"],
+    ]);
   });
 });

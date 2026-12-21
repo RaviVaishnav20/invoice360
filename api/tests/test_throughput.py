@@ -12,6 +12,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.config import Provider, RateLimit, Stage, get_settings
+from app.documents import merging
 from app.llm import LLMProvider, LLMProviderError, Usage
 from app.llm.ratelimit import RateLimiter
 from app.llm.router import StageRouter
@@ -205,6 +206,9 @@ def test_a_50_file_batch_finishes_with_low_limits_and_429s(
     triage_provider = ScriptedProvider("claude", triage_fixture("amazon_invoice"), every=7)
     extract_provider = ScriptedProvider("claude", extract_fixture("amazon_ae"), every=7)
     use_routers(monkeypatch, limiter(clock, rpm=6, tpm=20_000), triage_provider, extract_provider)
+    # Every document gets the same answer, so they'd be merged as pages of one invoice (S-17.3);
+    # this test is about throughput, not merging.
+    monkeypatch.setattr(merging, "merge_neighbours", lambda *_args, **_kwargs: None)
 
     documents = upload_batch(asha_client, 50)
 

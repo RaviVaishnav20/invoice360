@@ -216,7 +216,8 @@ export type DocumentStatus =
   | "unclear_image"
   | "duplicate"
   | "password_needed"
-  | "failed";
+  | "failed"
+  | "merged";
 
 export type RecentDocument = {
   id: string;
@@ -230,6 +231,8 @@ export type RecentDocument = {
   reason: string | null;
   /** Changes when the file is replaced (S-6.3), so a stale thumbnail isn't shown. */
   version: string;
+  /** The document its pages were added to, when `merged` (S-17.3). */
+  mergedInto?: string | null;
 };
 
 /** `GET /documents` → its items; rows that don't fit are dropped. */
@@ -317,6 +320,7 @@ const STATUS_CHIPS: Record<DocumentStatus, { label: string; tone: ChipTone }> = 
   duplicate: { label: "Already uploaded", tone: "neutral" },
   password_needed: { label: "Password needed", tone: "warn" },
   failed: { label: "Failed", tone: "error" },
+  merged: { label: "Merged", tone: "neutral" },
 };
 
 /** The chip for a document status; an unknown status shows as-is. */
