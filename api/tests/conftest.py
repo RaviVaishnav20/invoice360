@@ -150,6 +150,9 @@ def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     )
 
     monkeypatch.setattr(tasks, "STUB_STAGE_SECONDS", 0)
+    # Every upload reads as the same fake invoice, so the near-duplicate check (S-17.4) is off
+    # unless a test turns it on.
+    monkeypatch.setattr(tasks, "CHECK_DUPLICATES", False)
     # Tests never call real AI: triage answers "an invoice" and extraction reads it, unless a test
     # sets its own answer.
     fake_triage(monkeypatch)

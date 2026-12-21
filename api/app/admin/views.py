@@ -12,6 +12,7 @@ The views keep their base tables' column names, and add a few: `spend_day`, `doc
 from dataclasses import dataclass
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -84,6 +85,7 @@ DOCUMENTS = Table(
     Column("user_id", Uuid),
     Column("status", String),
     Column("created_at", DateTime(timezone=True)),
+    Column("near_duplicate", Boolean),  # S-17.4
 )
 MERCHANTS = Table(
     "admin_spending_merchants",

@@ -95,3 +95,5 @@ comes up during a story that's outside its scope.
 | ZIP in "These are one invoice" | S-17.1: a ZIP among combined photos gets the generic "not a supported file type"; a message saying to upload the ZIP on its own would be clearer |
 | Merge before extraction | S-17.3 merges once both photos are extracted, so each merged photo costs one extraction call that is thrown away. A reference number in triage would let strong matches merge before extraction |
 | Split from more places | S-17.3 offers "Split" only in the batch view, and it splits off every merged part. The document panel and invoice detail could offer it too, and split off one part |
+| Duplicate check after an edit | S-17.4 checks for near-duplicates when the pipeline finishes; an invoice the user edits (e.g. fixes the invoice number) isn't checked again, so a match made by the edit goes unnoticed |
+| Merchant aliases in duplicate checks | S-17.4 needs the same merchant row; "Amazon.ae" and "Amazon" (or the same shop read under two countries) aren't matched. Merchant aliases could join them |

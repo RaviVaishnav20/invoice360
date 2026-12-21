@@ -149,10 +149,10 @@ pair can be merged or dismissed.
 **Story:** As a user, I want the same invoice uploaded twice in different forms counted once.
 
 **Tasks**
-- [ ] Same merchant + invoice number, or same merchant + date + total (±1%) → `duplicate`, linked
+- [x] Same merchant + invoice number, or same merchant + date + total (±1%) → `duplicate`, linked
   to the original.
-- [ ] "Not a duplicate" override.
-- [ ] Possible duplicates show in the Overview alerts.
+- [x] "Not a duplicate" override.
+- [x] Possible duplicates show in the Overview alerts.
 
 **Acceptance criteria:** the emailed PDF and a phone photo of the same Amazon invoice end up as one
 invoice.

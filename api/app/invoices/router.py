@@ -6,6 +6,7 @@
     PUT /invoices/{id}     save the detail form: corrections, validators again, status (S-8.2)
     POST /invoices/{id}/approve     accept a needs_review invoice as it is (S-8.3)
     POST /invoices/{id}/reprocess   admins: read it again with a chosen provider (S-8.3)
+    POST /invoices/{id}/not-duplicate   a near-duplicate isn't one: counted again (S-17.4)
     PUT /invoices/{id}/lines/{line_id}/category   recategorise one item; remembered (S-13.2)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
@@ -32,7 +33,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi import status as http
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Select, String, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql import FromClause
 
 from app.admin import views
@@ -42,6 +43,7 @@ from app.categorise.nature import refresh_invoice_natures
 from app.categorise.service import category_labels, set_line_category
 from app.categorise.tasks import queue_categorise
 from app.config import Provider
+from app.documents.duplicates import NotADuplicate, not_a_duplicate
 from app.fx.convert import DisplayConverter, conversion_date
 from app.invoices.editing import EDITABLE, BadEdit, InvoiceEdit, NotEditable, apply_edit
 from app.invoices.review import NotInReview, approve, reprocess
@@ -156,11 +158,15 @@ class InvoiceDetail(BaseModel):
     # The validators' results: {"passed", "checks": {name: status}, "fields": {path: [problem]}}.
     validation: dict[str, Any] | None
     corrections_count: int
+    # A near-duplicate (status `duplicate`, S-17.4): the invoice it is a duplicate of, if it's
+    # still there.
+    duplicate_of: uuid.UUID | None = None
 
 
 NOT_FOUND = "Invoice not found."
 NOT_EDITABLE = "This invoice can't be edited while its document is being processed."
 NOT_IN_REVIEW = "This invoice isn't waiting for review."
+NOT_DUPLICATE = "This invoice isn't marked as a duplicate."
 LINE_NOT_FOUND = "Line item not found."
 CATEGORY_NOT_FOUND = "Category not found."
 
@@ -421,20 +427,33 @@ def invoice_facets(scope: Spending, db: UserDB) -> InvoiceFacets:
 def invoice_detail(
     db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, display_currency: str = "AED"
 ) -> InvoiceDetail:
+    original = aliased(Invoice)
     row = db.execute(
         select(
-            Invoice, Document.status, Document.source_channel, Merchant.name, Document.created_at
+            Invoice,
+            Document.status,
+            Document.source_channel,
+            Merchant.name,
+            Document.created_at,
+            original.id,
         )
         .join(
             Document,
             and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
         )
         .outerjoin(Merchant, Merchant.id == Invoice.merchant_id)
+        .outerjoin(
+            original,
+            and_(
+                original.document_id == Document.duplicate_of,
+                original.user_id == Invoice.user_id,
+            ),
+        )
         .where(Invoice.id == invoice_id, Invoice.user_id == user_id)
     ).one_or_none()
     if row is None:
         raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
-    invoice, doc_status, source, merchant, uploaded_at = row
+    invoice, doc_status, source, merchant, uploaded_at, duplicate_of = row
     lines = db.scalars(
         select(LineItem)
         .where(LineItem.invoice_id == invoice.id, LineItem.user_id == user_id)
@@ -499,6 +518,7 @@ def invoice_detail(
         ],
         validation=invoice.validation,
         corrections_count=corrections or 0,
+        duplicate_of=duplicate_of,
     )
 
 
@@ -627,6 +647,24 @@ def approve_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Inv
     except NotInReview:
         db.rollback()
         raise HTTPException(http.HTTP_409_CONFLICT, NOT_IN_REVIEW) from None
+    db.commit()
+    return invoice_detail(db, user.id, invoice_id, user.display_currency)
+
+
+@router.post(
+    "/{invoice_id}/not-duplicate", response_model=InvoiceDetail, responses={404: {}, 409: {}}
+)
+def mark_not_duplicate(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> InvoiceDetail:
+    """Not a duplicate: the invoice is counted again, in the status it had, and this pair is never
+    marked as duplicates again (S-17.4)."""
+    try:
+        not_a_duplicate(db, user.id, invoice_id)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except NotADuplicate:
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, NOT_DUPLICATE) from None
     db.commit()
     return invoice_detail(db, user.id, invoice_id, user.display_currency)
 

@@ -1,5 +1,7 @@
 // The invoice list (S-8.1): filters kept in the URL, the API query, and parsing its answers.
 
+import { statusChip } from "@/lib/upload";
+
 export const SORT_KEYS = [
   "date",
   "merchant",
@@ -12,8 +14,17 @@ export const SORT_KEYS = [
 export type SortKey = (typeof SORT_KEYS)[number];
 export type SortOrder = "asc" | "desc";
 
-/** Statuses a saved invoice's document can have; the others never reach this list. */
-export const INVOICE_STATUSES = ["processed", "needs_review"] as const;
+/** Statuses a saved invoice's document can have; the others never reach this list. A `duplicate`
+ * is a near-duplicate (S-17.4): kept, but not counted. */
+export const INVOICE_STATUSES = ["processed", "needs_review", "duplicate"] as const;
+
+/** The Overview's "possible duplicates" alert opens this list (S-17.4). */
+export const DUPLICATES_HREF = "/invoices?status=duplicate";
+
+/** A status as the invoice list's filter names it. */
+export function invoiceStatusLabel(status: string): string {
+  return status === "duplicate" ? "Possible duplicate" : statusChip(status).label;
+}
 
 export const PAGE_SIZE = 50;
 

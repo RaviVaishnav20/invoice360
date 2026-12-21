@@ -117,7 +117,14 @@ def add_invoice(
         return invoice.id
 
 
+def add_near_duplicate(user_id: uuid.UUID) -> None:
+    """A near-duplicate (S-17.4): a `duplicate` document with an invoice. Not counted in spend or
+    in "needs review", but a possible duplicate."""
+    add_invoice(user_id, date=dt.date(2026, 12, 15), total="999.00", status=S.DUPLICATE)
+
+
 def add_duplicate_document(user_id: uuid.UUID) -> None:
+    """An exact re-upload: certain, so not a "possible" duplicate (S-17.4)."""
     with user_session(user_id) as db:
         db.add(
             Document(
@@ -333,7 +340,8 @@ def test_filters(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
     assert future_start.status_code == 400
 
 
-def test_alerts(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
+def test_alerts(client: TestClient, sample: dict[str, uuid.UUID], asha: User) -> None:
+    add_near_duplicate(asha.id)
     alerts = get(client, country="AE", date_from="2026-12-14")["alerts"]
     assert alerts == {"needs_review": 1, "possible_duplicates": 1, "not_converted": 1}
 

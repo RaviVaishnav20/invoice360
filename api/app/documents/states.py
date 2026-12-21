@@ -13,6 +13,8 @@ S-8.3 adds the review queue: "approve as is" (needs_review → processed) and an
 S-11.3 adds re-extraction once a generated type switches on (processed or needs_review → triage).
 S-17.3 adds merging (processed or needs_review → merged, for the document whose pages were added to
 the one before it) and splitting (merged → triage, to be read on its own again).
+S-17.4 adds near-duplicates (processed or needs_review → duplicate) and "Not a duplicate"
+(duplicate → the status it had before).
 """
 
 import json
@@ -51,8 +53,11 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     # → triage: an admin re-runs extraction on another provider (S-8.3).
     # → triage: also when a type of its own switched on, to read it again with it (S-11.3).
     # → merged: its pages were added to the document before it in its batch (S-17.3).
-    S.NEEDS_REVIEW: frozenset({S.PROCESSED, S.TRIAGE, S.MERGED}),
-    S.PROCESSED: frozenset({S.NEEDS_REVIEW, S.TRIAGE, S.MERGED}),
+    # → duplicate: the same invoice as one uploaded earlier, in another form (S-17.4).
+    S.NEEDS_REVIEW: frozenset({S.PROCESSED, S.TRIAGE, S.MERGED, S.DUPLICATE}),
+    S.PROCESSED: frozenset({S.NEEDS_REVIEW, S.TRIAGE, S.MERGED, S.DUPLICATE}),
+    # → processed or needs_review: the user said it's not a duplicate (S-17.4).
+    S.DUPLICATE: frozenset({S.PROCESSED, S.NEEDS_REVIEW}),
     # → triage: split off again, and read on its own (S-17.3).
     S.MERGED: frozenset({S.TRIAGE}),
 }

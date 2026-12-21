@@ -105,7 +105,7 @@ class Candidate:
         return self.merchant is not None or bool(self.refs)
 
 
-def _ref(value: str | None) -> str | None:
+def normalise_ref(value: str | None) -> str | None:
     """`INV-1042`, `#inv 1042` → `inv1042`. Leading zeros are kept: they're part of the number."""
     if not value:
         return None
@@ -147,7 +147,7 @@ def candidate(db: Session, document: Document) -> Candidate | None:
     refs = {
         (kind, ref)
         for kind, value in (("invoice", invoice.invoice_no), ("order", invoice.order_no))
-        if (ref := _ref(value)) is not None
+        if (ref := normalise_ref(value)) is not None
     }
     corrected = db.scalar(select(exists().where(Correction.invoice_id == invoice.id)))
     return Candidate(

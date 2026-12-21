@@ -143,30 +143,107 @@ export function InvoiceView({
   if (!detail) return <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />;
   if (readOnly) return <InvoiceSummary detail={detail} />;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <section
-        aria-label="Document"
-        className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
-      >
-        {doc ? (
-          <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} />
+    <div className="flex flex-col gap-4">
+      {detail.status === "duplicate" && (
+        <DuplicateBanner
+          detail={detail}
+          onKept={(next) => {
+            setDetail(next);
+            setVersion((v) => v + 1);
+            setNotice("Counted again.");
+            onSaved?.(next);
+          }}
+        />
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section
+          aria-label="Document"
+          className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
+        >
+          {doc ? (
+            <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} />
+          ) : (
+            <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
+          )}
+        </section>
+        <InvoiceEditor
+          key={`${detail.id}:${version}`}
+          detail={detail}
+          notice={notice}
+          onSaved={(next) => {
+            setDetail(next);
+            setVersion((v) => v + 1);
+            setNotice(
+              next.validation?.passed === false ? "Saved. Some checks still fail." : "Saved.",
+            );
+            onSaved?.(next);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A near-duplicate (S-17.4): the same invoice as one uploaded before, so it isn't counted. "Not a
+ * duplicate" counts it again, and the pair is never marked again.
+ */
+function DuplicateBanner({ detail, onKept }: { detail: Detail; onKept: (next: Detail) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const keep = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await callApi<unknown>(
+      "POST",
+      `/invoices/${encodeURIComponent(detail.id)}/not-duplicate`,
+    );
+    setBusy(false);
+    const next = result.ok ? parseInvoiceDetail(result.data) : null;
+    if (!next) {
+      setError(result.ok ? "Done, but couldn't show the result. Reload the page." : result.message);
+      return;
+    }
+    onKept(next);
+  };
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-700 dark:bg-amber-950"
+      data-testid="duplicate-banner"
+    >
+      <p className="min-w-0 flex-1">
+        Possible duplicate of{" "}
+        {detail.duplicateOf ? (
+          <Link
+            href={`/invoices/${encodeURIComponent(detail.duplicateOf)}`}
+            className="font-medium underline underline-offset-2"
+            data-testid="duplicate-original"
+          >
+            an earlier invoice
+          </Link>
         ) : (
-          <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
+          "an invoice that was deleted"
         )}
-      </section>
-      <InvoiceEditor
-        key={`${detail.id}:${version}`}
-        detail={detail}
-        notice={notice}
-        onSaved={(next) => {
-          setDetail(next);
-          setVersion((v) => v + 1);
-          setNotice(
-            next.validation?.passed === false ? "Saved. Some checks still fail." : "Saved.",
-          );
-          onSaved?.(next);
-        }}
-      />
+        . It isn&apos;t counted in your spending.
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onClick={() => void keep()}
+        data-testid="not-duplicate"
+      >
+        {busy ? "Saving…" : "Not a duplicate"}
+      </Button>
+      {error && (
+        <p role="alert" className="w-full text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

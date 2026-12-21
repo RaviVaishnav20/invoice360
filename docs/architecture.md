@@ -90,6 +90,13 @@ ingest → preprocess → quality gate → triage → route
    `needs_review` with the failing fields marked.
 8. **Enrich:** category, purchase type, product, warranty, AED conversion, near-duplicate check,
    payment matching.
+   - **Near-duplicates** (the same invoice in another form, e.g. the emailed PDF and a photo):
+     same merchant + invoice number, or same merchant + date + currency + total within ±1% (unless
+     both show different invoice numbers). The later upload becomes `duplicate`, linked to the
+     earlier one; its invoice is kept but not counted, and shows in the Overview's "possible
+     duplicates" alert (exact re-uploads don't). **Not a duplicate** puts it back as it was and
+     remembers the pair (`not_duplicate_of`), so it's never marked again. Pairs S-17.3 judged as
+     pages of one invoice are left out.
 
 ### 4.2 Document statuses
 
@@ -614,7 +621,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, seq (upload order), merged_into |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |
