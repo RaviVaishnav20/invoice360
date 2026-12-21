@@ -22,12 +22,12 @@
     "fee": {
       "type": ["string", "null"],
       "pattern": "^[0-9]+\\.[0-9]{2}$",
-      "description": "The recurring fee for the plan, as printed, two decimals. Never a one-off fee. Null if not printed."
+      "description": "The recurring fee for the plan, as printed, two decimals; a Rental or MRC column counts. Never a one-off fee. Null if not printed."
     },
     "currency": {
       "type": ["string", "null"],
       "pattern": "^[A-Z]{3}$",
-      "description": "ISO 4217 code of the fee's currency, e.g. AED, INR. Null if no fee is printed."
+      "description": "ISO 4217 code of the fee's currency, e.g. AED, INR; without a symbol, the currency of the contract's other amounts. Null if no fee is printed."
     },
     "fee_period": {
       "type": ["string", "null"],
@@ -44,13 +44,13 @@
       "type": ["integer", "null"],
       "minimum": 0,
       "maximum": 120,
-      "description": "The minimum or commitment period in months. Null if not printed."
+      "description": "The minimum or commitment period in months; 0 when the contract says it has none. Null if not printed."
     },
     "end_date": {
       "type": ["string", "null"],
       "format": "date",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
-      "description": "The end of the minimum term as YYYY-MM-DD, only when printed. Never worked out."
+      "description": "The end of the minimum term as YYYY-MM-DD, only when printed. Never worked out, and never an ID document's expiry date."
     },
     "notice_days": {
       "type": ["integer", "null"],

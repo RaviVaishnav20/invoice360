@@ -72,7 +72,9 @@ describe("formatting", () => {
     expect(formatFee({ fee: "10.00", currency: "AED", feeAed: "10.00", feePeriod: "other" })).toBe(
       "AED 10.00",
     );
-    expect(formatFee({ fee: null, currency: null, feeAed: null, feePeriod: null })).toBe("—");
+    expect(formatFee({ fee: null, currency: null, feeAed: null, feePeriod: null })).toBe(
+      "Fee not found",
+    );
   });
 
   it("says until when", () => {
@@ -83,7 +85,8 @@ describe("formatting", () => {
   it("names the term", () => {
     expect(formatTerm(12)).toBe("12 months");
     expect(formatTerm(1)).toBe("1 month");
-    expect(formatTerm(null)).toBe("—");
+    expect(formatTerm(0)).toBe("No minimum term");
+    expect(formatTerm(null)).toBe("Not found");
   });
 });
 

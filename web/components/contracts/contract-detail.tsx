@@ -20,6 +20,7 @@ import {
   contractUntil,
   formFromContract,
   formatFee,
+  formatTerm,
   isDirty,
   parseContract,
   toEditBody,
@@ -190,6 +191,7 @@ function ContractEditor({
             )}
           </p>
         )}
+        {!until && contract.minTermMonths === 0 && <p>{formatTerm(0)}</p>}
         {contract.noticeBy && (
           <p className="text-muted-foreground">
             Renews on its own. Give notice by {formatDay(contract.noticeBy)} to stop it.

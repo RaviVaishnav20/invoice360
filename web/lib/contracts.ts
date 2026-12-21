@@ -89,7 +89,7 @@ export const contractTitle = (c: Pick<Contract, "provider">): string => c.provid
 
 /** "AED 389.00 a month" (AED first, the original next to it). */
 export function formatFee(c: Pick<Contract, "fee" | "currency" | "feeAed" | "feePeriod">): string {
-  if (c.fee === null) return "—";
+  if (c.fee === null) return "Fee not found";
   const amount = formatTotal(c.fee, c.currency, c.feeAed);
   const per = c.feePeriod ? PER[c.feePeriod] : undefined;
   return per ? `${amount} a ${per}` : amount;
@@ -100,9 +100,10 @@ export function contractUntil(endsOn: string | null): string | null {
   return endsOn ? `Contract until ${formatDay(endsOn)}` : null;
 }
 
-/** "12 months", "1 month". */
+/** "12 months", "1 month", "No minimum term". */
 export function formatTerm(months: number | null): string {
-  if (months === null) return "—";
+  if (months === null) return "Not found";
+  if (months === 0) return "No minimum term";
   return `${months} ${months === 1 ? "month" : "months"}`;
 }
 
