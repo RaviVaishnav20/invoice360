@@ -3,10 +3,10 @@
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Check, ChevronLeft, Pencil, X } from "lucide-react";
+import { Check, ChevronLeft, Loader2, Pencil, X } from "lucide-react";
 import { cn } from "cn";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useViewAs } from "@/components/shell/view-as";
@@ -23,8 +23,10 @@ import {
   headerForm,
   headerFormError,
   isDirty,
+  canAddAccount,
   merchantPlace,
   parseStatement,
+  promptQuestion,
   rowForm,
   rowFormError,
   rowTags,
@@ -34,6 +36,7 @@ import {
   type RowForm,
   type Statement,
   type StatementRow,
+  type TransferPrompt,
 } from "@/lib/statements";
 import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@/lib/viewer";
 
@@ -120,6 +123,13 @@ function StatementView({ statementId }: { statementId: string }) {
       <div className="flex min-w-0 flex-col gap-4">
         <Summary statement={statement} />
         <Totals statement={statement} onSaved={setStatement} />
+        {statement.transferPrompts.length > 0 && (
+          <TransferPrompts
+            statement={statement}
+            onSaved={setStatement}
+            onShowPage={(page) => setJumpTo({ page, at: Date.now() })}
+          />
+        )}
         <Rows
           statement={statement}
           onSaved={setStatement}
@@ -276,6 +286,121 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
         )}
       </div>
     </form>
+  );
+}
+
+/**
+ * Probable own transfers on this statement (S-27.3): a debit that looks like it went to the user's
+ * own account, with no other side yet. "Add account" adds the account the description names; "Not
+ * mine" counts it as money sent to others. Until then it isn't counted.
+ */
+function TransferPrompts({
+  statement,
+  onSaved,
+  onShowPage,
+}: {
+  statement: Statement;
+  onSaved: (s: Statement) => void;
+  onShowPage: (page: number) => void;
+}) {
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const rows = new Map(statement.rows.map((r) => [r.id, r]));
+
+  async function answer(prompt: TransferPrompt, action: "add-account" | "not-mine") {
+    setPending(`${prompt.id}:${action}`);
+    setError(null);
+    const result = await callApi<unknown>(
+      "POST",
+      `/statements/${encodeURIComponent(statement.id)}/transfer-prompts/${encodeURIComponent(prompt.id)}/${action}`,
+    );
+    setPending(null);
+    const parsed = result.ok ? parseStatement(result.data) : null;
+    if (!parsed) {
+      setError(result.ok ? "Couldn't save. Try again." : result.message);
+      return;
+    }
+    onSaved(parsed);
+  }
+
+  return (
+    <section
+      id="transfers"
+      aria-label="Transfers to check"
+      className="flex scroll-mt-6 flex-col gap-3 rounded-lg border p-4"
+    >
+      <h2 className="text-sm font-medium">
+        Transfers to check{" "}
+        <span className="font-normal text-muted-foreground">
+          ({statement.transferPrompts.length})
+        </span>
+      </h2>
+      <ul className="flex flex-col divide-y">
+        {statement.transferPrompts.map((prompt) => {
+          const row = rows.get(prompt.transactionId);
+          const busy = pending?.startsWith(`${prompt.id}:`) ?? false;
+          return (
+            <li key={prompt.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+              {row && (
+                <button
+                  type="button"
+                  onClick={() => onShowPage(row.amountPageNo)}
+                  className="flex min-w-0 items-baseline justify-between gap-3 text-left text-sm hover:underline"
+                >
+                  <span className="min-w-0 truncate">
+                    <span className="text-muted-foreground">
+                      {row.date ? formatDay(row.date) : "No date"} ·{" "}
+                    </span>
+                    {row.merchant ?? row.description ?? "No description"}
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    {formatMoney(row.debit ?? "0", statement.currency)}
+                  </span>
+                </button>
+              )}
+              <p className="text-sm text-muted-foreground">{promptQuestion(prompt)}</p>
+              <div className="flex flex-wrap gap-2">
+                {prompt.state === "ask" &&
+                  (canAddAccount(prompt) ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void answer(prompt, "add-account")}
+                    >
+                      {pending === `${prompt.id}:add-account` && (
+                        <Loader2 className="animate-spin" aria-hidden />
+                      )}
+                      Yes, add it
+                    </Button>
+                  ) : (
+                    <Link href="/settings#accounts" className={cn(buttonVariants({ size: "sm" }))}>
+                      Add it in settings
+                    </Link>
+                  ))}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void answer(prompt, "not-mine")}
+                >
+                  {pending === `${prompt.id}:not-mine` && (
+                    <Loader2 className="animate-spin" aria-hidden />
+                  )}
+                  Not mine
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 

@@ -5,6 +5,7 @@ import { AccountsSettings } from "@/components/settings/accounts";
 import { NotificationForm } from "@/components/settings/notification-form";
 import { PasswordForm } from "@/components/settings/password-form";
 import { PasswordsSettings } from "@/components/settings/passwords";
+import { PayeesSettings } from "@/components/settings/payees";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { UploadTokens } from "@/components/settings/upload-tokens";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -57,6 +58,16 @@ export default function SettingsPage() {
           >
             <Accounts />
           </Suspense>
+        </CardContent>
+      </Card>
+      <Card id="payees" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>
+            <h2>Payees</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <PayeesSettings />
         </CardContent>
       </Card>
       <Card id="statement-passwords" className="scroll-mt-6">

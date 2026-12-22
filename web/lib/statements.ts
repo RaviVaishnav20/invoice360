@@ -111,6 +111,20 @@ export type Statement = {
   checks: TotalCheck[];
   pages: { pageNo: number; check: string }[];
   rows: StatementRow[];
+  /** Probable own transfers on this statement (S-27.3), in row order. */
+  transferPrompts: TransferPrompt[];
+};
+
+/** A debit that looks like a transfer to the user's own account, with no other side yet
+ * (S-27.3). `ask`: the account isn't in the app ("Add it?"); `waiting`: it is, and its statement
+ * isn't uploaded yet (`accountLabel` names it). */
+export type TransferPrompt = {
+  id: string;
+  transactionId: string;
+  bank: string | null;
+  last4: string | null;
+  state: "ask" | "waiting";
+  accountLabel: string | null;
 };
 
 export const HEADER_FIELDS = [
@@ -207,6 +221,9 @@ const EXCLUDED_TITLES: Record<string, string> = {
   own_transfer: "Money moved between your own accounts, so it isn't counted",
   card_payment: "Pays off a card whose purchases are counted, so it isn't counted",
   investment: "Savings and investments are shown apart, not counted as spending",
+  probable_own_transfer:
+    "Looks like a transfer to your own account: not counted until you say whose it is",
+  payee: "Sent to a payee you don't count as spending",
 };
 
 /** The tag naming what a row is, "Purchase · Groceries", and how it counts in its title. Null
@@ -224,7 +241,8 @@ export function typeTag(row: StatementRow): RowTag | null {
           : row.spendStatus === "excluded"
             ? (EXCLUDED_TITLES[row.excludedReason ?? ""] ?? "Not counted")
             : "";
-  return { key: "type", label: `${TXN_TYPE_LABELS[row.txnType]}${category}`, title };
+  const check = row.excludedReason === "probable_own_transfer" ? " (to check)" : "";
+  return { key: "type", label: `${TXN_TYPE_LABELS[row.txnType]}${category}${check}`, title };
 }
 
 /** Where the merchant is, for the line under its name: "Mall of the Emirates, Dubai". The
@@ -346,8 +364,48 @@ export function parseStatement(body: unknown): Statement | null {
       const row = parseRow(r);
       return row ? [row] : [];
     }),
+    transferPrompts: (Array.isArray(b.transfer_prompts) ? b.transfer_prompts : []).flatMap(
+      (p: unknown): TransferPrompt[] => {
+        const r = record(p);
+        const id = text(r.id);
+        const transactionId = text(r.transaction_id);
+        if (!id || !transactionId) return [];
+        return [
+          {
+            id,
+            transactionId,
+            bank: text(r.bank),
+            last4: text(r.last4),
+            state: r.state === "waiting" ? "waiting" : "ask",
+            accountLabel: text(r.account_label),
+          },
+        ];
+      },
+    ),
   };
 }
+
+/** The other account as the description names it: "HDFC Bank ••7788", "an account ••7788",
+ * "HDFC Bank", or null when it names neither. */
+export function promptAccount(p: TransferPrompt): string | null {
+  const number = p.last4 ? `••${p.last4}` : "";
+  if (p.bank) return number ? `${p.bank} ${number}` : p.bank;
+  return number ? `an account ${number}` : null;
+}
+
+/** The prompt's question: "Looks like a transfer to your own account (HDFC Bank ••7788). Add it?"
+ * Waiting: "Waiting for the statement of ADCB savings account ••7788 to match it." */
+export function promptQuestion(p: TransferPrompt): string {
+  if (p.state === "waiting") {
+    return `Looks like a transfer to your ${p.accountLabel ?? "own account"}. Upload its statement to match it.`;
+  }
+  const account = promptAccount(p);
+  return `Looks like a transfer to your own account${account ? ` (${account})` : ""}. Add it?`;
+}
+
+/** "Yes" can add the account only when the description names its bank and last 4 digits. */
+export const canAddAccount = (p: TransferPrompt): boolean =>
+  p.state === "ask" && p.bank !== null && p.last4 !== null;
 
 const CHECK_LABELS: Record<string, string> = {
   closing_balance: "Opening + credits − debits = closing balance",

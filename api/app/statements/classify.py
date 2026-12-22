@@ -18,7 +18,8 @@ Each statement transaction, after its merchant is named (S-26.1), gets three thi
    Income, transfers, card payments and investments have no category.
 3. **Spend status**, from the type (`app.statements.spend`).
 4. **Transfer pairs** (S-27.1, `app.statements.transfers`): the user's own transfers and card bill
-   payments, found again now that the types changed. A row a pair typed keeps that type here.
+   payments, found again now that the types changed. A row a pair typed keeps that type here, and
+   so does a row the user typed ("Not mine", S-27.3).
 
 The model gets, per item, only the direction, the account type, the channel, the merchant name
 and the description's words without numbers, VPAs or codes: never amounts, balances, references
@@ -443,6 +444,8 @@ def classify_rows(
             types[row.id] = (INSTALMENT, TxnTypeSource.RULE.value)
         elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.PAIR.value:
             types[row.id] = (row.txn_type, TxnTypeSource.PAIR.value)  # its pair settles it
+        elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.USER.value:
+            types[row.id] = (row.txn_type, TxnTypeSource.USER.value)  # the user said so
         elif (hit := type_by_rule(facts[row.id], prompt.types)) is not None:
             types[row.id] = (hit.value, TxnTypeSource.RULE.value)
         elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.AI.value:

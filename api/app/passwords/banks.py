@@ -39,6 +39,26 @@ ALIASES: dict[str, frozenset[str]] = {
     "americanexpress": frozenset({"amex"}),
 }
 
+# Banks a transfer's description may name (S-27.3), with their country: the bank an account added
+# from "Looks like a transfer to your own account" gets, and where it is.
+KNOWN_BANKS: dict[str, str] = {
+    "Emirates NBD": "AE",
+    "First Abu Dhabi Bank": "AE",
+    "Abu Dhabi Commercial Bank": "AE",
+    "Dubai Islamic Bank": "AE",
+    "Abu Dhabi Islamic Bank": "AE",
+    "Mashreq": "AE",
+    "RAKBANK": "AE",
+    "Commercial Bank of Dubai": "AE",
+    "HDFC Bank": "IN",
+    "ICICI Bank": "IN",
+    "State Bank of India": "IN",
+    "Axis Bank": "IN",
+    "Kotak Mahindra Bank": "IN",
+    "IndusInd Bank": "IN",
+    "Yes Bank": "IN",
+}
+
 MIN_SUBSTRING = 5  # shorter names must be a whole word of the file name
 
 _CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
@@ -79,13 +99,7 @@ def same_bank(a: str, b: str) -> bool:
     return bool(names_for(a) & names_for(b))
 
 
-def bank_from_filename(filename: str | None, banks: Iterable[str]) -> str | None:
-    """The one of `banks` that `filename` names, or None. When more than one matches, the one
-    with the longest matching name wins (`adib` over `dib`)."""
-    if not filename:
-        return None
-    words = _words(filename)
-    joined = compact(filename.rsplit(".", 1)[0])
+def _named(words: set[str], joined: str, banks: Iterable[str]) -> str | None:
     best: tuple[int, str] | None = None
     for bank in banks:
         for name in names_for(bank):
@@ -93,3 +107,26 @@ def bank_from_filename(filename: str | None, banks: Iterable[str]) -> str | None
             if hit and (best is None or len(name) > best[0]):
                 best = (len(name), bank)
     return best[1] if best else None
+
+
+def bank_from_filename(filename: str | None, banks: Iterable[str]) -> str | None:
+    """The one of `banks` that `filename` names, or None. When more than one matches, the one
+    with the longest matching name wins (`adib` over `dib`)."""
+    if not filename:
+        return None
+    return _named(_words(filename), compact(filename.rsplit(".", 1)[0]), banks)
+
+
+def bank_in_text(text: str | None, banks: Iterable[str]) -> str | None:
+    """The one of `banks` that a line of text (a transaction's description) names, by the same
+    rules as a file name; None when it names none."""
+    if not text:
+        return None
+    words: set[str] = set()
+    for part in _NOT_ALNUM.split(text):
+        if part:
+            words.add(part.lower())
+            # An IFSC code names its bank: "HDFC0001234".
+            if m := re.fullmatch(r"([A-Za-z]{4})0[A-Za-z0-9]{6}", part):
+                words.add(m.group(1).lower())
+    return _named(words, compact(text), banks)

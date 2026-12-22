@@ -7,9 +7,12 @@ import {
   headerFieldsFor,
   headerForm,
   headerFormError,
+  canAddAccount,
   isDirty,
   merchantPlace,
   parseStatement,
+  promptAccount,
+  promptQuestion,
   rowForm,
   rowFormError,
   rowTags,
@@ -18,6 +21,7 @@ import {
   toRowBody,
   typeTag,
   type Statement,
+  type TransferPrompt,
 } from "@/lib/statements";
 
 const body = {
@@ -341,6 +345,26 @@ describe("typeTag", () => {
     expect(tag(payment)?.title).toBe(
       "Pays off a card whose purchases are counted, so it isn't counted",
     );
+    const probable = {
+      txnType: "own_transfer" as const,
+      category: null,
+      spendStatus: "excluded" as const,
+      excludedReason: "probable_own_transfer",
+    };
+    expect(tag(probable)).toMatchObject({
+      label: "Own transfer (to check)",
+      title: "Looks like a transfer to your own account: not counted until you say whose it is",
+    });
+    const offPayee = {
+      txnType: "sent_to_others" as const,
+      category: "Transfers to others",
+      spendStatus: "excluded" as const,
+      excludedReason: "payee",
+    };
+    expect(tag(offPayee)).toMatchObject({
+      label: "Sent to others",
+      title: "Sent to a payee you don't count as spending",
+    });
   });
 
   it("shows nothing before the type is known, or for an instalment", () => {
@@ -362,5 +386,75 @@ describe("merchantPlace", () => {
   it("shows the country only when no city was read", () => {
     expect(place({ merchantLocation: null, merchantCity: null, merchantCountry: "GB" })).toBe("GB");
     expect(place({ merchantLocation: null, merchantCity: null, merchantCountry: null })).toBeNull();
+  });
+});
+
+describe("transfer prompts", () => {
+  const prompt = (p: Partial<TransferPrompt> = {}): TransferPrompt => ({
+    id: "p1",
+    transactionId: "t1",
+    bank: "HDFC Bank",
+    last4: "7788",
+    state: "ask",
+    accountLabel: null,
+    ...p,
+  });
+
+  it("reads the statement's prompts, skipping broken ones", () => {
+    const parsed = parseStatement({
+      ...body,
+      transfer_prompts: [
+        { id: "p1", transaction_id: "t1", bank: "HDFC Bank", last4: "7788", state: "ask" },
+        {
+          id: "p2",
+          transaction_id: "t2",
+          bank: null,
+          last4: "1234",
+          state: "waiting",
+          account_label: "ADCB savings account ••1234",
+        },
+        { id: "p3" },
+      ],
+    })!;
+    expect(parsed.transferPrompts).toEqual([
+      prompt(),
+      prompt({
+        id: "p2",
+        transactionId: "t2",
+        bank: null,
+        last4: "1234",
+        state: "waiting",
+        accountLabel: "ADCB savings account ••1234",
+      }),
+    ]);
+    expect(statement().transferPrompts).toEqual([]);
+  });
+
+  it("names the other account as far as the description does", () => {
+    expect(promptAccount(prompt())).toBe("HDFC Bank ••7788");
+    expect(promptAccount(prompt({ bank: null }))).toBe("an account ••7788");
+    expect(promptAccount(prompt({ last4: null }))).toBe("HDFC Bank");
+    expect(promptAccount(prompt({ bank: null, last4: null }))).toBeNull();
+  });
+
+  it("asks to add the account, or says what it waits for", () => {
+    expect(promptQuestion(prompt())).toBe(
+      "Looks like a transfer to your own account (HDFC Bank ••7788). Add it?",
+    );
+    expect(promptQuestion(prompt({ bank: null, last4: null }))).toBe(
+      "Looks like a transfer to your own account. Add it?",
+    );
+    expect(
+      promptQuestion(prompt({ state: "waiting", accountLabel: "ADCB savings account ••7788" })),
+    ).toBe(
+      "Looks like a transfer to your ADCB savings account ••7788. Upload its statement to match it.",
+    );
+  });
+
+  it("adds the account only when the bank and the digits are known", () => {
+    expect(canAddAccount(prompt())).toBe(true);
+    expect(canAddAccount(prompt({ bank: null }))).toBe(false);
+    expect(canAddAccount(prompt({ last4: null }))).toBe(false);
+    expect(canAddAccount(prompt({ state: "waiting" }))).toBe(false);
   });
 });

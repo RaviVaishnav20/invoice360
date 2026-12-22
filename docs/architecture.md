@@ -564,7 +564,8 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 | Instalment rows | Excluded (the original purchase is counted) |
 | Salary, interest, other income | Income (user only, never shown to the admin) |
 | Savings and investments | Excluded, shown separately |
-| Sent to others | Spend under "Transfers to others" by default; can be switched off per payee |
+| Sent to others | Spend under "Transfers to others" by default; can be switched off per payee (excluded: `payee`, S-27.3) |
+| Probably sent to an own account not in the app yet | Excluded (`probable_own_transfer`) until paired or the user says "Not mine" (§10.2) |
 | Cash withdrawal | Spend under "Cash" (§10.3) |
 | Wallet top-up | Spend, unless the wallet is added as an account |
 
@@ -615,6 +616,21 @@ reads spend from it.
   AED − the credit in AED (both at the reference rate), never below zero; the spend ledger counts
   it under "Bank and transfer fees". A fee the bank prints as its own row is already a fee row,
   so it isn't added to `cost_aed`.
+- **Probable own transfers and payees (S-27.3):** after pairing, a debit in a bank account that no
+  pair took is a probable own transfer when the rules or the AI typed it `own_transfer`, or typed
+  it `sent_to_others` and its description names the user. It gets a row in `transfer_prompts` and
+  is excluded (`probable_own_transfer`); the user is notified once per statement, and the
+  statement page lists it under "Transfers to check". The prompt names the other account as the
+  description does: the last 4 after a mask or after "A/C" or "TO" (never the row's own account),
+  and the bank by name, short name or IFSC code (the user's banks first, then a list of UAE and
+  Indian banks). When the user already has that account, the row just waits for its statement.
+  "Yes" adds a savings account at that bank, in its country's currency (editable in Settings);
+  without a bank and last 4 the user adds it in Settings. "Not mine" types the row
+  `sent_to_others` from the user (`txn_type_source` `user`: never typed again, never paired),
+  counts it under "Transfers to others", and adds its payee (a friend who counts) when the row
+  names one. A payee's pattern finds rows by VPA, or by its words in the merchant or description;
+  one marked as not counting leaves their transfers out (`payee`). The prompts are worked out
+  again after every pairing, so a pair found later removes the prompt.
 
 ### 10.3 Cash
 
@@ -882,10 +898,11 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
-| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair), category, spend_status, excluded_reason (S-26.2) |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2) |
 | `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.2: what a cross-currency move cost) |
+| `transfer_prompts` | txn (unique), bank and last4 as the description names them, account (the user's account with them), status (open / added) (S-27.3) |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
-| `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |
+| `payees` | name, pattern (normalised words, or a UPI VPA; unique per user), kind (own/family/friend/merchant), counts_as_spend (S-27.3) |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |

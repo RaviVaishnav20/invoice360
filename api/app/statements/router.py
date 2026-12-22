@@ -3,6 +3,11 @@
     GET /statements/{id}                      the statement: totals, checks, every row and its check
     PUT /statements/{id}                      save the totals; the checks run again
     PUT /statements/{id}/transactions/{tid}   save one row; the checks run again
+    POST /statements/{id}/transfer-prompts/{pid}/add-account
+                                              "Yes": add the account a probable own transfer
+                                              went to (S-27.3)
+    POST /statements/{id}/transfer-prompts/{pid}/not-mine
+                                              "Not mine": it was sent to someone else
 
 The signed-in user's own statements only, read in their row-level-security scope. An admin's
 "view as" never opens a statement (§13). Every changed value becomes a correction
@@ -31,11 +36,13 @@ from app.models import (
     Statement,
     Transaction,
     TransferPair,
+    TransferPrompt,
     TxnType,
 )
 from app.models.statement import Direction
 from app.statements.accounts import account_label
 from app.statements.classify import needs_work
+from app.statements.probable import PromptError, add_account, not_mine, prompt_of
 from app.statements.review import (
     EDITABLE,
     HeaderEdit,
@@ -52,6 +59,7 @@ router = APIRouter(prefix="/statements", tags=["statements"], responses={401: {}
 NOT_FOUND = "Statement not found."
 ROW_NOT_FOUND = "Transaction not found."
 NOT_EDITABLE = "This statement is being read again. Try again in a moment."
+PROMPT_NOT_FOUND = "This transfer was already sorted out."
 
 
 class CheckOut(BaseModel):
@@ -118,6 +126,19 @@ class TransactionOut(BaseModel):
     transfer_cost_aed: Decimal | None = None
 
 
+class TransferPromptOut(BaseModel):
+    """A probable own transfer on this statement (S-27.3). `state`: ask ("Add it?") or waiting
+    (the account is in the app; its statement isn't yet). `account_label` names the user's
+    account in the waiting state."""
+
+    id: uuid.UUID
+    transaction_id: uuid.UUID
+    bank: str | None
+    last4: str | None
+    state: str
+    account_label: str | None
+
+
 class StatementOut(BaseModel):
     id: uuid.UUID
     document_id: uuid.UUID
@@ -141,6 +162,7 @@ class StatementOut(BaseModel):
     checks: list[CheckOut]
     pages: list[PageOut]
     transactions: list[TransactionOut]
+    transfer_prompts: list[TransferPromptOut] = []
 
 
 def _instalment(row: Transaction) -> str | None:
@@ -245,6 +267,21 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         )
         for side in (pair.debit_txn_id, pair.credit_txn_id)
     }
+    prompts = db.scalars(
+        select(TransferPrompt).where(
+            TransferPrompt.user_id == statement.user_id, TransferPrompt.txn_id.in_(ids)
+        )
+    ).all()
+    order = {r.id: r.row_no for r in rows}
+    prompt_accounts = {
+        a.id: a
+        for a in db.scalars(
+            select(Account).where(
+                Account.user_id == statement.user_id,
+                Account.id.in_([p.account_id for p in prompts if p.account_id]),
+            )
+        )
+    }
     return StatementOut(
         id=statement.id,
         document_id=statement.document_id,
@@ -268,6 +305,21 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         checks=[CheckOut.model_validate(c) for c in statement.checks],
         pages=[_page_out(p) for p in statement.pages],
         transactions=[_transaction_out(r, reversed_ids, labels, transfers) for r in rows],
+        transfer_prompts=[
+            _prompt_out(p, prompt_accounts.get(p.account_id) if p.account_id else None)
+            for p in sorted(prompts, key=lambda p: order[p.txn_id])
+        ],
+    )
+
+
+def _prompt_out(prompt: TransferPrompt, account: Account | None) -> TransferPromptOut:
+    return TransferPromptOut(
+        id=prompt.id,
+        transaction_id=prompt.txn_id,
+        bank=prompt.bank,
+        last4=prompt.last4,
+        state="waiting" if account is not None else "ask",
+        account_label=account_label(account) if account is not None else None,
     )
 
 
@@ -334,5 +386,48 @@ def save_statement_row(
         row.merchant_source == MerchantSource.TEXT.value or needs_work(row)
     ):
         queue_merchants(user.id, statement.id)
+    db.refresh(statement)
+    return statement_out(db, statement)
+
+
+def _prompt(
+    db: Session, user_id: uuid.UUID, statement: Statement, prompt_id: uuid.UUID
+) -> TransferPrompt:
+    prompt = prompt_of(db, user_id, prompt_id)
+    row = db.get(Transaction, prompt.txn_id) if prompt is not None else None
+    if prompt is None or row is None or row.statement_id != statement.id:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, PROMPT_NOT_FOUND)
+    return prompt
+
+
+@router.post(
+    "/{statement_id}/transfer-prompts/{prompt_id}/add-account",
+    response_model=StatementOut,
+    responses={400: {}, 404: {}},
+)
+def add_prompt_account(
+    statement_id: uuid.UUID, prompt_id: uuid.UUID, user: CurrentUser, db: UserDB
+) -> StatementOut:
+    """Answer "Yes": add the account. The row stays left out until its statement arrives."""
+    statement = _found(db, user.id, statement_id)
+    try:
+        add_account(db, user.id, _prompt(db, user.id, statement, prompt_id))
+    except PromptError as exc:
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    db.refresh(statement)
+    return statement_out(db, statement)
+
+
+@router.post(
+    "/{statement_id}/transfer-prompts/{prompt_id}/not-mine",
+    response_model=StatementOut,
+    responses={404: {}},
+)
+def prompt_not_mine(
+    statement_id: uuid.UUID, prompt_id: uuid.UUID, user: CurrentUser, db: UserDB
+) -> StatementOut:
+    """Answer "Not mine": sent to someone else, counted under "Transfers to others"."""
+    statement = _found(db, user.id, statement_id)
+    not_mine(db, user.id, _prompt(db, user.id, statement, prompt_id))
     db.refresh(statement)
     return statement_out(db, statement)

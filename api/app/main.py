@@ -25,6 +25,7 @@ from app.overview.router import router as overview_router
 from app.passwords.router import router as passwords_router
 from app.recurring.router import router as recurring_router
 from app.registry.router import router as registry_router
+from app.statements.payees_router import router as payees_router
 from app.statements.router import router as statements_router
 from app.trips.router import router as trips_router
 from app.upload_tokens.router import router as upload_tokens_router
@@ -65,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(accounts_router)
     app.include_router(passwords_router)
     app.include_router(statements_router)
+    app.include_router(payees_router)
     return app
 
 
