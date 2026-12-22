@@ -143,3 +143,5 @@ comes up during a story that's outside its scope.
 | Approve a statement as is | S-25.3 leaves a statement that can't reconcile (a bank's odd totals) in `needs_review`; an "Approve as is" on its review screen, like the invoice review queue's, would accept it without changing a value |
 | Statements needing review in a list | S-25.3 links a statement's review screen from its document panel only; the Accounts and statements tab (S-29.2) could list the ones that don't add up |
 | Keep review edits when a statement is read again | Reading a statement again replaces its rows, losing what the user fixed on the review screen; `statement_corrections` could be applied again to the new rows |
+| Old Excel `.xls` statements | S-25.4 reads CSV and `.xlsx`; HDFC and SBI still export the old binary `.xls`, which needs `xlrd` (one more dependency) to read |
+| Spreadsheet statement row view | S-25.4 shows "no page to show" next to a CSV/XLSX statement's rows; the review screen could show the file's own row (its line number is known) instead |

@@ -142,6 +142,10 @@ Never change a version that has been used. Add a new version instead. There are 
   - `statements/extract/v1/` (S-25.2, `app.statements.extract`): the per-page call's `user.md`
     (`{number}`, `{count}`), `page_label.md`, `document_text.md` (`{pages}`), `repair.md`
     (`{errors}`) and `no_region.md`. The system prompt is the statement type's own.
+  - `statements/columns/v1/` (S-25.4, `app.statements.columns`): the one call that maps a new CSV
+    or Excel layout: `prompt.md`, `user.md` (`{row_count}`, `{total_rows}`), `document_table.md`
+    (`{rows}`: the first rows, each cell numbered), `repair.md` (`{problem}`: a row and a field,
+    never a value) and `schema.json`.
 - `smoke/v1/`: the `make smoke-llm` check.
 
 ## Extraction schema layers (architecture §5.1)

@@ -153,10 +153,10 @@ total fail; fixing it clears both.
 row.
 
 **Tasks**
-- [ ] Detect CSV/XLSX statements.
-- [ ] The first file of a bank type → one AI call maps the columns and formats (dates, Dr/Cr,
+- [x] Detect CSV/XLSX statements.
+- [x] The first file of a bank type → one AI call maps the columns and formats (dates, Dr/Cr,
   amount signs). Save the mapping in `column_mapping` on the type version.
-- [ ] Later files are parsed by plain code (pandas/openpyxl). Same checks as PDFs.
+- [x] Later files are parsed by plain code (pandas/openpyxl). Same checks as PDFs.
 
 **Acceptance criteria:** the second CSV from the same bank makes no AI calls and passes every
 balance check.

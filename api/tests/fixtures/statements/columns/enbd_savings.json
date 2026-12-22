@@ -1,0 +1,25 @@
+{
+  "is_statement": true,
+  "bank": "Emirates NBD",
+  "account_type": "savings",
+  "country": "AE",
+  "currency": "AED",
+  "header_row": 5,
+  "columns": {
+    "date": 1,
+    "posting_date": 2,
+    "description": [3],
+    "reference": null,
+    "debit": 4,
+    "credit": 5,
+    "amount": null,
+    "marker": null,
+    "balance": 6,
+    "account_number": null
+  },
+  "date_format": "%d/%m/%Y",
+  "negative_amount_means": "debit",
+  "debit_markers": [],
+  "credit_markers": [],
+  "account_number_label": "Account Number"
+}

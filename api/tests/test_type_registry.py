@@ -355,13 +355,20 @@ def test_a_saved_version_never_changes(seeded: Session) -> None:
             .values(prompt="Something else")
         )
     db.rollback()
-    # Scores and activation may still change.
+    # Scores, activation and the spreadsheet layouts learned for it (S-25.4) may still change.
     db.execute(
         update(InvoiceTypeVersion)
         .where(InvoiceTypeVersion.id == version_id)
-        .values(eval_scores={"header_accuracy": 0.97})
+        .values(eval_scores={"header_accuracy": 0.97}, column_mapping={"layouts": []})
     )
     db.commit()
+    with pytest.raises(DBAPIError, match="never changes"):
+        db.execute(
+            update(InvoiceTypeVersion)
+            .where(InvoiceTypeVersion.id == version_id)
+            .values(few_shots=[{"x": 1}])
+        )
+    db.rollback()
 
 
 def test_type_keys_must_look_like_keys(db: Session) -> None:

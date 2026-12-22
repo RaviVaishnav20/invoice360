@@ -51,6 +51,7 @@ class Stage(StrEnum):
     EXTRACT = "extract"
     STATEMENT_IDENTIFY = "statement_identify"
     STATEMENT_EXTRACT = "statement_extract"
+    STATEMENT_COLUMNS = "statement_columns"
     GENERATE_TYPE = "generate_type"
 
 
@@ -178,6 +179,8 @@ class Settings(BaseSettings):
     llm_statement_identify_model_class: ModelClass = "small"
     llm_statement_extract_provider: Provider = "claude"
     llm_statement_extract_model_class: ModelClass = "mid"
+    llm_statement_columns_provider: Provider = "claude"
+    llm_statement_columns_model_class: ModelClass = "mid"
     llm_generate_type_provider: Provider = "claude"
     llm_generate_type_model_class: ModelClass = "strong"
 
@@ -197,6 +200,8 @@ class Settings(BaseSettings):
     llm_statement_identify_fallback_model_class: ModelClass | None = None
     llm_statement_extract_fallback_provider: Provider | None = None
     llm_statement_extract_fallback_model_class: ModelClass | None = None
+    llm_statement_columns_fallback_provider: Provider | None = None
+    llm_statement_columns_fallback_model_class: ModelClass | None = None
     llm_generate_type_fallback_provider: Provider | None = None
     llm_generate_type_fallback_model_class: ModelClass | None = None
 

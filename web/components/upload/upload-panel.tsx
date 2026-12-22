@@ -9,6 +9,7 @@ import { UploadRow, type Row } from "@/components/upload/upload-row";
 import { fromDrop, fromInput, type Picked } from "@/lib/folder";
 import {
   ACCEPTED_TYPES,
+  STATEMENT_TYPES,
   UPLOAD_ACCEPT_ATTR,
   archiveSummary,
   precheckCombined,
@@ -202,6 +203,9 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
           <p className="text-sm font-medium">Drop invoices, a folder or a ZIP here</p>
           <p className="text-xs text-muted-foreground">
             {ACCEPTED_TYPES}, up to 25 MB each · ZIP up to 99 MB
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Bank and card statements also as {STATEMENT_TYPES}
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">

@@ -15,8 +15,13 @@ export const TOO_BIG_TOGETHER = "Together these are over 99 MB. Combine fewer ph
 export const ACCEPTED_TYPES = "JPG, PNG, WebP, HEIC or PDF";
 /** For the file picker only; the API checks each file's first bytes whatever its name. */
 export const ACCEPT_ATTR = ".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,image/*,application/pdf";
-/** On the Upload tab a ZIP is also accepted (S-17.1): it is unpacked on the server. */
-export const UPLOAD_ACCEPT_ATTR = `${ACCEPT_ATTR},.zip,application/zip`;
+/** Bank and card statements downloaded as spreadsheets (S-25.4), read as tables. */
+export const STATEMENT_TYPES = "CSV or XLSX";
+export const TABLE_ACCEPT_ATTR =
+  ".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+/** On the Upload tab a ZIP (S-17.1, unpacked on the server) and a spreadsheet statement are also
+ * accepted. */
+export const UPLOAD_ACCEPT_ATTR = `${ACCEPT_ATTR},${TABLE_ACCEPT_ATTR},.zip,application/zip`;
 /** A ZIP goes up in one request, so it may be as large as a request (the API's limit too). */
 export const MAX_ZIP_BYTES = MAX_REQUEST_BYTES;
 export const ZIP_TOO_LARGE = "Larger than 99 MB. Split it into smaller ZIPs.";
