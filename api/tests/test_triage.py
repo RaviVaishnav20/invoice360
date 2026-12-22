@@ -26,7 +26,6 @@ from app.pipeline.triage import (
     PAGE_TEXT_LIMIT,
     PROMPT_VERSION,
     SEVERAL_RECEIPTS,
-    STATEMENT_PARKED,
     TOTAL_TEXT_LIMIT,
     document_text,
     load_prompt,
@@ -152,16 +151,20 @@ def test_an_invoice_goes_on_to_extraction(
 
 
 @pytest.mark.parametrize("fixture", ["bank_statement", "card_statement"])
-def test_a_statement_is_parked_as_processed(
+def test_a_statement_goes_on_to_the_statement_route(
     monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient, fixture: str
 ) -> None:
     fake_triage(monkeypatch, fixture)
     document_id = upload(asha_client, receipt())
 
-    assert path_of(asha.id, document_id)[-1] == ("triage", "processed")
+    # No longer parked at triage (S-25.1): the extract stage matches its account and ends it.
+    assert path_of(asha.id, document_id)[-2:] == [
+        ("triage", "extracting"),
+        ("extracting", "processed"),
+    ]
     document = document_of(asha.id, document_id)
     assert document.doc_kind == fixture
-    assert document.rejection_reason == STATEMENT_PARKED
+    assert document.extraction is not None and "statement" in document.extraction
 
 
 def test_several_receipts_in_one_photo_need_review(

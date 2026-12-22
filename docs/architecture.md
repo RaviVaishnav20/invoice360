@@ -82,7 +82,12 @@ ingest → preprocess → quality gate → triage → route
    - how many receipts are in the image, and the source kind
 5. **Route:** by `doc_kind`.
    - Invoices, receipts, tickets, bookings, refunds and payment proofs go to the invoice route.
-   - Bank and card statements go to the statement route.
+   - Bank and card statements go to the statement route (S-25.1, `app.pipeline.statement`), run by
+     the extract stage. A small call on the first 2 pages (`schemas/statements/identify/v1/`)
+     names the bank, kind of account, last 4 digits, currency and card member. The statement is
+     matched to the user's account (§9.1), its statement type is resolved (§5.3), and the account
+     is stored in `documents.account_id`. Until page-wise extraction exists (S-25.2), the document
+     ends `processed` with a note naming the account.
    - `not_a_bill` stops.
 6. **Extract (mid-tier model):**
    - The type's prompt + composed schema (§5) are sent with every page's image and text.
@@ -219,6 +224,8 @@ Triage gives merchant, platform, country and kind. Resolution then tries, in ord
      `eval_scores` (counts and field names only), and the admin is notified either way.
 
 Statement types follow the same flow, with the statement checks from §9.3 as the validators.
+Until those checks exist (S-25.3), statements read with a generic type only collect samples in
+their proposal (`{bank}.{cc}.{account_type}`); no type is generated for them yet.
 
 ## 6. Regions, currency and tax
 
@@ -384,7 +391,15 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 
 - **Per account or card:** bank, country, type (savings, current, credit card, debit card, wallet),
   last 4 digits, currency, nickname, card member.
-- **Unknown account on a statement:** it's added automatically, with a notification.
+- **Matching a statement** (S-25.1): the same last 4 digits at the same bank, with bank names
+  compared by their known short names (ENBD = Emirates NBD). An account of the statement's kind
+  (card or bank account) wins over another, and an active one over an archived one. With no bank
+  printed, only a last 4 that fits one account matches.
+- **Unknown account on a statement:** it's added automatically, with a notification. Nothing is
+  added when the bank, the last 4 digits or the country can't be told.
+- **Statement types:** a credit card's statements are read as `credit_card`, every other kind of
+  account's as `bank_account`. Resolution tries the account's own bank type (`accounts.type_key`),
+  then the bank's name (exact key, alias, fuzzy), then `generic.{cc}.{account_type}`.
 - **Coverage:** shown month by month per account, with gaps highlighted.
 
 ### 9.2 Passwords
@@ -730,7 +745,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1) |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |

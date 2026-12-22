@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "statement base v1",
+  "description": "The fields every bank or card statement has (architecture §5.1). Copy what is printed; a value that is not visible is null. Amounts are strings with two decimals, no separators or symbols, and no sign: a debit and a credit go in their own fields, e.g. \"1234.50\".",
+  "type": "object",
+  "properties": {
+    "bank": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "The bank or card issuer, as printed (e.g. Emirates NBD, HDFC Bank). Null if not shown."
+    },
+    "account_last4": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}$",
+      "description": "The last 4 digits of the account or card number. Never more than 4, even when more are printed. Null if not shown."
+    },
+    "account_type": {
+      "type": ["string", "null"],
+      "enum": ["savings", "current", "credit_card", "debit_card", "wallet", null],
+      "description": "The kind of account the statement is for. Null if it can't be told."
+    },
+    "period_start": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "First day of the statement period as YYYY-MM-DD. Read printed dates with the region rules. Null if not printed."
+    },
+    "period_end": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Last day of the statement period (or the statement date) as YYYY-MM-DD. Null if not printed."
+    },
+    "currency": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the account's currency, e.g. AED, INR. Null if it can't be told."
+    },
+    "opening_balance": {
+      "type": ["string", "null"],
+      "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+      "description": "Balance at the start of the period, as printed. Negative only for an overdrawn bank account. Null if not printed."
+    },
+    "closing_balance": {
+      "type": ["string", "null"],
+      "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+      "description": "Balance at the end of the period, as printed. For a card, the amount owed. Null if not printed."
+    },
+    "transactions": {
+      "type": "array",
+      "description": "Every transaction row, in printed order. Summary rows (opening balance, totals, carried forward) are not transactions.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "Transaction date as YYYY-MM-DD."
+          },
+          "posting_date": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description": "Posting or value date as YYYY-MM-DD, when printed separately. Null otherwise."
+          },
+          "description": {
+            "type": ["string", "null"],
+            "maxLength": 500,
+            "description": "The description exactly as printed, joined into one line when it wraps."
+          },
+          "debit": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]+\\.[0-9]{2}$",
+            "description": "Money out of the account (or charged to the card). Null for a credit row."
+          },
+          "credit": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]+\\.[0-9]{2}$",
+            "description": "Money into the account (or a payment or refund on the card). Null for a debit row."
+          },
+          "balance": {
+            "type": ["string", "null"],
+            "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+            "description": "The running balance after this row, as printed. Null if the statement has no balance column."
+          },
+          "reference": {
+            "type": ["string", "null"],
+            "maxLength": 100,
+            "description": "The row's reference, cheque or UTR number, as printed. Null if none."
+          }
+        },
+        "required": ["date", "description", "debit", "credit"]
+      }
+    }
+  },
+  "required": ["bank", "account_last4", "period_start", "period_end", "currency", "transactions"]
+}

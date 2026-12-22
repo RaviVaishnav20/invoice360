@@ -64,7 +64,7 @@ Never change a version that has been used. Add a new version instead. There are 
   (another country, or `make seed-types` not run), the generic prompt file is used and no version
   is recorded.
 - **Generic fallbacks:** `make seed-types` also creates `generic.{ae,in}.{category}` for each
-  category layer plus `general` (18 types). They share `types/generic/v<n>/`: version n of each is
+  category layer plus `general` (22 types). They share `types/generic/v<n>/`: version n of each is
   that folder, and the newest is active.
 - **Changing a seeded type:** copy the newest version folder to `v<n+1>` and edit the copy. A
   change to a folder that was already seeded is ignored with a warning.
@@ -118,6 +118,24 @@ Never change a version that has been used. Add a new version instead. There are 
   so documents of one booking can be matched (`app.documents.bookings`).
 - `regions/ae.md`, `regions/in.md`: region rules (S-7.1), added as text to every extraction
   prompt for a document from that country.
+- **Statements** (S-25.1, `app.extraction.statement_schema`):
+  - `base/statement.v1.json`: the statement base layer: bank, account last 4, account type,
+    period, currency, opening and closing balance, and `transactions[]` (date, posting date,
+    description, debit, credit, running balance, reference).
+  - `statements/bank_account.v1.json`, `statements/credit_card.v1.json`: account-type layers,
+    fields under `account_fields` (a card's due date, minimum and total due, limit, card member,
+    instalment plans; an account's holder and IBAN last 4). Every kind of account is read as one
+    of the two: a credit card with its own layer, any other with `bank_account`.
+  - `regions/statements/ae.md`, `regions/statements/in.md`: statement rules (Dr/Cr markers,
+    UPI/NEFT/IMPS references, lakh grouping, FX columns, Arabic descriptions).
+  - `statements/identify/v1/`: the small call that says which account a statement is for (bank,
+    kind of account, last 4 digits, currency, card member) from its first 2 pages: `prompt.md`,
+    `user.md` (`{page_count}`), `document_text.md` (`{pages}`) and `schema.json`.
+  - `types/generic_statement/v1/prompt.md`: one prompt shared by the generic statement types
+    `generic.{ae,in}.{bank_account,credit_card}` (`family = statement`; code fills in
+    `{account_type}` and `{region_rules}`). A bank's own statement type is a
+    `types/<bank>.<cc>.<bank_account|credit_card>/v<n>/` folder whose `hints.json` says
+    `"family": "statement"` and its `account_type`.
 - `smoke/v1/`: the `make smoke-llm` check.
 
 ## Extraction schema layers (architecture §5.1)

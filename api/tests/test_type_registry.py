@@ -24,6 +24,7 @@ from app.models import (
     User,
 )
 from app.registry.seed import (
+    FALLBACK_ACCOUNT_TYPES,
     FALLBACK_CATEGORIES,
     FALLBACK_COUNTRIES,
     SeedError,
@@ -42,6 +43,10 @@ MERCHANT_TYPES = {
     "myntra.in.tax_invoice",
 }
 FALLBACKS = {fallback_key(c, cat) for c in FALLBACK_COUNTRIES for cat in FALLBACK_CATEGORIES}
+STATEMENT_FALLBACKS = {
+    fallback_key(c, t) for c in FALLBACK_COUNTRIES for t in FALLBACK_ACCOUNT_TYPES
+}
+ALL_SEEDED = MERCHANT_TYPES | FALLBACKS | STATEMENT_FALLBACKS
 
 
 def counts(db: Session) -> dict[str, int]:
@@ -88,8 +93,14 @@ def seeded(db: Session) -> Session:
 
 def test_the_seed_files_hold_the_merchant_types_and_every_fallback() -> None:
     keys = {seed.key for seed in read_seed_files(SCHEMAS)}
-    assert keys == MERCHANT_TYPES | FALLBACKS
+    assert keys == ALL_SEEDED
     assert len(FALLBACKS) == 22  # 2 countries x (10 category layers + general)
+    assert {
+        "generic.ae.bank_account",
+        "generic.ae.credit_card",
+        "generic.in.bank_account",
+        "generic.in.credit_card",
+    } == STATEMENT_FALLBACKS
 
 
 @pytest.mark.parametrize("key", sorted(MERCHANT_TYPES))
@@ -131,14 +142,39 @@ def test_bad_hints_are_refused_before_anything_is_written(db: Session, schemas_c
     assert counts(db)["invoice_types"] == 0
 
 
+def test_a_bank_statement_type_needs_an_account_type(db: Session, schemas_copy: Path) -> None:
+    folder = schemas_copy / "types" / "hdfcbank.in.bank_account" / "v1"
+    folder.mkdir(parents=True)
+    (folder / "prompt.md").write_text("Read an HDFC statement. {region_rules}")
+    (folder / "hints.json").write_text(
+        json.dumps({"display_name": "HDFC savings", "family": "statement", "account_type": "fd"})
+    )
+    with pytest.raises(SeedError, match="account_type must be one of"):
+        read_seed_files(schemas_copy)
+    (folder / "hints.json").write_text(
+        json.dumps(
+            {"display_name": "HDFC savings", "family": "statement", "account_type": "bank_account"}
+        )
+    )
+    seed_types(db, schemas_copy)
+    type_ = db.scalars(
+        select(InvoiceType).where(InvoiceType.key == "hdfcbank.in.bank_account")
+    ).one()
+    assert (type_.family, type_.category_or_account_type, type_.doc_kind) == (
+        "statement",
+        "bank_account",
+        "bank_account",
+    )
+
+
 # --- Seeding ---
 
 
 def test_seeding_creates_every_type_with_one_active_version(seeded: Session) -> None:
     db = seeded
-    assert {t.key for t in db.scalars(select(InvoiceType))} == MERCHANT_TYPES | FALLBACKS
+    assert {t.key for t in db.scalars(select(InvoiceType))} == ALL_SEEDED
     active = active_versions(db)
-    assert set(active) == MERCHANT_TYPES | FALLBACKS
+    assert set(active) == ALL_SEEDED
     assert all(active[k] == 1 for k in MERCHANT_TYPES)
     assert all(active[k] == 4 for k in FALLBACKS)  # generic v4 is the prompt in use
 
@@ -157,6 +193,17 @@ def test_seeding_creates_every_type_with_one_active_version(seeded: Session) -> 
     grocery = db.scalars(select(InvoiceType).where(InvoiceType.key == "generic.in.grocery")).one()
     assert (grocery.doc_kind, grocery.category_or_account_type) == (None, "grocery")
     assert version_of(db, "generic.in.grocery", 4).source == "types/generic/v4"
+
+    # Statement fallbacks (S-25.1): family statement, keyed by account type.
+    for key in STATEMENT_FALLBACKS:
+        type_ = db.scalars(select(InvoiceType).where(InvoiceType.key == key)).one()
+        assert type_.family == "statement"
+        assert type_.doc_kind is None
+        assert type_.category_or_account_type == key.rsplit(".", 1)[1]
+        assert active[key] == 1
+        version = version_of(db, key, 1)
+        assert version.source == "types/generic_statement/v1"
+        assert "{account_type}" in version.prompt and "{region_rules}" in version.prompt
 
 
 def test_aliases_are_seeded_with_their_normalised_form(seeded: Session) -> None:
@@ -266,7 +313,7 @@ def test_a_rolled_back_version_is_never_switched_on_again(
 def test_main_seeds_and_reports(db: Session, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--schemas", str(SCHEMAS)]) == 0
     out = capsys.readouterr().out
-    assert f"Types added: {len(MERCHANT_TYPES | FALLBACKS)}" in out
+    assert f"Types added: {len(ALL_SEEDED)}" in out
     assert main(["--schemas", str(SCHEMAS)]) == 0
     assert "Types added: 0" in capsys.readouterr().out
 
@@ -342,9 +389,7 @@ def asha(db: Session) -> User:
 
 def test_a_user_session_reads_the_registry(seeded: Session, asha: User) -> None:
     with user_session(asha.id) as db:
-        assert db.scalar(select(func.count()).select_from(InvoiceType)) == len(
-            MERCHANT_TYPES | FALLBACKS
-        )
+        assert db.scalar(select(func.count()).select_from(InvoiceType)) == len(ALL_SEEDED)
         assert (db.scalar(select(func.count()).select_from(InvoiceTypeVersion)) or 0) > 0
 
 

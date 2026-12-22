@@ -9,6 +9,11 @@
 - **Generic fallbacks:** `types/generic/v<n>/prompt.md` is one prompt shared by every fallback
   type, `generic.{country}.{category}` for each region (`ae`, `in`) and each category layer plus
   `general`. Version n of every fallback is `types/generic/v<n>`.
+- **Generic statement fallbacks** (S-25.1): `types/generic_statement/v<n>/prompt.md` is one prompt
+  shared by `generic.{country}.{account_type}` for each region and each statement account type
+  (`bank_account`, `credit_card`), with `family = statement`.
+- **Bank statement types:** `types/<bank>.<cc>.<account_type>/v<n>/`, like a merchant type, with
+  `"family": "statement"` and an `account_type` in `hints.json`.
 
 Seeding is idempotent and never changes a saved version:
 
@@ -40,6 +45,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_sessionmaker, scoped_user_id
 from app.extraction.schema import CATEGORIES, REGIONS
+from app.extraction.statement_schema import STATEMENT_ACCOUNT_TYPES
 from app.models import (
     Activation,
     InvoiceType,
@@ -55,10 +61,12 @@ log = logging.getLogger(__name__)
 
 TYPES_DIR = "types"
 GENERIC_DIR = "generic"
+GENERIC_STATEMENT_DIR = "generic_statement"
 GENERIC_MERCHANT = "generic"
 GENERAL_CATEGORY = "general"  # the fallback for documents with no category layer
 FALLBACK_CATEGORIES = (*sorted(CATEGORIES), GENERAL_CATEGORY)
 FALLBACK_COUNTRIES = tuple(sorted(REGIONS))
+FALLBACK_ACCOUNT_TYPES = tuple(sorted(STATEMENT_ACCOUNT_TYPES))
 
 PROMPT_FILE = "prompt.md"
 SCHEMA_FILE = "schema.ext.json"
@@ -112,6 +120,9 @@ def read_seed_files(schemas_path: Path) -> list[SeedVersion]:
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):
         if folder.name == GENERIC_DIR:
             seeds.extend(_read_generic(folder))
+            continue
+        if folder.name == GENERIC_STATEMENT_DIR:
+            seeds.extend(_read_generic_statements(folder))
             continue
         if not _KEY.match(folder.name):
             raise SeedError(f"{TYPES_DIR}/{folder.name}: not a type key like amazon.ae.tax_invoice")
@@ -182,6 +193,37 @@ def _read_generic(folder: Path) -> list[SeedVersion]:
     return seeds
 
 
+def _read_generic_statements(folder: Path) -> list[SeedVersion]:
+    """`generic.{cc}.{account_type}` for every region and statement account type, from one
+    shared prompt per version (S-25.1)."""
+    seeds = []
+    for number, version_dir in _version_dirs(folder):
+        where = f"{TYPES_DIR}/{GENERIC_STATEMENT_DIR}/v{number}"
+        prompt_bytes = _read(version_dir / PROMPT_FILE, where)
+        prompt = _prompt_text(prompt_bytes, where)
+        digest = _digest((PROMPT_FILE, prompt_bytes))
+        for country in FALLBACK_COUNTRIES:
+            for account_type in FALLBACK_ACCOUNT_TYPES:
+                hints = {
+                    "display_name": f"Generic {account_type} statement ({country})",
+                    "family": TypeFamily.STATEMENT.value,
+                    "account_type": account_type,
+                    "fallback": True,
+                }
+                seeds.append(
+                    SeedVersion(
+                        key=fallback_key(country, account_type),
+                        version=number,
+                        prompt=prompt,
+                        schema_ext=None,
+                        hints=hints,
+                        source=where,
+                        sha256=digest,
+                    )
+                )
+    return seeds
+
+
 def _read(path: Path, where: str) -> bytes:
     try:
         return path.read_bytes()
@@ -216,6 +258,10 @@ def _check_hints(hints: dict[str, Any], where: str) -> None:
     category = hints.get("category")
     if family == TypeFamily.INVOICE and category not in FALLBACK_CATEGORIES:
         raise SeedError(f"{where}/{HINTS_FILE}: category must be one of {FALLBACK_CATEGORIES}")
+    if family == TypeFamily.STATEMENT and hints.get("account_type") not in FALLBACK_ACCOUNT_TYPES:
+        raise SeedError(
+            f"{where}/{HINTS_FILE}: account_type must be one of {FALLBACK_ACCOUNT_TYPES}"
+        )
     aliases = hints.get("aliases", [])
     if not isinstance(aliases, list) or not all(isinstance(a, str) for a in aliases):
         raise SeedError(f"{where}/{HINTS_FILE}: aliases must be a list of strings")

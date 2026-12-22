@@ -92,18 +92,20 @@ statement from the same bank: no prompt appears.
 that bank.
 
 **Tasks**
-- [ ] Schema files:
+- [x] Schema files:
   - `schemas/base/statement.v1.json`
   - `schemas/statements/{bank_account,credit_card}.v1.json`
   - region rules for statements (UPI/NEFT/IMPS, Dr/Cr markers, lakh grouping, FX columns, Arabic
     descriptions)
-- [ ] Seed `generic.{ae,in}.{bank_account,credit_card}` types with `family = statement`.
-- [ ] Triage routes `bank_statement` and `card_statement` to the statement pipeline. This replaces
+- [x] Seed `generic.{ae,in}.{bank_account,credit_card}` types with `family = statement`.
+- [x] Triage routes `bank_statement` and `card_statement` to the statement pipeline. This replaces
   the "parked" state from S-6.2.
-- [ ] Account matching by bank + last 4. An unknown account is added automatically, with a
+- [x] Account matching by bank + last 4. An unknown account is added automatically, with a
   notification.
-- [ ] Bank-specific statement types switch on automatically through E11, using the statement
-  checks as validators.
+- [x] Bank-specific statement types switch on automatically through E11, using the statement
+  checks as validators. (Agreed when the story started: statements read with a generic type
+  collect samples in their proposal; generation waits for the statement checks of S-25.3, see the
+  backlog.)
 
 **Acceptance criteria:** a statement from a registered card is routed, matched to its account, and
 uses a statement type.
