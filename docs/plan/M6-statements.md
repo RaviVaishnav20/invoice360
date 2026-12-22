@@ -69,11 +69,11 @@ returns it.
 **Story:** As a user, I want to be asked for a password only when the saved ones don't work.
 
 **Tasks**
-- [ ] `password_needed` documents show a prompt: password field, "Save for this account/bank", and
+- [x] `password_needed` documents show a prompt: password field, "Save for this account/bank", and
   an optional hint.
-- [ ] On success, the pipeline continues. The original file stays encrypted on disk.
-- [ ] A wrong password says "That password didn't work. Try again." Five attempts per document.
-- [ ] Password-protected *invoices* (e.g. Indian telecom bills) use the same flow.
+- [x] On success, the pipeline continues. The original file stays encrypted on disk.
+- [x] A wrong password says "That password didn't work. Try again." Five attempts per document.
+- [x] Password-protected *invoices* (e.g. Indian telecom bills) use the same flow.
 
 **Acceptance criteria:** entering and saving a password once means next month's statement from that
 bank unlocks by itself.

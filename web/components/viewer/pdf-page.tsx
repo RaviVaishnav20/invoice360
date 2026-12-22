@@ -8,9 +8,11 @@ const OVERSAMPLE = 2;
 /** Browsers refuse very large canvases; stay well under their limits. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-export const PDF_LOCKED =
-  "This PDF is password-protected. It can be opened once its password is saved.";
+export const PDF_LOCKED = "This PDF is password protected, so it can't be previewed here.";
 export const PDF_FAILED = "Couldn't open this PDF.";
+
+/** Why a PDF couldn't be opened: it needs a password, or it couldn't be read at all. */
+export type PdfFailure = "locked" | "failed";
 
 /** Documents already destroyed: pdf.js throws (synchronously) on any call to one of them. */
 const closed = new WeakSet<PDFDocumentProxy>();
@@ -29,18 +31,20 @@ async function loadPdfJs() {
 
 /**
  * Page `page` of the PDF at `url`, drawn on a canvas fitted to the viewer. Reports the page count
- * once the PDF has loaded. The file comes from the access-checked endpoint, same-origin, so the
+ * once the PDF has loaded, or why it couldn't be opened (`onFailed`). The file comes from the access-checked endpoint, same-origin, so the
  * session cookie goes with it.
  */
 export function PdfPage({
   url,
   page,
   onLoaded,
+  onFailed,
   fallback,
 }: {
   url: string;
   page: number;
   onLoaded: (pageCount: number) => void;
+  onFailed?: (reason: PdfFailure) => void;
   fallback: (message: string) => ReactNode;
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -69,7 +73,9 @@ export function PdfPage({
       .catch((err: unknown) => {
         if (!live) return;
         const name = (err as { name?: unknown } | null)?.name;
-        setError(name === "PasswordException" ? PDF_LOCKED : PDF_FAILED);
+        const locked = name === "PasswordException";
+        setError(locked ? PDF_LOCKED : PDF_FAILED);
+        onFailed?.(locked ? "locked" : "failed");
       });
     return () => {
       live = false;
@@ -79,7 +85,7 @@ export function PdfPage({
       destroy?.();
       setPdf(null);
     };
-  }, [url, onLoaded]);
+  }, [url, onLoaded, onFailed]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

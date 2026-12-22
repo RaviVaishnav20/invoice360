@@ -34,6 +34,7 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   failedPages: [],
   version: "",
   contractId: null,
+  password: null,
   ...over,
 });
 
@@ -66,6 +67,7 @@ describe("parseDocumentDetail", () => {
       failedPages: [],
       version: "",
       contractId: null,
+      password: null,
     });
   });
 
@@ -94,7 +96,27 @@ describe("parseDocumentDetail", () => {
 
 describe("viewSource", () => {
   it("reads a PDF from its file", () => {
-    expect(viewSource(doc())).toEqual({ kind: "pdf", url: "/api/documents/d1/file" });
+    expect(viewSource(doc())).toEqual({
+      kind: "pdf",
+      url: "/api/documents/d1/file",
+      pageUrls: [],
+    });
+  });
+
+  it("keeps a PDF's rendered pages, to show when the PDF itself can't be opened", () => {
+    const rendered = doc({
+      pages: [
+        { pageNo: 2, mime: "image/jpeg" },
+        { pageNo: 1, mime: "image/png" },
+      ],
+    });
+    expect(viewSource(rendered)).toEqual({
+      kind: "pdf",
+      url: "/api/documents/d1/file",
+      pageUrls: ["/api/documents/d1/pages/2", "/api/documents/d1/pages/1"],
+    });
+    const unrendered = doc({ pages: [{ pageNo: 1, mime: "application/pdf" }] });
+    expect(viewSource(unrendered)).toMatchObject({ pageUrls: [] });
   });
 
   it("shows an image document's file until its pages are viewable", () => {
@@ -131,6 +153,7 @@ describe("viewSource", () => {
     expect(viewSource(doc({ version: "v1" }))).toEqual({
       kind: "pdf",
       url: "/api/documents/d1/file?v=v1",
+      pageUrls: [],
     });
     const pages = doc({
       mime: "image/jpeg",
@@ -194,6 +217,49 @@ describe("contractHref", () => {
   });
 });
 
+describe("the password prompt (S-24.3)", () => {
+  const prompt = {
+    bank: "Emirates NBD",
+    account_id: "a1",
+    hint: "Card member DOB",
+    ask_every_time: false,
+    attempts_left: 4,
+  };
+
+  it("is read only while the document needs a password", () => {
+    expect(
+      parseDocumentDetail({ id: "d1", status: "password_needed", password: prompt })?.password,
+    ).toEqual({
+      bank: "Emirates NBD",
+      accountId: "a1",
+      hint: "Card member DOB",
+      askEveryTime: false,
+      attemptsLeft: 4,
+    });
+    expect(parseDocumentDetail({ id: "d1", status: "queued", password: prompt })?.password).toBe(
+      null,
+    );
+  });
+
+  it("is offered with Replace file until the tries run out", () => {
+    const password = {
+      bank: null,
+      accountId: null,
+      hint: null,
+      askEveryTime: false,
+      attemptsLeft: 1,
+    };
+    const fixes = fixesFor(doc({ status: "password_needed", password }));
+    expect(fixes.password).toEqual(password);
+    expect(fixes.replace).toBe(true);
+    const spent = fixesFor(
+      doc({ status: "password_needed", password: { ...password, attemptsLeft: 0 } }),
+    );
+    expect(spent.password).toBeNull();
+    expect(spent.replace).toBe(true);
+  });
+});
+
 describe("fixesFor", () => {
   const photos = [
     { pageNo: 1, mime: "image/jpeg" },
@@ -207,6 +273,7 @@ describe("fixesFor", () => {
       processAnyway: false,
       isContract: false,
       retakePages: [],
+      password: null,
     });
     expect(fixesFor(doc({ status: "processed" })).replace).toBe(false);
   });
@@ -220,6 +287,7 @@ describe("fixesFor", () => {
       processAnyway: false,
       isContract: false,
       retakePages: [],
+      password: null,
     });
   });
 
@@ -240,6 +308,7 @@ describe("fixesFor", () => {
       processAnyway: true,
       isContract: true,
       retakePages: [],
+      password: null,
     });
   });
 

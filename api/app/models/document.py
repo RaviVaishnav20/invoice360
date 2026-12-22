@@ -22,6 +22,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -125,6 +126,7 @@ class Document(Base):
         CheckConstraint(
             "(status = 'merged') = (merged_into IS NOT NULL)", name="merged_into_only_for_merged"
         ),
+        CheckConstraint("password_attempts BETWEEN 0 AND 5", name="password_attempts"),
         Index("ix_documents_user_id_created_at", "user_id", "created_at"),
         Index("ix_documents_user_id_sha256", "user_id", "sha256"),
         Index("ix_documents_batch_id", "batch_id"),
@@ -169,6 +171,9 @@ class Document(Base):
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False))
     # The document this one's pages were added to (status `merged`, S-17.3). Deleted with it.
     merged_into: Mapped[uuid.UUID | None] = mapped_column()
+    # Passwords the user typed that didn't open it (S-24.3): at most five, 0 again once it opens
+    # or its file is replaced.
+    password_attempts: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

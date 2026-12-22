@@ -2,6 +2,7 @@
 // API's access-checked endpoints: /documents/{id}/file and /documents/{id}/pages/{n}.
 
 import { apiErrorMessage, type ApiResult } from "@/lib/api";
+import { parsePasswordPrompt, type PasswordPrompt } from "@/lib/password-prompt";
 import {
   TOO_LARGE,
   VIEWABLE_IMAGES,
@@ -29,11 +30,19 @@ export type ViewerDocument = {
   version: string;
   /** The contract read from it, for a service contract (S-21.4); null otherwise. */
   contractId: string | null;
+  /** The password prompt, while it is `password_needed` (S-24.3); null otherwise. */
+  password: PasswordPrompt | null;
 };
 
-/** What to draw: a PDF (with pdf.js), a list of images (one per page), or nothing to show. */
+/**
+ * What to draw: a PDF (with pdf.js), a list of images (one per page), or nothing to show. A PDF
+ * also carries its rendered page images, shown instead when pdf.js can't open it: a protected PDF
+ * stays encrypted on disk even after its password opened it (S-24.3).
+ */
 export type ViewSource =
-  { kind: "pdf"; url: string } | { kind: "images"; urls: string[] } | { kind: "none" };
+  | { kind: "pdf"; url: string; pageUrls: string[] }
+  | { kind: "images"; urls: string[] }
+  | { kind: "none" };
 
 const PDF = "application/pdf";
 
@@ -68,6 +77,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
       : [],
     version: fileVersion(d.sha256),
     contractId: text(d.contract_id),
+    password: d.status === "password_needed" ? parsePasswordPrompt(d.password) : null,
   };
 }
 
@@ -85,7 +95,10 @@ export function viewSource(doc: ViewerDocument): ViewSource {
   const file = versioned(fileUrl(doc.id), doc.version);
   const pageUrls = (pages: ViewerPage[]) =>
     pages.map((p) => versioned(pageUrl(doc.id, p.pageNo), doc.version));
-  if (doc.hasFile && doc.mime === PDF) return { kind: "pdf", url: file };
+  if (doc.hasFile && doc.mime === PDF) {
+    const rendered = doc.pages.filter((p) => VIEWABLE_IMAGES.has(p.mime));
+    return { kind: "pdf", url: file, pageUrls: pageUrls(rendered) };
+  }
   if (doc.pages.length > 0 && doc.pages.every((p) => VIEWABLE_IMAGES.has(p.mime)))
     return { kind: "images", urls: pageUrls(doc.pages) };
   if (doc.hasFile && doc.mime.startsWith("image/")) return { kind: "images", urls: [file] };
@@ -112,6 +125,8 @@ export type Fixes = {
   isContract: boolean;
   /** "Retake page N", for a document combined from several photos: the pages that failed. */
   retakePages: number[];
+  /** The password prompt of a protected PDF (S-24.3), while it has tries left. */
+  password: PasswordPrompt | null;
 };
 
 /** What the document panel offers for `doc`. */
@@ -124,6 +139,7 @@ export function fixesFor(doc: ViewerDocument): Fixes {
     processAnyway: doc.status === "not_a_bill",
     isContract: doc.status === "not_a_bill",
     retakePages: replace && combined ? doc.failedPages : [],
+    password: doc.password && doc.password.attemptsLeft > 0 ? doc.password : null,
   };
 }
 

@@ -7,7 +7,9 @@
 3. Each password is decrypted in memory, handed to the open PDF and dropped. The file on disk stays
    encrypted, and no password is logged, stored in plain text or sent anywhere.
 
-When none works, the caller leaves the document at `password_needed` (S-24.3 asks the user).
+Before those, a password the user typed for this document without saving it (S-24.3,
+`app.passwords.one_time`) is tried, once. When none works, the caller leaves the document at
+`password_needed` and the user is asked (`app.passwords.prompt`).
 """
 
 import datetime as dt
@@ -22,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.crypto import DecryptionError, decrypt
 from app.models import Account, Document, DocumentPassword
+from app.passwords import one_time
 from app.passwords.banks import bank_from_filename, same_bank
 from app.passwords.service import list_passwords
 
@@ -78,9 +81,17 @@ def _passwords(found: list[Candidate]) -> Iterator[tuple[uuid.UUID, str]]:
 
 
 def unlock(db: Session, document: Document, pdf: pymupdf.Document) -> bool:
-    """Open `pdf` (the document's file, already read into memory) with one of the user's saved
-    passwords. On success the row's `last_used_at` is set (the caller commits) and True is
-    returned; the PDF can then be read. `db` must be scoped to the document's user."""
+    """Open `pdf` (the document's file, already read into memory) with the password the user gave
+    for it, or one of their saved passwords. On success True is returned and the PDF can be read;
+    a saved row that opened it gets `last_used_at` set (the caller commits).
+    `db` must be scoped to the document's user."""
+    given = one_time.take(document.user_id, document.id)
+    if given is not None:
+        opened = pdf.authenticate(given) > 0
+        del given
+        if opened:
+            log.info("unlock: document %s opened with the password the user gave", document.id)
+            return True
     found = candidates(db, document)
     for row_id, password in _passwords(found):
         opened = pdf.authenticate(password) > 0
