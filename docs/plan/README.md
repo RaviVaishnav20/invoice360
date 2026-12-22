@@ -176,7 +176,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-24.3 | ["Password needed" flow](M6-statements.md) | E24 | S-24.2, S-5.3 | S | Done |
 | S-25.1 | [Statement schemas and routing](M6-statements.md) | E25 | S-24.1, S-10.2, S-6.2 | L | Done |
 | S-25.2 | [Page-by-page extraction](M6-statements.md) | E25 | S-25.1 | L | Done |
-| S-25.3 | [Balance checks and statement review](M6-statements.md) | E25 | S-25.2 | M | Ready for test |
+| S-25.3 | [Balance checks and statement review](M6-statements.md) | E25 | S-25.2 | M | Done |
 | S-25.4 | [CSV and Excel statements](M6-statements.md) | E25 | S-25.2 | M | To do |
 | S-25.5 | [Overlaps and coverage](M6-statements.md) | E25 | S-25.2 | M | To do |
 | S-25.6 | [Instalments, reversals and foreign currency](M6-statements.md) | E25 | S-25.2 | M | To do |
