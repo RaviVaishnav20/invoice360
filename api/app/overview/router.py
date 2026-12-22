@@ -1,7 +1,8 @@
 """The Overview tab's API (S-14.2).
 
     GET /overview   spend this month, year to date and in a date range; a 12-month trend; spend by
-                    category (top level, or the sub-categories of `category_id`), by merchant (top
+                    category (top level, or the sub-categories of `category_id`; the top level
+                    also has "Cash (unaccounted)", S-27.4), by merchant (top
                     10) and by country; recent invoices; alert counts
 
 Filters: `date_from` and `date_to` (default: the last 12 calendar months) and `country`
@@ -31,6 +32,7 @@ router = APIRouter(prefix="/overview", tags=["overview"], responses={401: {}})
 
 BAD_RANGE = "The start date must be on or before the end date."
 CATEGORY_NOT_FOUND = "Category not found."
+CASH_UNACCOUNTED = "Cash (unaccounted)"
 
 
 class Amount(BaseModel):
@@ -57,8 +59,10 @@ class CategoryRef(BaseModel):
 
 
 class CategorySlice(BaseModel):
-    id: uuid.UUID | None  # None: uncategorised
+    id: uuid.UUID | None  # None: uncategorised, or unaccounted cash
     name: str | None
+    # Cash withdrawn and not matched by cash receipts (S-27.4): "Cash (unaccounted)", top level only
+    cash_unaccounted: bool = False
     has_children: bool  # can be drilled into
     amount: Amount
 
@@ -156,11 +160,12 @@ def get_overview(
             items=[
                 CategorySlice(
                     id=node.id if node else None,
-                    name=node.name if node else None,
+                    name=CASH_UNACCOUNTED if is_cash else node.name if node else None,
+                    cash_unaccounted=is_cash,
                     has_children=drill,
                     amount=_amount(money),
                 )
-                for node, drill, money in result.categories
+                for node, drill, money, is_cash in result.categories
             ],
         ),
         merchants=[

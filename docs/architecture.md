@@ -641,6 +641,21 @@ reads spend from it.
   as Restaurants 120 plus Cash (unaccounted) 380, so the total stays 500.
 - **More receipts than cash:** the pool never goes below zero. The extra counts as normal invoice
   spend.
+- **How the pool is worked out (S-27.4, `app.statements.cash`):** the pool of a calendar month
+  and currency is that month's withdrawals that count as spend, in the cash's currency (the
+  foreign currency when the bank printed one, otherwise the row's), so a withdrawal taken to an
+  exchange house (an own transfer, §10.2) never joins it. Cash receipts are the invoices with
+  `payment_method = cash` that count in totals, in the same currency, by their spend day.
+  Unaccounted = the pool less the receipts, between zero and the pool. In AED it is the month's
+  withdrawals in AED × unaccounted ÷ withdrawn, spread over the withdrawals in proportion, so each
+  keeps its day and its account's country. Until the spend ledger (S-29.1) the Overview adds it
+  to the invoices' spend, in every total and trend, as a top-level "Cash (unaccounted)" category
+  and per country. Insights, Recurring, Trips and an admin's "view as" (no access to
+  transactions) don't count it yet.
+- **Wallet top-ups (S-27.4):** spend, unless the wallet is one of the user's active accounts (type
+  `wallet`): a top-up whose merchant or description names its provider or nickname as whole
+  words, or that sits in the wallet's own statement, is excluded as `own_transfer` (its type stays
+  `wallet_topup`). Adding, editing or archiving a wallet account works the top-ups out again.
 
 ### 10.4 Matching invoices and transactions
 

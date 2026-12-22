@@ -3,6 +3,10 @@
 Only the last 4 digits of a number are accepted. Anything with more digits, such as a whole card
 number pasted by mistake, is refused before it reaches the database, and the refusal never repeats
 it. Number values are never logged.
+
+A wallet top-up to a wallet the user added as an account is an own transfer, not spend (S-27.4,
+`app.statements.spend`), so adding, changing or archiving a wallet account works the user's
+top-ups out again.
 """
 
 import re
@@ -14,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import CARD_TYPES, Account, AccountStatus, AccountType
+from app.statements import spend
 
 MAX_ACCOUNTS = 50
 
@@ -92,14 +97,17 @@ def get_account(db: Session, user_id: uuid.UUID, account_id: uuid.UUID) -> Accou
     return db.scalar(select(Account).where(Account.id == account_id, Account.user_id == user_id))
 
 
-def _commit(db: Session, account: Account) -> Account:
+def _commit(db: Session, account: Account, *, wallets_changed: bool) -> Account:
     try:
-        db.commit()
+        db.flush()
     except IntegrityError as exc:
         db.rollback()
         if "uq_accounts_user_bank_type_last4" in str(exc.orig):
             raise AccountError(DUPLICATE) from None
         raise
+    if wallets_changed:
+        spend.refresh_wallet_topups(db, account.user_id)
+    db.commit()
     db.refresh(account)
     return account
 
@@ -121,7 +129,7 @@ def create_account(db: Session, user_id: uuid.UUID, fields: AccountFields) -> Ac
         status=AccountStatus.ACTIVE.value,
     )
     db.add(account)
-    return _commit(db, account)
+    return _commit(db, account, wallets_changed=fields.type == AccountType.WALLET)
 
 
 def update_account(
@@ -129,6 +137,7 @@ def update_account(
 ) -> Account:
     """Replace the account's fields and status, and commit."""
     fields = _checked(fields)
+    wallets_changed = AccountType.WALLET in (fields.type, account.type)
     if fields.type != account.type:
         # Statements will be read with a type made for the old kind of account (S-25.1).
         account.type_key = None
@@ -140,4 +149,4 @@ def update_account(
     account.nickname = fields.nickname
     account.card_member = fields.card_member
     account.status = status.value
-    return _commit(db, account)
+    return _commit(db, account, wallets_changed=wallets_changed)

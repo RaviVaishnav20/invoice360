@@ -19,6 +19,7 @@ import { detailHref } from "@/lib/invoice-detail";
 import { DUPLICATES_HREF, formatInvoiceDate, formatTotal } from "@/lib/invoices";
 import {
   DEFAULT_OVERVIEW_FILTERS,
+  categoryKey,
   categoryName,
   countryLabel,
   merchantLabel,
@@ -185,8 +186,8 @@ export function Overview() {
               <BarList
                 currency={currency}
                 rows={data.categories.items.map((item) => ({
-                  key: item.id ?? "uncategorised",
-                  label: categoryName(item.name),
+                  key: categoryKey(item),
+                  label: categoryName(item.name, item.cashUnaccounted),
                   amount: item.amount,
                   onClick:
                     item.hasChildren && item.id
