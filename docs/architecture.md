@@ -494,11 +494,21 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     day are two transactions
   - the account is worked out again whenever one of its statements is saved, read again, has a
     row corrected or is deleted
-- **Special rows:**
+- **Special rows (S-25.6):** worked out per account across its statements, after the overlaps
+  and whenever they are
   - instalment plans (EMI / Easy Payment Plan): the original purchase is spend, and instalment
-    rows are excluded
-  - a charge and its reversal cancel out
-  - foreign-currency rows keep the original amount, currency, rate and fee
+    rows are excluded. An instalment ("EPP 03/12", read by the model or from the description) is
+    `txn_type` `instalment` and linked (`instalment_of_id`) to an earlier debit for instalment ×
+    count (within AED 1), or for the original amount of a plan the statement lists. The credit
+    that books a purchase into a plan is linked to it and excluded too. An instalment whose
+    purchase isn't on any statement counts as spend, flagged, until the purchase is added. Plan
+    fees and interest are never instalments
+  - a charge and its reversal cancel out: a credit with reversal wording, or the same
+    description, pairs one to one with a debit of the same amount up to 30 days before it
+    (`reversal_of_id`). Any other credit is a refund
+  - foreign-currency rows keep the original amount, currency, the bank's rate and the fee printed
+    with them; a fee row printed right after the purchase is also noted as its `fx_fee`, and stays
+    a transaction of its own
 
 ### 9.4 Transaction enrichment
 
@@ -822,7 +832,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
-| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, fx_fee, balance_after, reference, duplicate_of (S-25.5), channel, txn_type, category, spend_status, excluded_reason |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, txn_type, category, spend_status, excluded_reason |
 | `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
 | `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |

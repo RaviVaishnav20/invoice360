@@ -184,10 +184,10 @@ March shows as missing.
 **Story:** As a user, I want card quirks handled so spend isn't inflated.
 
 **Tasks**
-- [ ] Instalment plans (EMI / Easy Payment Plan): the original purchase stays as spend, and the
+- [x] Instalment plans (EMI / Easy Payment Plan): the original purchase stays as spend, and the
   monthly instalment rows become `instalment` (excluded) and are linked to it.
-- [ ] Charge + reversal of the same amount pair up and cancel out.
-- [ ] Foreign-currency rows store the original amount, currency, the bank's rate and the FX fee.
+- [x] Charge + reversal of the same amount pair up and cancel out.
+- [x] Foreign-currency rows store the original amount, currency, the bank's rate and the FX fee.
 
 **Acceptance criteria:** a AED 3,600 purchase turned into 12 instalments counts as AED 3,600 once.
 

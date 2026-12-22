@@ -147,3 +147,6 @@ comes up during a story that's outside its scope.
 | Spreadsheet statement row view | S-25.4 shows "no page to show" next to a CSV/XLSX statement's rows; the review screen could show the file's own row (its line number is known) instead |
 | Spend ledger skips repeated rows | S-25.5 marks a row an earlier statement already printed (`transactions.duplicate_of_id`); the ledger, transactions list and matching (S-28.1, S-29.1, S-29.3) must leave those rows out |
 | Undo a wrong overlap match | S-25.5 matches repeats automatically; two genuinely separate equal transactions on different statements' overlapping days can't be told apart yet, and the review screen could offer "Not a repeat" |
+| Foreign currency and instalments in CSV/XLSX | S-25.6 reads the original amount, currency, rate, fee and "n/N" from PDF rows; the `statement_columns` mapping (S-25.4) has no such columns yet, so spreadsheet rows only get instalments from their description |
+| Spend ledger uses `counts()` | S-25.6 adds `app.statements.special.counts()` (no repeat, no reversal pair, no linked instalment or plan booking); S-29.1's ledger should build on it rather than restate the rules |
+| Undo a wrong instalment or reversal link | S-25.6 links instalments and reversals automatically; the review screen could offer "Not this purchase" / "Not a reversal" |

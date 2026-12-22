@@ -5,7 +5,9 @@ layer); this model then turns it into real dates and `Decimal` amounts that fit 
 page that doesn't load gets one repair call (`app.statements.extract`).
 
 A debit or credit of zero counts as not printed. A row with both a debit and a credit is refused,
-since it can't be told which way the money went.
+since it can't be told which way the money went. A row's foreign-currency and instalment fields
+(S-25.6) are kept only when they make sense together: an original amount needs its currency, and
+an instalment number no larger than the plan's count; anything else is dropped, not refused.
 """
 
 import datetime as dt
@@ -29,6 +31,15 @@ class StatementRow(BaseModel):
     credit: Amount | None = Field(default=None, ge=0)
     balance: Amount | None = None
     reference: str | None = Field(default=None, max_length=100)
+    # A row charged in another currency (S-25.6): the original amount and currency, the bank's
+    # rate (account currency per 1 unit) and a fee printed with the row.
+    foreign_amount: Amount | None = Field(default=None, gt=0)
+    foreign_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    fx_rate: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=12)
+    fx_fee: Amount | None = Field(default=None, ge=0)
+    # An instalment of a plan (EPP, EMI): "03/12" is instalment 3 of 12 (S-25.6).
+    instalment_no: int | None = Field(default=None, ge=1)
+    instalments_total: int | None = Field(default=None, ge=1)
 
     @field_validator("debit", "credit")
     @classmethod
@@ -46,6 +57,20 @@ class StatementRow(BaseModel):
     def _one_direction(self) -> "StatementRow":
         if self.debit is not None and self.credit is not None:
             raise ValueError("a row has a debit or a credit, not both")
+        return self
+
+    @model_validator(mode="after")
+    def _sensible_extras(self) -> "StatementRow":
+        if self.foreign_amount is None or self.foreign_currency is None:
+            object.__setattr__(self, "foreign_amount", None)
+            object.__setattr__(self, "foreign_currency", None)
+            object.__setattr__(self, "fx_rate", None)
+        if self.fx_fee == 0:
+            object.__setattr__(self, "fx_fee", None)
+        no, total = self.instalment_no, self.instalments_total
+        if no is None or total is None or no > total:
+            object.__setattr__(self, "instalment_no", None)
+            object.__setattr__(self, "instalments_total", None)
         return self
 
 

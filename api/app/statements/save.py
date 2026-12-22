@@ -3,7 +3,13 @@
 The statement row is created once per document and updated when the document is read again; its
 transactions are then deleted and written again, so running the stage twice never leaves
 duplicate rows. Everything happens in the stage's own transaction. Rows an earlier statement of
-the account already printed are then marked (`app.statements.overlap`, S-25.5).
+the account already printed are then marked (`app.statements.overlap`, S-25.5), and instalments
+and reversals linked (`app.statements.special`, S-25.6).
+
+A row charged in another currency keeps the original amount, currency, the bank's rate and the fee
+printed with it (an original "currency" that is the statement's own is not foreign, and is
+dropped). A fee the bank prints on its own row right after such a purchase is also noted as the
+purchase's `fx_fee`; the fee row itself is saved as usual.
 
 Each transaction is in the statement's currency (else its account's) and is converted to AED at
 the rate for its own date (`app.fx.convert.to_aed`; a row without a date uses the statement's end
@@ -20,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.fx.convert import FILS, Conversion, to_aed
 from app.models import Account, Document, Statement, Transaction
 from app.statements.merge import MergedStatement
-from app.statements.overlap import refresh_overlaps
+from app.statements.special import fee_rows, refresh_accounts
 
 
 def drop_statement(db: Session, document: Document) -> None:
@@ -29,7 +35,7 @@ def drop_statement(db: Session, document: Document) -> None:
     statements that repeated its rows count again (S-25.5)."""
     account_id = statement_account(db, document.id)
     db.execute(delete(Statement).where(Statement.document_id == document.id))
-    refresh_overlaps(db, document.user_id, [account_id])
+    refresh_accounts(db, document.user_id, [account_id])
 
 
 def statement_account(db: Session, document_id: uuid.UUID) -> uuid.UUID | None:
@@ -95,10 +101,13 @@ def save_statement(
     db.execute(delete(Transaction).where(Transaction.statement_id == statement.id))
     rates: dict[dt.date, Conversion] = {}
     fallback_date = header["period_end"] or document.created_at.astimezone(dt.UTC).date()
-    for row_no, row in enumerate(merged.rows, 1):
+    fees = {purchase: merged.rows[fee].amount for fee, purchase in fee_rows(merged.rows).items()}
+    for index, row in enumerate(merged.rows):
+        row_no = index + 1
         on = row.date or fallback_date
         amount = row.amount
         conversion = convert_amount(db, rates, amount, currency, on)
+        foreign = row.foreign_amount is not None and row.foreign_currency != currency
         db.add(
             Transaction(
                 user_id=document.user_id,
@@ -117,10 +126,16 @@ def save_statement(
                 amount_aed=conversion.grand_total_aed,
                 balance_after=row.balance,
                 reference=row.reference,
+                foreign_amount=row.foreign_amount if foreign else None,
+                foreign_currency=row.foreign_currency if foreign else None,
+                bank_fx_rate=row.fx_rate if foreign else None,
+                fx_fee=row.fx_fee if row.fx_fee is not None else fees.get(index),
+                instalment_no=row.instalment_no,
+                instalments_total=row.instalments_total,
             )
         )
     db.flush()
-    refresh_overlaps(db, document.user_id, [earlier_account, statement.account_id])
+    refresh_accounts(db, document.user_id, [earlier_account, statement.account_id])
     return statement
 
 

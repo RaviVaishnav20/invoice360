@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, UserDB
-from app.models import Account, Document, Statement, Transaction
+from app.models import Account, Document, Statement, Transaction, TxnType
 from app.models.statement import Direction
 from app.statements.accounts import account_label
 from app.statements.review import (
@@ -70,6 +70,20 @@ class TransactionOut(BaseModel):
     check: str | None  # ok, failed or none
     # Already on an earlier statement of the account (S-25.5): shown, but never counted.
     duplicate: bool
+    # Card quirks (S-25.6). `instalment`: linked (its purchase counts instead), not_found (its
+    # purchase isn't in any statement yet, so it counts) or booking (the credit moving a purchase
+    # into a plan). `reversal`: reverses (this credit cancels a charge) or reversed (this charge is
+    # cancelled). Charged in another currency: the original amount, currency, bank rate and fee.
+    instalment: str | None = None
+    instalment_no: int | None = None
+    instalments_total: int | None = None
+    reversal: str | None = None
+    foreign_amount: Decimal | None = None
+    foreign_currency: str | None = None
+    bank_fx_rate: Decimal | None = None
+    fx_fee: Decimal | None = None
+    # Whether it adds up into spend (`app.statements.special.counts`).
+    counted: bool = True
 
 
 class StatementOut(BaseModel):
@@ -97,8 +111,24 @@ class StatementOut(BaseModel):
     transactions: list[TransactionOut]
 
 
-def _transaction_out(row: Transaction) -> TransactionOut:
+def _instalment(row: Transaction) -> str | None:
+    if row.txn_type != TxnType.INSTALMENT.value:
+        return None
+    if row.direction == Direction.CREDIT.value:
+        return "booking"
+    return "linked" if row.instalment_of_id is not None else "not_found"
+
+
+def _transaction_out(row: Transaction, reversed_ids: set[uuid.UUID]) -> TransactionOut:
     debit = row.direction == Direction.DEBIT.value
+    instalment = _instalment(row)
+    reversal = (
+        "reverses"
+        if row.reversal_of_id is not None
+        else "reversed"
+        if row.id in reversed_ids
+        else None
+    )
     return TransactionOut(
         id=row.id,
         row_no=row.row_no,
@@ -113,6 +143,17 @@ def _transaction_out(row: Transaction) -> TransactionOut:
         amount_aed=row.amount_aed,
         check=row.check,
         duplicate=row.duplicate_of_id is not None,
+        instalment=instalment,
+        instalment_no=row.instalment_no,
+        instalments_total=row.instalments_total,
+        reversal=reversal,
+        foreign_amount=row.foreign_amount,
+        foreign_currency=row.foreign_currency,
+        bank_fx_rate=row.bank_fx_rate,
+        fx_fee=row.fx_fee,
+        counted=row.duplicate_of_id is None
+        and reversal is None
+        and instalment not in ("linked", "booking"),
     )
 
 
@@ -131,6 +172,17 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         )
     ).one()
     account = db.get(Account, statement.account_id) if statement.account_id else None
+    rows = transactions_of(db, statement)
+    reversed_ids = {
+        r
+        for r in db.scalars(
+            select(Transaction.reversal_of_id).where(
+                Transaction.user_id == statement.user_id,
+                Transaction.reversal_of_id.in_([r.id for r in rows]),
+            )
+        )
+        if r is not None
+    }
     return StatementOut(
         id=statement.id,
         document_id=statement.document_id,
@@ -153,7 +205,7 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         check_status=statement.check_status,
         checks=[CheckOut.model_validate(c) for c in statement.checks],
         pages=[_page_out(p) for p in statement.pages],
-        transactions=[_transaction_out(r) for r in transactions_of(db, statement)],
+        transactions=[_transaction_out(r, reversed_ids) for r in rows],
     )
 
 

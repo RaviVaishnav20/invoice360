@@ -13,6 +13,10 @@ User-owned tables with row-level security. The admin never sees them: there is n
   next to the original (`app.fx.convert`), null when there's no rate yet. `check` and
   `expected_balance` are the row's balance check (S-25.3). `duplicate_of_id` marks a row an
   earlier statement of the account already printed (S-25.5): it stays, but is never counted.
+  The card quirks of S-25.6 (`app.statements.special`): a row charged in another currency keeps
+  the original amount and currency, the bank's rate and the fee printed with it; an instalment of
+  a plan is `txn_type` `instalment`, linked to the purchase it pays off (`instalment_of_id`); a
+  reversal is linked to the charge it cancels (`reversal_of_id`).
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
 
@@ -42,6 +46,27 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.models.invoice import FX_RATE, MONEY, _created_at, _user_fk, _uuid_pk
+
+
+class TxnType(enum.StrEnum):
+    """What a transaction is (architecture §9.4). S-25.6 sets `instalment`; S-26.2 the rest."""
+
+    PURCHASE = "purchase"
+    REFUND = "refund"
+    OWN_TRANSFER = "own_transfer"
+    CARD_PAYMENT = "card_payment"
+    SALARY = "salary"
+    INCOME_OTHER = "income_other"
+    INTEREST = "interest"
+    FEE = "fee"
+    CASH_WITHDRAWAL = "cash_withdrawal"
+    WALLET_TOPUP = "wallet_topup"
+    INSTALMENT = "instalment"
+    INVESTMENT = "investment"
+    SENT_TO_OTHERS = "sent_to_others"
+
+
+TXN_TYPES_SQL = ", ".join(f"'{t.value}'" for t in TxnType)
 
 
 class Direction(enum.StrEnum):
@@ -140,8 +165,33 @@ class Transaction(Base):
             name="fk_transactions_duplicate_of_id_transactions",
             ondelete="SET NULL (duplicate_of_id)",
         ),
+        ForeignKeyConstraint(
+            ["instalment_of_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_transactions_instalment_of_id_transactions",
+            ondelete="SET NULL (instalment_of_id)",
+        ),
+        ForeignKeyConstraint(
+            ["reversal_of_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_transactions_reversal_of_id_transactions",
+            ondelete="SET NULL (reversal_of_id)",
+        ),
         CheckConstraint("direction IN ('debit', 'credit')", name="direction"),
         CheckConstraint("duplicate_of_id <> id", name="duplicate_of"),
+        CheckConstraint("instalment_of_id <> id", name="instalment_of"),
+        CheckConstraint("reversal_of_id <> id", name="reversal_of"),
+        CheckConstraint(f"txn_type IN ({TXN_TYPES_SQL})", name="txn_type"),
+        CheckConstraint("foreign_currency ~ '^[A-Z]{3}$'", name="foreign_currency"),
+        CheckConstraint(
+            "(foreign_amount IS NULL) = (foreign_currency IS NULL)", name="foreign_amount_currency"
+        ),
+        CheckConstraint("foreign_amount > 0", name="foreign_amount_positive"),
+        CheckConstraint("bank_fx_rate > 0", name="bank_fx_rate_positive"),
+        CheckConstraint("fx_fee >= 0", name="fx_fee"),
+        CheckConstraint(
+            "instalment_no >= 1 AND instalment_no <= instalments_total", name="instalment_no"
+        ),
         CheckConstraint("amount > 0", name="amount_positive"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
         CheckConstraint("row_no >= 1", name="row_no"),
@@ -149,6 +199,8 @@ class Transaction(Base):
         CheckConstraint("\"check\" IN ('ok', 'failed', 'none')", name="check"),
         Index("ix_transactions_user_id_account_id_txn_date", "user_id", "account_id", "txn_date"),
         Index("ix_transactions_duplicate_of_id", "duplicate_of_id"),
+        Index("ix_transactions_instalment_of_id", "instalment_of_id"),
+        Index("ix_transactions_reversal_of_id", "reversal_of_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -178,6 +230,23 @@ class Transaction(Base):
     # The row on an earlier statement of the account that already printed this transaction
     # (S-25.5, `app.statements.overlap`): this one stays on its statement but is never counted.
     duplicate_of_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Charged in another currency (S-25.6), as printed: the original amount and currency, the
+    # bank's rate (statement currency per 1 unit of it) and a fee printed with the row (the bank's
+    # own fee row, when it prints one, stays a transaction of its own).
+    foreign_amount: Mapped[Decimal | None] = mapped_column(MONEY)
+    foreign_currency: Mapped[str | None] = mapped_column(String(3))
+    bank_fx_rate: Mapped[Decimal | None] = mapped_column(FX_RATE)
+    fx_fee: Mapped[Decimal | None] = mapped_column(MONEY)
+    # "EPP 03/12" as printed (S-25.6).
+    instalment_no: Mapped[int | None] = mapped_column()
+    instalments_total: Mapped[int | None] = mapped_column()
+    # What the transaction is (`TxnType`); null until known. S-25.6 sets only `instalment`.
+    txn_type: Mapped[str | None] = mapped_column(String(20))
+    # The purchase an instalment pays off, or that a plan's booking credit moves into the plan
+    # (S-25.6, `app.statements.special`). Null on an instalment whose purchase isn't found yet.
+    instalment_of_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The charge this credit reverses (S-25.6): the pair cancels out.
+    reversal_of_id: Mapped[uuid.UUID | None] = mapped_column()
     created_at: Mapped[dt.datetime] = _created_at()
 
 

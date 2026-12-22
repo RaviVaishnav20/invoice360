@@ -5,8 +5,9 @@ back as two pieces: the first at the bottom of one page, the rest at the top of 
 of all pages are joined in page order, then:
 
 - **Continuation:** a row with no date and no amount is the rest of the row before it. Its
-  description is added to that row's, and a balance, reference or posting date the earlier piece
-  lacks is taken from it.
+  description is added to that row's, and a balance, reference, posting date, foreign amount or
+  instalment number the earlier piece lacks is taken from it (a card often prints the original
+  currency on the line under the row).
 - **Split amount:** a row with no date but an amount, after a row with no amount, is also the rest
   of that row (the date was printed on one page, the amount on the next).
 - **Repeated row:** a page's first row that is the same as the previous page's last row (date,
@@ -68,6 +69,13 @@ class Row:
     balance: Decimal | None
     reference: str | None
     amount_page: int
+    # Foreign currency and instalment fields as printed with the row (S-25.6).
+    foreign_amount: Decimal | None = None
+    foreign_currency: str | None = None
+    fx_rate: Decimal | None = None
+    fx_fee: Decimal | None = None
+    instalment_no: int | None = None
+    instalments_total: int | None = None
 
     @classmethod
     def of(cls, row: StatementRow, page_no: int) -> "Row":
@@ -81,6 +89,12 @@ class Row:
             balance=row.balance,
             reference=row.reference,
             amount_page=page_no,
+            foreign_amount=row.foreign_amount,
+            foreign_currency=row.foreign_currency,
+            fx_rate=row.fx_rate,
+            fx_fee=row.fx_fee,
+            instalment_no=row.instalment_no,
+            instalments_total=row.instalments_total,
         )
 
     @property
@@ -113,6 +127,13 @@ class Row:
             self.reference = rest.reference
         if self.post_date is None:
             self.post_date = rest.posting_date
+        if self.foreign_amount is None and rest.foreign_amount is not None:
+            self.foreign_amount, self.foreign_currency = rest.foreign_amount, rest.foreign_currency
+            self.fx_rate = rest.fx_rate
+        if self.fx_fee is None:
+            self.fx_fee = rest.fx_fee
+        if self.instalment_no is None and rest.instalment_no is not None:
+            self.instalment_no, self.instalments_total = rest.instalment_no, rest.instalments_total
 
     def same_as(self, row: StatementRow) -> bool:
         return (

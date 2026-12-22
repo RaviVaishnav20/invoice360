@@ -22,7 +22,23 @@ export type StatementRow = {
   check: RowCheck | null;
   /** Already printed on an earlier statement of the account (S-25.5): shown, never counted. */
   duplicate: boolean;
+  /** An instalment plan row (S-25.6): linked to its purchase, purchase not found, or the credit
+   * booking the purchase into the plan. */
+  instalment: "linked" | "not_found" | "booking" | null;
+  instalmentNo: number | null;
+  instalmentsTotal: number | null;
+  /** One side of a charge and its reversal (S-25.6): neither is counted. */
+  reversal: "reverses" | "reversed" | null;
+  /** Charged in another currency (S-25.6), as printed. */
+  foreignAmount: string | null;
+  foreignCurrency: string | null;
+  bankFxRate: string | null;
+  fxFee: string | null;
+  /** Whether the row adds up into spend. */
+  counted: boolean;
 };
+
+export type RowTag = { key: string; label: string; title: string };
 
 export type TotalCheck = {
   name: string;
@@ -107,7 +123,78 @@ function parseRow(value: unknown): StatementRow | null {
     amountAed: text(r.amount_aed),
     check: check(r.check),
     duplicate: r.duplicate === true,
+    instalment:
+      r.instalment === "linked" || r.instalment === "not_found" || r.instalment === "booking"
+        ? r.instalment
+        : null,
+    instalmentNo: typeof r.instalment_no === "number" ? r.instalment_no : null,
+    instalmentsTotal: typeof r.instalments_total === "number" ? r.instalments_total : null,
+    reversal: r.reversal === "reverses" || r.reversal === "reversed" ? r.reversal : null,
+    foreignAmount: text(r.foreign_amount),
+    foreignCurrency: text(r.foreign_currency),
+    bankFxRate: text(r.bank_fx_rate),
+    fxFee: text(r.fx_fee),
+    counted: r.counted !== false,
   };
+}
+
+/** Trim a printed rate's trailing zeros: "3.672500000000" → "3.6725". */
+function shortRate(rate: string): string {
+  return rate.includes(".") ? rate.replace(/0+$/, "").replace(/\.$/, "") : rate;
+}
+
+/** The tags shown under a row's description: why it isn't counted, or how it was charged. */
+export function rowTags(row: StatementRow): RowTag[] {
+  const tags: RowTag[] = [];
+  if (row.duplicate) {
+    tags.push({
+      key: "duplicate",
+      label: "Duplicate",
+      title: "Already on an earlier statement of this account, so it's counted there",
+    });
+  }
+  const part =
+    row.instalmentNo !== null && row.instalmentsTotal !== null
+      ? ` ${row.instalmentNo}/${row.instalmentsTotal}`
+      : "";
+  if (row.instalment === "linked") {
+    tags.push({
+      key: "instalment",
+      label: `Instalment${part}`,
+      title: "Pays off a purchase that's counted in full, so it isn't counted",
+    });
+  } else if (row.instalment === "not_found") {
+    tags.push({
+      key: "instalment",
+      label: `Instalment${part}, purchase not found`,
+      title: "Counted until the statement with the original purchase is added",
+    });
+  } else if (row.instalment === "booking") {
+    tags.push({
+      key: "instalment",
+      label: "Plan booking",
+      title: "Moves a purchase into an instalment plan. The purchase is counted, not this",
+    });
+  }
+  if (row.reversal === "reverses") {
+    tags.push({ key: "reversal", label: "Reversal", title: "Cancels a charge: neither counts" });
+  } else if (row.reversal === "reversed") {
+    tags.push({
+      key: "reversal",
+      label: "Reversed",
+      title: "Cancelled by a reversal: neither counts",
+    });
+  }
+  if (row.foreignAmount && row.foreignCurrency) {
+    const rate = row.bankFxRate ? ` @ ${shortRate(row.bankFxRate)}` : "";
+    const fee = row.fxFee ? `, fee ${formatMoney(row.fxFee, null)}` : "";
+    tags.push({
+      key: "foreign",
+      label: `${formatMoney(row.foreignAmount, row.foreignCurrency)}${rate}${fee}`,
+      title: `Charged in ${row.foreignCurrency} at the bank's rate`,
+    });
+  }
+  return tags;
 }
 
 /** `GET /statements/{id}` → Statement, or null when the body isn't one. */
