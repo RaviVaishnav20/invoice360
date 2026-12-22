@@ -3,13 +3,14 @@
     GET    /accounts          the signed-in user's accounts, active first
     POST   /accounts          add one
     PUT    /accounts/{id}     edit one; archive and restore set `status`
+    GET    /accounts/coverage month by month, which months each account's statements cover
 
 The user's own data only: none of these answers while an admin views as a user (§13), and the
 admin has no other way to read accounts.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, HTTPException
 from fastapi import status as http
@@ -26,6 +27,7 @@ from app.accounts.service import (
 from app.auth.deps import CurrentUser, UserDB
 from app.models import AccountStatus, AccountType
 from app.profile import DisplayCurrency, HomeCountry
+from app.statements.coverage import MonthStatus, coverage
 
 router = APIRouter(tags=["accounts"], responses={401: {}})
 
@@ -95,6 +97,54 @@ class AccountEdit(AccountIn):
 @router.get("/accounts", response_model=list[AccountOut])
 def get_accounts(user: CurrentUser, db: UserDB) -> list[AccountOut]:
     return [AccountOut.model_validate(a) for a in list_accounts(db, user.id)]
+
+
+class MonthOut(BaseModel):
+    month: str  # YYYY-MM
+    status: MonthStatus
+    days_covered: int
+    days: int
+
+
+class GapOut(BaseModel):
+    start: str  # YYYY-MM
+    end: str  # YYYY-MM
+    status: MonthStatus  # partial or missing
+    months: int
+
+
+class CoverageOut(BaseModel):
+    account_id: uuid.UUID
+    months: list[MonthOut]
+    gaps: list[GapOut]
+
+
+def _month(day: date) -> str:
+    return day.strftime("%Y-%m")
+
+
+@router.get("/accounts/coverage", response_model=list[CoverageOut])
+def get_coverage(user: CurrentUser, db: UserDB) -> list[CoverageOut]:
+    """Per account with a statement: each month covered, partial or missing, and the gaps."""
+    return [
+        CoverageOut(
+            account_id=c.account_id,
+            months=[
+                MonthOut(
+                    month=_month(m.month),
+                    status=m.status,
+                    days_covered=m.days_covered,
+                    days=m.days,
+                )
+                for m in c.months
+            ],
+            gaps=[
+                GapOut(start=_month(g.start), end=_month(g.end), status=g.status, months=g.months)
+                for g in c.gaps
+            ],
+        )
+        for c in coverage(db, user.id)
+    ]
 
 
 @router.post(

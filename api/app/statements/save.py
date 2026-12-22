@@ -2,7 +2,8 @@
 
 The statement row is created once per document and updated when the document is read again; its
 transactions are then deleted and written again, so running the stage twice never leaves
-duplicate rows. Everything happens in the stage's own transaction.
+duplicate rows. Everything happens in the stage's own transaction. Rows an earlier statement of
+the account already printed are then marked (`app.statements.overlap`, S-25.5).
 
 Each transaction is in the statement's currency (else its account's) and is converted to AED at
 the rate for its own date (`app.fx.convert.to_aed`; a row without a date uses the statement's end
@@ -19,12 +20,21 @@ from sqlalchemy.orm import Session
 from app.fx.convert import FILS, Conversion, to_aed
 from app.models import Account, Document, Statement, Transaction
 from app.statements.merge import MergedStatement
+from app.statements.overlap import refresh_overlaps
 
 
 def drop_statement(db: Session, document: Document) -> None:
     """Delete the statement (and its transactions) an earlier reading of this document saved, if
-    any: it is being read as something else now, or its type can't be told any more."""
+    any: it is being read as something else now, or its type can't be told any more. Rows of other
+    statements that repeated its rows count again (S-25.5)."""
+    account_id = statement_account(db, document.id)
     db.execute(delete(Statement).where(Statement.document_id == document.id))
+    refresh_overlaps(db, document.user_id, [account_id])
+
+
+def statement_account(db: Session, document_id: uuid.UUID) -> uuid.UUID | None:
+    """The account of the statement saved for `document_id`, if any."""
+    return db.scalar(select(Statement.account_id).where(Statement.document_id == document_id))
 
 
 # The account-type fields with a column of their own on `statements`.
@@ -54,6 +64,7 @@ def save_statement(
 ) -> Statement:
     """Write `merged` as `document`'s statement and transactions, replacing any earlier ones."""
     statement = db.scalar(select(Statement).where(Statement.document_id == document.id))
+    earlier_account = statement.account_id if statement is not None else None
     if statement is None:
         statement = Statement(user_id=document.user_id, document_id=document.id)
         db.add(statement)
@@ -109,6 +120,7 @@ def save_statement(
             )
         )
     db.flush()
+    refresh_overlaps(db, document.user_id, [earlier_account, statement.account_id])
     return statement
 
 

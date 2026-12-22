@@ -170,9 +170,9 @@ balance check.
 see which months are missing.
 
 **Tasks**
-- [ ] Remove duplicate transactions within an account by date, amount, and reference or description
+- [x] Remove duplicate transactions within an account by date, amount, and reference or description
   similarity.
-- [ ] Coverage per account per month (covered / partial / missing). Gaps are listed in the Accounts
+- [x] Coverage per account per month (covered / partial / missing). Gaps are listed in the Accounts
   tab.
 
 **Acceptance criteria:** uploading January twice and a Jan–Feb statement adds no duplicates, and

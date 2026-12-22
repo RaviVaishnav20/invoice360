@@ -54,6 +54,8 @@ from app.models import (
     SourceChannel,
 )
 from app.pipeline.tasks import start_pipeline
+from app.statements.overlap import refresh_overlaps
+from app.statements.save import statement_account
 from app.storage import FileTooLarge, Storage, StoredFile
 from app.trips.grouping import group_trips
 
@@ -463,8 +465,10 @@ def delete_document(db: Session, storage: Storage, document: Document) -> None:
     prefixes = [document_prefix(document.user_id, d) for d in ids]
     restore_for_deleted(db, document.user_id, ids)  # its invoice no longer replaces a screenshot
     regroup_for_deleted(db, document.user_id, ids)  # nor stands for a booking or a purchase
+    account_id = statement_account(db, document.id)
     db.delete(document)
-    db.flush()  # its invoice and trip items go with it
+    db.flush()  # its invoice, statement and trip items go with it
+    refresh_overlaps(db, document.user_id, [account_id])  # rows it held count on other statements
     group_trips(db, document.user_id)  # trips keep their dates without it, or go
     db.commit()
     for prefix in prefixes:

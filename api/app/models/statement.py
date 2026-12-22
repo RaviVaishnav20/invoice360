@@ -11,7 +11,8 @@ User-owned tables with row-level security. The admin never sees them: there is n
   joined and rows split across a page break repaired (`app.statements.merge`). `amount` is
   positive; `direction` says which way the money went. The AED amount and the rate used are kept
   next to the original (`app.fx.convert`), null when there's no rate yet. `check` and
-  `expected_balance` are the row's balance check (S-25.3).
+  `expected_balance` are the row's balance check (S-25.3). `duplicate_of_id` marks a row an
+  earlier statement of the account already printed (S-25.5): it stays, but is never counted.
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
 
@@ -133,13 +134,21 @@ class Transaction(Base):
             ["accounts.id", "accounts.user_id"],
             name="fk_transactions_account_id_accounts",
         ),
+        ForeignKeyConstraint(
+            ["duplicate_of_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_transactions_duplicate_of_id_transactions",
+            ondelete="SET NULL (duplicate_of_id)",
+        ),
         CheckConstraint("direction IN ('debit', 'credit')", name="direction"),
+        CheckConstraint("duplicate_of_id <> id", name="duplicate_of"),
         CheckConstraint("amount > 0", name="amount_positive"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
         CheckConstraint("row_no >= 1", name="row_no"),
         CheckConstraint("amount_page_no >= page_no", name="amount_page_no"),
         CheckConstraint("\"check\" IN ('ok', 'failed', 'none')", name="check"),
         Index("ix_transactions_user_id_account_id_txn_date", "user_id", "account_id", "txn_date"),
+        Index("ix_transactions_duplicate_of_id", "duplicate_of_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -166,6 +175,9 @@ class Transaction(Base):
     # balance worked out from the row before. Null until the checks run.
     check: Mapped[str | None] = mapped_column(String(8))
     expected_balance: Mapped[Decimal | None] = mapped_column(MONEY)
+    # The row on an earlier statement of the account that already printed this transaction
+    # (S-25.5, `app.statements.overlap`): this one stays on its statement but is never counted.
+    duplicate_of_id: Mapped[uuid.UUID | None] = mapped_column()
     created_at: Mapped[dt.datetime] = _created_at()
 
 

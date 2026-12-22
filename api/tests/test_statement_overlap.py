@@ -1,0 +1,378 @@
+"""Overlapping statements and month coverage (S-25.5, architecture §9.1, §9.3).
+
+The matching rules on their own, the month arithmetic on its own, then the acceptance example end
+to end: January uploaded twice and a Jan-Feb statement add no duplicate, and March shows as
+missing. Deleting, reading again and correcting a statement keep the marks right.
+
+No test calls an AI service: page answers are made up here and served by `PageRouter`.
+"""
+
+import datetime as dt
+import uuid
+from collections.abc import Iterator
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import user_session
+from app.models import Document, Statement, Transaction, User
+from app.registry.seed import seed_types
+from app.statements.coverage import Gap, MonthStatus, gaps_of, months_covered
+from app.statements.overlap import mark_duplicates, similar
+from tests.helpers import make_user, signed_in
+from tests.pipeline_helpers import fake_statement_pages, fake_triage
+from tests.test_preprocess_pdf import digital_pdf
+from tests.test_statement_extract import run_extract_again
+
+SCHEMAS = get_settings().schemas_path
+D = Decimal
+COVERED, PARTIAL, MISSING = MonthStatus.COVERED, MonthStatus.PARTIAL, MonthStatus.MISSING
+
+
+@pytest.fixture
+def asha(db: Session) -> User:
+    return make_user(db, email="asha@example.com", name="Asha")
+
+
+@pytest.fixture
+def asha_client(asha: User) -> Iterator[TestClient]:
+    with signed_in(asha.email) as client:
+        yield client
+
+
+@pytest.fixture
+def seeded(db: Session) -> Session:
+    seed_types(db, SCHEMAS)
+    db.commit()
+    return db
+
+
+# --- Matching ---
+
+
+def txn(
+    amount: str,
+    day: int,
+    description: str | None = "CARREFOUR MOE",
+    *,
+    direction: str = "debit",
+    reference: str | None = None,
+    post_day: int | None = None,
+) -> Transaction:
+    return Transaction(
+        id=uuid.uuid4(),
+        amount=D(amount),
+        direction=direction,
+        txn_date=dt.date(2026, 1, day),
+        post_date=dt.date(2026, 1, post_day) if post_day else None,
+        description_raw=description,
+        reference=reference,
+    )
+
+
+def duplicates(*statements: list[Transaction]) -> list[list[bool]]:
+    found = mark_duplicates(statements)
+    return [[found[r.id] is not None for r in rows] for rows in statements]
+
+
+def test_a_repeated_statement_marks_every_row_of_the_later_one() -> None:
+    first = [txn("120.50", 3), txn("15.00", 4, "STARBUCKS")]
+    again = [txn("120.50", 3), txn("15.00", 4, "STARBUCKS")]
+    assert duplicates(first, again) == [[False, False], [True, True]]
+    found = mark_duplicates([first, again])
+    assert [found[r.id] for r in again] == [r.id for r in first]
+
+
+def test_equal_rows_inside_one_statement_are_two_transactions() -> None:
+    coffees = [txn("15.00", 4, "STARBUCKS"), txn("15.00", 4, "STARBUCKS")]
+    again = [txn("15.00", 4, "STARBUCKS"), txn("15.00", 4, "STARBUCKS")]
+    more = [txn("15.00", 4, "STARBUCKS") for _ in range(3)]
+    # Each copy pairs one to one: two match two; of three, the third is new.
+    assert duplicates(coffees) == [[False, False]]
+    assert duplicates(coffees, again) == [[False, False], [True, True]]
+    assert duplicates(coffees, more) == [[False, False], [True, True, False]]
+
+
+def test_a_third_copy_repeats_the_first_too() -> None:
+    assert duplicates([txn("9.00", 2)], [txn("9.00", 2)], [txn("9.00", 2)]) == [
+        [False],
+        [True],
+        [True],
+    ]
+
+
+def test_amount_direction_and_date_must_agree() -> None:
+    first = [txn("120.50", 3)]
+    assert duplicates(first, [txn("120.51", 3)])[1] == [False]
+    assert duplicates(first, [txn("120.50", 3, direction="credit")])[1] == [False]
+    assert duplicates(first, [txn("120.50", 4)])[1] == [False]
+
+
+def test_a_posting_date_on_one_matches_the_transaction_date_on_the_other() -> None:
+    pdf = [txn("120.50", 3, post_day=5)]
+    export = [txn("120.50", 5)]  # the export prints only the posting date
+    assert duplicates(pdf, export)[1] == [True]
+
+
+def test_references_decide_when_both_rows_have_one() -> None:
+    first = [txn("500.00", 6, "TRANSFER", reference="FT2601-0042")]
+    assert duplicates(first, [txn("500.00", 6, "TRANSFER", reference="FT26010042")])[1] == [True]
+    # Same amount, day and words, another transfer.
+    assert duplicates(first, [txn("500.00", 6, "TRANSFER", reference="FT2601-0043")])[1] == [False]
+    # Without a reference on one side, the description decides.
+    assert duplicates(first, [txn("500.00", 6, "TRANSFER")])[1] == [True]
+
+
+def test_descriptions_alike_match_and_different_ones_dont() -> None:
+    assert similar("CARREFOUR MOE", "Carrefour  MOE")
+    assert similar("POS-CARREFOUR MOE DUBAI AE", "POS CARREFOUR MOE DUBAI")  # cut short
+    assert similar("NOON.COM", "NOON COM")
+    assert similar(None, "")
+    assert not similar("CARREFOUR MOE", "LULU HYPERMARKET")
+    assert not similar("ADNOC", None)
+    first = [txn("50.00", 7, "ADNOC 123")]
+    assert duplicates(first, [txn("50.00", 7, "ENOC 987")])[1] == [False]
+
+
+# --- Coverage ---
+
+
+def day(month: int, d: int, year: int = 2026) -> dt.date:
+    return dt.date(year, month, d)
+
+
+def statuses(periods: list[tuple[dt.date, dt.date]], today: dt.date) -> dict[str, str]:
+    return {m.month.strftime("%Y-%m"): m.status.value for m in months_covered(periods, today)}
+
+
+def test_months_run_to_the_month_before_today_and_gaps_are_missing() -> None:
+    periods = [(day(1, 1), day(1, 31)), (day(1, 1), day(1, 31)), (day(1, 1), day(2, 28))]
+    months = months_covered(periods, day(5, 10))
+    assert {m.month.month: m.status for m in months} == {
+        1: COVERED,
+        2: COVERED,
+        3: MISSING,
+        4: MISSING,
+    }
+    assert gaps_of(months) == [Gap(day(3, 1), day(4, 1), MISSING, 2)]
+
+
+def test_the_current_month_is_never_missing_but_shows_when_covered() -> None:
+    assert statuses([(day(1, 1), day(1, 31))], day(2, 10)) == {"2026-01": "covered"}
+    assert statuses([(day(1, 1), day(2, 5))], day(2, 10)) == {
+        "2026-01": "covered",
+        "2026-02": "partial",
+    }
+
+
+def test_card_cycles_cover_months_between_them() -> None:
+    cycles = [(day(1, 15), day(2, 14)), (day(2, 15), day(3, 14)), (day(4, 15), day(5, 14))]
+    months = months_covered(cycles, day(6, 1))
+    assert [(m.month.month, m.status, m.days_covered) for m in months] == [
+        (1, PARTIAL, 17),
+        (2, COVERED, 28),
+        (3, PARTIAL, 14),
+        (4, PARTIAL, 16),
+        (5, PARTIAL, 14),
+    ]
+    assert gaps_of(months) == [
+        Gap(day(1, 1), day(1, 1), PARTIAL, 1),
+        Gap(day(3, 1), day(5, 1), PARTIAL, 3),
+    ]
+
+
+def test_coverage_crosses_a_year_and_has_nothing_without_statements() -> None:
+    assert statuses([(day(12, 1, 2025), day(12, 31, 2025))], day(2, 3)) == {
+        "2025-12": "covered",
+        "2026-01": "missing",
+    }
+    assert months_covered([], day(2, 3)) == []
+
+
+# --- End to end ---
+
+JANUARY = [
+    {"date": "2026-01-03", "description": "CARREFOUR MOE", "debit": "120.50"},
+    {"date": "2026-01-04", "description": "STARBUCKS DXB MALL", "debit": "15.00"},
+    {"date": "2026-01-04", "description": "STARBUCKS DXB MALL", "debit": "15.00"},
+    {"date": "2026-01-20", "description": "PAYMENT RECEIVED THANK YOU", "credit": "1000.00"},
+]
+JAN = ("2026-01-01", "2026-01-31")
+FEBRUARY = [
+    {"date": "2026-02-02", "description": "NOON.COM", "debit": "89.00"},
+    {"date": "2026-02-11", "description": "ETISALAT", "debit": "299.00"},
+]
+
+
+def page(start: str, end: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "bank": "Emirates NBD",
+            "account_last4": "4821",
+            "period_start": start,
+            "period_end": end,
+            "currency": "AED",
+            "transactions": rows,
+        }
+    ]
+
+
+def upload_statement(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, name: str, answer: list[dict[str, Any]]
+) -> uuid.UUID:
+    fake_triage(monkeypatch, "enbd_card_statement")
+    fake_statement_pages(monkeypatch, list(answer))
+    pdf = digital_pdf([[f"Emirates NBD card statement {name}"]])
+    response = client.post("/documents", files=[("files", (f"{name}.pdf", pdf, "application/pdf"))])
+    assert response.status_code == 201, response.text
+    result = response.json()["results"][0]
+    assert result["status"] == "stored", result
+    return uuid.UUID(result["document_id"])
+
+
+def rows_of(user_id: uuid.UUID, document_id: uuid.UUID) -> list[Transaction]:
+    with user_session(user_id) as db:
+        statement = db.scalars(select(Statement).where(Statement.document_id == document_id)).one()
+        return list(
+            db.scalars(
+                select(Transaction)
+                .where(Transaction.statement_id == statement.id)
+                .order_by(Transaction.row_no)
+            )
+        )
+
+
+def counted(user_id: uuid.UUID) -> list[tuple[dt.date | None, Decimal]]:
+    """The transactions that count: every row not repeating an earlier statement's."""
+    with user_session(user_id) as db:
+        rows = db.scalars(
+            select(Transaction)
+            .where(Transaction.duplicate_of_id.is_(None))
+            .order_by(Transaction.txn_date, Transaction.amount)
+        )
+        return [(r.txn_date, r.amount) for r in rows]
+
+
+def marks(user_id: uuid.UUID, document_id: uuid.UUID) -> list[bool]:
+    return [r.duplicate_of_id is not None for r in rows_of(user_id, document_id)]
+
+
+@pytest.fixture
+def three(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> list[uuid.UUID]:
+    """January, January again (the copy prints descriptions a little differently), then Jan-Feb."""
+    copy = [{**r, "description": r["description"].title()} for r in JANUARY]
+    return [
+        upload_statement(asha_client, monkeypatch, "jan", page(*JAN, JANUARY)),
+        upload_statement(asha_client, monkeypatch, "jan-again", page(*JAN, copy)),
+        upload_statement(
+            asha_client,
+            monkeypatch,
+            "jan-feb",
+            page("2026-01-01", "2026-02-28", [*JANUARY, *FEBRUARY]),
+        ),
+    ]
+
+
+def test_january_twice_and_jan_feb_add_no_duplicates_and_march_is_missing(
+    three: list[uuid.UUID], asha: User, asha_client: TestClient
+) -> None:
+    jan, again, jan_feb = three
+    for document_id in three:
+        with user_session(asha.id) as db:
+            document = db.scalars(select(Document).where(Document.id == document_id)).one()
+        assert document.status in ("processed", "needs_review"), document.rejection_reason
+
+    # Every printed row is kept on its statement; only the first printing counts.
+    assert marks(asha.id, jan) == [False] * 4
+    assert marks(asha.id, again) == [True] * 4
+    assert marks(asha.id, jan_feb) == [True] * 4 + [False] * 2
+    assert counted(asha.id) == [
+        (dt.date(2026, 1, 3), D("120.50")),
+        (dt.date(2026, 1, 4), D("15.00")),
+        (dt.date(2026, 1, 4), D("15.00")),
+        (dt.date(2026, 1, 20), D("1000.00")),
+        (dt.date(2026, 2, 2), D("89.00")),
+        (dt.date(2026, 2, 11), D("299.00")),
+    ]
+
+    response = asha_client.get("/accounts/coverage")
+    assert response.status_code == 200, response.text
+    [account] = response.json()
+    months = {m["month"]: m["status"] for m in account["months"]}
+    assert months["2026-01"] == "covered" and months["2026-02"] == "covered"
+    assert months["2026-03"] == "missing"
+    assert account["gaps"][0]["start"] == "2026-03" and account["gaps"][0]["status"] == "missing"
+
+    # The review screen shows a repeat, marked.
+    statement_id = rows_of(asha.id, again)[0].statement_id
+    review = asha_client.get(f"/statements/{statement_id}").json()
+    assert [t["duplicate"] for t in review["transactions"]] == [True] * 4
+
+
+def test_deleting_the_first_statement_makes_the_next_one_count(
+    three: list[uuid.UUID], asha: User, asha_client: TestClient
+) -> None:
+    jan, again, jan_feb = three
+    assert asha_client.delete(f"/documents/{jan}").status_code == 204
+
+    assert marks(asha.id, again) == [False] * 4
+    assert marks(asha.id, jan_feb) == [True] * 4 + [False] * 2
+    assert len(counted(asha.id)) == 6
+
+
+def test_reading_a_statement_again_keeps_the_marks(
+    monkeypatch: pytest.MonkeyPatch, three: list[uuid.UUID], asha: User
+) -> None:
+    jan, again, jan_feb = three
+    fake_statement_pages(monkeypatch, list(page(*JAN, JANUARY)))
+    run_extract_again(asha.id, jan)  # its rows are written again, with new ids
+
+    assert marks(asha.id, jan) == [False] * 4
+    assert marks(asha.id, again) == [True] * 4
+    assert marks(asha.id, jan_feb) == [True] * 4 + [False] * 2
+    first = {r.id for r in rows_of(asha.id, jan)}
+    assert {r.duplicate_of_id for r in rows_of(asha.id, again)} == first
+
+
+def test_correcting_a_row_compares_it_again(
+    three: list[uuid.UUID], asha: User, asha_client: TestClient
+) -> None:
+    _, again, _ = three
+    row = rows_of(asha.id, again)[0]
+    body = {"date": "2026-01-03", "description": "CARREFOUR MOE", "debit": "102.50"}
+    response = asha_client.put(f"/statements/{row.statement_id}/transactions/{row.id}", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["transactions"][0]["duplicate"] is False
+    assert marks(asha.id, again)[0] is False
+
+    body["debit"] = "120.50"
+    response = asha_client.put(f"/statements/{row.statement_id}/transactions/{row.id}", json=body)
+    assert response.json()["transactions"][0]["duplicate"] is True
+
+
+def test_coverage_is_only_the_users_own(
+    db: Session, three: list[uuid.UUID], asha_client: TestClient
+) -> None:
+    ravi = make_user(db, email="ravi@example.com", name="Ravi")
+    with signed_in(ravi.email) as client:
+        response = client.get("/accounts/coverage")
+    assert response.status_code == 200 and response.json() == []
+    assert len(asha_client.get("/accounts/coverage").json()) == 1
+
+
+def test_a_statement_without_a_period_covers_its_first_to_last_row(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    answer = page("2026-01-01", "2026-01-31", JANUARY)
+    answer[0] = {**answer[0], "period_start": None, "period_end": None}
+    upload_statement(asha_client, monkeypatch, "no-period", answer)
+    [account] = asha_client.get("/accounts/coverage").json()
+    january = account["months"][0]
+    assert january == {"month": "2026-01", "status": "partial", "days_covered": 18, "days": 31}

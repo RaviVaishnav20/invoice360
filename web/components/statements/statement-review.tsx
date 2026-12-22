@@ -343,11 +343,13 @@ function Rows({
                   <tr
                     data-testid="statement-row"
                     data-check={row.check ?? "none"}
+                    data-duplicate={row.duplicate || undefined}
                     aria-selected={selected === row.id}
                     onClick={() => choose(row)}
                     className={cn(
                       "cursor-pointer border-b align-top last:border-0 hover:bg-muted/50",
                       failed && "bg-destructive/10 hover:bg-destructive/15",
+                      row.duplicate && !failed && "text-muted-foreground",
                       selected === row.id && "outline outline-2 -outline-offset-2 outline-ring",
                     )}
                   >
@@ -359,6 +361,15 @@ function Rows({
                     </td>
                     <td className="max-w-64 px-2 py-2">
                       <span className="line-clamp-2 break-words">{row.description ?? ""}</span>
+                      {row.duplicate && (
+                        <span
+                          className="mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-xs"
+                          data-testid="duplicate-row"
+                          title="Already on an earlier statement of this account, so it's counted there"
+                        >
+                          Duplicate
+                        </span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
                       {row.debit ? formatMoney(row.debit, null) : ""}
