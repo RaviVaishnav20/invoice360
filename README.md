@@ -107,6 +107,9 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **Worker concurrency:** each queue has its own worker container and process count:
   `WORKER_PIPELINE_CONCURRENCY` (2), `WORKER_LLM_CONCURRENCY` (2) and
   `WORKER_MAINTENANCE_CONCURRENCY` (1). Run `make up` again after changing them.
+- **Statement pages (S-25.2):** a PDF statement is read one page per AI call, in parallel,
+  `STATEMENT_PAGE_CONCURRENCY` (4) calls at a time per statement; the rate limits above still
+  apply to each call. Its rows are saved in `statements` and `transactions`.
 - **New invoice types:** a document read with a generic fallback is added to a proposal for its
   merchant's key (`type_proposals`, samples counted across all users). `TYPE_MIN_SAMPLES`
   (default 2) is how many a proposal needs before a type is generated for it. The draft is then

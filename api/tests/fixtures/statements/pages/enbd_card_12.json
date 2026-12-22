@@ -1,0 +1,782 @@
+[
+ {
+  "bank": "Emirates NBD",
+  "account_last4": "4821",
+  "account_type": "credit_card",
+  "period_start": "2026-11-01",
+  "period_end": "2026-11-30",
+  "currency": "AED",
+  "opening_balance": "1500.00",
+  "closing_balance": "11935.11",
+  "transactions": [
+   {
+    "date": "2026-11-01",
+    "posting_date": null,
+    "description": "CARREFOUR MOE DUBAI",
+    "debit": "17.00",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-01",
+    "posting_date": null,
+    "description": "ADNOC 412 ABU DHABI",
+    "debit": "54.13",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-02",
+    "posting_date": null,
+    "description": "TALABAT DUBAI",
+    "debit": "91.26",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-02",
+    "posting_date": null,
+    "description": "CAREEM RIDE DUBAI",
+    "debit": "128.39",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-03",
+    "posting_date": null,
+    "description": "NOON.COM DUBAI",
+    "debit": "165.52",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": {
+   "card_member": "ASHA MENON",
+   "statement_date": "2026-11-30",
+   "due_date": "2026-12-25",
+   "previous_balance": "1500.00",
+   "total_due": "11935.11",
+   "minimum_due": "500.00",
+   "credit_limit": "30000.00",
+   "purchases": "11935.11",
+   "payments": "1500.00",
+   "fees_and_interest": null,
+   "instalment_plans": []
+  },
+  "page_totals": {
+   "brought_forward": "1500.00",
+   "carried_forward": "1956.30",
+   "total_debits": "456.30",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-03",
+    "posting_date": null,
+    "description": "STARBUCKS DXB MALL",
+    "debit": "202.65",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-04",
+    "posting_date": null,
+    "description": "PAYMENT RECEIVED THANK YOU",
+    "debit": null,
+    "credit": "1500.00",
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-04",
+    "posting_date": null,
+    "description": "DU TELECOM DUBAI",
+    "debit": "276.91",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-05",
+    "posting_date": null,
+    "description": "SPINNEYS JUMEIRAH",
+    "debit": "313.04",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-05",
+    "posting_date": null,
+    "description": "ENOC 1023 DUBAI",
+    "debit": "350.17",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "1956.30",
+   "carried_forward": "1599.07",
+   "total_debits": "1142.77",
+   "total_credits": "1500.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-06",
+    "posting_date": null,
+    "description": "DEWA BILL PAYMENT",
+    "debit": "387.30",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-06",
+    "posting_date": null,
+    "description": "VOX CINEMAS MOE",
+    "debit": "24.43",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-07",
+    "posting_date": null,
+    "description": "CARREFOUR MOE DUBAI",
+    "debit": "61.56",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-07",
+    "posting_date": null,
+    "description": "ADNOC 412 ABU DHABI",
+    "debit": "98.69",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-08",
+    "posting_date": null,
+    "description": "AMAZON.AE MARKETPLACE",
+    "debit": null,
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "1599.07",
+   "carried_forward": "2171.05",
+   "total_debits": "571.98",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": null,
+    "posting_date": null,
+    "description": "DUBAI AE",
+    "debit": "135.82",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-08",
+    "posting_date": null,
+    "description": "CAREEM RIDE DUBAI",
+    "debit": "172.95",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-09",
+    "posting_date": null,
+    "description": "NOON.COM DUBAI",
+    "debit": "209.08",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-09",
+    "posting_date": null,
+    "description": "STARBUCKS DXB MALL",
+    "debit": "246.21",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-10",
+    "posting_date": null,
+    "description": "LULU HYPERMARKET AUH",
+    "debit": "283.34",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "2171.05",
+   "carried_forward": "3218.45",
+   "total_debits": "1047.40",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-10",
+    "posting_date": null,
+    "description": "DU TELECOM DUBAI",
+    "debit": "320.47",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-11",
+    "posting_date": null,
+    "description": "SPINNEYS JUMEIRAH",
+    "debit": "357.60",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-11",
+    "posting_date": null,
+    "description": "ENOC 1023 DUBAI",
+    "debit": "394.73",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-12",
+    "posting_date": null,
+    "description": "DEWA BILL PAYMENT",
+    "debit": "31.86",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-12",
+    "posting_date": null,
+    "description": "VOX CINEMAS MOE",
+    "debit": "68.99",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "3218.45",
+   "carried_forward": "4392.10",
+   "total_debits": "1173.65",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-13",
+    "posting_date": null,
+    "description": "CARREFOUR MOE DUBAI",
+    "debit": "105.12",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-13",
+    "posting_date": null,
+    "description": "ADNOC 412 ABU DHABI",
+    "debit": "142.25",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-14",
+    "posting_date": null,
+    "description": "TALABAT DUBAI",
+    "debit": "179.38",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-14",
+    "posting_date": null,
+    "description": "CAREEM RIDE DUBAI",
+    "debit": "216.51",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-15",
+    "posting_date": null,
+    "description": "NOON.COM DUBAI",
+    "debit": "253.64",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "4392.10",
+   "carried_forward": "5289.00",
+   "total_debits": "896.90",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-15",
+    "posting_date": null,
+    "description": "STARBUCKS DXB MALL",
+    "debit": "290.77",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-16",
+    "posting_date": null,
+    "description": "LULU HYPERMARKET AUH",
+    "debit": "327.90",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-16",
+    "posting_date": null,
+    "description": "DU TELECOM DUBAI",
+    "debit": "364.03",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-17",
+    "posting_date": null,
+    "description": "SPINNEYS JUMEIRAH",
+    "debit": "401.16",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-17",
+    "posting_date": null,
+    "description": "IKEA DUBAI FESTIVAL CITY",
+    "debit": "38.29",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "5289.00",
+   "carried_forward": "6711.15",
+   "total_debits": "1422.15",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": null,
+    "posting_date": null,
+    "description": "DUBAI AE",
+    "debit": null,
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-18",
+    "posting_date": null,
+    "description": "DEWA BILL PAYMENT",
+    "debit": "75.42",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-18",
+    "posting_date": null,
+    "description": "VOX CINEMAS MOE",
+    "debit": "112.55",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-19",
+    "posting_date": null,
+    "description": "CARREFOUR MOE DUBAI",
+    "debit": "149.68",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-19",
+    "posting_date": null,
+    "description": "ADNOC 412 ABU DHABI",
+    "debit": "186.81",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "6711.15",
+   "carried_forward": "7235.61",
+   "total_debits": "524.46",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-20",
+    "posting_date": null,
+    "description": "TALABAT DUBAI",
+    "debit": "223.94",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-20",
+    "posting_date": null,
+    "description": "CAREEM RIDE DUBAI",
+    "debit": "260.07",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-21",
+    "posting_date": null,
+    "description": "NOON.COM DUBAI",
+    "debit": "297.20",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-21",
+    "posting_date": null,
+    "description": "STARBUCKS DXB MALL",
+    "debit": "334.33",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-22",
+    "posting_date": null,
+    "description": "LULU HYPERMARKET AUH",
+    "debit": "371.46",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "7235.61",
+   "carried_forward": "8722.61",
+   "total_debits": "1487.00",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-22",
+    "posting_date": null,
+    "description": "DU TELECOM DUBAI",
+    "debit": "408.59",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-23",
+    "posting_date": null,
+    "description": "SPINNEYS JUMEIRAH",
+    "debit": "45.72",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-23",
+    "posting_date": null,
+    "description": "ENOC 1023 DUBAI",
+    "debit": "82.85",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-24",
+    "posting_date": null,
+    "description": "DEWA BILL PAYMENT",
+    "debit": "119.98",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-24",
+    "posting_date": null,
+    "description": "VOX CINEMAS MOE",
+    "debit": "156.11",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "8722.61",
+   "carried_forward": "9535.86",
+   "total_debits": "813.25",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-25",
+    "posting_date": null,
+    "description": "CARREFOUR MOE DUBAI",
+    "debit": "193.24",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-25",
+    "posting_date": null,
+    "description": "ADNOC 412 ABU DHABI",
+    "debit": "230.37",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-26",
+    "posting_date": null,
+    "description": "TALABAT DUBAI",
+    "debit": "267.50",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-26",
+    "posting_date": null,
+    "description": "CAREEM RIDE DUBAI",
+    "debit": "304.63",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-27",
+    "posting_date": null,
+    "description": "NOON.COM DUBAI",
+    "debit": "341.76",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "9535.86",
+   "carried_forward": "10873.36",
+   "total_debits": "1337.50",
+   "total_credits": "0.00"
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-27",
+    "posting_date": null,
+    "description": "STARBUCKS DXB MALL",
+    "debit": "378.89",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-28",
+    "posting_date": null,
+    "description": "LULU HYPERMARKET AUH",
+    "debit": "415.02",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-28",
+    "posting_date": null,
+    "description": "DU TELECOM DUBAI",
+    "debit": "52.15",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-29",
+    "posting_date": null,
+    "description": "SPINNEYS JUMEIRAH",
+    "debit": "89.28",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   },
+   {
+    "date": "2026-11-29",
+    "posting_date": null,
+    "description": "ENOC 1023 DUBAI",
+    "debit": "126.41",
+    "credit": null,
+    "balance": null,
+    "reference": null
+   }
+  ],
+  "account_fields": null,
+  "page_totals": {
+   "brought_forward": "10873.36",
+   "carried_forward": "11935.11",
+   "total_debits": "1061.75",
+   "total_credits": "0.00"
+  }
+ }
+]

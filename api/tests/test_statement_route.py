@@ -132,9 +132,7 @@ def test_a_statement_from_a_registered_card_is_matched_and_uses_a_statement_type
     ]
     document = document_of(asha.id, document_id)
     assert document.account_id == account_id
-    assert document.rejection_reason == (
-        "Matched to ENBD credit card ••4821. Transactions are read in a later update."
-    )
+    assert document.rejection_reason == ("Matched to ENBD credit card ••4821. 1 transaction read.")
     assert document.extraction is not None
     statement = document.extraction["statement"]
     assert statement["account_match"] == "matched"
@@ -204,8 +202,7 @@ def test_an_unknown_account_is_added_with_a_notification(
     document = document_of(asha.id, document_id)
     assert document.account_id == account.id
     assert document.rejection_reason == (
-        "Added Emirates NBD credit card ••4821 from this statement. "
-        "Transactions are read in a later update."
+        "Added Emirates NBD credit card ••4821 from this statement. 1 transaction read."
     )
     [notice] = notifications_of(asha.id)
     assert notice.body == (
@@ -244,8 +241,7 @@ def test_a_statement_without_a_last_4_stays_unmatched(
     assert document.status == "processed"
     assert document.account_id is None
     assert document.rejection_reason == (
-        "Couldn't tell which account this statement is for. "
-        "Transactions are read in a later update."
+        "Couldn't tell which account this statement is for. 1 transaction read."
     )
     assert (document.extraction or {})["statement"]["type_key"] == "generic.ae.credit_card"
     assert accounts_of(asha.id) == []

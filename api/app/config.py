@@ -151,6 +151,9 @@ class Settings(BaseSettings):
     # How often a document's AI stage is put back on the queue after a 429 (from the provider,
     # after its retries, or from the limiter) before the document is marked failed.
     llm_requeue_max: int = Field(default=10, ge=0)
+    # A statement's pages are read in parallel, this many at a time (S-25.2). The rate limiter
+    # still applies to each call.
+    statement_page_concurrency: int = Field(default=4, ge=1, le=16)
 
     # Deployment names per provider and model class.
     claude_deployment_small: str = "claude-haiku"

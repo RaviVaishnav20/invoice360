@@ -44,6 +44,7 @@ from app.models import Contract, Document, DocumentPage, DocumentStatus, Invoice
 from app.pipeline.extract import region_of, take_override
 from app.pipeline.pages import document_text, load_pages, page_images, page_labels
 from app.pipeline.save import country_of, find_or_create_merchant
+from app.statements.save import drop_statement
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -225,6 +226,7 @@ def extract_contract(db: Session, document: Document, storage: Storage | None = 
     document.extraction = {"data": data, "prompt_version": PROMPT_VERSION, "repaired": repaired}
     db.flush()
     db.execute(delete(Invoice).where(Invoice.document_id == document.id))
+    drop_statement(db, document)  # read as a statement before (S-25.2)
     contract_id = save_contract(db, document, terms, PROMPT_VERSION)
     transition(db, document, DocumentStatus.PROCESSED, {"stage": "extract", "doc_kind": CONTRACT})
     log.info(

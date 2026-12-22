@@ -1,13 +1,15 @@
 """The statement schema layers and their composer (S-25.1, architecture §5.1, §9).
 
-A statement is read against up to three JSON-schema layers, joined with `allOf` like an invoice's
+A statement is read against up to four JSON-schema layers, joined with `allOf` like an invoice's
 (`app.extraction.schema.compose_schema`):
 
 1. **base** (`schemas/base/statement.v<n>.json`): bank, account last 4, period, currency, balances
    and the transaction rows;
 2. **account type** (`schemas/statements/<account_type>.v<n>.json`): fields under
    `account_fields`, for a bank account or a credit card;
-3. **type extension** (`schemas/types/<key>/v<n>/`): bank-specific fields, under `extras`.
+3. **type extension** (`schemas/types/<key>/v<n>/`): bank-specific fields, under `extras`;
+4. **page** (`schemas/statements/page.v<n>.json`, S-25.2): the totals printed on one page, added
+   when a statement is read page by page (`app.statements.extract`).
 
 Statement types are keyed by one of two account types (`STATEMENT_ACCOUNT_TYPES`): every kind of
 account the user registers (`AccountType`) is read as one of them (`statement_account_type`).
@@ -19,11 +21,12 @@ UPI/NEFT/IMPS references, lakh grouping, FX columns, Arabic descriptions.
 from functools import cache
 from pathlib import Path
 
-from app.extraction.schema import REGIONS, _read_json, compose_schema
+from app.extraction.schema import REGIONS, _as_layer, _read_json, compose_schema
 from app.llm.base import JsonSchema, LLMConfigError
 from app.models import AccountType
 
 STATEMENT_BASE_VERSION = 1
+PAGE_LAYER_VERSION = 1
 
 BANK_ACCOUNT = "bank_account"
 CREDIT_CARD = "credit_card"
@@ -59,6 +62,12 @@ def load_account_layer(
 
 
 @cache
+def load_page_layer(schemas_path: Path, version: int = PAGE_LAYER_VERSION) -> JsonSchema:
+    """The page layer, `<schemas_path>/statements/page.v<version>.json`."""
+    return _read_json(schemas_path / "statements" / f"page.v{version}.json")
+
+
+@cache
 def load_statement_region_rules(schemas_path: Path, country: str | None) -> str | None:
     """The statement rules for an ISO country code (`AE`, `IN`), or None for any other country."""
     if country is None or country.upper() not in REGIONS:
@@ -73,12 +82,20 @@ def load_statement_region_rules(schemas_path: Path, country: str | None) -> str 
 
 
 def compose_statement_schema(
-    schemas_path: Path, account_type: str, type_ext: JsonSchema | None = None
+    schemas_path: Path,
+    account_type: str,
+    type_ext: JsonSchema | None = None,
+    *,
+    page: bool = False,
 ) -> JsonSchema:
-    """The statement base, the account-type layer and the type extension, joined with `allOf`."""
-    return compose_schema(
+    """The statement base, the account-type layer and the type extension, joined with `allOf`;
+    with `page`, the page layer too, for reading one page at a time."""
+    schema = compose_schema(
         load_statement_base(schemas_path),
         load_account_layer(schemas_path, account_type),
         type_ext,
         title="statement",
     )
+    if page:
+        schema["allOf"].append(_as_layer(load_page_layer(schemas_path)))
+    return schema

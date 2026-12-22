@@ -3,6 +3,8 @@
 import io
 import json
 import os
+import re
+import threading
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
@@ -272,6 +274,91 @@ def fake_identify(
 
     router = FakeRouter(statement_fixture(answer) if isinstance(answer, str) else answer)
     monkeypatch.setattr(identify, "get_provider", lambda stage: router)
+    return router
+
+
+PAGE_FIXTURES = STATEMENT_FIXTURES / "pages"
+ONE_PAGE: list[Answer] = [
+    {
+        "bank": "Emirates NBD",
+        "account_last4": "4821",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "currency": "AED",
+        "transactions": [
+            {
+                "date": "2026-11-03",
+                "description": "CARREFOUR MOE",
+                "debit": "120.50",
+                "credit": None,
+            }
+        ],
+    }
+]
+
+
+def statement_pages_fixture(name: str = "enbd_card_12") -> list[dict[str, Any]]:
+    """Recorded page answers (S-25.2), one per page, from
+    `fixtures/statements/pages/<name>.json`."""
+    data: list[dict[str, Any]] = json.loads((PAGE_FIXTURES / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+class PageRouter(FakeRouter):
+    """Answers each statement page call with the answer for that page, whichever order the
+    parallel calls come in. `pages[n]` is page n+1's answer; a list there gives that page's answers
+    in turn (to test a repair)."""
+
+    def __init__(self, pages: list[Answer | list[Answer]]) -> None:
+        super().__init__([])
+        self.pages = pages
+        self.calls: dict[int, int] = {}
+        self._lock = threading.Lock()
+
+    def complete_structured(
+        self,
+        system: str,
+        messages: Sequence[ChatMessage],
+        images: Sequence[ImageInput],
+        schema: JsonSchema,
+        schema_name: str,
+        *,
+        context: CallContext,
+    ) -> tuple[dict[str, Any], Usage]:
+        found = re.search(r"page (\d+) of", str(messages[0]["content"]))
+        assert found is not None, "not a statement page request"
+        number = int(found.group(1))
+        with self._lock:
+            self.requests.append(
+                {
+                    "system": system,
+                    "messages": list(messages),
+                    "images": list(images),
+                    "schema": schema,
+                    "schema_name": schema_name,
+                    "context": context,
+                    "page": number,
+                }
+            )
+            self.calls[number] = self.calls.get(number, 0) + 1
+            answers = self.pages[number - 1]
+            if isinstance(answers, list):
+                answer = answers[min(self.calls[number], len(answers)) - 1]
+            else:
+                answer = answers
+        if isinstance(answer, Exception):
+            raise answer
+        return json.loads(json.dumps(answer)), Usage("claude", "fake", 1000, 80, 5, 1)
+
+
+def fake_statement_pages(
+    monkeypatch: pytest.MonkeyPatch, pages: list[Answer | list[Answer]] | None = None
+) -> PageRouter:
+    """Make the statement page calls (S-25.2) answer per page; by default one page, one row."""
+    from app.statements import extract
+
+    router = PageRouter(list(pages) if pages is not None else list(ONE_PAGE))
+    monkeypatch.setattr(extract, "get_provider", lambda stage, override=None: router)
     return router
 
 
