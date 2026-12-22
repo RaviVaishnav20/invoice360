@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { AccountsSettings } from "@/components/settings/accounts";
 import { NotificationForm } from "@/components/settings/notification-form";
 import { PasswordForm } from "@/components/settings/password-form";
+import { PasswordsSettings } from "@/components/settings/passwords";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { UploadTokens } from "@/components/settings/upload-tokens";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +57,16 @@ export default function SettingsPage() {
           >
             <Accounts />
           </Suspense>
+        </CardContent>
+      </Card>
+      <Card id="statement-passwords" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>
+            <h2>Statement passwords</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <PasswordsSettings />
         </CardContent>
       </Card>
       <Card>

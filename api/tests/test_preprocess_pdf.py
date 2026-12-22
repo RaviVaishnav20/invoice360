@@ -7,6 +7,7 @@ a scanned one (each page only a picture), and password-protected ones.
 import io
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import pymupdf
 import pytest
@@ -36,7 +37,7 @@ from tests.pipeline_helpers import events_of, status_of, upload
 
 A4 = (595, 842)  # points
 AES_256: int = pymupdf.PDF_ENCRYPT_AES_256  # type: ignore[attr-defined]  # set at import time
-LIMITS = {
+LIMITS: dict[str, Any] = {
     "dpi": 200,
     "max_pages": 30,
     "max_pixels": 100_000_000,
