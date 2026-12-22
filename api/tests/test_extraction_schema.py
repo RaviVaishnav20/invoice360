@@ -348,7 +348,15 @@ def test_statement_layers_compose_and_pass_the_strict_adapter(
     )
     row = strict["properties"]["transactions"]["items"]["properties"]
     columns = {"date", "posting_date", "description", "debit", "credit", "balance", "reference"}
-    assert set(row) == columns
+    card_quirks = {  # base v2 (S-25.6)
+        "foreign_amount",
+        "foreign_currency",
+        "fx_rate",
+        "fx_fee",
+        "instalment_no",
+        "instalments_total",
+    }
+    assert set(row) == columns | card_quirks
     assert strict["properties"]["account_fields"]["additionalProperties"] is False
 
 

@@ -11,6 +11,7 @@ import {
   parseStatement,
   rowForm,
   rowFormError,
+  rowTags,
   statementHref,
   toHeaderBody,
   toRowBody,
@@ -71,6 +72,15 @@ const body = {
       expected_balance: "12533.00",
       amount_aed: null,
       check: "failed",
+      instalment: "linked",
+      instalment_no: 3,
+      instalments_total: 12,
+      reversal: "bogus",
+      foreign_amount: "100.00",
+      foreign_currency: "USD",
+      bank_fx_rate: "3.672500000000",
+      fx_fee: "7.35",
+      counted: false,
     },
     { row_no: 3 },
   ],
@@ -93,6 +103,27 @@ describe("parseStatement", () => {
       [1, 1, "ok", true],
       [2, 2, "failed", false],
     ]);
+  });
+
+  it("reads a row's instalment, reversal and foreign currency", () => {
+    const [first, second] = statement().rows;
+    expect([first.instalment, first.reversal, first.foreignAmount, first.counted]).toEqual([
+      null,
+      null,
+      null,
+      true,
+    ]);
+    expect(second).toMatchObject({
+      instalment: "linked",
+      instalmentNo: 3,
+      instalmentsTotal: 12,
+      reversal: null,
+      foreignAmount: "100.00",
+      foreignCurrency: "USD",
+      bankFxRate: "3.672500000000",
+      fxFee: "7.35",
+      counted: false,
+    });
   });
 
   it("refuses a body that isn't a statement", () => {
@@ -183,5 +214,32 @@ describe("statementHref", () => {
     expect(statementHref("s1", "processed")).toBe("/statements/s1");
     expect(statementHref("s1", "extracting")).toBeNull();
     expect(statementHref(null, "processed")).toBeNull();
+  });
+});
+
+describe("rowTags", () => {
+  const [plain, card] = statement().rows;
+  const labels = (row: Partial<typeof plain>) => rowTags({ ...plain, ...row }).map((t) => t.label);
+
+  it("says why a row isn't counted, and how it was charged", () => {
+    expect(labels({ duplicate: false })).toEqual([]);
+    expect(labels({})).toEqual(["Duplicate"]);
+    expect(rowTags(card).map((t) => t.label)).toEqual([
+      "Instalment 3/12",
+      "USD 100.00 @ 3.6725, fee 7.35",
+    ]);
+  });
+
+  it("names a plan booking, an instalment without its purchase, and a reversal pair", () => {
+    const base = { duplicate: false, instalmentNo: 5, instalmentsTotal: 12 };
+    expect(labels({ ...base, instalment: "not_found" })).toEqual([
+      "Instalment 5/12, purchase not found",
+    ]);
+    expect(labels({ ...base, instalment: "booking" })).toEqual(["Plan booking"]);
+    expect(labels({ duplicate: false, reversal: "reverses" })).toEqual(["Reversal"]);
+    expect(labels({ duplicate: false, reversal: "reversed" })).toEqual(["Reversed"]);
+    expect(labels({ duplicate: false, foreignAmount: "12.00", foreignCurrency: "EUR" })).toEqual([
+      "EUR 12.00",
+    ]);
   });
 });

@@ -8,7 +8,12 @@ Statement rules: United Arab Emirates (AE)
 - Debits and credits may be in separate columns, or in one column marked Dr/Cr or with a minus
   sign. Put the amount without its sign or marker in debit or credit.
 - A card row in a foreign currency often prints the original amount and currency, the rate and a
-  cross-border fee next to the AED amount. The row's debit or credit is the AED amount charged.
+  cross-border fee next to the AED amount. The row's debit or credit is the AED amount charged;
+  put the original amount, currency, rate and a fee printed with the row in their own fields.
+- Easy Payment Plan (EPP), instalment plan (IPP) and loan-on-card rows print which instalment they
+  are, e.g. "EPP 03/12": put 3 in instalment_no and 12 in instalments_total. The booking row that
+  moves the original purchase into a plan is a credit: copy it as printed.
+- A reversed charge is printed as a credit, often marked REV or REVERSAL: copy it as printed.
 - Descriptions may be in Arabic and English. Copy the description as printed; read Arabic-Indic
   digits (٠١٢٣٤٥٦٧٨٩) as 0-9.
 - Card numbers are printed masked (4111 XXXX XXXX 4821). Only the last 4 digits are ever copied.

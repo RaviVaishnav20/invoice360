@@ -25,7 +25,7 @@ from app.extraction.schema import REGIONS, _as_layer, _read_json, compose_schema
 from app.llm.base import JsonSchema, LLMConfigError
 from app.models import AccountType
 
-STATEMENT_BASE_VERSION = 1
+STATEMENT_BASE_VERSION = 2  # v2 (S-25.6): foreign currency and instalment fields per row
 PAGE_LAYER_VERSION = 1
 
 BANK_ACCOUNT = "bank_account"

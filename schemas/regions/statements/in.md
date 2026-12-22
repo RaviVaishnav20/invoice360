@@ -12,6 +12,11 @@ Statement rules: India (IN)
   IMPS/<ref>/<name>, POS <merchant>, ATM WDL. Copy the description as printed and put the UPI,
   UTR or IMPS reference in reference when it is printed in its own column.
 - A card row in a foreign currency often prints the original amount and currency next to the INR
-  amount. The row's debit or credit is the INR amount charged.
+  amount. The row's debit or credit is the INR amount charged; put the original amount, currency,
+  rate and a markup fee printed with the row in their own fields.
+- EMI rows print which instalment they are, e.g. "EMI 3/12" or "3 OF 12": put 3 in instalment_no
+  and 12 in instalments_total. The row converting the original purchase to EMI is a credit: copy it
+  as printed.
+- A reversed charge is printed as a credit, often marked REV or REVERSAL: copy it as printed.
 - Account and card numbers are printed masked (XXXXXXXX7788). Only the last 4 digits are ever
   copied.
