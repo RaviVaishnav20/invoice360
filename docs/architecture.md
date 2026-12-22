@@ -696,7 +696,8 @@ reads spend from it.
 - **Encryption:** secrets are encrypted with Fernet using `APP_ENCRYPTION_KEY` from `.env`. This
   covers Google refresh tokens and statement passwords.
 - **Never logged:** passwords, tokens, document contents. Account and card numbers are masked to
-  the last 4 digits everywhere.
+  the last 4 digits everywhere. Accounts take only the last 4 digits; a full number is refused,
+  and no validation error (422) repeats the values it rejected (S-24.1).
 - **Never sent to the AI:** passwords or tokens. Stored few-shot examples have personal details
   removed.
 - **Email:** bodies are not stored beyond processing. Skipped emails keep only their ID and the

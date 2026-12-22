@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { cn } from "cn";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -125,7 +126,7 @@ function ContractBar({ doc }: { doc: ViewerDocument }) {
       <p className="text-sm text-muted-foreground">
         A contract. It isn&apos;t counted as spending.
       </p>
-      <Link href={href} className={buttonVariants({ variant: "outline", size: "sm" })}>
+      <Link href={href} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
         View contract
       </Link>
     </div>

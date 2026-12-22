@@ -1,5 +1,6 @@
 """ORM models. Import every model here so Alembic sees it in Base.metadata."""
 
+from app.models.account import CARD_TYPES, Account, AccountStatus, AccountType
 from app.models.asset import Asset, AssetPhoto, AssetStatus
 from app.models.audit import AuditAction, AuditLog
 from app.models.category import (
@@ -50,6 +51,10 @@ from app.models.user import User, UserRole, UserStatus
 from app.models.warranty import Warranty, WarrantyKind, WarrantySource
 
 __all__ = [
+    "CARD_TYPES",
+    "Account",
+    "AccountStatus",
+    "AccountType",
     "Activation",
     "Asset",
     "AssetPhoto",

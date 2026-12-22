@@ -67,7 +67,7 @@ async function openBatch(page: Page, batchId: string) {
 }
 
 const tag = () => randomBytes(4).toString("hex");
-const picker = (page: Page) => page.locator("input[type=file]");
+const picker = (page: Page) => page.getByLabel("Choose files");
 
 test("uploading 2 images lists both in their batch", async ({ page }) => {
   await signIn(page);

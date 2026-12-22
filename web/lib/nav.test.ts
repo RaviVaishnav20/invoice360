@@ -14,6 +14,7 @@ describe("tabsFor", () => {
       "Assets",
       "Recurring",
       "Insights",
+      "Accounts and statements",
       "Settings",
     ]);
   });
@@ -71,6 +72,7 @@ describe("allowedWhileViewing", () => {
     "/invoice-types",
     "/assets",
     "/assets/abc",
+    "/accounts",
   ])("closes %s", (path) => {
     expect(allowedWhileViewing(path)).toBe(false);
   });
