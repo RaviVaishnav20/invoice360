@@ -101,6 +101,12 @@ describe("parseDocumentDetail", () => {
 });
 
 describe("viewSource", () => {
+  it("shows a spreadsheet statement as a table, with no pages (S-25.4)", () => {
+    expect(viewSource(doc({ mime: "text/csv" }))).toEqual({ kind: "table" });
+    const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    expect(viewSource(doc({ mime: xlsx }))).toEqual({ kind: "table" });
+  });
+
   it("reads a PDF from its file", () => {
     expect(viewSource(doc())).toEqual({
       kind: "pdf",

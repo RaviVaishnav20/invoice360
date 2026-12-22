@@ -44,9 +44,15 @@ export type ViewerDocument = {
 export type ViewSource =
   | { kind: "pdf"; url: string; pageUrls: string[] }
   | { kind: "images"; urls: string[] }
+  | { kind: "table" }
   | { kind: "none" };
 
 const PDF = "application/pdf";
+/** CSV and Excel statements (S-25.4): read as tables, with no page images. */
+const TABLES = new Set([
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
 
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
@@ -98,6 +104,7 @@ export function viewSource(doc: ViewerDocument): ViewSource {
   const file = versioned(fileUrl(doc.id), doc.version);
   const pageUrls = (pages: ViewerPage[]) =>
     pages.map((p) => versioned(pageUrl(doc.id, p.pageNo), doc.version));
+  if (doc.hasFile && TABLES.has(doc.mime)) return { kind: "table" };
   if (doc.hasFile && doc.mime === PDF) {
     const rendered = doc.pages.filter((p) => VIEWABLE_IMAGES.has(p.mime));
     return { kind: "pdf", url: file, pageUrls: pageUrls(rendered) };

@@ -68,6 +68,14 @@ export function DocumentViewer({
     setView((v) => ({ ...v, x: 0, y: 0 }));
   }
 
+  if (source.kind === "table") {
+    return (
+      <Unavailable
+        openUrl={openUrl}
+        message="This statement came from a spreadsheet, so there's no page to show. Open the file to see it."
+      />
+    );
+  }
   if (source.kind === "none") {
     return (
       <Unavailable openUrl={openUrl} message="There's nothing to preview for this document." />

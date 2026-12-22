@@ -404,3 +404,52 @@ def fake_product_match(
     router = FakeRouter({"items": []} if answer is None else answer)
     monkeypatch.setattr(service, "get_provider", lambda stage: router)
     return router
+
+
+COLUMNS_FIXTURES = STATEMENT_FIXTURES / "columns"
+
+
+def columns_fixture(name: str = "enbd_savings") -> dict[str, Any]:
+    """A recorded statement columns answer (S-25.4) from `fixtures/statements/columns/`."""
+    data: dict[str, Any] = json.loads((COLUMNS_FIXTURES / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+def fake_columns(
+    monkeypatch: pytest.MonkeyPatch, answer: str | Answer | list[Answer] = "enbd_savings"
+) -> FakeRouter:
+    """Make the spreadsheet column mapping call (S-25.4) answer with a fixture name, a dict, an
+    error, or a list of them in turn."""
+    from app.statements import columns
+
+    router = FakeRouter(columns_fixture(answer) if isinstance(answer, str) else answer)
+    monkeypatch.setattr(columns, "get_provider", lambda stage: router)
+    return router
+
+
+def enbd_csv(
+    rows: Sequence[tuple[str, str, str, str, str]] | None = None,
+    *,
+    opening: str = "5,000.00",
+    account: str = "1012345678901",
+) -> bytes:
+    """A made-up Emirates NBD savings export: a few lines about the account, a blank line, the
+    header, an opening balance row, then (date, description, debit, credit, balance) rows."""
+    rows = rows or [
+        ("03/11/2026", "CARREFOUR MOE", "120.50", "", "4,879.50"),
+        ("05/11/2026", "SALARY NOV", "", "10,000.00", "14,879.50"),
+        ("09/11/2026", "DEWA BILL 2026", "350.00", "", "14,529.50"),
+    ]
+    lines = [
+        "Emirates NBD,,",
+        f"Account Number:,{account},",
+        "Statement period,01/11/2026 to 30/11/2026,",
+        "",
+        "Date,Value Date,Description,Debit,Credit,Balance",
+        f'01/11/2026,01/11/2026,OPENING BALANCE,,,"{opening}"',
+    ]
+    for date, description, debit, credit, balance in rows:
+        cells = [date, date, description, debit, credit, balance]
+        lines.append(",".join(f'"{c}"' if "," in c else c for c in cells))
+    lines += ["", "Total,,,470.50,10000.00,"]
+    return ("\r\n".join(lines) + "\r\n").encode("utf-8")

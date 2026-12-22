@@ -20,6 +20,13 @@ Triage sends a bank or card statement on to the extract stage, which hands it he
    statement's totals. Any failure ends the document `needs_review`, to be fixed on the statement
    review screen.
 
+A CSV or Excel statement (S-25.4, `app.statements.tables`) makes no identify or page calls: its
+rows are read with the column layout triage found, which also gives the bank, kind of account,
+currency and (when the file shows it) the last 4 digits. When the file shows no account number,
+the user's one active account at that bank of that kind is used. A layout the AI mapped for this
+file is saved on the resolved type version, so the bank's next file makes no AI call at all. It is
+never a sample for a bank type: its layout is all a spreadsheet needs.
+
 The document stores its account (`documents.account_id`), and `documents.extraction` holds the
 header (bank, kind, last 4, currency), the type and version, how each was found, the prompt
 versions, and how many pages and rows were read (never the rows). The document ends `processed`
@@ -49,6 +56,7 @@ from app.statements.accounts import (
     account_label,
     default_account_type,
     match_account,
+    only_account_at,
 )
 from app.statements.checks import Results
 from app.statements.extract import extract_pages
@@ -56,6 +64,7 @@ from app.statements.identify import PROMPT_VERSION, identify_statement
 from app.statements.merge import PageCheck, merge_pages
 from app.statements.review import check_saved, note, settle
 from app.statements.save import drop_statement, save_statement
+from app.statements.tables import TableStatement, is_table, read_table_statement, remember_layout
 from app.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -71,12 +80,26 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
     """The extract stage's work for a bank or card statement: identify it, match its account,
     resolve its type, read its rows, and finish it as `processed`."""
     triage = document.triage or {}
-    header = identify_statement(db, document, storage)
+    table: TableStatement | None = None
+    if is_table(document):
+        table = read_table_statement(document, storage)
+        header = table.header
+    else:
+        header = identify_statement(db, document, storage)
     country = country_of(triage, header.currency or triage.get("currency"))
 
     match = match_account(db, document.user_id, header, doc_kind=document.doc_kind, country=country)
     account = match.account
     how = match.how
+    if table is not None and account is None and header.last4 is None:
+        kind = (
+            AccountType(header.account_type)
+            if header.account_type is not None
+            else default_account_type(document.doc_kind)
+        )
+        account = only_account_at(db, document.user_id, header.bank, statement_account_type(kind))
+        if account is not None:
+            how = MatchedHow.MATCHED
     if (
         how == MatchedHow.MATCHED
         and account is not None
@@ -116,7 +139,30 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
     summary: dict[str, Any] | None = None
     statement: Statement | None = None
     checked: Results | None = None
-    if resolution is not None and country is not None:
+    if resolution is not None and country is not None and table is not None:
+        merged = merge_pages([table.read.page], statement_type)
+        statement = save_statement(
+            db,
+            document,
+            merged,
+            account=account,
+            account_type=statement_type,
+            type_key=resolution.key,
+            type_version_id=resolution.version_id,
+        )
+        summary = {
+            "source": "table",
+            "rows": len(merged.rows),
+            "skipped": table.read.skipped,
+            "dropped": merged.dropped,
+            "layout": triage.get("layout_from"),
+            "prompt_version": triage.get("prompt_version"),
+        }
+        checked = check_saved(db, statement)
+        summary["checks"] = checked.status.value
+        if table.from_ai:
+            remember_layout(table.layout, resolution.version_id, country)
+    elif resolution is not None and country is not None:
         results, page_prompt = extract_pages(
             db, document, resolution, statement_type, country, storage
         )
@@ -158,7 +204,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             "type_prompt_version": resolution.prompt_version if resolution else None,
             "read": summary,
         },
-        "prompt_version": PROMPT_VERSION,
+        "prompt_version": PROMPT_VERSION if table is None else None,
     }
     db.flush()
     db.execute(delete(Invoice).where(Invoice.document_id == document.id))
@@ -174,7 +220,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
     else:
         document.rejection_reason = note(how, account_label(account) if account else None, None)
         transition(db, document, DocumentStatus.PROCESSED, event)
-    if resolution is None or resolution.provisional:
+    if table is None and (resolution is None or resolution.provisional):
         record_statement_sample(header.bank or bank, country, statement_type, document.id)
     log.info(
         "statement: document %s → account %s (%s), type %s (%s), %s",

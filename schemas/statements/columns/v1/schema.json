@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "statement_columns",
+  "description": "How a bank's CSV or Excel statement is laid out (S-25.4, architecture §9.3). Column numbers are the ones shown in brackets.",
+  "type": "object",
+  "properties": {
+    "is_statement": {
+      "type": "boolean",
+      "description": "True when the file is a bank or card statement: transactions on one account or card."
+    },
+    "bank": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "The bank or card issuer, as shown. Null if not shown."
+    },
+    "account_type": {
+      "type": ["string", "null"],
+      "enum": ["savings", "current", "credit_card", "debit_card", "wallet", null],
+      "description": "The kind of account. Null if it can't be told."
+    },
+    "country": {
+      "type": ["string", "null"],
+      "enum": ["AE", "IN", null],
+      "description": "The bank's country. Null if it can't be told."
+    },
+    "currency": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the account's currency. Null if it can't be told."
+    },
+    "header_row": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The number of the row naming the columns."
+    },
+    "columns": {
+      "type": "object",
+      "description": "Column numbers from the header row. Null when the file has no such column.",
+      "properties": {
+        "date": {"type": "integer", "minimum": 1, "description": "The transaction date."},
+        "posting_date": {"type": ["integer", "null"], "minimum": 1, "description": "The posting or value date, when a second date column is printed."},
+        "description": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1, "maxItems": 5, "description": "The description or narration columns, joined in this order."},
+        "reference": {"type": ["integer", "null"], "minimum": 1, "description": "A reference or cheque number."},
+        "debit": {"type": ["integer", "null"], "minimum": 1, "description": "The debit (withdrawal, charge) column, when debits and credits have columns of their own."},
+        "credit": {"type": ["integer", "null"], "minimum": 1, "description": "The credit (deposit, payment) column, when debits and credits have columns of their own."},
+        "amount": {"type": ["integer", "null"], "minimum": 1, "description": "The one amount column, when debits and credits share it."},
+        "marker": {"type": ["integer", "null"], "minimum": 1, "description": "The column whose Dr/Cr word tells a debit from a credit; the amount column again when the word is in the amount cell."},
+        "balance": {"type": ["integer", "null"], "minimum": 1, "description": "The running balance."},
+        "account_number": {"type": ["integer", "null"], "minimum": 1, "description": "A column holding the account or card number."}
+      },
+      "required": ["date", "posting_date", "description", "reference", "debit", "credit", "amount", "marker", "balance", "account_number"],
+      "additionalProperties": false
+    },
+    "date_format": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "Python strftime pattern reading every date cell, e.g. %d/%m/%Y."
+    },
+    "negative_amount_means": {
+      "type": "string",
+      "enum": ["debit", "credit"],
+      "description": "For one signed amount column: what a negative amount is."
+    },
+    "debit_markers": {
+      "type": "array",
+      "items": {"type": "string", "maxLength": 10},
+      "maxItems": 10,
+      "description": "Words marking a debit in the marker column, as printed (Dr, D, Debit). Empty without a marker column."
+    },
+    "credit_markers": {
+      "type": "array",
+      "items": {"type": "string", "maxLength": 10},
+      "maxItems": 10,
+      "description": "Words marking a credit in the marker column, as printed (Cr, C, Credit). Empty without a marker column."
+    },
+    "account_number_label": {
+      "type": ["string", "null"],
+      "maxLength": 60,
+      "description": "The label printed before the account or card number above the header, without the number. Null when there is none."
+    }
+  },
+  "required": ["is_statement", "bank", "account_type", "country", "currency", "header_row", "columns", "date_format", "negative_amount_means", "debit_markers", "credit_markers", "account_number_label"],
+  "additionalProperties": false
+}

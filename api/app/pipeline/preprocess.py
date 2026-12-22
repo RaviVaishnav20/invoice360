@@ -32,6 +32,9 @@ A PDF becomes one page per PDF page (S-5.3):
   its text stays sharp; one with less is `scanned` (a picture of a page) and saved as JPEG.
 
 The PDF itself is never changed, nor stored unlocked: all its pages keep it as their `source_key`.
+
+A CSV or Excel statement (S-25.4) has no pages: it is only checked to read as a table
+(`app.statements.tabular`), and becomes `failed` when it doesn't.
 """
 
 import io
@@ -48,11 +51,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.documents.filetypes import PDF
+from app.documents.filetypes import PDF, TABLE_MIMES
 from app.documents.keys import page_key
 from app.documents.states import transition
 from app.models import Document, DocumentPage, DocumentStatus
 from app.passwords.unlock import unlock as unlock_with_saved_passwords
+from app.statements.tabular import TableUnreadable, read_table
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -66,12 +70,14 @@ TOO_LARGE = "too_large"
 UNREADABLE = "unreadable"
 TOO_MANY_PAGES = "too_many_pages"
 PDF_UNREADABLE = "pdf_unreadable"
+TABLE_UNREADABLE = "table_unreadable"
 # What the user reads: the problem, then what to do (S-6.3).
 REASONS = {
     TOO_LARGE: "Image is too large — upload a smaller photo or screenshot",
     UNREADABLE: "Image can't be opened — it may be damaged; replace the file",
     TOO_MANY_PAGES: "PDF has too many pages — upload only the pages of the bill",
     PDF_UNREADABLE: "PDF can't be opened — it may be damaged; replace the file",
+    TABLE_UNREADABLE: "Spreadsheet can't be read as a table - export the statement again",
 }
 # The user is then asked for the password (S-24.3).
 PASSWORD_PROTECTED = "Password protected. Enter its password to open it."  # noqa: S105
@@ -380,13 +386,27 @@ def _pdf_pages(db: Session, storage: Storage, document: Document) -> list[tuple[
     return [(document.original_key, page) for page in pages]
 
 
+def _table_pages(storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
+    """A spreadsheet statement has no pages (S-25.4): it is only checked to read as a table."""
+    if document.original_key is None:
+        raise Rejected(TABLE_UNREADABLE)
+    try:
+        read_table(_read(storage, document.original_key), document.mime)
+    except TableUnreadable as exc:
+        log.info("preprocess: document %s is not a readable table (%s)", document.id, exc.code)
+        raise Rejected(TABLE_UNREADABLE) from None
+    return []
+
+
 def preprocess_document(db: Session, document: Document, storage: Storage | None = None) -> None:
     """The preprocess stage's work for one document. A refused file makes the document `failed`,
     and a password-protected PDF `password_needed`, each with a reason the user can read; its
     pages are then left as uploaded."""
     storage = storage or get_storage()
     try:
-        if document.mime == PDF.mime:
+        if document.mime in TABLE_MIMES:
+            pages = _table_pages(storage, document)
+        elif document.mime == PDF.mime:
             pages = _pdf_pages(db, storage, document)
         else:
             pages = _image_pages(db, storage, document)

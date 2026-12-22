@@ -35,7 +35,14 @@ from sqlalchemy.orm import Session
 
 from app.documents import archive as zips
 from app.documents.bookings import regroup_for_deleted
-from app.documents.filetypes import ALLOWED_DESCRIPTION, PDF, SNIFF_BYTES, FileType, sniff
+from app.documents.filetypes import (
+    ALLOWED_DESCRIPTION,
+    PDF,
+    SNIFF_BYTES,
+    TABLE_MIMES,
+    FileType,
+    detect,
+)
 from app.documents.keys import document_prefix, original_key, part_key
 from app.documents.screenshots import restore_for_deleted
 from app.documents.states import record_initial, transition
@@ -68,6 +75,7 @@ MAX_SKIPPED = 1000
 UNSUPPORTED_TYPE = f"Not a supported file type. Use {ALLOWED_DESCRIPTION}."
 TOO_LARGE = f"Larger than {MAX_FILE_BYTES // (1024 * 1024)} MB."
 PDF_IN_COMBINE = "A PDF can't be a page of a combined document. Upload it on its own."
+TABLE_IN_COMBINE = "A spreadsheet can't be a page of a combined document. Upload it on its own."
 NOT_COMBINED = "Not stored: another file in this combined upload was rejected."
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -123,9 +131,7 @@ def clean_filename(name: str | None) -> str:
 
 
 def check_type(incoming: IncomingFile) -> FileType | None:
-    head = incoming.stream.read(SNIFF_BYTES)
-    incoming.stream.seek(0)
-    return sniff(head)
+    return detect(incoming.stream)
 
 
 class _Upload:
@@ -259,8 +265,9 @@ class _Upload:
             self.discard(document_id)
             return FileResult(filename, "rejected", reason=zips.UNREADABLE_ENTRY)
         # An image is its own first page until preprocessing replaces it; PDF pages are
-        # rendered then (S-5.3).
-        pages = [] if file_type == PDF else [(key, file_type.mime)]
+        # rendered then (S-5.3). A spreadsheet has no pages: it is read as a table (S-25.4).
+        has_pages = file_type != PDF and file_type.mime not in TABLE_MIMES
+        pages = [(key, file_type.mime)] if has_pages else []
         return self.record(
             document_id,
             filename=filename,
@@ -300,7 +307,7 @@ class _Upload:
     def _entry(self, entry: zips.Entry, stream: IO[bytes]) -> FileResult:
         head = stream.read(SNIFF_BYTES)
         stream.seek(0)
-        if sniff(head) is None:
+        if detect(stream) is None:
             nested = head.startswith(zips.ZIP_MAGIC) and entry.path.lower().endswith(".zip")
             return FileResult(
                 entry.path, "rejected", reason=zips.NESTED if nested else UNSUPPORTED_TYPE
@@ -332,6 +339,8 @@ class _Upload:
                 reasons[index] = UNSUPPORTED_TYPE
             elif file_type == PDF:
                 reasons[index] = PDF_IN_COMBINE
+            elif file_type.mime in TABLE_MIMES:
+                reasons[index] = TABLE_IN_COMBINE
             else:
                 checked.append(_Checked(index, incoming.stream, file_type))
 

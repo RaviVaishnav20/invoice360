@@ -352,4 +352,9 @@ describe("ZIP uploads (S-17.1)", () => {
   it("lets a ZIP through the Upload tab's picker", () => {
     expect(UPLOAD_ACCEPT_ATTR).toContain(".zip");
   });
+
+  it("lets CSV and Excel statements through the Upload tab's picker (S-25.4)", () => {
+    expect(UPLOAD_ACCEPT_ATTR).toContain(".csv");
+    expect(UPLOAD_ACCEPT_ATTR).toContain(".xlsx");
+  });
 });

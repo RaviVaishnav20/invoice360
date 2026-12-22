@@ -76,6 +76,25 @@ def default_account_type(doc_kind: str | None) -> AccountType:
     return AccountType.CREDIT_CARD if doc_kind == "card_statement" else AccountType.SAVINGS
 
 
+def only_account_at(
+    db: Session, user_id: uuid.UUID, bank: str | None, statement_type: str
+) -> Account | None:
+    """The user's one active account at `bank` of this statement type, or None when there are
+    none or several. For a spreadsheet statement that doesn't show its account number (S-25.4)."""
+    if bank is None:
+        return None
+    found = [
+        a
+        for a in db.scalars(
+            select(Account).where(
+                Account.user_id == user_id, Account.status == AccountStatus.ACTIVE.value
+            )
+        )
+        if same_bank(a.bank, bank) and statement_account_type(a.type) == statement_type
+    ]
+    return found[0] if len(found) == 1 else None
+
+
 def find_account(
     db: Session, user_id: uuid.UUID, header: StatementHeader, statement_type: str
 ) -> Account | None:

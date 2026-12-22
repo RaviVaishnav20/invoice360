@@ -179,7 +179,7 @@ temporary folder instead.
 
 | Endpoint | What it does |
 |---|---|
-| `POST /documents` | Multipart upload: `files` (repeat, up to 50, 25 MB each), optional `batch_id`, optional `combine=true` (several images become one document, one page each). Types jpg, png, webp, heic, pdf, checked by content. A ZIP (up to 99 MB) is unpacked into the same batch, and each file in it gets a result with `archive` set to the ZIP's name. Returns a result per file (`stored`, `duplicate` or `rejected` with a reason); 201, or 422 if nothing was stored |
+| `POST /documents` | Multipart upload: `files` (repeat, up to 50, 25 MB each), optional `batch_id`, optional `combine=true` (several images become one document, one page each). Types jpg, png, webp, heic, pdf, and csv and xlsx bank or card statements (S-25.4), checked by content; a spreadsheet can't be part of `combine`. A ZIP (up to 99 MB) is unpacked into the same batch, and each file in it gets a result with `archive` set to the ZIP's name. Returns a result per file (`stored`, `duplicate` or `rejected` with a reason); 201, or 422 if nothing was stored |
 | `GET /documents` | Newest first; `limit` (max 100), `offset`, `status` (repeatable), `batch_id` |
 | `GET /documents/{id}` | One document with its pages and status events |
 | `GET /documents/{id}/file` | The file as uploaded (404 for a combined document) |

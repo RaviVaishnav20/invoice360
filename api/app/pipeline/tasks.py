@@ -20,8 +20,9 @@ with its neighbours in its batch, and merged with one that holds more pages of t
 (S-17.3, `app.documents.merging`). A service contract's terms are read by the extract stage
 instead of an invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`). A
 bank or card statement is matched to its account and type by the extract stage, and ends there as
-`processed` too (S-25.1, `app.pipeline.statement`). If it is still finished after that, an order
-screenshot and the real invoice of the same order are linked (S-18.1,
+`processed` too (S-25.1, `app.pipeline.statement`). A CSV or Excel statement makes no triage call:
+triage finds its column layout instead (S-25.4, `app.statements.tables`). If it is still finished
+after that, an order screenshot and the real invoice of the same order are linked (S-18.1,
 `app.documents.screenshots`), and it is checked for being the same invoice as one uploaded
 before in another form (S-17.4, `app.documents.duplicates`). Before that, its booking is counted
 once (S-22.2) and the user's trips are grouped again (S-22.3, `app.trips.grouping`).
@@ -60,6 +61,7 @@ from app.pipeline.quality import quality_document
 from app.pipeline.statement import route_statement
 from app.pipeline.triage import STATEMENT_KINDS, triage_document
 from app.pipeline.validate import validate_document
+from app.statements.tables import is_table, triage_table
 from app.worker import celery_app
 
 log = logging.getLogger(__name__)
@@ -178,11 +180,19 @@ def _extract(db: Session, document: Document) -> None:
         extract_document(db, document)
 
 
+def _triage(db: Session, document: Document) -> None:
+    """The triage stage: a spreadsheet's layout (S-25.4), or a triage call."""
+    if is_table(document):
+        triage_table(db, document)
+    else:
+        triage_document(db, document)
+
+
 # Each stage's real work, filled in story by story. Looked up when the stage runs.
 STAGE_WORK: dict[str, StageWork] = {
     "preprocess": lambda db, stage, document: preprocess_document(db, document),
     "quality": lambda db, stage, document: quality_document(db, document),
-    "triage": lambda db, stage, document: triage_document(db, document),
+    "triage": lambda db, stage, document: _triage(db, document),
     "extract": lambda db, stage, document: _extract(db, document),
     "validate": lambda db, stage, document: validate_document(db, document),
 }

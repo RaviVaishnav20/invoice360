@@ -177,7 +177,9 @@ flight status notice or an itinerary with no price is `not_a_bill`: the purchase
   removed), model preference, eval scores, background-test results, activation mode, activated and
   rolled-back times.
 - **Versions never change once saved.** One version is active per type, and rollback is
-  supported.
+  supported. The one exception is a statement type's `column_mapping`: the CSV and Excel layouts
+  learned from banks' files are added to the active version as they arrive (S-25.4, §9.3). They
+  describe a bank's file format, not what the version tells the AI.
 
 ### 5.3 Finding the type
 
@@ -442,9 +444,25 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     its rows and the result (ok, mismatch, none) is kept per page in `statements.pages`
   - the statement and its transactions are saved with their AED amounts and rates; reading again
     replaces the transactions
-- **CSV/XLSX:**
-  - the AI maps the columns once for that bank type, and the mapping is saved in the type version
-  - after that, files are parsed by plain code
+- **CSV/XLSX (S-25.4):**
+  - uploaded like any file, told by content: an Excel workbook, or text whose first lines split
+    into the same columns. No pages are rendered, the quality gate has nothing to grade, and
+    triage makes no AI call
+  - the header row's normalised names give a fingerprint. A layout saved for that fingerprint
+    reads the file by code, with no AI call at all
+  - otherwise one AI call (`statement_columns`) maps the columns from the first 40 rows, sent as
+    text: date and posting date, description, reference, amounts (debit and credit columns, one
+    signed column, or one column with a Dr/Cr marker), balance, the date format, and where the
+    account number is. The mapping must read every row of the file, or one repair call is made;
+    a file that still doesn't read, or isn't a statement, ends `failed` with a reason
+  - the layout is saved in `column_mapping` on the resolved statement type version, one entry per
+    fingerprint (so a generic type keeps every bank's layout). It holds column numbers, header
+    names, formats and markers, never a value from a file. A saved layout that no longer reads a
+    bank's file is mapped again and replaced
+  - an "opening balance" line above the first row is the opening balance (the closing one when
+    rows run newest first); with no account number in the file, the user's one active account at
+    that bank of that kind is used
+  - the rows then go through the same saving, checks and review as a PDF's
 - **Checks:**
   - every row's running balance equals the previous balance ± the row's amount
   - opening + credits − debits = closing
@@ -724,7 +742,7 @@ reads spend from it.
 | Stage | Model class |
 |---|---|
 | triage, email_label, item_category, product_match | small (e.g. Haiku-class / GPT mini-class) |
-| extract, statement_extract | mid (e.g. Sonnet-class) |
+| extract, statement_extract, statement_columns | mid (e.g. Sonnet-class) |
 | generate_type | strongest available |
 
 - **Configuration:** provider and deployment per stage, from settings and `.env`. Prices per
@@ -775,7 +793,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `corrections` | invoice, field_path, old_value, new_value |
 | `invoice_types` (G) | key, family (invoice/statement), display_name, merchant_or_bank, country, category_or_account_type, doc_kind, status, origin |
 | `invoice_type_aliases` (G) | type, alias |
-| `invoice_type_versions` (G) | type, version, prompt, schema_ext, detection_hints, few_shots, column_mapping, model_pref, eval_scores, shadow_results, activation, is_active, activated_at, rolled_back_at |
+| `invoice_type_versions` (G) | type, version, prompt, schema_ext, detection_hints, few_shots, column_mapping (statement types: learned spreadsheet layouts, the one column that changes after saving), model_pref, eval_scores, shadow_results, activation, is_active, activated_at, rolled_back_at |
 | `type_proposals` (G) | key, merchant, country, doc_kind, sample_documents, status, attempts |
 | `fx_rates` (G) | date, base, quote, rate, source |
 | `categories` (G) | parent, name, default_purchase_nature |

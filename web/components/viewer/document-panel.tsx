@@ -11,7 +11,7 @@ import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { PasswordPromptForm } from "@/components/viewer/password-prompt";
 import { callApi } from "@/lib/api";
 import { statementHref } from "@/lib/statements";
-import { ACCEPT_ATTR } from "@/lib/upload";
+import { ACCEPT_ATTR, TABLE_ACCEPT_ATTR } from "@/lib/upload";
 import {
   contractHref,
   fixesFor,
@@ -195,7 +195,7 @@ function FixBar({
     setTarget(next);
     const el = input.current;
     if (!el) return;
-    el.accept = next.kind === "retake" ? PHOTO_ACCEPT : ACCEPT_ATTR;
+    el.accept = next.kind === "retake" ? PHOTO_ACCEPT : `${ACCEPT_ATTR},${TABLE_ACCEPT_ATTR}`;
     el.value = "";
     el.click();
   };
