@@ -393,8 +393,10 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - stored encrypted with the app key, with an optional hint, or "ask every time" (never stored)
   - write-only through the API: never shown again, never logged, never sent to the AI
 - **Unlocking:**
-  1. Work out the bank from the email sender, file name or the user's choice.
-  2. Try that user's stored passwords for that bank.
+  1. Work out the bank from the email sender, file name or the user's choice. File names match a
+     bank by its full name or a known short name (ENBD, FAB, HDFC; S-24.2).
+  2. Try that user's stored passwords for that bank (its accounts' first, then the bank's own),
+     then the user's other stored passwords, so a file whose bank can't be told still opens.
   3. If none work, set `password_needed`.
 - **Files:** the original stays encrypted on disk and is unlocked only in memory.
 
@@ -739,7 +741,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
 | `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice (one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user). Transactions join from M6 (S-22.3) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
-| `document_passwords` | account or bank, encrypted_password, hint, ask_every_time, last_used_at |
+| `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result |
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, fx_fee, balance_after, reference, channel, txn_type, category, spend_status, excluded_reason |
 | `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |

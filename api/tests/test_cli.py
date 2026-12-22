@@ -167,6 +167,26 @@ def test_seed_e2e_removes_accounts(db: Session, monkeypatch: pytest.MonkeyPatch)
         assert scoped.scalars(select(Account)).all() == []
 
 
+def test_seed_e2e_removes_saved_passwords(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.crypto import encrypt
+    from app.db import user_session
+    from app.models import DocumentPassword
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    with user_session(user.id) as scoped:
+        scoped.add(
+            DocumentPassword(
+                user_id=user.id, bank="FAB", encrypted_password=encrypt("x"), ask_every_time=False
+            )
+        )
+        scoped.commit()
+    assert cli.main(["seed-e2e"]) == 0
+    with user_session(user.id) as scoped:
+        assert scoped.scalars(select(DocumentPassword)).all() == []
+
+
 def test_seed_e2e_invoices_replace_earlier_ones(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

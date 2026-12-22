@@ -1,0 +1,95 @@
+"""Opening a password-protected PDF with the user's saved passwords (S-24.2, architecture §9.2).
+
+1. Work out the bank from the file name (`bank_from_filename`); later also the upload choice or
+   the email sender.
+2. Try the user's saved passwords: that bank's first (its accounts', then the bank's own), then
+   the user's others, most recently used first. Rows set to "ask every time" have none to try.
+3. Each password is decrypted in memory, handed to the open PDF and dropped. The file on disk stays
+   encrypted, and no password is logged, stored in plain text or sent anywhere.
+
+When none works, the caller leaves the document at `password_needed` (S-24.3 asks the user).
+"""
+
+import datetime as dt
+import logging
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+import pymupdf
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.crypto import DecryptionError, decrypt
+from app.models import Account, Document, DocumentPassword
+from app.passwords.banks import bank_from_filename, same_bank
+from app.passwords.service import list_passwords
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Candidate:
+    row_id: uuid.UUID
+    token: str  # still encrypted
+
+
+def user_banks(db: Session, user_id: uuid.UUID) -> list[str]:
+    """The banks of the user's accounts and saved passwords."""
+    accounts = db.scalars(select(Account.bank).where(Account.user_id == user_id)).all()
+    saved = [bank for _, bank in list_passwords(db, user_id)]
+    return list(dict.fromkeys(b for b in [*accounts, *saved] if b))
+
+
+def bank_for(db: Session, document: Document) -> str | None:
+    """The user's bank that `document` is from, as far as can be told; None when unknown."""
+    return bank_from_filename(document.original_filename, user_banks(db, document.user_id))
+
+
+def candidates(db: Session, document: Document) -> list[Candidate]:
+    """The saved passwords to try on `document`, in order, still encrypted."""
+    bank = bank_for(db, document)
+    rows = [
+        (row, row_bank)
+        for row, row_bank in list_passwords(db, document.user_id)
+        if row.encrypted_password is not None
+    ]
+    epoch = dt.datetime.min.replace(tzinfo=dt.UTC)
+
+    def order(item: tuple[DocumentPassword, str]) -> tuple[bool, bool, float]:
+        row, row_bank = item
+        matches = bank is not None and same_bank(row_bank, bank)
+        used = (row.last_used_at or epoch).timestamp()
+        return (not matches, row.account_id is None, -used)
+
+    return [
+        Candidate(row.id, row.encrypted_password)
+        for row, _ in sorted(rows, key=order)
+        if row.encrypted_password is not None
+    ]
+
+
+def _passwords(found: list[Candidate]) -> Iterator[tuple[uuid.UUID, str]]:
+    for candidate in found:
+        try:
+            yield candidate.row_id, decrypt(candidate.token)
+        except DecryptionError:  # made with another APP_ENCRYPTION_KEY; the user saves it again
+            log.warning("unlock: saved password %s can't be decrypted", candidate.row_id)
+
+
+def unlock(db: Session, document: Document, pdf: pymupdf.Document) -> bool:
+    """Open `pdf` (the document's file, already read into memory) with one of the user's saved
+    passwords. On success the row's `last_used_at` is set (the caller commits) and True is
+    returned; the PDF can then be read. `db` must be scoped to the document's user."""
+    found = candidates(db, document)
+    for row_id, password in _passwords(found):
+        opened = pdf.authenticate(password) > 0
+        del password
+        if opened:
+            db.query(DocumentPassword).filter(DocumentPassword.id == row_id).update(
+                {DocumentPassword.last_used_at: func.now()}, synchronize_session=False
+            )
+            log.info("unlock: document %s opened with saved password %s", document.id, row_id)
+            return True
+    log.info("unlock: document %s: none of %d saved passwords opened it", document.id, len(found))
+    return False

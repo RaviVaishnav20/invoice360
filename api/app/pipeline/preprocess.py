@@ -22,21 +22,23 @@ document gives the same pages and files, never extra rows.
 
 A PDF becomes one page per PDF page (S-5.3):
 
-- a password-protected PDF stops at `password_needed` ("Password protected"; unlocking is M6);
+- a password-protected PDF is opened, in memory only, with one of the user's saved passwords
+  (S-24.2, `app.passwords.unlock`); when none works it stops at `password_needed` ("Password
+  protected"), and S-24.3 asks the user;
 - one with more than `PDF_MAX_PAGES` pages, or one that can't be read, becomes `failed`;
 - each page is rendered at `PDF_RENDER_DPI` (fewer pixels when a huge page would pass
   `IMAGE_MAX_PIXELS`), and its built-in text layer is stored with the page;
 - a page with at least `PDF_TEXT_MIN_CHARS` characters of text is `digital` and saved as PNG, so
   its text stays sharp; one with less is `scanned` (a picture of a page) and saved as JPEG.
 
-The PDF itself is never changed: all its pages keep it as their `source_key`.
+The PDF itself is never changed, nor stored unlocked: all its pages keep it as their `source_key`.
 """
 
 import io
 import logging
 import math
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import pillow_heif
@@ -50,6 +52,7 @@ from app.documents.filetypes import PDF
 from app.documents.keys import page_key
 from app.documents.states import transition
 from app.models import Document, DocumentPage, DocumentStatus
+from app.passwords.unlock import unlock as unlock_with_saved_passwords
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -254,14 +257,18 @@ def prepare_pdf(
     max_pixels: int,
     text_min_chars: int,
     jpeg_quality: int,
+    unlock: Callable[[pymupdf.Document], bool] | None = None,
 ) -> list[PageImage]:
-    """One page image, with its text, per page of a PDF. Raises `PdfLocked` or `PdfRejected`."""
+    """One page image, with its text, per page of a PDF. A PDF that needs a password is handed
+    to `unlock`, which opens it with `authenticate` and says whether it could. Raises `PdfLocked`
+    (no `unlock`, or it couldn't) or `PdfRejected`."""
     try:
         pdf = pymupdf.open(stream=data, filetype="pdf")
     except (RuntimeError, ValueError):  # pymupdf's FileDataError and EmptyFileError among them
         raise PdfRejected(PDF_UNREADABLE) from None
     with pdf:
-        if pdf.needs_pass:  # an owner-only password (no user password) opens without one
+        # An owner-only password (no user password) opens without one.
+        if pdf.needs_pass and (unlock is None or not unlock(pdf)):
             raise PdfLocked
         if pdf.page_count == 0:
             raise PdfRejected(PDF_UNREADABLE)
@@ -357,7 +364,7 @@ def _image_pages(db: Session, storage: Storage, document: Document) -> list[tupl
     return pages
 
 
-def _pdf_pages(storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
+def _pdf_pages(db: Session, storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
     if document.original_key is None:  # PDFs are never combined; nothing to render
         raise PdfRejected(PDF_UNREADABLE)
     settings = get_settings()
@@ -368,6 +375,7 @@ def _pdf_pages(storage: Storage, document: Document) -> list[tuple[str, PageImag
         max_pixels=settings.image_max_pixels,
         text_min_chars=settings.pdf_text_min_chars,
         jpeg_quality=settings.image_jpeg_quality,
+        unlock=lambda pdf: unlock_with_saved_passwords(db, document, pdf),
     )
     return [(document.original_key, page) for page in pages]
 
@@ -379,7 +387,7 @@ def preprocess_document(db: Session, document: Document, storage: Storage | None
     storage = storage or get_storage()
     try:
         if document.mime == PDF.mime:
-            pages = _pdf_pages(storage, document)
+            pages = _pdf_pages(db, storage, document)
         else:
             pages = _image_pages(db, storage, document)
     except PdfLocked:

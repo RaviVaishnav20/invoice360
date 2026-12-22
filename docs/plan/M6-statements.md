@@ -45,16 +45,18 @@ another user and the admin's view-as can't see them.
 **Story:** As a user, I want to save each bank's statement password once, safely.
 
 **Tasks**
-- [ ] `document_passwords` table, with row-level security: account or bank, encrypted password,
+- [x] `document_passwords` table, with row-level security: account or bank, encrypted password,
   hint, `ask_every_time`, `last_used_at`.
-- [ ] API is write-only:
+- [x] API is write-only:
   - after saving, it returns only "saved" and the hint
   - there's an endpoint to replace or delete a password
-- [ ] `unlock(document)`:
+- [x] `unlock(document)`:
   1. Work out the bank (from upload choice, file name, or later the email sender).
   2. Try the user's passwords for that bank.
   3. Decrypt in memory only.
-- [ ] Log-safety test: capture all logs during an unlock and check the password never appears.
+- [x] Settings → Statement passwords: add for an account or a bank, replace, delete, "ask every
+  time" (agreed when the story started; nothing else lets a user save one).
+- [x] Log-safety test: capture all logs during an unlock and check the password never appears.
 
 **Acceptance criteria:** a saved password unlocks that bank's encrypted PDF, and the API never
 returns it.
