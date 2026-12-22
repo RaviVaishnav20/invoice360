@@ -67,6 +67,7 @@ so the session cookie belongs to the web app's address.
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
 | `make recompute-fx` | Reconverts every invoice to AED at the rate for its date. Run it after loading older rates or entering a rate by hand |
 | `make match-products` | Matches line items saved before products existed (or left unmatched) to products. Makes real AI calls for unclear names; `NO_AI=1` skips them |
+| `make name-merchants` | Names the merchants of statement transactions saved before merchant names existed (or left with their printed text). Makes real AI calls for texts the rules and the cache don't know; `NO_AI=1` skips them |
 | `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
 | `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
@@ -110,6 +111,10 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **Statement pages (S-25.2):** a PDF statement is read one page per AI call, in parallel,
   `STATEMENT_PAGE_CONCURRENCY` (4) calls at a time per statement; the rate limits above still
   apply to each call. Its rows are saved in `statements` and `transactions`.
+- **Merchant names (S-26.1):** each transaction's description is parsed for POS, UPI, NEFT, IMPS,
+  RTGS and ATM formats, then named from the brand list in `schemas/merchants/v1/rules.json`, the
+  global `merchant_aliases` cache, or one batched `merchant` AI call (small model, up to 100 texts
+  a call, only the merchant text sent) whose answers are cached for every user.
 - **New invoice types:** a document read with a generic fallback is added to a proposal for its
   merchant's key (`type_proposals`, samples counted across all users). `TYPE_MIN_SAMPLES`
   (default 2) is how many a proposal needs before a type is generated for it. The draft is then

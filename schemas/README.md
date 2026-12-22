@@ -81,6 +81,12 @@ Never change a version that has been used. Add a new version instead. There are 
   a known product without being near-identical: `prompt.md` (system), `user.md` (`{count}`),
   `items.md` (`{items}`: each numbered name with its pack size and its numbered known products,
   wrapped as data) and `schema.json` (per name, a known product's number or 0 for a new product).
+- `merchants/v1/`: merchant names from bank descriptions (S-26.1, `app.statements.merchants`):
+  `prompt.md` (system), `user.md` (`{count}`), `items.md` (`{items}`: each numbered merchant text,
+  with the city, country and channel when known, wrapped as data), `schema.json` (per item a name
+  and a location, null when the text names no merchant) and `rules.json`: the brand list, mall and
+  area abbreviations, cities and the country codes card networks print, tried before the cache and
+  the AI call. A brand's first keyword found as whole words wins, so longer keywords go first.
 - `generator/v1/`: the type generator (S-11.2, `app.registry.generator`), run when a type proposal
   reaches `TYPE_MIN_SAMPLES` samples:
   - `prompt.md` (system): code fills in `{merchant}`, `{country}`, `{doc_kind}`, `{category}`,

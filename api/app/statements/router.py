@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, UserDB
-from app.models import Account, Document, Statement, Transaction, TxnType
+from app.models import Account, Document, MerchantSource, Statement, Transaction, TxnType
 from app.models.statement import Direction
 from app.statements.accounts import account_label
 from app.statements.review import (
@@ -34,6 +34,7 @@ from app.statements.review import (
     apply_row_edit,
     transactions_of,
 )
+from app.statements.tasks import queue_merchants
 
 router = APIRouter(prefix="/statements", tags=["statements"], responses={401: {}})
 
@@ -84,6 +85,13 @@ class TransactionOut(BaseModel):
     fx_fee: Decimal | None = None
     # Whether it adds up into spend (`app.statements.special.counts`).
     counted: bool = True
+    # The merchant read from the description (S-26.1): how it was paid, the name, its branch or
+    # mall, city and country. Null until worked out, or when it names no merchant.
+    channel: str | None = None
+    merchant: str | None = None
+    merchant_location: str | None = None
+    merchant_city: str | None = None
+    merchant_country: str | None = None
 
 
 class StatementOut(BaseModel):
@@ -154,6 +162,11 @@ def _transaction_out(row: Transaction, reversed_ids: set[uuid.UUID]) -> Transact
         counted=row.duplicate_of_id is None
         and reversal is None
         and instalment not in ("linked", "booking"),
+        channel=row.channel,
+        merchant=row.merchant,
+        merchant_location=row.merchant_location,
+        merchant_city=row.merchant_city,
+        merchant_country=row.merchant_country,
     )
 
 
@@ -263,10 +276,15 @@ def save_statement_row(
     if row is None:
         raise HTTPException(http.HTTP_404_NOT_FOUND, ROW_NOT_FOUND)
     try:
-        apply_row_edit(db, statement, row, edit)
+        changed = apply_row_edit(db, statement, row, edit)
     except NotEditable:
         db.rollback()
         raise HTTPException(http.HTTP_409_CONFLICT, NOT_EDITABLE) from None
     db.commit()
+    if (
+        any(p.endswith(".description") for p in changed)
+        and row.merchant_source == MerchantSource.TEXT.value
+    ):
+        queue_merchants(user.id, statement.id)
     db.refresh(statement)
     return statement_out(db, statement)

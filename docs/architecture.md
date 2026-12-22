@@ -512,10 +512,18 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 
 ### 9.4 Transaction enrichment
 
-- **Merchant normalisation:**
-  - rules for POS, UPI, NEFT, IMPS and ATM formats
-  - a `merchant_aliases` table
-  - a batched AI call for unknown descriptions
+- **Merchant normalisation (S-26.1, `app.statements.merchants`):**
+  - rules for POS, UPI, NEFT, IMPS, RTGS and ATM formats give the channel and the merchant text,
+    taking out the bank's parts (prefixes, references, card and account numbers, IFSC codes,
+    dates, bank names, payment notes), then a country code and a city off the end of a card
+    payment. They also keep a UPI payee's VPA and the payment's reference (`channel_ref`)
+  - the text is named from a versioned brand list with mall and area abbreviations
+    (`schemas/merchants/v1/rules.json`), then the global `merchant_aliases` cache, then one
+    batched AI call (small model, only the merchant texts) whose answers are cached. When the
+    call fails the tidied text is kept and asked about again later (`make name-merchants`)
+  - it runs after a statement is saved, and again (rules and cache, AI in the background) when a
+    row's description is edited. Merchant names stay on the transaction: `merchants` (G) is for
+    invoices, and a payee read from a transfer must never reach the admin's merchant view
 - **Types:** purchase, refund, own_transfer, card_payment, salary, income_other, interest, fee,
   cash_withdrawal, wallet_topup, instalment, investment, sent_to_others.
 - **Each transaction also gets** a category and a spend status (§10).
@@ -767,7 +775,7 @@ reads spend from it.
 
 | Stage | Model class |
 |---|---|
-| triage, email_label, item_category, product_match | small (e.g. Haiku-class / GPT mini-class) |
+| triage, email_label, item_category, product_match, merchant | small (e.g. Haiku-class / GPT mini-class) |
 | extract, statement_extract, statement_columns | mid (e.g. Sonnet-class) |
 | generate_type | strongest available |
 
@@ -832,11 +840,11 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
-| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, txn_type, category, spend_status, excluded_reason |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, category, spend_status, excluded_reason |
 | `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
 | `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |
-| `merchant_aliases` (G) | raw pattern → merchant |
+| `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
 | `mail_review_sessions` | account, query, date range, page_token, page_no, estimate |
 | `mail_messages` | account, gmail_message_id (unique), thread_id, from, subject, date, snippet, attachments meta, ai_label (JSONB), group_key, decision, decided_at, documents |

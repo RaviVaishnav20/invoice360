@@ -23,6 +23,7 @@ import {
   headerForm,
   headerFormError,
   isDirty,
+  merchantPlace,
   parseStatement,
   rowForm,
   rowFormError,
@@ -361,7 +362,25 @@ function Rows({
                       {row.date ? formatDay(row.date) : ""}
                     </td>
                     <td className="max-w-64 px-2 py-2">
-                      <span className="line-clamp-2 break-words">{row.description ?? ""}</span>
+                      {row.merchant && (
+                        <span className="block break-words font-medium" data-testid="merchant">
+                          {row.merchant}
+                          {merchantPlace(row) && (
+                            <span className="font-normal text-muted-foreground">
+                              {" · "}
+                              {merchantPlace(row)}
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          "line-clamp-2 break-words",
+                          row.merchant && "text-xs text-muted-foreground",
+                        )}
+                      >
+                        {row.description ?? ""}
+                      </span>
                       {rowTags(row).map((tag) => (
                         <span
                           key={tag.key}

@@ -16,7 +16,12 @@ User-owned tables with row-level security. The admin never sees them: there is n
   The card quirks of S-25.6 (`app.statements.special`): a row charged in another currency keeps
   the original amount and currency, the bank's rate and the fee printed with it; an instalment of
   a plan is `txn_type` `instalment`, linked to the purchase it pays off (`instalment_of_id`); a
-  reversal is linked to the charge it cancels (`reversal_of_id`).
+  reversal is linked to the charge it cancels (`reversal_of_id`). The merchant read from the
+  description (S-26.1, `app.statements.merchants`): how it was paid (`channel`), the name, branch
+  or mall, city and country, a UPI payee's VPA and the bank's reference for the payment.
+- `merchant_aliases` (global, no `user_id`): a normalised merchant text from a description → the
+  merchant's name and location, from earlier AI answers for any user (S-26.1). Every session
+  reads it; only an unscoped (system) session writes it.
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
 
@@ -67,6 +72,33 @@ class TxnType(enum.StrEnum):
 
 
 TXN_TYPES_SQL = ", ".join(f"'{t.value}'" for t in TxnType)
+
+
+class Channel(enum.StrEnum):
+    """How a transaction was paid, as its description shows (S-26.1)."""
+
+    POS = "pos"  # a card payment: a POS prefix, or the card network's "merchant city country"
+    UPI = "upi"
+    NEFT = "neft"
+    IMPS = "imps"
+    RTGS = "rtgs"
+    ATM = "atm"
+
+
+CHANNELS_SQL = ", ".join(f"'{c.value}'" for c in Channel)
+
+
+class MerchantSource(enum.StrEnum):
+    """Where a transaction's merchant name came from (S-26.1), in the order they're tried."""
+
+    RULE = "rule"  # the brand list in `schemas/merchants/v<n>/rules.json`, or an ATM
+    ALIAS = "alias"  # the global `merchant_aliases` cache
+    AI = "ai"  # the batched `merchant` call
+    TEXT = "text"  # nothing knew it (or the AI call failed): the description's text, tidied
+    NONE = "none"  # the description names no merchant (a bank's own entry, or only codes)
+
+
+MERCHANT_SOURCES_SQL = ", ".join(f"'{s.value}'" for s in MerchantSource)
 
 
 class Direction(enum.StrEnum):
@@ -182,6 +214,9 @@ class Transaction(Base):
         CheckConstraint("instalment_of_id <> id", name="instalment_of"),
         CheckConstraint("reversal_of_id <> id", name="reversal_of"),
         CheckConstraint(f"txn_type IN ({TXN_TYPES_SQL})", name="txn_type"),
+        CheckConstraint(f"channel IN ({CHANNELS_SQL})", name="channel"),
+        CheckConstraint(f"merchant_source IN ({MERCHANT_SOURCES_SQL})", name="merchant_source"),
+        CheckConstraint("merchant_country ~ '^[A-Z]{2}$'", name="merchant_country"),
         CheckConstraint("foreign_currency ~ '^[A-Z]{3}$'", name="foreign_currency"),
         CheckConstraint(
             "(foreign_amount IS NULL) = (foreign_currency IS NULL)", name="foreign_amount_currency"
@@ -247,7 +282,39 @@ class Transaction(Base):
     instalment_of_id: Mapped[uuid.UUID | None] = mapped_column()
     # The charge this credit reverses (S-25.6): the pair cancels out.
     reversal_of_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The merchant read from the description (S-26.1, `app.statements.merchants`). All null until
+    # worked out; `merchant_source` says how the name was found (`MerchantSource`). The VPA and
+    # the reference are as printed in the description (`reference` stays what the bank printed in
+    # a column of its own). Document content: never log them.
+    channel: Mapped[str | None] = mapped_column(String(8))
+    merchant: Mapped[str | None] = mapped_column(String(255))
+    merchant_location: Mapped[str | None] = mapped_column(String(255))
+    merchant_city: Mapped[str | None] = mapped_column(String(100))
+    merchant_country: Mapped[str | None] = mapped_column(String(2))
+    merchant_source: Mapped[str | None] = mapped_column(String(8))
+    upi_vpa: Mapped[str | None] = mapped_column(String(255))
+    channel_ref: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[dt.datetime] = _created_at()
+
+
+class MerchantAlias(Base):
+    """Global: a normalised merchant text ("carrefour moe") → the merchant's name and location,
+    from an AI answer (S-26.1). A null name means the text names no merchant. Read by every
+    session, written only by an unscoped one (the worker's system session)."""
+
+    __tablename__ = "merchant_aliases"
+    __table_args__ = (CheckConstraint("pattern <> ''", name="pattern"),)
+
+    pattern: Mapped[str] = mapped_column(String(255), primary_key=True)
+    merchant: Mapped[str | None] = mapped_column(String(255))
+    location: Mapped[str | None] = mapped_column(String(255))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class StatementCorrection(Base):

@@ -13,7 +13,9 @@ that changed is written as a `statement_corrections` row, and the checks run aga
     rows.12.amount           one field of row 12 (amount, direction, date, description, balance)
 
 A changed amount or date is converted to AED again, and a changed row is compared again with the
-account's other statements (`app.statements.overlap`). Saving the same values twice writes nothing.
+account's other statements (`app.statements.overlap`). A changed description names the row's
+merchant again from the rules and the cache (`app.statements.merchants`, S-26.1); the router
+queues the AI call for a text neither knows. Saving the same values twice writes nothing.
 Values are document content: never log them, only field paths.
 """
 
@@ -45,6 +47,7 @@ from app.models import (
 from app.models.statement import Direction
 from app.statements.accounts import MatchedHow, account_label
 from app.statements.checks import Check, CheckRow, Header, Results, run_checks
+from app.statements.merchants import name_rows
 from app.statements.models import PageTotals
 from app.statements.save import convert_amount
 from app.statements.special import refresh_accounts
@@ -352,6 +355,9 @@ def apply_row_edit(db: Session, statement: Statement, row: Transaction, edit: Ro
         conversion = convert_amount(db, {}, row.amount, row.currency, row.txn_date or fallback)
         row.fx_rate, row.amount_aed = conversion.fx_rate, conversion.grand_total_aed
     db.flush()
+    if any(p.endswith(".description") for p in changed):
+        # From rules and the cache now; the router queues the AI call for a text they don't know.
+        name_rows(db, statement.user_id, [row], use_ai=False)
     if any(not p.endswith(".balance") for p in changed):  # may repeat or pair with a row
         refresh_accounts(db, statement.user_id, [statement.account_id])
     _recheck(db, document, statement, changed)

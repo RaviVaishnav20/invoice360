@@ -36,7 +36,10 @@ from app.models.product import (
 )
 from app.models.reminder import ReminderSent
 from app.models.statement import (
+    Channel,
     Direction,
+    MerchantAlias,
+    MerchantSource,
     Statement,
     StatementCorrection,
     Transaction,
@@ -72,6 +75,7 @@ __all__ = [
     "Batch",
     "Category",
     "CategorySource",
+    "Channel",
     "Contract",
     "ContractCorrection",
     "Correction",
@@ -93,6 +97,8 @@ __all__ = [
     "LineItem",
     "MatchMethod",
     "Merchant",
+    "MerchantAlias",
+    "MerchantSource",
     "MergeSignal",
     "MergeState",
     "MergeSuggestion",
