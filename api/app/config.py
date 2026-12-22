@@ -48,6 +48,7 @@ class Stage(StrEnum):
     EMAIL_LABEL = "email_label"
     ITEM_CATEGORY = "item_category"
     PRODUCT_MATCH = "product_match"
+    MERCHANT = "merchant"
     EXTRACT = "extract"
     STATEMENT_IDENTIFY = "statement_identify"
     STATEMENT_EXTRACT = "statement_extract"
@@ -173,6 +174,8 @@ class Settings(BaseSettings):
     llm_item_category_model_class: ModelClass = "small"
     llm_product_match_provider: Provider = "claude"
     llm_product_match_model_class: ModelClass = "small"
+    llm_merchant_provider: Provider = "claude"
+    llm_merchant_model_class: ModelClass = "small"
     llm_extract_provider: Provider = "claude"
     llm_extract_model_class: ModelClass = "mid"
     llm_statement_identify_provider: Provider = "claude"
@@ -194,6 +197,8 @@ class Settings(BaseSettings):
     llm_item_category_fallback_model_class: ModelClass | None = None
     llm_product_match_fallback_provider: Provider | None = None
     llm_product_match_fallback_model_class: ModelClass | None = None
+    llm_merchant_fallback_provider: Provider | None = None
+    llm_merchant_fallback_model_class: ModelClass | None = None
     llm_extract_fallback_provider: Provider | None = None
     llm_extract_fallback_model_class: ModelClass | None = None
     llm_statement_identify_fallback_provider: Provider | None = None

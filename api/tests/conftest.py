@@ -114,7 +114,7 @@ def clean_state(owner_engine: Engine) -> Iterator[None]:
             conn.execute(
                 text(
                     "TRUNCATE users, merchants, invoice_types, type_proposals, fx_rates, "
-                    "categories, products CASCADE"
+                    "categories, products, merchant_aliases CASCADE"
                 )
             )
         for child in TEST_STORAGE_PATH.iterdir():
@@ -140,7 +140,8 @@ def db(clean_state: None) -> Iterator[Session]:
 def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Pipeline tasks run inline in tests (no worker, no broker), the stub stages don't wait, and
     triage, extraction, contract reading, statement identification (S-25.1) and pages (S-25.2),
-    the type generator, item categorisation and product matching answer from recorded fixtures."""
+    the type generator, item categorisation, product matching and merchant naming (S-26.1) answer
+    from recorded fixtures."""
     from app.pipeline import tasks
     from app.worker import celery_app
     from tests.pipeline_helpers import (
@@ -149,6 +150,7 @@ def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         fake_generate,
         fake_identify,
         fake_item_category,
+        fake_merchant,
         fake_product_match,
         fake_statement_pages,
         fake_triage,
@@ -168,6 +170,7 @@ def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     fake_statement_pages(monkeypatch)
     fake_item_category(monkeypatch)
     fake_product_match(monkeypatch)
+    fake_merchant(monkeypatch)
     celery_app.conf.task_always_eager = True
     yield
     celery_app.conf.task_always_eager = False

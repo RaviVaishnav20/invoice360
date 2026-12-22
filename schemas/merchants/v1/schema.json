@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "merchant",
+  "description": "The real merchant name and location for each numbered bank description text (architecture §9.4).",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "One entry per item number given, in any order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "integer",
+            "description": "The item's number, as given."
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "The merchant's or payee's real name, or null when the text names none (the bank's own entries)."
+          },
+          "location": {
+            "type": ["string", "null"],
+            "description": "The branch, mall or area the text names, written out in full, or null."
+          }
+        },
+        "required": ["item", "name", "location"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}

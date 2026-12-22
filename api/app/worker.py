@@ -35,6 +35,7 @@ def create_celery() -> Celery:
         "app.fx.tasks",
         "app.categorise.tasks",
         "app.products.tasks",
+        "app.statements.tasks",
         "app.assets.tasks",
         "app.trips.tasks",
     ]

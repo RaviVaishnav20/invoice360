@@ -150,3 +150,7 @@ comes up during a story that's outside its scope.
 | Foreign currency and instalments in CSV/XLSX | S-25.6 reads the original amount, currency, rate, fee and "n/N" from PDF rows; the `statement_columns` mapping (S-25.4) has no such columns yet, so spreadsheet rows only get instalments from their description |
 | Spend ledger uses `counts()` | S-25.6 adds `app.statements.special.counts()` (no repeat, no reversal pair, no linked instalment or plan booking); S-29.1's ledger should build on it rather than restate the rules |
 | Undo a wrong instalment or reversal link | S-25.6 links instalments and reversals automatically; the review screen could offer "Not this purchase" / "Not a reversal" |
+| Rename a transaction's merchant | S-26.1 names merchants by rules, cache and AI only; the transactions list (S-29.3) could let the user rename one, kept as a per-user override for that text (like `user_category_overrides`) |
+| UAE instant transfers and more bank formats | S-26.1 parses POS, UPI, NEFT, IMPS, RTGS and ATM; UAE Aani/IPP instant transfers, `FT`/`TT` remittances and cheque rows fall through to the AI as plain text, and could get rules once real samples show their layouts |
+| Admin edits to the merchant cache | `merchant_aliases` keeps the first AI answer for a text forever; the admin could correct a wrong answer, or clear it so it's asked again |
+| Grow the brand list from the cache | S-26.1's `rules.json` lists ~80 UAE and Indian brands; the most frequent AI answers in `merchant_aliases` could be reviewed and added to a v2 rules file |

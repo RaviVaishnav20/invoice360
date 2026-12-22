@@ -16,7 +16,9 @@ Triage sends a bank or card statement on to the extract stage, which hands it he
 5. **Read the rows** (S-25.2): every page in parallel (`app.statements.extract`), joined and
    repaired across page breaks (`app.statements.merge`), and saved as the document's statement and
    its transactions (`app.statements.save`).
-6. **Check the balances** (S-25.3, `app.statements.review`): every row's running balance and the
+6. **Name the merchants** (S-26.1, `app.statements.merchants`): each row's channel and merchant
+   from its description, by rules, the global cache, then one batched AI call for the rest.
+7. **Check the balances** (S-25.3, `app.statements.review`): every row's running balance and the
    statement's totals. Any failure ends the document `needs_review`, to be fixed on the statement
    review screen.
 
@@ -61,6 +63,7 @@ from app.statements.accounts import (
 from app.statements.checks import Results
 from app.statements.extract import extract_pages
 from app.statements.identify import PROMPT_VERSION, identify_statement
+from app.statements.merchants import name_statement
 from app.statements.merge import PageCheck, merge_pages
 from app.statements.review import check_saved, note, settle
 from app.statements.save import drop_statement, save_statement
@@ -158,6 +161,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             "layout": triage.get("layout_from"),
             "prompt_version": triage.get("prompt_version"),
         }
+        summary["merchants"] = name_statement(db, statement, document_id=document.id).by_source
         checked = check_saved(db, statement)
         summary["checks"] = checked.status.value
         if table.from_ai:
@@ -187,6 +191,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             },
             "prompt_version": page_prompt,
         }
+        summary["merchants"] = name_statement(db, statement, document_id=document.id).by_source
         checked = check_saved(db, statement)
         summary["checks"] = checked.status.value
     else:

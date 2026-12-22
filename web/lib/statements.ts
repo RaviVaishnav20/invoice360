@@ -36,6 +36,11 @@ export type StatementRow = {
   fxFee: string | null;
   /** Whether the row adds up into spend. */
   counted: boolean;
+  /** The merchant read from the description (S-26.1), and where: null when it names none. */
+  merchant: string | null;
+  merchantLocation: string | null;
+  merchantCity: string | null;
+  merchantCountry: string | null;
 };
 
 export type RowTag = { key: string; label: string; title: string };
@@ -135,7 +140,19 @@ function parseRow(value: unknown): StatementRow | null {
     bankFxRate: text(r.bank_fx_rate),
     fxFee: text(r.fx_fee),
     counted: r.counted !== false,
+    merchant: text(r.merchant),
+    merchantLocation: text(r.merchant_location),
+    merchantCity: text(r.merchant_city),
+    merchantCountry: text(r.merchant_country),
   };
+}
+
+/** Where the merchant is, for the line under its name: "Mall of the Emirates, Dubai". The
+ * country code shows only when no city was read. */
+export function merchantPlace(row: StatementRow): string | null {
+  const parts = [row.merchantLocation, row.merchantCity].filter((p): p is string => !!p);
+  if (!row.merchantCity && row.merchantCountry) parts.push(row.merchantCountry);
+  return parts.length ? parts.join(", ") : null;
 }
 
 /** Trim a printed rate's trailing zeros: "3.672500000000" → "3.6725". */

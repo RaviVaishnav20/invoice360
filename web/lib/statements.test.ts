@@ -8,6 +8,7 @@ import {
   headerForm,
   headerFormError,
   isDirty,
+  merchantPlace,
   parseStatement,
   rowForm,
   rowFormError,
@@ -58,6 +59,10 @@ const body = {
       amount_aed: "17.00",
       check: "ok",
       duplicate: true,
+      merchant: "Carrefour",
+      merchant_location: "Mall of the Emirates",
+      merchant_city: "Dubai",
+      merchant_country: "AE",
     },
     {
       id: "t2",
@@ -124,6 +129,17 @@ describe("parseStatement", () => {
       fxFee: "7.35",
       counted: false,
     });
+  });
+
+  it("reads a row's merchant", () => {
+    const [first, second] = statement().rows;
+    expect(first).toMatchObject({
+      merchant: "Carrefour",
+      merchantLocation: "Mall of the Emirates",
+      merchantCity: "Dubai",
+      merchantCountry: "AE",
+    });
+    expect([second.merchant, second.merchantCity]).toEqual([null, null]);
   });
 
   it("refuses a body that isn't a statement", () => {
@@ -241,5 +257,20 @@ describe("rowTags", () => {
     expect(labels({ duplicate: false, foreignAmount: "12.00", foreignCurrency: "EUR" })).toEqual([
       "EUR 12.00",
     ]);
+  });
+});
+
+describe("merchantPlace", () => {
+  const [first] = statement().rows;
+  const place = (row: Partial<typeof first>) => merchantPlace({ ...first, ...row });
+
+  it("names the mall or branch and the city", () => {
+    expect(place({})).toBe("Mall of the Emirates, Dubai");
+    expect(place({ merchantLocation: null })).toBe("Dubai");
+  });
+
+  it("shows the country only when no city was read", () => {
+    expect(place({ merchantLocation: null, merchantCity: null, merchantCountry: "GB" })).toBe("GB");
+    expect(place({ merchantLocation: null, merchantCity: null, merchantCountry: null })).toBeNull();
   });
 });

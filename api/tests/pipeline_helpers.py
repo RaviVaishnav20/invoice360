@@ -406,6 +406,18 @@ def fake_product_match(
     return router
 
 
+def fake_merchant(
+    monkeypatch: pytest.MonkeyPatch, answer: Answer | list[Answer] | None = None
+) -> FakeRouter:
+    """Make the merchant call (S-26.1) answer with a dict or an error. By default it names
+    nothing (texts it was asked about keep their tidied text)."""
+    from app.statements import merchants
+
+    router = FakeRouter({"items": []} if answer is None else answer)
+    monkeypatch.setattr(merchants, "get_provider", lambda stage: router)
+    return router
+
+
 COLUMNS_FIXTURES = STATEMENT_FIXTURES / "columns"
 
 

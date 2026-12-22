@@ -203,12 +203,12 @@ March shows as missing.
 **Story:** As a user, I want cryptic bank descriptions turned into real merchant names.
 
 **Tasks**
-- [ ] Parsing rules for:
+- [x] Parsing rules for:
   - POS: merchant, city, country code
   - UPI: `UPI/<ref>/<payee>/…`, the VPA
   - NEFT, IMPS and RTGS references
   - ATM
-- [ ] Global `merchant_aliases`. Unknown descriptions go to a batched AI call (descriptions only)
+- [x] Global `merchant_aliases`. Unknown descriptions go to a batched AI call (descriptions only)
   and are cached.
 
 **Acceptance criteria:** "POS 4821 CARREFOUR MOE DUBAI AE" → Carrefour, Mall of the Emirates,
