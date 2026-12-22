@@ -30,6 +30,7 @@ from app.models import (
     SpendStatus,
     Statement,
     Transaction,
+    TransferPair,
     TxnType,
 )
 from app.models.statement import Direction
@@ -110,6 +111,11 @@ class TransactionOut(BaseModel):
     category: str | None = None
     spend_status: str | None = None
     excluded_reason: str | None = None
+    # One side of a pair of the user's own accounts (S-27.1, S-27.2): its kind (own_transfer,
+    # card_payment, cross_currency, exchange_house) and, across currencies, what the move cost in
+    # AED (spend under "Bank and transfer fees").
+    transfer_kind: str | None = None
+    transfer_cost_aed: Decimal | None = None
 
 
 class StatementOut(BaseModel):
@@ -146,7 +152,10 @@ def _instalment(row: Transaction) -> str | None:
 
 
 def _transaction_out(
-    row: Transaction, reversed_ids: set[uuid.UUID], labels: dict[uuid.UUID, str]
+    row: Transaction,
+    reversed_ids: set[uuid.UUID],
+    labels: dict[uuid.UUID, str],
+    transfers: dict[uuid.UUID, TransferPair],
 ) -> TransactionOut:
     debit = row.direction == Direction.DEBIT.value
     instalment = _instalment(row)
@@ -193,6 +202,8 @@ def _transaction_out(
         category=labels.get(row.category_id) if row.category_id else None,
         spend_status=row.spend_status,
         excluded_reason=row.excluded_reason,
+        transfer_kind=transfers[row.id].kind if row.id in transfers else None,
+        transfer_cost_aed=transfers[row.id].cost_aed if row.id in transfers else None,
     )
 
 
@@ -223,6 +234,17 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         if r is not None
     }
     labels = category_labels(db, (r.category_id for r in rows))
+    ids = [r.id for r in rows]
+    transfers = {
+        side: pair
+        for pair in db.scalars(
+            select(TransferPair).where(
+                TransferPair.user_id == statement.user_id,
+                TransferPair.debit_txn_id.in_(ids) | TransferPair.credit_txn_id.in_(ids),
+            )
+        )
+        for side in (pair.debit_txn_id, pair.credit_txn_id)
+    }
     return StatementOut(
         id=statement.id,
         document_id=statement.document_id,
@@ -245,7 +267,7 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         check_status=statement.check_status,
         checks=[CheckOut.model_validate(c) for c in statement.checks],
         pages=[_page_out(p) for p in statement.pages],
-        transactions=[_transaction_out(r, reversed_ids, labels) for r in rows],
+        transactions=[_transaction_out(r, reversed_ids, labels, transfers) for r in rows],
     )
 
 

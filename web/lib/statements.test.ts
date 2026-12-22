@@ -68,6 +68,8 @@ const body = {
       category: "Groceries",
       spend_status: "spend",
       excluded_reason: null,
+      transfer_kind: "cross_currency",
+      transfer_cost_aed: "0.00",
     },
     {
       id: "t2",
@@ -93,6 +95,7 @@ const body = {
       counted: false,
       txn_type: "bogus",
       spend_status: "bogus",
+      transfer_kind: "bogus",
     },
     { row_no: 3 },
   ],
@@ -158,6 +161,12 @@ describe("parseStatement", () => {
       excludedReason: null,
     });
     expect([second.txnType, second.category, second.spendStatus]).toEqual([null, null, null]);
+  });
+
+  it("reads a row's transfer pair and its cost", () => {
+    const [first, second] = statement().rows;
+    expect([first.transferKind, first.transferCostAed]).toEqual(["cross_currency", "0.00"]);
+    expect([second.transferKind, second.transferCostAed]).toEqual([null, null]);
   });
 
   it("refuses a body that isn't a statement", () => {
@@ -275,6 +284,28 @@ describe("rowTags", () => {
     expect(labels({ ...base, foreignAmount: "12.00", foreignCurrency: "EUR" })).toEqual([
       "EUR 12.00",
     ]);
+  });
+
+  it("shows what a transfer across currencies cost, and nothing when it cost nothing", () => {
+    const base = { duplicate: false, txnType: null };
+    const cost = rowTags({
+      ...plain,
+      ...base,
+      transferKind: "exchange_house",
+      transferCostAed: "1250.5",
+    });
+    expect(cost).toEqual([
+      {
+        key: "transfer-cost",
+        label: "Transfer cost AED 1,250.50",
+        title:
+          "Lost to the exchange house's rate and charges: counted under Bank and transfer fees",
+      },
+    ]);
+    expect(labels({ ...base, transferKind: "cross_currency", transferCostAed: "0.00" })).toEqual(
+      [],
+    );
+    expect(labels({ ...base, transferKind: "own_transfer", transferCostAed: null })).toEqual([]);
   });
 });
 

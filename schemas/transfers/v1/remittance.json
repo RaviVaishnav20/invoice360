@@ -1,0 +1,25 @@
+{
+  "description": "Cross-currency transfer signals (S-27.2, app.statements.transfers). Each list holds keywords matched like the txn_type rules: every word of one keyword appears, in order, as whole words of the normalised description (lower case, punctuation as spaces, words with three or more digits left out). `remittance` is the wording of money arriving from abroad; `exchange_houses` are UAE exchange houses (a card payment or cash taken there pairs with the money that arrives); `apps` are remittance apps and banks' own remittance services.",
+  "remittance": [
+    "inward remittance", "inward remit", "inw remit", "inw rem", "inward rem", "foreign inward",
+    "inward foreign", "inward telegraphic", "inward tt", "inward swift", "swift inward", "swift cr",
+    "foreign remittance", "remittance from", "remittance cr", "remit cr", "fcy remittance",
+    "nre credit", "nro credit", "remittance credit", "international transfer", "intl transfer",
+    "overseas transfer", "telegraphic transfer", "remittance"
+  ],
+  "exchange_houses": [
+    "al ansari", "alansari", "ansari exchange", "lulu exchange", "lulu money", "lulu intl exchange",
+    "al fardan exchange", "wall street exchange", "gcc exchange", "orient exchange",
+    "sharaf exchange", "joyalukkas exchange", "joy alukkas exchange", "al rostamani exchange",
+    "al ghurair exchange", "unimoni", "uae exchange", "index exchange",
+    "redha al ansari", "habib exchange", "emirates india exchange", "al dahab exchange",
+    "exchange house", "exchange llc", "exch llc", "money exchange"
+  ],
+  "apps": [
+    "wise", "transferwise", "remitly", "western union", "moneygram", "instarem", "xpress money",
+    "botim", "payit", "taptap send", "worldremit", "ria money", "skrill", "directremit",
+    "direct remit", "quick remit", "quickremit", "smart remit", "enbd remit", "adcb remit",
+    "fab remit", "mashreq remit", "rak remit", "flash remit", "money2india", "remit2india",
+    "xoom", "paysend", "rewire"
+  ]
+}
