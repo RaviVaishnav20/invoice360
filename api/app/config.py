@@ -241,6 +241,12 @@ class Settings(BaseSettings):
     # A rate older than this many days before the date asked for is not used (no rate instead).
     fx_max_age_days: int = Field(default=31, ge=1)
 
+    # --- Cross-currency transfers (S-27.2, architecture §10.2) ---
+    # The money received may differ from the money sent at the reference rate by this share (0.04:
+    # 4%) either way, and arrive within this many working days (Monday to Friday).
+    transfer_fx_tolerance: Decimal = Field(default=Decimal("0.04"), ge=0, lt=1)
+    transfer_fx_max_working_days: int = Field(default=3, ge=0)
+
     # --- Purchase type (S-13.3, architecture §11) ---
     # An Electronics or Appliances item is durable from this value in AED up; cheaper is consumable.
     durable_min_aed: Decimal = Field(default=Decimal("500"), ge=0)

@@ -259,13 +259,13 @@ fee becomes a fee.
 and to see what it cost.
 
 **Tasks**
-- [ ] Pairing for cross-currency transfers:
+- [x] Pairing for cross-currency transfers:
   - INR credit ≈ AED debit × reference rate, within a tolerance (setting, default 4%)
   - within 3 working days
   - description signals ("inward remittance", remittance app or exchange house names, own name)
-- [ ] Exchange houses: a card payment or cash withdrawal to an exchange house pairs with the inward
+- [x] Exchange houses: a card payment or cash withdrawal to an exchange house pairs with the inward
   remittance. A cash withdrawal used this way is removed from the cash pool.
-- [ ] Transfer cost = AED sent − (INR received ÷ reference rate) + any fees. Store it in
+- [x] Transfer cost = AED sent − (INR received ÷ reference rate) + any fees. Store it in
   `cost_aed` and show it as spend under "Bank and transfer fees".
 
 **Acceptance criteria:** in a fixture where AED 5,000 is sent and the INR received is 2% below the
@@ -389,6 +389,8 @@ electronics charge produces one nudge.
   - cash and cash receipts
   - refunds as negatives
   - exclusions as in §10.1
+  - the cost of each cross-currency transfer (`transfer_pairs.cost_aed`, S-27.2) as spend under
+    "Bank and transfer fees", dated on the debit
 - [ ] Every dashboard aggregation (Overview, Recurring, Insights, Trips, admin views) switches to
   reading the ledger.
 - [ ] Recurring and subscription detection (S-19.2, S-21.3) also runs on statement-only spend, e.g.

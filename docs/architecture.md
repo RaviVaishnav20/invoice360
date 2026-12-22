@@ -602,6 +602,19 @@ reads spend from it.
   or wallet top-ups never pair. Both sides get the pair's type (`txn_type_source` = `pair`) and
   are excluded. The pairs are worked out again from scratch whenever types or an account's rows
   change; a row that loses its pair is typed again (rules, then the AI).
+- **How a cross-currency pair is chosen (S-27.2):** from the rows no same-currency pair took. The
+  debit is in a bank account, or on a card only at an exchange house or a remittance app; the
+  credit is in another bank account in another currency. The credit must be the debit at the
+  reference rate of the debit's date within `TRANSFER_FX_TOLERANCE` (4%) either way, dated the
+  same day or up to `TRANSFER_FX_MAX_WORKING_DAYS` (3) working days later (Monday to Friday,
+  holidays not counted). A signal is still needed: the ones above, or either side naming an inward
+  remittance, an exchange house or a remittance app (2 points; `schemas/transfers/v1/`). A debit
+  that names an exchange house, or a cash withdrawal, makes an `exchange_house` pair; a cash
+  withdrawal pairs only with a credit that names an exchange house. Among equals the closer amount
+  wins. Both sides become `own_transfer`. No reference rate, no pair. `cost_aed` = the debit in
+  AED − the credit in AED (both at the reference rate), never below zero; the spend ledger counts
+  it under "Bank and transfer fees". A fee the bank prints as its own row is already a fee row,
+  so it isn't added to `cost_aed`.
 
 ### 10.3 Cash
 
@@ -870,7 +883,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair), category, spend_status, excluded_reason (S-26.2) |
-| `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.1) |
+| `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.2: what a cross-currency move cost) |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
 | `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |

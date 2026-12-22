@@ -95,6 +95,9 @@ Never change a version that has been used. Add a new version instead. There are 
   allowed numbers) and `rules.json`: type rules (direction, account type, channel, a known or
   brand-list merchant and keywords; the first match wins) and merchant category rules (merchant
   names, then keywords in the name), tried before the cache and the AI call.
+- `transfers/v1/remittance.json`: signals for transfers across currencies (S-27.2,
+  `app.statements.transfers`): inward-remittance wording, exchange houses and remittance apps,
+  matched as whole words of the description like the txn_type keywords. No AI call reads it.
 - `generator/v1/`: the type generator (S-11.2, `app.registry.generator`), run when a type proposal
   reaches `TYPE_MIN_SAMPLES` samples:
   - `prompt.md` (system): code fills in `{merchant}`, `{country}`, `{doc_kind}`, `{category}`,

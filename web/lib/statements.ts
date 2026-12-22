@@ -46,7 +46,20 @@ export type StatementRow = {
   category: string | null;
   spendStatus: SpendStatus | null;
   excludedReason: string | null;
+  /** One side of a pair of the user's own accounts (S-27.1, S-27.2), and across currencies what
+   * the move cost in AED: spend under "Bank and transfer fees". */
+  transferKind: TransferKind | null;
+  transferCostAed: string | null;
 };
+
+export type TransferKind = "own_transfer" | "card_payment" | "cross_currency" | "exchange_house";
+
+const TRANSFER_KINDS: ReadonlySet<string> = new Set([
+  "own_transfer",
+  "card_payment",
+  "cross_currency",
+  "exchange_house",
+]);
 
 export const TXN_TYPE_LABELS = {
   purchase: "Purchase",
@@ -179,6 +192,11 @@ function parseRow(value: unknown): StatementRow | null {
     category: text(r.category),
     spendStatus: spendStatus(r.spend_status),
     excludedReason: text(r.excluded_reason),
+    transferKind:
+      typeof r.transfer_kind === "string" && TRANSFER_KINDS.has(r.transfer_kind)
+        ? (r.transfer_kind as TransferKind)
+        : null,
+    transferCostAed: text(r.transfer_cost_aed),
   };
 }
 
@@ -265,6 +283,16 @@ export function rowTags(row: StatementRow): RowTag[] {
       key: "reversal",
       label: "Reversed",
       title: "Cancelled by a reversal: neither counts",
+    });
+  }
+  if (row.transferCostAed && Number(row.transferCostAed) > 0) {
+    tags.push({
+      key: "transfer-cost",
+      label: `Transfer cost ${formatMoney(row.transferCostAed, "AED")}`,
+      title:
+        row.transferKind === "exchange_house"
+          ? "Lost to the exchange house's rate and charges: counted under Bank and transfer fees"
+          : "Lost to the exchange rate and charges: counted under Bank and transfer fees",
     });
   }
   if (row.foreignAmount && row.foreignCurrency) {
