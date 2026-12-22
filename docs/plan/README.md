@@ -171,7 +171,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| S-24.1 | [Accounts and cards](M6-statements.md) | E24 | S-2.4 | M | Ready for test |
+| S-24.1 | [Accounts and cards](M6-statements.md) | E24 | S-2.4 | M | Done |
 | S-24.2 | [Password store](M6-statements.md) | E24 | S-24.1, S-1.3 | M | To do |
 | S-24.3 | ["Password needed" flow](M6-statements.md) | E24 | S-24.2, S-5.3 | S | To do |
 | S-25.1 | [Statement schemas and routing](M6-statements.md) | E25 | S-24.1, S-10.2, S-6.2 | L | To do |
