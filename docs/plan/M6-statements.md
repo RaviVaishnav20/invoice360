@@ -241,11 +241,11 @@ fee becomes a fee.
 **Story:** As a user, I want money moving between my own accounts left out of my spending.
 
 **Tasks**
-- [ ] Pairing job: a debit in account A and a credit in account B (both the user's), same amount,
+- [x] Pairing job: a debit in account A and a credit in account B (both the user's), same amount,
   within 0–1 day, plus description signals (own name, "own account", the other account's last
   digits).
-- [ ] Card bill payment: a bank debit is matched to "payment received" on the card statement.
-- [ ] Store each pair in `transfer_pairs`; both sides become `own_transfer` or `card_payment` and
+- [x] Card bill payment: a bank debit is matched to "payment received" on the card statement.
+- [x] Store each pair in `transfer_pairs`; both sides become `own_transfer` or `card_payment` and
   are excluded.
 
 **Acceptance criteria:** ENBD current → ENBD card payment AED 2,000 is excluded on both sides.

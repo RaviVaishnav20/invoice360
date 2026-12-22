@@ -49,6 +49,7 @@ from app.models import Document, Statement, Transaction, TxnType, TxnTypeSource
 from app.models.statement import Direction
 from app.statements import spend
 from app.statements.overlap import normalise, refresh_overlaps
+from app.statements.transfers import refresh_pairs
 
 TOLERANCE = Decimal("1.00")  # instalment x count against the purchase: rounding of each instalment
 REVERSAL_DAYS = 30
@@ -351,10 +352,11 @@ def refresh_accounts(
     db: Session, user_id: uuid.UUID, account_ids: Iterable[uuid.UUID | None]
 ) -> int:
     """Everything worked out across an account's statements, again: the overlaps (S-25.5), the
-    instalments and reversals, then each row's spend status (S-26.2). Returns how many rows are
-    duplicates. The caller commits."""
+    instalments and reversals, each row's spend status (S-26.2), then the user's transfer pairs
+    across accounts (S-27.1). Returns how many rows are duplicates. The caller commits."""
     ids = list(account_ids)
     duplicates = refresh_overlaps(db, user_id, ids)
     refresh_special(db, user_id, ids)
     spend.refresh(db, user_id, ids)
+    refresh_pairs(db, user_id)
     return duplicates

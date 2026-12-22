@@ -35,7 +35,8 @@ def main(argv: list[str] | None = None) -> int:
         found = ", ".join(f"{n} {s}" for s, n in sorted(typed.by_source.items())) or "none"
         print(
             f"Classified transactions in {typed.statements} statement(s) of {typed.users} "
-            f"user(s): {found}; {typed.asked} item(s) asked of the AI."
+            f"user(s): {found}; {typed.asked} item(s) asked of the AI; "
+            f"{typed.pairs} transfer pair(s)."
         )
         return 0
     done = backfill(use_ai=not args.no_ai)
