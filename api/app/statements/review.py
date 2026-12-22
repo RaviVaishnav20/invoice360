@@ -15,8 +15,10 @@ that changed is written as a `statement_corrections` row, and the checks run aga
 A changed amount or date is converted to AED again, and a changed row is compared again with the
 account's other statements (`app.statements.overlap`). A changed description names the row's
 merchant again from the rules and the cache (`app.statements.merchants`, S-26.1); the router
-queues the AI call for a text neither knows. Saving the same values twice writes nothing.
-Values are document content: never log them, only field paths.
+queues the AI call for a text neither knows. A changed description or direction types the row
+again, with its category and spend status (`app.statements.classify`, S-26.2), from the rules and
+the cache; the AI call for the rest is queued the same way. Saving the same values twice writes
+nothing. Values are document content: never log them, only field paths.
 """
 
 import datetime as dt
@@ -47,6 +49,7 @@ from app.models import (
 from app.models.statement import Direction
 from app.statements.accounts import MatchedHow, account_label
 from app.statements.checks import Check, CheckRow, Header, Results, run_checks
+from app.statements.classify import classify_rows, forget_type
 from app.statements.merchants import name_rows
 from app.statements.models import PageTotals
 from app.statements.save import convert_amount
@@ -358,7 +361,11 @@ def apply_row_edit(db: Session, statement: Statement, row: Transaction, edit: Ro
     if any(p.endswith(".description") for p in changed):
         # From rules and the cache now; the router queues the AI call for a text they don't know.
         name_rows(db, statement.user_id, [row], use_ai=False)
+        forget_type(row)
     if any(not p.endswith(".balance") for p in changed):  # may repeat or pair with a row
         refresh_accounts(db, statement.user_id, [statement.account_id])
+    if any(p.endswith((".description", ".direction")) for p in changed):
+        # Typed again from the rules and the cache, as merchants are; the AI in the background.
+        classify_rows(db, statement.user_id, [row], use_ai=False)
     _recheck(db, document, statement, changed)
     return changed

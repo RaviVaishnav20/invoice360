@@ -526,7 +526,26 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     invoices, and a payee read from a transfer must never reach the admin's merchant view
 - **Types:** purchase, refund, own_transfer, card_payment, salary, income_other, interest, fee,
   cash_withdrawal, wallet_topup, instalment, investment, sent_to_others.
-- **Each transaction also gets** a category and a spend status (§10).
+- **Types, categories and spend status (S-26.2, `app.statements.classify`):**
+  - the type: an instalment S-25.6 found stays one; then the versioned rules
+    (`schemas/txn_type/v1/rules.json`: direction, account type, channel, a known merchant and
+    keywords, e.g. salary, interest, the bank's fees, ATM cash, card bill payments, investments);
+    then one batched AI call (small model) for the rest. The model gets only the direction, the
+    account type, the channel, the merchant name and the description's words without numbers. A
+    row whose call failed stays untyped and is asked about again later (`make
+    classify-transactions`)
+  - the category: fees and interest charged → "Bank and transfer fees", cash withdrawals →
+    "Cash", sent to others → "Transfers to others"; a purchase, refund, wallet top-up or
+    instalment → its merchant's category (the rules, then the global `merchant_categories` cache,
+    then the same AI call, "Other" when it can't tell); none for income, transfers, card payments
+    and investments
+  - the spend status (`app.statements.spend`): spend, refund, income, or excluded with a reason
+    (duplicate, reversal, instalment, own_transfer, card_payment, investment), from the type and
+    the links of S-25.5 and S-25.6 by §10.1. Interest is income when credited and spend when
+    charged. It is worked out again whenever an account's links change; E27 settles transfers
+    and card payments
+  - it runs after the merchants are named, and again (rules and caches, AI in the background)
+    when a row's description or direction is edited
 
 ## 10. Spend ledger: counting every dirham once
 
@@ -775,7 +794,7 @@ reads spend from it.
 
 | Stage | Model class |
 |---|---|
-| triage, email_label, item_category, product_match, merchant | small (e.g. Haiku-class / GPT mini-class) |
+| triage, email_label, item_category, product_match, merchant, txn_type | small (e.g. Haiku-class / GPT mini-class) |
 | extract, statement_extract, statement_columns | mid (e.g. Sonnet-class) |
 | generate_type | strongest available |
 
@@ -840,11 +859,12 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
-| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, category, spend_status, excluded_reason |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source, category, spend_status, excluded_reason (S-26.2) |
 | `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
 | `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
+| `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
 | `mail_review_sessions` | account, query, date range, page_token, page_no, estimate |
 | `mail_messages` | account, gmail_message_id (unique), thread_id, from, subject, date, snippet, attachments meta, ai_label (JSONB), group_key, decision, decided_at, documents |

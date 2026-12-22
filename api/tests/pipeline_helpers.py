@@ -418,6 +418,18 @@ def fake_merchant(
     return router
 
 
+def fake_txn_type(
+    monkeypatch: pytest.MonkeyPatch, answer: Answer | list[Answer] | None = None
+) -> FakeRouter:
+    """Make the txn_type call (S-26.2) answer with a dict or an error. By default it answers
+    nothing (rows the rules don't know stay untyped)."""
+    from app.statements import classify
+
+    router = FakeRouter({"items": []} if answer is None else answer)
+    monkeypatch.setattr(classify, "get_provider", lambda stage: router)
+    return router
+
+
 COLUMNS_FIXTURES = STATEMENT_FIXTURES / "columns"
 
 

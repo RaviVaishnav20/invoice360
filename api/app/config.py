@@ -49,6 +49,7 @@ class Stage(StrEnum):
     ITEM_CATEGORY = "item_category"
     PRODUCT_MATCH = "product_match"
     MERCHANT = "merchant"
+    TXN_TYPE = "txn_type"
     EXTRACT = "extract"
     STATEMENT_IDENTIFY = "statement_identify"
     STATEMENT_EXTRACT = "statement_extract"
@@ -176,6 +177,8 @@ class Settings(BaseSettings):
     llm_product_match_model_class: ModelClass = "small"
     llm_merchant_provider: Provider = "claude"
     llm_merchant_model_class: ModelClass = "small"
+    llm_txn_type_provider: Provider = "claude"
+    llm_txn_type_model_class: ModelClass = "small"
     llm_extract_provider: Provider = "claude"
     llm_extract_model_class: ModelClass = "mid"
     llm_statement_identify_provider: Provider = "claude"
@@ -199,6 +202,8 @@ class Settings(BaseSettings):
     llm_product_match_fallback_model_class: ModelClass | None = None
     llm_merchant_fallback_provider: Provider | None = None
     llm_merchant_fallback_model_class: ModelClass | None = None
+    llm_txn_type_fallback_provider: Provider | None = None
+    llm_txn_type_fallback_model_class: ModelClass | None = None
     llm_extract_fallback_provider: Provider | None = None
     llm_extract_fallback_model_class: ModelClass | None = None
     llm_statement_identify_fallback_provider: Provider | None = None

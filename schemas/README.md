@@ -87,6 +87,14 @@ Never change a version that has been used. Add a new version instead. There are 
   and a location, null when the text names no merchant) and `rules.json`: the brand list, mall and
   area abbreviations, cities and the country codes card networks print, tried before the cache and
   the AI call. A brand's first keyword found as whole words wins, so longer keywords go first.
+- `txn_type/v1/`: transaction types and categories (S-26.2, `app.statements.classify`): `prompt.md`
+  (system; code fills in `{categories}`, the numbered category tree), `user.md` (`{count}`),
+  `items.md` (`{items}`: per numbered transaction its direction, account type, channel, merchant
+  and the description's words without numbers, wrapped as data), `schema.json` (per item a type and
+  a category number, null for anything but a purchase, refund or wallet top-up; code fills in the
+  allowed numbers) and `rules.json`: type rules (direction, account type, channel, a known or
+  brand-list merchant and keywords; the first match wins) and merchant category rules (merchant
+  names, then keywords in the name), tried before the cache and the AI call.
 - `generator/v1/`: the type generator (S-11.2, `app.registry.generator`), run when a type proposal
   reaches `TYPE_MIN_SAMPLES` samples:
   - `prompt.md` (system): code fills in `{merchant}`, `{country}`, `{doc_kind}`, `{category}`,

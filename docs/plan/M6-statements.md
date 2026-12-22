@@ -223,10 +223,10 @@ Dubai; "UPI/5123…/SWIGGY/…" → Swiggy.
 or cash.
 
 **Tasks**
-- [ ] Set `txn_type` (list in §9.4) from rules first, then a batched AI call for the rest.
-- [ ] Set the category from the merchant.
-- [ ] Set the first `spend_status` using §10.1; transfers and payments are finalised in E27.
-- [ ] Bank fees, interest and FX fees go under "Bank and transfer fees".
+- [x] Set `txn_type` (list in §9.4) from rules first, then a batched AI call for the rest.
+- [x] Set the category from the merchant.
+- [x] Set the first `spend_status` using §10.1; transfers and payments are finalised in E27.
+- [x] Bank fees, interest and FX fees go under "Bank and transfer fees".
 
 **Acceptance criteria:** salary becomes income, an ATM withdrawal becomes cash, and an annual card
 fee becomes a fee.

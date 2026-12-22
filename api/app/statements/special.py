@@ -27,7 +27,8 @@ architecture §9.3, §10.1).
 
 `refresh_accounts` works each account out again from scratch after the overlaps (S-25.5): rows
 repeating an earlier statement's are never linked. It runs whenever a statement of the account is
-saved, read again, corrected or deleted. `counts` is the SQL condition for a row that adds up into
+saved, read again, corrected or deleted, and ends by working out each row's spend status again
+(`app.statements.spend`, S-26.2). `counts` is the SQL condition for a row that adds up into
 spend; the spend ledger (S-29.1) builds on it.
 
 Descriptions are document content: never log them.
@@ -44,14 +45,16 @@ from typing import Any
 from sqlalchemy import ColumnElement, and_, exists, not_, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from app.models import Document, Statement, Transaction, TxnType
+from app.models import Document, Statement, Transaction, TxnType, TxnTypeSource
 from app.models.statement import Direction
+from app.statements import spend
 from app.statements.overlap import normalise, refresh_overlaps
 
 TOLERANCE = Decimal("1.00")  # instalment x count against the purchase: rounding of each instalment
 REVERSAL_DAYS = 30
 DEBIT, CREDIT = Direction.DEBIT.value, Direction.CREDIT.value
 INSTALMENT = TxnType.INSTALMENT.value
+RULE = TxnTypeSource.RULE.value
 
 _PLAN = re.compile(
     r"\b(EPP|IPP|EMI|EMIS|EASY PAYMENT PLAN|INSTAL+MENTS?|INSTL|INST PLAN|SMART ?PAY)\b"
@@ -334,6 +337,8 @@ def refresh_special(
             links = found[row.id]
             if row.txn_type == INSTALMENT or links.txn_type == INSTALMENT:
                 row.txn_type = links.txn_type
+                # No longer an instalment (its description changed): S-26.2 types it again.
+                row.txn_type_source = RULE if links.txn_type == INSTALMENT else None
             if links.txn_type == INSTALMENT and row.instalment_no is None:
                 row.instalment_no = links.instalment_no
                 row.instalments_total = links.instalments_total
@@ -345,9 +350,11 @@ def refresh_special(
 def refresh_accounts(
     db: Session, user_id: uuid.UUID, account_ids: Iterable[uuid.UUID | None]
 ) -> int:
-    """Everything worked out across an account's statements, again: the overlaps (S-25.5), then
-    the instalments and reversals. Returns how many rows are duplicates. The caller commits."""
+    """Everything worked out across an account's statements, again: the overlaps (S-25.5), the
+    instalments and reversals, then each row's spend status (S-26.2). Returns how many rows are
+    duplicates. The caller commits."""
     ids = list(account_ids)
     duplicates = refresh_overlaps(db, user_id, ids)
     refresh_special(db, user_id, ids)
+    spend.refresh(db, user_id, ids)
     return duplicates
