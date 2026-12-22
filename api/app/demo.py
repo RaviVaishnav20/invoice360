@@ -43,7 +43,7 @@ import sys
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 import pymupdf
@@ -56,6 +56,7 @@ from app.config import get_settings
 from app.db import get_sessionmaker, user_session
 from app.documents.keys import original_key
 from app.fx.convert import FILS, RATE_PLACES, to_aed
+from app.insights.dining import RESTAURANT
 from app.models import (
     Batch,
     Category,
@@ -85,6 +86,9 @@ DEMO_FILENAME = "demo-invoice.pdf"
 DAYS = 365
 # Roughly one invoice in 40 is seeded with a wrong total, so the review queue isn't empty.
 WRONG_TOTAL_EVERY = 40
+# Every this many-th purchase, if it's a meal out, leaves a tip of `TIP_PERCENT` (S-23.1).
+TIP_EVERY = 4
+TIP_PERCENT = Decimal(10)
 
 # AED per unit when no rate is stored for the day: approximate 2025-26 values.
 FALLBACK_AED: dict[str, Decimal] = {
@@ -155,6 +159,8 @@ class Shop:
     price_level: Decimal = Decimal(1)  # prices here, against the item's usual range
     # Printed category fields, e.g. a subscription's service, plan and period (S-21.3).
     category_fields: tuple[tuple[str, str], ...] = ()
+    # A restaurant's service charge, in percent of the subtotal (S-23.1).
+    service_charge: Decimal | None = None
 
 
 def _subscription(
@@ -272,7 +278,7 @@ SHOPS = {
         Shop("Starbucks", "AE", "AED", "restaurant", "receipt"),
     ),
     "dining_in": (
-        Shop("Saravana Bhavan", "IN", "INR", "restaurant", "receipt"),
+        Shop("Saravana Bhavan", "IN", "INR", "restaurant", "receipt", service_charge=Decimal(5)),
         Shop("Haldiram's", "IN", "INR", "restaurant", "receipt"),
         Shop("Starbucks", "IN", "INR", "restaurant", "receipt"),
     ),
@@ -433,6 +439,17 @@ DURABLES: dict[str, tuple[_ONE_OFF, ...]] = {
             20,
             Shop("Nike Dubai Mall", "AE", "AED", "retail", "receipt"),
             ((_item("RUNNING SHOES", "Fashion", "449", None, AE_VAT), "1"),),
+        ),
+        # Orders on Amazon India, sent to family: the same platform in two countries (S-23.1).
+        (
+            200,
+            Shop("Amazon.in", "IN", "INR", "ecommerce", "invoice", "Amazon"),
+            ((_item("PRESSURE COOKER 5L", "Home", "2499", None, "18"), "1"),),
+        ),
+        (
+            60,
+            Shop("Amazon.in", "IN", "INR", "ecommerce", "invoice", "Amazon"),
+            ((_item("USB-C CABLE 1M", "Electronics/Accessories", "349", None, "18"), "3"),),
         ),
     ),
     "IN": (
@@ -897,11 +914,30 @@ def demo_pdf(invoice: Invoice, shop: Shop, lines: list[LineItem]) -> bytes:
             write("Tax", x=360)
             write(_money_text(invoice.tax_total), x=440)
             y += 16
+        fields = (invoice.extras or {}).get("category_fields") or {}
+        for label, name in (("Service charge", "service_charge"), ("Tip", "tip")):
+            if fields.get(name):
+                write(label, x=360)
+                write(_money_text(Decimal(fields[name])), x=440)
+                y += 16
         write("Total", x=360, bold=True)
         write(_money_text(invoice.grand_total), x=440, bold=True)
         out = io.BytesIO()
         pdf.save(out, garbage=3, deflate=True)
         return out.getvalue()
+
+
+def _restaurant_charges(shop: Shop, number: int, subtotal: Decimal) -> dict[str, Decimal]:
+    """A meal's printed service charge (the restaurant's rate) and, now and then, a tip of about
+    `TIP_PERCENT`, rounded up to a whole unit. Both are added to the total."""
+    if shop.kind != RESTAURANT:
+        return {}
+    charges: dict[str, Decimal] = {}
+    if shop.service_charge:
+        charges["service_charge"] = _money(subtotal * shop.service_charge / 100)
+    if number % TIP_EVERY == 0:
+        charges["tip"] = (subtotal * TIP_PERCENT / 100).to_integral_value(rounding=ROUND_CEILING)
+    return charges
 
 
 def _save_purchase(
@@ -959,7 +995,9 @@ def _save_purchase(
         )
     subtotal = sum((line.line_total or Decimal(0) for line in lines), Decimal(0))
     tax_total = sum((line.tax_amount or Decimal(0) for line in lines), Decimal(0))
-    grand_total = subtotal + tax_total
+    charges = _restaurant_charges(shop, number, subtotal)
+    grand_total = subtotal + tax_total + sum(charges.values(), Decimal(0))
+    printed = {**(purchase.fields or {}), **{k: f"{v:.2f}" for k, v in charges.items()}}
     if purchase.wrong_total:
         grand_total += Decimal(10) if shop.currency != "INR" else Decimal(100)
     invoice = Invoice(
@@ -978,7 +1016,7 @@ def _save_purchase(
         grand_total_aed=_money(grand_total * rate),
         payment_method=purchase.payment,
         card_last4="4242" if purchase.payment == "card" else None,
-        extras=_extras(shop, purchase.date, purchase.fields),
+        extras=_extras(shop, purchase.date, printed or None),
         provisional=False,
         created_at=uploaded,
     )

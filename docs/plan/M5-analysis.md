@@ -254,8 +254,8 @@ spend.
 **Story:** As a user, I want to understand my eating-out and where I shop most.
 
 **Tasks**
-- [ ] Dining: monthly spend, number of visits, average bill, tips and service charges.
-- [ ] Merchants and platforms: top merchants, and a platform comparison across countries (e.g.
+- [x] Dining: monthly spend, number of visits, average bill, tips and service charges.
+- [x] Merchants and platforms: top merchants, and a platform comparison across countries (e.g.
   Amazon IN vs Amazon AE).
 
 **Acceptance criteria:** the numbers match a SQL check on demo data.

@@ -574,6 +574,19 @@ reads spend from it.
     trip keeps its dates and loses nothing (new spend inside its dates still joins). Bank
     transactions join from M6. The admin sees trips (`admin_spending_trips`,
     `admin_spending_trip_items`), never the items a user took out
+- **Dining and merchants** (S-23.1, `app.insights`), counted as the Overview counts spend, over a
+  date range:
+  - dining is an invoice of category `restaurant`, or one whose lines are mostly dining
+    (`purchase_nature = dining`, by line total); trips use the same rule for meals. It counts in
+    full. A visit is one with a positive amount (a refund lowers spend, isn't a visit); the average
+    bill is spend over visits. Tips and service charges are a restaurant bill's printed `tip` and
+    `service_charge`, at the invoice's rate; monthly figures per calendar month
+  - top merchants: the 10 known merchants with the most spend, with purchases, average and last
+    visit
+  - platforms: merchants naming a `platform`, grouped (case ignored) by platform and the invoice's
+    country, with the printed amount when a country's invoices share one currency. The admin sees
+    them through `admin_spending_merchants.platform` and the restaurant-only `restaurant_tip` and
+    `restaurant_service_charge` of `admin_spending_invoices`
 - **Tax paid:** GST (CGST/SGST/IGST) and VAT totals by month and country.
 
 ## 12. Dashboard tabs

@@ -18,8 +18,9 @@ day). On a trip abroad: an invoice in the destination country, in another curren
 currency, or a ride or a meal that isn't in the home country. On a domestic trip: rides and meals
 only. Bills paid from anywhere never join: subscriptions, utility bills and online orders. Home is
 `users.home_country`, else the country of most of the user's invoices. A ride is an
-invoice whose lines are mostly "Fuel and transport" (not a fuel station); a meal one whose lines are
-mostly dining, or a restaurant's. A refund follows the purchase it refunds.
+invoice whose lines are mostly "Fuel and transport" (not a fuel station); a meal is dining
+(`app.insights.dining`): a restaurant's, or one whose lines are mostly dining. A refund follows
+the purchase it refunds.
 
 **Keeping the user's edits** (`group_trips` is run again whenever a document finishes or is
 deleted, and nightly): a cluster keeps the trip that already holds its anchors (its id and name).
@@ -37,7 +38,6 @@ import uuid
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from functools import cache
 from itertools import pairwise
 from pathlib import Path
@@ -49,12 +49,12 @@ from sqlalchemy.orm import Session
 from app.categorise.nature import is_travel_booking
 from app.db import get_sessionmaker, user_session
 from app.documents.screenshots import FINISHED, user_lock
+from app.insights.dining import is_dining, mostly
 from app.models import (
     Category,
     Document,
     Invoice,
     LineItem,
-    PurchaseNature,
     Trip,
     TripItem,
     TripItemSource,
@@ -69,7 +69,6 @@ AIRPORTS_FILE = Path(__file__).with_name("airports.json")
 HOME_CURRENCY = {"AE": "AED", "IN": "INR"}
 RIDES_CATEGORY = "fuel and transport"  # top-level category of rides, taxis and parking
 FUEL = "fuel"  # invoice category of fuel stations: never a ride
-RESTAURANT = "restaurant"
 # Bills paid from anywhere, never spend on a trip: subscriptions, utilities, online orders.
 REMOTE_CATEGORIES = frozenset({"subscription", "utility", "ecommerce"})
 REMOTE_LINE_CATEGORIES = frozenset({"subscriptions", "utilities and telecom"})
@@ -263,19 +262,6 @@ def _top_categories(db: Session) -> dict[uuid.UUID, str]:
     return top
 
 
-def _mostly(lines: Sequence[LineItem], test: Any) -> bool:
-    """Whether lines passing `test` make up more than half of the positive line totals (or of the
-    lines, when no totals are printed)."""
-    weights = [
-        (abs(line.line_total) if line.line_total is not None else Decimal(0), line)
-        for line in lines
-    ]
-    total = sum((w for w, _ in weights), Decimal(0))
-    if total == 0:
-        return bool(lines) and sum(1 for line in lines if test(line)) * 2 > len(lines)
-    return sum((w for w, line in weights if test(line)), Decimal(0)) * 2 > total
-
-
 def load_spend(db: Session, user_id: uuid.UUID) -> list[Spend]:
     """The user's invoices that count, with their spend day, ride and meal flags."""
     uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
@@ -301,19 +287,17 @@ def load_spend(db: Session, user_id: uuid.UUID) -> list[Spend]:
     for invoice_id, (invoice, day) in invoices.items():
         category = (invoice.extras or {}).get("category")
         own = lines[invoice_id]
-        ride = category != FUEL and _mostly(
+        ride = category != FUEL and mostly(
             own,
             lambda line: (
                 line.category_id is not None and top.get(line.category_id) == RIDES_CATEGORY
             ),
         )
-        meal = category == RESTAURANT or _mostly(
-            own, lambda line: line.purchase_nature == PurchaseNature.DINING.value
-        )
+        meal = is_dining(category, own)
         remote = (
             category in REMOTE_CATEGORIES
             or invoice.doc_kind == "subscription"
-            or _mostly(
+            or mostly(
                 own,
                 lambda line: (
                     line.category_id is not None
