@@ -28,6 +28,9 @@ User-owned tables with row-level security. The admin never sees them: there is n
 - `merchant_categories` (global, no `user_id`): a normalised merchant name → its spending
   category, from earlier AI answers for any user (S-26.2). Every session reads it; only an
   unscoped (system) session writes it.
+- `transfer_pairs`: a debit in one of the user's accounts and the credit it became in another
+  (S-27.1, `app.statements.transfers`): an own transfer, or a card bill payment. Both sides are
+  typed as the pair's kind and left out of spend. A row is in one pair at most.
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
 
@@ -86,6 +89,7 @@ class TxnTypeSource(enum.StrEnum):
 
     RULE = "rule"  # `schemas/txn_type/v<n>/rules.json`, or an instalment found by S-25.6
     AI = "ai"  # the batched `txn_type` call
+    PAIR = "pair"  # one side of a pair of the user's own accounts (S-27.1, `transfer_pairs`)
 
 
 TXN_TYPE_SOURCES_SQL = ", ".join(f"'{s.value}'" for s in TxnTypeSource)
@@ -397,6 +401,54 @@ class MerchantCategory(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class TransferKind(enum.StrEnum):
+    """What a pair of the user's own transactions is (architecture §10.2)."""
+
+    OWN_TRANSFER = "own_transfer"  # bank account → bank account
+    CARD_PAYMENT = "card_payment"  # bank account → credit card ("payment received")
+    CROSS_CURRENCY = "cross_currency"  # S-27.2
+    EXCHANGE_HOUSE = "exchange_house"  # S-27.2
+
+
+TRANSFER_KINDS_SQL = ", ".join(f"'{k.value}'" for k in TransferKind)
+
+
+class TransferPair(Base):
+    """A debit in one of the user's accounts and the credit it became in another (S-27.1). Worked
+    out again from scratch by `app.statements.transfers.refresh_pairs`. `cost_aed` is what the
+    move cost (S-27.2); null for a same-currency pair."""
+
+    __tablename__ = "transfer_pairs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["debit_txn_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_transfer_pairs_debit_txn_id_transactions",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["credit_txn_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_transfer_pairs_credit_txn_id_transactions",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("debit_txn_id", name="uq_transfer_pairs_debit_txn_id"),
+        UniqueConstraint("credit_txn_id", name="uq_transfer_pairs_credit_txn_id"),
+        CheckConstraint("debit_txn_id <> credit_txn_id", name="sides"),
+        CheckConstraint(f"kind IN ({TRANSFER_KINDS_SQL})", name="kind"),
+        CheckConstraint("cost_aed >= 0", name="cost_aed"),
+        Index("ix_transfer_pairs_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    debit_txn_id: Mapped[uuid.UUID] = mapped_column()
+    credit_txn_id: Mapped[uuid.UUID] = mapped_column()
+    kind: Mapped[str] = mapped_column(String(16))
+    cost_aed: Mapped[Decimal | None] = mapped_column(MONEY)
+    created_at: Mapped[dt.datetime] = _created_at()
 
 
 class StatementCorrection(Base):

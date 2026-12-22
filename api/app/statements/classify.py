@@ -17,6 +17,8 @@ Each statement transaction, after its merchant is named (S-26.1), gets three thi
    ("Other" when it can't tell), whose answers are cached, so each merchant is asked about once.
    Income, transfers, card payments and investments have no category.
 3. **Spend status**, from the type (`app.statements.spend`).
+4. **Transfer pairs** (S-27.1, `app.statements.transfers`): the user's own transfers and card bill
+   payments, found again now that the types changed. A row a pair typed keeps that type here.
 
 The model gets, per item, only the direction, the account type, the channel, the merchant name
 and the description's words without numbers, VPAs or codes: never amounts, balances, references
@@ -393,9 +395,10 @@ def needs_work_sql() -> Any:
 
 
 def forget_type(row: Transaction) -> None:
-    """Drop a type and category the AI gave, so they are worked out again (the row's description
-    changed). Rule types are worked out again anyway; an instalment is S-25.6's."""
-    if row.txn_type_source == TxnTypeSource.AI.value:
+    """Drop a type and category the AI or a transfer pair gave, so they are worked out again (the
+    row's description changed). Rule types are worked out again anyway; an instalment is
+    S-25.6's."""
+    if row.txn_type_source in (TxnTypeSource.AI.value, TxnTypeSource.PAIR.value):
         row.txn_type, row.txn_type_source = None, None
     if row.txn_type != INSTALMENT:
         row.category_id = None
@@ -415,9 +418,11 @@ def classify_rows(
     *,
     document_id: uuid.UUID | None = None,
     use_ai: bool = True,
+    pair: bool = True,
 ) -> Result:
     """Set the type, category and spend status of `rows` (of `user_id`, in `db`, a session scoped
-    to that user). The caller commits."""
+    to that user), then the user's transfer pairs (S-27.1) unless `pair` is false. The caller
+    commits."""
     result = Result()
     if not rows:
         return result
@@ -436,6 +441,8 @@ def classify_rows(
     for row in rows:
         if row.txn_type == INSTALMENT:
             types[row.id] = (INSTALMENT, TxnTypeSource.RULE.value)
+        elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.PAIR.value:
+            types[row.id] = (row.txn_type, TxnTypeSource.PAIR.value)  # its pair settles it
         elif (hit := type_by_rule(facts[row.id], prompt.types)) is not None:
             types[row.id] = (hit.value, TxnTypeSource.RULE.value)
         elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.AI.value:
@@ -499,6 +506,10 @@ def classify_rows(
     remember(learnt)
     db.flush()
     spend.apply(db, user_id, rows)
+    if pair:
+        from app.statements.transfers import refresh_pairs  # it types rows with this module
+
+        refresh_pairs(db, user_id, use_ai=use_ai)
     return result
 
 

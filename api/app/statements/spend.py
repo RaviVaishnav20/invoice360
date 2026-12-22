@@ -16,10 +16,11 @@ links S-25.5 and S-25.6 found:
 | purchase, fee, cash withdrawal, wallet top-up, sent to others | spend; a credit is a refund |
 | refund | refund |
 
-Transfers and card payments are settled in E27 (pairing, probable own transfers); the spend
-ledger (S-29.1) reads this status. `refresh` works it out again for whole accounts whenever their
-links change (`app.statements.special.refresh_accounts`), and `apply` for any rows whose type was
-just set (`app.statements.classify`).
+Both sides of a pair of the user's own accounts (S-27.1, `app.statements.transfers`) are typed
+as the pair's kind, so they are excluded here too; probable own transfers come with S-27.3. The
+spend ledger (S-29.1) reads this status. `refresh` works it out again for whole accounts whenever
+their links change (`app.statements.special.refresh_accounts`), and `apply` for any rows whose
+type was just set (`app.statements.classify`).
 """
 
 import uuid

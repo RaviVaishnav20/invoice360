@@ -592,6 +592,16 @@ reads spend from it.
   (HDFC ••7788). Add it?". Yes adds the account. "Not mine" makes it `sent_to_others`.
 - **Card bill payments:** a bank debit is matched to the "payment received" line on the card
   statement, and both are excluded.
+- **How a same-currency pair is chosen (S-27.1):** the debit is in a bank account, the credit in
+  another of the user's accounts (a bank account: `own_transfer`; a credit card: `card_payment`).
+  Amount and date alone are never enough: at least one signal must hold, worth points: the other
+  account's last digits in a description (4), the user's name, two words of their display name, a
+  card member or account holder name (2), and each side worded as a transfer or card payment (1).
+  Candidates are taken by score; among equals the earliest debit takes its closest free credit.
+  Duplicates, reversals, instalments and rows typed as income, interest, fees, cash, investments
+  or wallet top-ups never pair. Both sides get the pair's type (`txn_type_source` = `pair`) and
+  are excluded. The pairs are worked out again from scratch whenever types or an account's rows
+  change; a row that loses its pair is typed again (rules, then the AI).
 
 ### 10.3 Cash
 
@@ -859,8 +869,8 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
-| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source, category, spend_status, excluded_reason (S-26.2) |
-| `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair), category, spend_status, excluded_reason (S-26.2) |
+| `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.1) |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
 | `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |

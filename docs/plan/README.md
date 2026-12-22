@@ -182,7 +182,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-25.6 | [Instalments, reversals and foreign currency](M6-statements.md) | E25 | S-25.2 | M | Done |
 | S-26.1 | [Merchant names from bank descriptions](M6-statements.md) | E26 | S-25.2 | M | Done |
 | S-26.2 | [Transaction types, categories and spend status](M6-statements.md) | E26 | S-26.1, S-13.1 | M | Done |
-| S-27.1 | [Own transfers and card bill payments (same currency)](M6-statements.md) | E27 | S-26.2 | M | To do |
+| S-27.1 | [Own transfers and card bill payments (same currency)](M6-statements.md) | E27 | S-26.2 | M | Ready for test |
 | S-27.2 | [Cross-currency transfers and exchange houses](M6-statements.md) | E27 | S-27.1, S-12.1 | L | To do |
 | S-27.3 | [Probable own transfers, the add-account prompt and payees](M6-statements.md) | E27 | S-27.1 | M | To do |
 | S-27.4 | [Cash pool and wallet top-ups](M6-statements.md) | E27 | S-26.2, S-7.3 | M | To do |

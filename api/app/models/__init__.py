@@ -46,6 +46,8 @@ from app.models.statement import (
     Statement,
     StatementCorrection,
     Transaction,
+    TransferKind,
+    TransferPair,
     TxnType,
     TxnTypeSource,
 )
@@ -121,6 +123,8 @@ __all__ = [
     "Statement",
     "StatementCorrection",
     "Transaction",
+    "TransferKind",
+    "TransferPair",
     "Trip",
     "TripItem",
     "TripItemSource",

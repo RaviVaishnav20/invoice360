@@ -10,7 +10,8 @@ AI calls.
 `classify` does the same for types, categories and spend statuses (`app.statements.classify`): it
 names any merchant still missing first, then goes through statements with a row that has no type,
 no status, or a merchant's type without a category. Rows the rules and the caches don't know make
-real `txn_type` AI calls.
+real `txn_type` AI calls. Then it works out each user's transfer pairs (S-27.1), so rows saved
+before pairing existed are paired too.
 """
 
 import logging
@@ -23,6 +24,7 @@ from app.db import get_sessionmaker, user_session
 from app.models import MerchantSource, Statement, Transaction, User
 from app.statements.classify import classify_statement, needs_work_sql
 from app.statements.merchants import name_statement
+from app.statements.transfers import refresh_pairs
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +35,7 @@ class BackfillResult:
     statements: int = 0
     by_source: dict[str, int] = field(default_factory=dict)
     asked: int = 0
+    pairs: int = 0
 
 
 def backfill(*, use_ai: bool = True) -> BackfillResult:
@@ -82,11 +85,12 @@ def classify(*, use_ai: bool = True) -> BackfillResult:
     for user_id in user_ids:
         _classify_user(user_id, out, use_ai=use_ai)
     log.info(
-        "classify: backfilled %d statement(s) for %d user(s): %s, %d asked",
+        "classify: backfilled %d statement(s) for %d user(s): %s, %d asked, %d transfer pair(s)",
         out.statements,
         out.users,
         out.by_source,
         out.asked,
+        out.pairs,
     )
     return out
 
@@ -106,3 +110,5 @@ def _classify_user(user_id: uuid.UUID, out: BackfillResult, *, use_ai: bool) -> 
             out.asked += result.asked
             for source, n in result.by_source.items():
                 out.by_source[source] = out.by_source.get(source, 0) + n
+        out.pairs += refresh_pairs(db, user_id, use_ai=use_ai).pairs
+        db.commit()

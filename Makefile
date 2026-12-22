@@ -101,7 +101,7 @@ match-products: migrate ## Match line items without a product to products (real 
 name-merchants: migrate ## Name the merchants of statement transactions without one (real AI calls for unknown texts; NO_AI=1 skips them)
 	$(API_RUN) python -m app.statements merchants $(if $(NO_AI),--no-ai)
 
-classify-transactions: migrate ## Type and categorise statement transactions, and set their spend status (real AI calls for unknown rows; NO_AI=1 skips them)
+classify-transactions: migrate ## Type and categorise statement transactions, set their spend status and pair own transfers (real AI calls for unknown rows; NO_AI=1 skips them)
 	$(API_RUN) python -m app.statements classify $(if $(NO_AI),--no-ai)
 
 detect-recurring: migrate ## Find the products each user buys regularly now, as the nightly job does
