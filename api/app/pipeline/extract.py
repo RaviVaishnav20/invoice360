@@ -61,6 +61,7 @@ from app.pipeline.save import save_invoice
 from app.products.service import match_invoice
 from app.registry.proposals import ready_for_generation, record_sample
 from app.registry.resolve import Resolution, resolve_type
+from app.statements.save import drop_statement
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
@@ -266,6 +267,7 @@ def extract_document(db: Session, document: Document, storage: Storage | None = 
 
     storage = storage or get_storage()
     drop_contract(db, document)  # read as a contract before (S-21.4)
+    drop_statement(db, document)  # or as a statement (S-25.2)
     schemas_path = get_settings().schemas_path
     prompt = load_prompt(schemas_path)
     triage = document.triage or {}

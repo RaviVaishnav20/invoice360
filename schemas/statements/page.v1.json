@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "statement page v1",
+  "description": "Page layer: a statement is read one page at a time (S-25.2). Joined to the statement layers with allOf. Header fields not printed on this page are null.",
+  "type": "object",
+  "properties": {
+    "page_totals": {
+      "type": "object",
+      "description": "Totals printed on this page itself, for its own rows. Null for any not printed on this page; never calculated.",
+      "properties": {
+        "brought_forward": {
+          "type": ["string", "null"],
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+          "description": "The balance brought forward from the previous page (or the opening balance), printed above this page's first row."
+        },
+        "carried_forward": {
+          "type": ["string", "null"],
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+          "description": "The balance carried forward to the next page (or the closing balance), printed below this page's last row."
+        },
+        "total_debits": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "The total of this page's debit column, when the page prints one."
+        },
+        "total_credits": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "The total of this page's credit column, when the page prints one."
+        }
+      },
+      "required": ["brought_forward", "carried_forward", "total_debits", "total_credits"]
+    }
+  },
+  "required": ["page_totals"]
+}

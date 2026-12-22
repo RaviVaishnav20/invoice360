@@ -1,5 +1,5 @@
-"""The statement route: which account a statement is for, and its type (S-25.1, architecture §4,
-§9.1).
+"""The statement route: which account a statement is for, its type and its rows (S-25.1, S-25.2,
+architecture §4, §9.1, §9.3).
 
 Triage sends a bank or card statement on to the extract stage, which hands it here
 (`app.pipeline.tasks`):
@@ -13,15 +13,19 @@ Triage sends a bank or card statement on to the extract stage, which hands it he
    account remembers the type it resolved to (`accounts.type_key`) when it had none.
 4. **Propose:** read with a generic fallback, the statement is a sample for its bank's own type
    (`app.registry.proposals.record_statement_sample`).
+5. **Read the rows** (S-25.2): every page in parallel (`app.statements.extract`), joined and
+   repaired across page breaks (`app.statements.merge`), and saved as the document's statement and
+   its transactions (`app.statements.save`).
 
-The result is stored on the document: `documents.account_id`, and `documents.extraction` holds the
-header (bank, kind, last 4, currency), the type and version, how each was found, and the prompt
-version. No transactions are read yet (S-25.2), so the document ends `processed` with a note naming
-its account, and nothing is added to spending. An invoice or contract saved from an earlier reading
-of the same document is deleted.
+The document stores its account (`documents.account_id`), and `documents.extraction` holds the
+header (bank, kind, last 4, currency), the type and version, how each was found, the prompt
+versions, and how many pages and rows were read (never the rows). The document ends `processed`
+with a note naming its account and the number of transactions read. A statement with no type for
+its country (only AE and IN have them) is finished with no rows. An invoice or contract saved from
+an earlier reading of the same document is deleted.
 
-Running the stage again makes a new call and overwrites the same fields: it finds the account it
-added the first time, so no second account or notification is made.
+Running the stage again makes new calls and replaces the statement's values and transactions: it
+finds the account it added the first time, so no second account or notification is made.
 """
 
 import logging
@@ -42,22 +46,32 @@ from app.statements.accounts import (
     default_account_type,
     match_account,
 )
+from app.statements.extract import extract_pages
 from app.statements.identify import PROMPT_VERSION, identify_statement
+from app.statements.merge import PageCheck, merge_pages
+from app.statements.save import drop_statement, save_statement
 from app.storage import Storage
 
 log = logging.getLogger(__name__)
 
-NOT_READ_YET = "Transactions are read in a later update."
 UNKNOWN_ACCOUNT = "Couldn't tell which account this statement is for."
+NOT_READ = "Its transactions can't be read yet: there is no statement type for its country."
 
 
-def note(how: MatchedHow, label: str | None) -> str:
-    """What the user sees with the processed statement."""
+def rows_read(count: int | None) -> str:
+    if count is None:
+        return NOT_READ
+    return f"{count} transaction{'' if count == 1 else 's'} read."
+
+
+def note(how: MatchedHow, label: str | None, count: int | None) -> str:
+    """What the user sees with the processed statement. `count` is None when the rows weren't
+    read."""
     if how == MatchedHow.MATCHED and label:
-        return f"Matched to {label}. {NOT_READ_YET}"
+        return f"Matched to {label}. {rows_read(count)}"
     if how == MatchedHow.ADDED and label:
-        return f"Added {label} from this statement. {NOT_READ_YET}"
-    return f"{UNKNOWN_ACCOUNT} {NOT_READ_YET}"
+        return f"Added {label} from this statement. {rows_read(count)}"
+    return f"{UNKNOWN_ACCOUNT} {rows_read(count)}"
 
 
 def _was_added(document: Document) -> bool:
@@ -68,7 +82,7 @@ def _was_added(document: Document) -> bool:
 
 def route_statement(db: Session, document: Document, storage: Storage | None = None) -> None:
     """The extract stage's work for a bank or card statement: identify it, match its account,
-    resolve its type, and finish it as `processed`."""
+    resolve its type, read its rows, and finish it as `processed`."""
     triage = document.triage or {}
     header = identify_statement(db, document, storage)
     country = country_of(triage, header.currency or triage.get("currency"))
@@ -112,6 +126,35 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
         account.type_key = resolution.key
 
     document.account_id = account.id if account is not None else None
+    summary: dict[str, Any] | None = None
+    if resolution is not None and country is not None:
+        results, page_prompt = extract_pages(
+            db, document, resolution, statement_type, country, storage
+        )
+        merged = merge_pages([r.page for r in results], statement_type)
+        save_statement(
+            db,
+            document,
+            merged,
+            account=account,
+            account_type=statement_type,
+            type_key=resolution.key,
+            type_version_id=resolution.version_id,
+        )
+        summary = {
+            "pages": len(results),
+            "rows": len(merged.rows),
+            "repaired": merged.repaired,
+            "dropped": merged.dropped,
+            "pages_repaired_by_ai": sum(1 for r in results if r.repaired),
+            "page_checks": {
+                check.value: sum(1 for p in merged.pages if p.check == check) for check in PageCheck
+            },
+            "prompt_version": page_prompt,
+        }
+    else:
+        drop_statement(db, document)
+
     document.extraction = {
         "statement": {
             "header": header.as_dict(),
@@ -122,10 +165,15 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             "resolved_by": resolution.matched_by.value if resolution else None,
             "provisional": resolution.provisional if resolution else True,
             "type_prompt_version": resolution.prompt_version if resolution else None,
+            "read": summary,
         },
         "prompt_version": PROMPT_VERSION,
     }
-    document.rejection_reason = note(how, account_label(account) if account else None)
+    document.rejection_reason = note(
+        how,
+        account_label(account) if account else None,
+        summary["rows"] if summary is not None else None,
+    )
     db.flush()
     db.execute(delete(Invoice).where(Invoice.document_id == document.id))
     db.execute(delete(Contract).where(Contract.document_id == document.id))
@@ -133,15 +181,21 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
         db,
         document,
         DocumentStatus.PROCESSED,
-        {"stage": "extract", "doc_kind": document.doc_kind, "account": how.value},
+        {
+            "stage": "extract",
+            "doc_kind": document.doc_kind,
+            "account": how.value,
+            "rows": summary["rows"] if summary is not None else None,
+        },
     )
     if resolution is None or resolution.provisional:
         record_statement_sample(header.bank or bank, country, statement_type, document.id)
     log.info(
-        "statement: document %s → account %s (%s), type %s (%s)",
+        "statement: document %s → account %s (%s), type %s (%s), %s",
         document.id,
         document.account_id,
         how.value,
         resolution.key if resolution else None,
         resolution.matched_by.value if resolution else None,
+        {k: v for k, v in summary.items() if k != "prompt_version"} if summary else "not read",
     )

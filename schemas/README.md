@@ -136,6 +136,12 @@ Never change a version that has been used. Add a new version instead. There are 
     `{account_type}` and `{region_rules}`). A bank's own statement type is a
     `types/<bank>.<cc>.<bank_account|credit_card>/v<n>/` folder whose `hints.json` says
     `"family": "statement"` and its `account_type`.
+  - `statements/page.v1.json` (S-25.2): the page layer, added when a statement is read one page at
+    a time: `page_totals` (brought and carried forward, the page's debit and credit totals, as
+    printed on that page).
+  - `statements/extract/v1/` (S-25.2, `app.statements.extract`): the per-page call's `user.md`
+    (`{number}`, `{count}`), `page_label.md`, `document_text.md` (`{pages}`), `repair.md`
+    (`{errors}`) and `no_region.md`. The system prompt is the statement type's own.
 - `smoke/v1/`: the `make smoke-llm` check.
 
 ## Extraction schema layers (architecture §5.1)

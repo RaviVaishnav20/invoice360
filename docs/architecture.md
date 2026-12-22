@@ -428,9 +428,20 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 
 ### 9.3 Extraction and checks
 
-- **PDF:**
-  - pages are extracted in parallel and joined
-  - rows split across a page break are repaired
+- **PDF (S-25.2):**
+  - each page is its own call (the type's prompt, the statement layers plus a page layer for the
+    totals printed on that page, that page's image and text), `STATEMENT_PAGE_CONCURRENCY` at a
+    time; a page that fails the model check gets one repair call, and a page that still fails
+    fails the document
+  - the pages are joined in order and rows split across a page break are repaired: a row with no
+    date and no amount continues the row before; a row with no date but an amount completes a row
+    before it that has no amount; a page's first row equal to the previous page's last row,
+    printed balance included, is dropped; a row with an amount but no date takes the previous
+    row's date; a row still without an amount is dropped
+  - the header is the first value any page prints; each page's printed totals are compared with
+    its rows and the result (ok, mismatch, none) is kept per page in `statements.pages`
+  - the statement and its transactions are saved with their AED amounts and rates; reading again
+    replaces the transactions
 - **CSV/XLSX:**
   - the AI maps the columns once for that bank type, and the mapping is saved in the type version
   - after that, files are parsed by plain code

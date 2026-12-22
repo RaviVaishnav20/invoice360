@@ -118,10 +118,10 @@ uses a statement type.
 **Story:** As a user, I want long statements read completely, with no missing or duplicated rows.
 
 **Tasks**
-- [ ] `statements` and `transactions` tables, with row-level security.
-- [ ] Extract each page in parallel, giving rows plus page totals where printed.
-- [ ] Join the pages and repair rows split across a page break.
-- [ ] Save the statement header (period, balances, card fields) and its transactions.
+- [x] `statements` and `transactions` tables, with row-level security.
+- [x] Extract each page in parallel, giving rows plus page totals where printed.
+- [x] Join the pages and repair rows split across a page break.
+- [x] Save the statement header (period, balances, card fields) and its transactions.
 
 **Acceptance criteria:** a 12-page statement imports with exactly as many rows as the bank shows.
 
