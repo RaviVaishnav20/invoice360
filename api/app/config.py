@@ -247,6 +247,16 @@ class Settings(BaseSettings):
     transfer_fx_tolerance: Decimal = Field(default=Decimal("0.04"), ge=0, lt=1)
     transfer_fx_max_working_days: int = Field(default=3, ge=0)
 
+    # --- Matching invoices and transactions (S-28.1, architecture §10.4) ---
+    # A transaction is dated 0 to this many days after its invoice. Across currencies the AED
+    # amounts may differ by this share (0.04: 4%), for the card's FX markup. A pair scoring at
+    # least the auto score, and the only such pair on both sides, is linked; from the suggest
+    # score up it is suggested.
+    match_max_days: int = Field(default=5, ge=0)
+    match_fx_tolerance: Decimal = Field(default=Decimal("0.04"), ge=0, lt=1)
+    match_auto_score: Decimal = Field(default=Decimal("0.9"), gt=0, le=1)
+    match_suggest_score: Decimal = Field(default=Decimal("0.6"), gt=0, le=1)
+
     # --- Purchase type (S-13.3, architecture §11) ---
     # An Electronics or Appliances item is durable from this value in AED up; cheaper is consumable.
     durable_min_aed: Decimal = Field(default=Decimal("500"), ge=0)

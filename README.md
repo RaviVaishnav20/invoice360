@@ -71,6 +71,8 @@ so the session cookie belongs to the web app's address.
 | `make classify-transactions` | Types and categorises statement transactions saved before types existed (or left without one), and sets their spend status. Names missing merchants first, and pairs own transfers (also across currencies and through exchange houses) and card bill payments last, flagging transfers to own accounts not in the app yet. Makes real AI calls for rows the rules and the caches don't know; `NO_AI=1` skips them |
 | `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
 | `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
+| `make match-transactions` | Links every user's invoices to the card or bank transactions that paid them again (`EMAIL=` for one user). This also runs on its own when a document finishes, an invoice is edited or a statement's rows change. No AI. See [Matching invoices and transactions](#matching-invoices-and-transactions-s-281) |
+| `make match-report` | For each user (`EMAIL=` for one), lists the card-paid invoices of their latest statement's month: how many were linked, suggested or missed, and the ones not linked. On demo data it also counts wrong links |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
 | `make eval-compare [SET=…] [STAGE=triage\|extract\|all]` | **Real AI calls, once per provider.** Runs the same labelled samples with Claude and then with GPT (each pinned for every stage, no fallback) and writes `evals/reports/compare-<timestamp>.md` and `.json`: accuracy, cost per document and latency per stage side by side, with a suggested provider and fallback for each stage as `.env` lines. See `evals/README.md` |
 | `make eval-draft-labels SET=…` | **Real AI calls.** Runs the full pipeline on the set's samples that have no `expected.json` and writes `expected.draft.json` next to each, to check, fix and rename |
@@ -538,6 +540,24 @@ figures, one row per month, country and currency. Invoices are counted as on the
 
 Run `make migrate` after pulling this, and `make seed-demo` again: demo Indian tax invoices now
 print their GST split (IGST for Amazon India, CGST and SGST for the others).
+
+### Matching invoices and transactions (S-28.1)
+
+Each invoice is linked to the card or bank transaction that paid it (`payment_links`). A
+transaction dated 0 to `MATCH_MAX_DAYS` (5) days after the invoice is a candidate when its amount
+is the invoice's exactly (in the invoice's currency, or the foreign amount the bank printed), or
+across currencies when the AED amounts are within `MATCH_FX_TOLERANCE` (4%). A different card's
+last 4 rules it out. The score adds the amount, the date gap, how close the merchant names are,
+and the card's last 4 when the invoice prints it. From `MATCH_AUTO_SCORE` (0.9), and only when no
+other pair of either side scores as high, the pair is linked; from `MATCH_SUGGEST_SCORE` (0.6) it
+is a suggestion. Payment proofs that aren't linked to an invoice are matched too. Links are worked
+out again whenever a document finishes, an invoice is edited or deleted, or a statement's rows
+change. Nothing on screen changes yet: "Paid with" comes with S-28.3, and the spend ledger
+(S-29.1) counts a linked charge once.
+
+Run `make migrate` after pulling this, and `make seed-demo` again: each demo user now has a demo
+card (Demo Visa ••4242) with a statement for the last full month. Then `make match-report` shows
+how that month's card-paid invoices matched, and lists the ones not linked.
 
 ## Services
 

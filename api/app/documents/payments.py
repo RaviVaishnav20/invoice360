@@ -55,7 +55,7 @@ def similar_merchants(a: Merchant | None, b: Merchant | None) -> bool:
         return False
     if a.id == b.id:
         return True
-    left, right = _names(a), _names(b)
+    left, right = merchant_names(a), merchant_names(b)
     for x in left:
         for y in right:
             if x == y:
@@ -68,7 +68,8 @@ def similar_merchants(a: Merchant | None, b: Merchant | None) -> bool:
     return False
 
 
-def _names(merchant: Merchant) -> set[str]:
+def merchant_names(merchant: Merchant) -> set[str]:
+    """The merchant's normalised name, aliases and platform, normalised again."""
     from app.pipeline.save import normalise_merchant_name  # imports the pipeline
 
     raw = [merchant.normalised_name, *(merchant.aliases or [])]

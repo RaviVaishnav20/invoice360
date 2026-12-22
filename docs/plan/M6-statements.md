@@ -323,15 +323,15 @@ Cash (unaccounted) 380, total 500.
 it.
 
 **Tasks**
-- [ ] Find candidates for each invoice:
+- [x] Find candidates for each invoice:
   - transactions dated 0–5 days after it
   - amount within the tolerance (exact for the same currency, FX tolerance otherwise)
-- [ ] Score: amount closeness, date gap, merchant similarity (aliases), card last 4 printed on the
+- [x] Score: amount closeness, date gap, merchant similarity (aliases), card last 4 printed on the
   invoice.
-- [ ] ≥ 0.9 and unique → auto-link. 0.6–0.9 → suggestion. Below → nothing.
-- [ ] `payment_links` table, with row-level security.
-- [ ] Payment proofs (S-18.2) also link to their transactions.
-- [ ] Runs when either side arrives.
+- [x] ≥ 0.9 and unique → auto-link. 0.6–0.9 → suggestion. Below → nothing.
+- [x] `payment_links` table, with row-level security.
+- [x] Payment proofs (S-18.2) also link to their transactions.
+- [x] Runs when either side arrives.
 
 **Acceptance criteria:** on the demo month, ≥ 90% of card-paid invoices link automatically with no
 wrong links. The report lists any misses.

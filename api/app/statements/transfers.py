@@ -57,8 +57,9 @@ add the other account.
 The pairs are worked out again from scratch over all the user's transactions each time, so
 running it again on the same rows gives the same pairs and adds no rows. It runs whenever types
 change (`app.statements.classify.classify_rows`) and whenever an account's rows or links change
-(`app.statements.special.refresh_accounts`). Descriptions and names are document content and
-personal data: never log them.
+(`app.statements.special.refresh_accounts`), and ends by linking invoices to the transactions
+that paid them again (S-28.1, `app.matching.engine`). Descriptions and names are document content
+and personal data: never log them.
 """
 
 import datetime as dt
@@ -584,6 +585,9 @@ def refresh_pairs(db: Session, user_id: uuid.UUID, *, use_ai: bool = False) -> R
         and is_probable(side.row, named=side.named)
     ]
     result.probable = refresh_prompts(db, user_id, probable).prompts
+    from app.matching.engine import refresh_links  # it reads invoices and the pipeline
+
+    refresh_links(db, user_id)  # S-28.1: which rows paid which invoices, now types are settled
     if result.added or result.removed:
         log.info(
             "transfers: user %s: %d pairs (%d added, %d removed, %d retyped)",

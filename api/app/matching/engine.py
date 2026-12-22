@@ -1,0 +1,296 @@
+"""Link each invoice to the transaction that paid it (S-28.1, architecture §10.4).
+
+`refresh_links` works out a user's `payment_links` again from scratch:
+
+- **Invoices:** the ones that count in totals, with a date, a currency and a total above zero,
+  whose documents are finished. Refunds and cash receipts never take part (a cash receipt draws
+  down the cash pool, `app.statements.cash`). A payment proof that still counts (no invoice of
+  its own, S-18.2) is matched like an invoice; one linked to its invoice no longer counts, and the
+  invoice carries the link.
+- **Transactions:** debits with a date that count as spend (a purchase, a fee, a wallet top-up or
+  money sent to others), or whose type isn't known yet. Duplicates, reversals, instalments,
+  transfers, card bill payments and cash withdrawals never take part.
+- **Pairs:** every candidate pair is scored (`app.matching.score`). A pair scoring at least
+  `MATCH_AUTO_SCORE`, and the only such pair of both its invoice and its transaction, is linked
+  (`auto`). Every other pair from `MATCH_SUGGEST_SCORE` up is a suggestion, unless its invoice or
+  transaction is already linked. So two equally good invoices for one charge are both suggested
+  and neither is linked: a link is never a guess.
+
+Only `auto` and `suggested` rows are the engine's: it compares what it works out with what is
+stored and changes only the difference, so running it again on the same data changes nothing.
+A link of any other status (the user's own, S-28.2) is kept, and its invoice and transaction are
+left out.
+
+It runs whenever either side arrives or changes: a document finishing the pipeline
+(`app.pipeline.tasks`), an invoice edited or deleted, and a statement's rows typed again
+(`app.statements.classify.classify_rows`, `app.statements.special.refresh_accounts`). The caller
+commits. Merchant names and descriptions are document content: never log them.
+"""
+
+import logging
+import uuid
+from bisect import bisect_left, bisect_right
+from collections import Counter
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from sqlalchemy import and_, or_, select, text
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.db import user_session
+from app.documents.payments import merchant_names
+from app.documents.screenshots import FINISHED
+from app.matching.score import InvoiceSide, Rules, TxnSide, score
+from app.models import Account, Document, Invoice, Merchant, PaymentLink, Transaction
+from app.models.invoice import REFUND
+from app.models.payment_link import LinkStatus
+from app.models.statement import Direction, SpendStatus, TxnType
+from app.statements.cash import CASH
+
+log = logging.getLogger(__name__)
+
+AED = "AED"
+
+ENGINE_STATUSES = (LinkStatus.AUTO.value, LinkStatus.SUGGESTED.value)
+# Spend a bill or receipt can be behind. Cash withdrawals are the cash pool's (§10.3).
+PAYABLE_TYPES = (
+    TxnType.PURCHASE.value,
+    TxnType.FEE.value,
+    TxnType.WALLET_TOPUP.value,
+    TxnType.SENT_TO_OTHERS.value,
+)
+
+
+@dataclass
+class Result:
+    linked: int = 0
+    suggested: int = 0
+    added: int = 0
+    removed: int = 0
+    changed: int = 0
+    pairs: dict[tuple[uuid.UUID, uuid.UUID], tuple[str, Decimal]] = field(default_factory=dict)
+
+
+def lock(db: Session, user_id: uuid.UUID) -> None:
+    """One matching run per user at a time. Released at commit or rollback."""
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"matching:{user_id}"},
+    )
+
+
+def rules() -> Rules:
+    settings = get_settings()
+    return Rules(max_days=settings.match_max_days, fx_tolerance=settings.match_fx_tolerance)
+
+
+def _normalised(value: str | None) -> str:
+    from app.pipeline.save import normalise_merchant_name  # imports the pipeline
+
+    return normalise_merchant_name(value) if value else ""
+
+
+def _in_aed(aed: Decimal | None, amount: Decimal, currency: str | None) -> Decimal | None:
+    """The AED amount stored, or the amount itself when it is in AED (no rate needed)."""
+    return amount if aed is None and currency == AED else aed
+
+
+def invoices_of(db: Session, user_id: uuid.UUID) -> list[InvoiceSide]:
+    rows = db.execute(
+        select(Invoice, Merchant)
+        .join(
+            Document,
+            and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+        )
+        .outerjoin(Merchant, Merchant.id == Invoice.merchant_id)
+        .where(
+            Invoice.user_id == user_id,
+            Invoice.counts_in_totals.is_(True),
+            Invoice.date.is_not(None),
+            Invoice.currency.is_not(None),
+            Invoice.grand_total > 0,
+            or_(Invoice.doc_kind.is_(None), Invoice.doc_kind != REFUND),
+            or_(Invoice.payment_method.is_(None), Invoice.payment_method != CASH),
+            Document.status.in_(FINISHED),
+        )
+        .order_by(Invoice.date, Invoice.id)
+    ).all()
+    out: list[InvoiceSide] = []
+    for invoice, merchant in rows:
+        if invoice.date is None or invoice.currency is None or invoice.grand_total is None:
+            continue  # the query left these out; this tells the type checker
+        out.append(
+            InvoiceSide(
+                id=invoice.id,
+                date=invoice.date,
+                currency=invoice.currency,
+                total=invoice.grand_total,
+                total_aed=_in_aed(invoice.grand_total_aed, invoice.grand_total, invoice.currency),
+                card_last4=invoice.card_last4,
+                names=frozenset(merchant_names(merchant)) if merchant else frozenset(),
+            )
+        )
+    return out
+
+
+def transactions_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
+    rows = db.execute(
+        select(Transaction, Account.last4)
+        .outerjoin(
+            Account,
+            and_(Account.id == Transaction.account_id, Account.user_id == Transaction.user_id),
+        )
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.direction == Direction.DEBIT.value,
+            Transaction.amount > 0,
+            or_(Transaction.txn_date.is_not(None), Transaction.post_date.is_not(None)),
+            Transaction.duplicate_of_id.is_(None),
+            Transaction.instalment_of_id.is_(None),
+            Transaction.reversal_of_id.is_(None),
+            or_(
+                and_(
+                    Transaction.spend_status == SpendStatus.SPEND.value,
+                    Transaction.txn_type.in_(PAYABLE_TYPES),
+                ),
+                Transaction.txn_type.is_(None),
+            ),
+        )
+        .order_by(Transaction.txn_date, Transaction.id)
+    ).all()
+    out: list[TxnSide] = []
+    for txn, last4 in rows:
+        texts = {_normalised(txn.merchant), _normalised(txn.description_raw)} - {""}
+        out.append(
+            TxnSide(
+                id=txn.id,
+                txn_date=txn.txn_date,
+                post_date=txn.post_date,
+                currency=txn.currency,
+                amount=txn.amount,
+                amount_aed=_in_aed(txn.amount_aed, txn.amount, txn.currency),
+                foreign_amount=txn.foreign_amount,
+                foreign_currency=txn.foreign_currency,
+                account_last4=last4,
+                texts=frozenset(texts),
+            )
+        )
+    return out
+
+
+def work_out(
+    invoices: list[InvoiceSide],
+    txns: list[TxnSide],
+    rules: Rules,
+    *,
+    auto_score: Decimal,
+    suggest_score: Decimal,
+    taken_invoices: frozenset[uuid.UUID] = frozenset(),
+    taken_txns: frozenset[uuid.UUID] = frozenset(),
+) -> dict[tuple[uuid.UUID, uuid.UUID], tuple[str, Decimal]]:
+    """The links to store: (invoice id, transaction id) → (status, score). Pure."""
+    # Transactions by each of their dates, so an invoice looks only at its window.
+    by_day: list[tuple[int, int]] = sorted(
+        (day.toordinal(), i)
+        for i, t in enumerate(txns)
+        for day in {t.txn_date, t.post_date}
+        if day is not None
+    )
+    days = [d for d, _ in by_day]
+    scored: dict[tuple[uuid.UUID, uuid.UUID], Decimal] = {}
+    for invoice in invoices:
+        if invoice.id in taken_invoices:
+            continue
+        start = invoice.date.toordinal()
+        lo, hi = bisect_left(days, start), bisect_right(days, start + rules.max_days)
+        for _, i in by_day[lo:hi]:
+            txn = txns[i]
+            if txn.id in taken_txns or (invoice.id, txn.id) in scored:
+                continue
+            value = score(invoice, txn, rules)
+            if value is not None and value >= suggest_score:
+                scored[(invoice.id, txn.id)] = value
+    high = [pair for pair, value in scored.items() if value >= auto_score]
+    per_invoice = Counter(inv for inv, _ in high)
+    per_txn = Counter(txn for _, txn in high)
+    auto = {pair for pair in high if per_invoice[pair[0]] == 1 and per_txn[pair[1]] == 1}
+    linked_invoices = {inv for inv, _ in auto}
+    linked_txns = {txn for _, txn in auto}
+    out: dict[tuple[uuid.UUID, uuid.UUID], tuple[str, Decimal]] = {}
+    for pair, value in scored.items():
+        if pair in auto:
+            out[pair] = (LinkStatus.AUTO.value, value)
+        elif pair[0] not in linked_invoices and pair[1] not in linked_txns:
+            out[pair] = (LinkStatus.SUGGESTED.value, value)
+    return out
+
+
+def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
+    """Work the user's automatic links and suggestions out again and store the difference. The
+    caller commits."""
+    lock(db, user_id)
+    settings = get_settings()
+    stored = db.scalars(select(PaymentLink).where(PaymentLink.user_id == user_id)).all()
+    kept = [link for link in stored if link.status not in ENGINE_STATUSES]
+    txns = transactions_of(db, user_id)
+    wanted = work_out(
+        invoices_of(db, user_id),
+        txns,
+        rules(),
+        auto_score=settings.match_auto_score,
+        suggest_score=settings.match_suggest_score,
+        taken_invoices=frozenset(link.invoice_id for link in kept),
+        taken_txns=frozenset(link.txn_id for link in kept),
+    )
+    amounts = {t.id: t.amount for t in txns}
+    result = Result(pairs=wanted)
+    current = {
+        (link.invoice_id, link.txn_id): link for link in stored if link.status in ENGINE_STATUSES
+    }
+    for pair, link in current.items():
+        if pair not in wanted:
+            db.delete(link)
+            result.removed += 1
+            continue
+        status, value = wanted[pair]
+        if (link.status, link.score, link.allocated_amount) != (status, value, amounts[pair[1]]):
+            link.status, link.score, link.allocated_amount = status, value, amounts[pair[1]]
+            result.changed += 1
+    db.flush()  # deletes first: a pair removed and added again never clashes
+    for pair, (status, value) in wanted.items():
+        if pair in current:
+            continue
+        db.add(
+            PaymentLink(
+                user_id=user_id,
+                invoice_id=pair[0],
+                txn_id=pair[1],
+                allocated_amount=amounts[pair[1]],
+                score=value,
+                status=status,
+            )
+        )
+        result.added += 1
+    db.flush()
+    result.linked = sum(1 for s, _ in wanted.values() if s == LinkStatus.AUTO.value)
+    result.suggested = len(wanted) - result.linked
+    log.info(
+        "matching for user %s: %d linked, %d suggested (%d added, %d removed, %d changed)",
+        user_id,
+        result.linked,
+        result.suggested,
+        result.added,
+        result.removed,
+        result.changed,
+    )
+    return result
+
+
+def link_transactions(user_id: uuid.UUID) -> Result:
+    """`refresh_links` in a session of its own, committed. Called by the pipeline when a
+    document finishes."""
+    with user_session(user_id) as db:
+        result = refresh_links(db, user_id)
+        db.commit()
+        return result
