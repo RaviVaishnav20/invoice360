@@ -1,0 +1,255 @@
+// A bank or card statement on its review screen (S-25.3): its printed totals, the balance checks
+// and every row, with the forms to fix a misread value. Each save runs the checks again.
+
+import { formatMoney } from "@/lib/invoices";
+
+export type RowCheck = "ok" | "failed" | "none";
+
+export type StatementRow = {
+  id: string;
+  rowNo: number;
+  pageNo: number;
+  /** The page its amount is printed on: a later one when a page break split the row. */
+  amountPageNo: number;
+  date: string | null;
+  description: string | null;
+  debit: string | null;
+  credit: string | null;
+  balance: string | null;
+  /** The balance worked out from the row before, when there is one. */
+  expectedBalance: string | null;
+  amountAed: string | null;
+  check: RowCheck | null;
+};
+
+export type TotalCheck = {
+  name: string;
+  printed: string | null;
+  expected: string | null;
+  ok: boolean;
+};
+
+export type Statement = {
+  id: string;
+  documentId: string;
+  documentStatus: string;
+  editable: boolean;
+  accountLabel: string | null;
+  accountType: "bank_account" | "credit_card";
+  currency: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  totals: Record<HeaderField, string | null>;
+  checkStatus: RowCheck | null;
+  checks: TotalCheck[];
+  pages: { pageNo: number; check: string }[];
+  rows: StatementRow[];
+};
+
+export const HEADER_FIELDS = [
+  "opening_balance",
+  "closing_balance",
+  "previous_balance",
+  "total_due",
+  "purchases",
+  "payments",
+  "fees_and_interest",
+  "total_debits",
+  "total_credits",
+] as const;
+export type HeaderField = (typeof HEADER_FIELDS)[number];
+
+export const HEADER_LABELS: Record<HeaderField, string> = {
+  opening_balance: "Opening balance",
+  closing_balance: "Closing balance",
+  previous_balance: "Previous balance",
+  total_due: "Total due",
+  purchases: "Purchases",
+  payments: "Payments and refunds",
+  fees_and_interest: "Fees and interest",
+  total_debits: "Total debits",
+  total_credits: "Total credits",
+};
+
+/** The totals shown for each kind of statement, in the order the bank prints them. */
+export function headerFieldsFor(accountType: Statement["accountType"]): HeaderField[] {
+  return accountType === "credit_card"
+    ? ["previous_balance", "purchases", "payments", "fees_and_interest", "total_due"]
+    : ["opening_balance", "total_debits", "total_credits", "closing_balance"];
+}
+
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
+const int = (value: unknown, fallback: number): number =>
+  typeof value === "number" && Number.isInteger(value) ? value : fallback;
+const check = (value: unknown): RowCheck | null =>
+  value === "ok" || value === "failed" || value === "none" ? value : null;
+
+function parseRow(value: unknown): StatementRow | null {
+  const r = record(value);
+  const id = text(r.id);
+  if (!id || typeof r.row_no !== "number") return null;
+  const pageNo = int(r.page_no, 1);
+  return {
+    id,
+    rowNo: r.row_no,
+    pageNo,
+    amountPageNo: int(r.amount_page_no, pageNo),
+    date: text(r.date),
+    description: text(r.description),
+    debit: text(r.debit),
+    credit: text(r.credit),
+    balance: text(r.balance),
+    expectedBalance: text(r.expected_balance),
+    amountAed: text(r.amount_aed),
+    check: check(r.check),
+  };
+}
+
+/** `GET /statements/{id}` → Statement, or null when the body isn't one. */
+export function parseStatement(body: unknown): Statement | null {
+  const b = record(body);
+  const id = text(b.id);
+  const documentId = text(b.document_id);
+  if (!id || !documentId) return null;
+  const totals = Object.fromEntries(HEADER_FIELDS.map((f) => [f, text(b[f])])) as Record<
+    HeaderField,
+    string | null
+  >;
+  return {
+    id,
+    documentId,
+    documentStatus: text(b.document_status) ?? "processed",
+    editable: b.editable === true,
+    accountLabel: text(b.account_label),
+    accountType: b.account_type === "credit_card" ? "credit_card" : "bank_account",
+    currency: text(b.currency),
+    periodStart: text(b.period_start),
+    periodEnd: text(b.period_end),
+    totals,
+    checkStatus: check(b.check_status),
+    checks: (Array.isArray(b.checks) ? b.checks : []).flatMap((c: unknown): TotalCheck[] => {
+      const r = record(c);
+      const name = text(r.name);
+      return name
+        ? [{ name, printed: text(r.printed), expected: text(r.expected), ok: r.ok === true }]
+        : [];
+    }),
+    pages: (Array.isArray(b.pages) ? b.pages : []).flatMap((p: unknown) => {
+      const r = record(p);
+      return typeof r.page_no === "number"
+        ? [{ pageNo: r.page_no, check: text(r.check) ?? "none" }]
+        : [];
+    }),
+    rows: (Array.isArray(b.transactions) ? b.transactions : []).flatMap((r: unknown) => {
+      const row = parseRow(r);
+      return row ? [row] : [];
+    }),
+  };
+}
+
+const CHECK_LABELS: Record<string, string> = {
+  closing_balance: "Opening + credits − debits = closing balance",
+  total_due: "Previous balance + charges − credits = total due",
+  total_due_summary: "Previous balance + purchases − payments + fees = total due",
+  total_debits: "Rows' debits = total debits",
+  total_credits: "Rows' credits = total credits",
+};
+
+/** What a statement-level check compares, in words. */
+export function checkLabel(name: string): string {
+  const page = /^page_(\d+)$/.exec(name);
+  if (page) return `Page ${page[1]} totals match its rows`;
+  return CHECK_LABELS[name] ?? name;
+}
+
+/** One line under a failed check: what was printed and what the rows give. */
+export function checkDetail(c: TotalCheck, currency: string | null): string | null {
+  if (c.ok || c.expected === null) return null;
+  return `Printed ${formatMoney(c.printed, currency)}, rows give ${formatMoney(c.expected, currency)}`;
+}
+
+/** The statement's summary line: what failed, or that every check passed. */
+export function checkSummary(s: Statement): string {
+  const rows = s.rows.filter((r) => r.check === "failed").length;
+  const totals = s.checks.some((c) => !c.ok);
+  if (!rows && !totals) {
+    return s.checkStatus === "ok"
+      ? "Every balance adds up."
+      : "This statement prints no balances to check.";
+  }
+  const parts = [...(rows ? [`${rows} row${rows === 1 ? "" : "s"}`] : [])];
+  if (totals) parts.push("the totals");
+  const sentence = parts.join(" and ");
+  const verb = rows === 1 && !totals ? "doesn't" : "don't";
+  return `${sentence[0].toUpperCase()}${sentence.slice(1)} ${verb} add up.`;
+}
+
+// --- Forms ---
+
+export type RowForm = {
+  date: string;
+  description: string;
+  debit: string;
+  credit: string;
+  balance: string;
+};
+
+export const rowForm = (r: StatementRow): RowForm => ({
+  date: r.date ?? "",
+  description: r.description ?? "",
+  debit: r.debit ?? "",
+  credit: r.credit ?? "",
+  balance: r.balance ?? "",
+});
+
+const AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+const clean = (value: string) => value.trim().replace(/,/g, "");
+
+/** Why the row can't be saved, or null when it can. */
+export function rowFormError(f: RowForm): string | null {
+  const debit = clean(f.debit);
+  const credit = clean(f.credit);
+  if (Boolean(debit) === Boolean(credit)) return "Give a debit or a credit.";
+  const amount = debit || credit;
+  if (!AMOUNT.test(amount) || Number(amount) <= 0) return "The amount must be more than 0.";
+  if (clean(f.balance) && !AMOUNT.test(clean(f.balance))) return "The balance isn't a number.";
+  return null;
+}
+
+const blankToNull = (value: string): string | null => clean(value) || null;
+
+/** The body of `PUT /statements/{id}/transactions/{tid}`. */
+export const toRowBody = (f: RowForm) => ({
+  date: f.date || null,
+  description: f.description.trim() || null,
+  debit: blankToNull(f.debit),
+  credit: blankToNull(f.credit),
+  balance: blankToNull(f.balance),
+});
+
+export type HeaderForm = Record<HeaderField, string>;
+
+export const headerForm = (s: Statement): HeaderForm =>
+  Object.fromEntries(HEADER_FIELDS.map((f) => [f, s.totals[f] ?? ""])) as HeaderForm;
+
+/** Why the totals can't be saved, or null when they can. */
+export function headerFormError(f: HeaderForm): string | null {
+  const bad = HEADER_FIELDS.find((name) => clean(f[name]) && !AMOUNT.test(clean(f[name])));
+  return bad ? `${HEADER_LABELS[bad]} isn't a number.` : null;
+}
+
+/** The body of `PUT /statements/{id}`: every total, the ones not shown kept as they are. */
+export const toHeaderBody = (f: HeaderForm) =>
+  Object.fromEntries(HEADER_FIELDS.map((name) => [name, blankToNull(f[name])]));
+
+export const isDirty = <T extends Record<string, string>>(form: T, saved: T): boolean =>
+  Object.keys(saved).some((k) => clean(form[k]) !== clean(saved[k]));
+
+/** The page of the statement read from a document, while it can be reviewed; null otherwise. */
+export function statementHref(statementId: string | null, status: string): string | null {
+  return statementId && (status === "processed" || status === "needs_review")
+    ? `/statements/${encodeURIComponent(statementId)}`
+    : null;
+}

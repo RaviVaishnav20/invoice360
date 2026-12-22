@@ -30,6 +30,8 @@ export type ViewerDocument = {
   version: string;
   /** The contract read from it, for a service contract (S-21.4); null otherwise. */
   contractId: string | null;
+  /** The statement read from it, for a bank or card statement (S-25.3); null otherwise. */
+  statementId: string | null;
   /** The password prompt, while it is `password_needed` (S-24.3); null otherwise. */
   password: PasswordPrompt | null;
 };
@@ -77,6 +79,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
       : [],
     version: fileVersion(d.sha256),
     contractId: text(d.contract_id),
+    statementId: text(d.statement_id),
     password: d.status === "password_needed" ? parsePasswordPrompt(d.password) : null,
   };
 }

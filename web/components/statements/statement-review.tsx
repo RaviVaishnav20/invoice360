@@ -1,0 +1,520 @@
+"use client";
+
+import { Fragment, useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { Check, ChevronLeft, Pencil, X } from "lucide-react";
+import { cn } from "cn";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useViewAs } from "@/components/shell/view-as";
+import { DocumentViewer } from "@/components/viewer/document-viewer";
+import { callApi } from "@/lib/api";
+import { formatDay } from "@/lib/fx-rates";
+import { formatMoney } from "@/lib/invoices";
+import {
+  HEADER_LABELS,
+  checkDetail,
+  checkLabel,
+  checkSummary,
+  headerFieldsFor,
+  headerForm,
+  headerFormError,
+  isDirty,
+  parseStatement,
+  rowForm,
+  rowFormError,
+  toHeaderBody,
+  toRowBody,
+  type HeaderForm,
+  type RowForm,
+  type Statement,
+  type StatementRow,
+} from "@/lib/statements";
+import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@/lib/viewer";
+
+/**
+ * A bank or card statement's review screen (S-25.3): the document on the left, and on the right
+ * the balance checks, the printed totals and every row. Rows whose balance doesn't add up are
+ * highlighted; choosing a row shows its page. Each save runs the checks again.
+ */
+export function StatementReview() {
+  const { id: statementId } = useParams<{ id: string }>();
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <Link
+          href="/accounts"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ChevronLeft className="size-4" aria-hidden />
+          Back to accounts
+        </Link>
+      </div>
+      <StatementView statementId={statementId} />
+    </div>
+  );
+}
+
+function StatementView({ statementId }: { statementId: string }) {
+  const [statement, setStatement] = useState<Statement | null>(null);
+  const [doc, setDoc] = useState<ViewerDocument | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [jumpTo, setJumpTo] = useState<{ page: number; at: number } | null>(null);
+  const viewingAs = useViewAs() !== null;
+
+  useEffect(() => {
+    if (viewingAs) return;
+    let live = true;
+    void callApi<unknown>("GET", `/statements/${encodeURIComponent(statementId)}`).then(
+      async (result) => {
+        if (!live) return;
+        const parsed = result.ok ? parseStatement(result.data) : null;
+        if (!parsed) {
+          setLoadError(result.ok ? "Couldn't open this statement." : result.message);
+          return;
+        }
+        setStatement(parsed);
+        const firstFailed = parsed.rows.find((r) => r.check === "failed");
+        if (firstFailed) setJumpTo({ page: firstFailed.amountPageNo, at: Date.now() });
+        const docResult = await callApi<unknown>(
+          "GET",
+          `/documents/${encodeURIComponent(parsed.documentId)}`,
+        );
+        if (live && docResult.ok) setDoc(parseDocumentDetail(docResult.data));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [statementId, viewingAs]);
+
+  if (viewingAs) {
+    return <p className="text-sm text-muted-foreground">A statement is private to its owner.</p>;
+  }
+  if (loadError) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {loadError}
+      </p>
+    );
+  }
+  if (!statement)
+    return <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section
+        aria-label="Document"
+        className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
+      >
+        {doc ? (
+          <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} jumpTo={jumpTo} />
+        ) : (
+          <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
+        )}
+      </section>
+      <div className="flex min-w-0 flex-col gap-4">
+        <Summary statement={statement} />
+        <Totals statement={statement} onSaved={setStatement} />
+        <Rows
+          statement={statement}
+          onSaved={setStatement}
+          onShowPage={(page) => setJumpTo({ page, at: Date.now() })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Summary({ statement }: { statement: Statement }) {
+  const failed = statement.checkStatus === "failed";
+  const period =
+    statement.periodStart && statement.periodEnd
+      ? `${formatDay(statement.periodStart)} to ${formatDay(statement.periodEnd)}`
+      : null;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="min-w-0 truncate text-lg font-semibold" data-testid="statement-title">
+          {statement.accountLabel ?? "Statement"}
+        </h1>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+          {statement.accountType === "credit_card" ? "Card statement" : "Bank statement"}
+        </span>
+      </div>
+      {period && <p className="-mt-1 text-sm text-muted-foreground">{period}</p>}
+      <p
+        role="status"
+        data-testid="statement-check-summary"
+        className={cn(
+          "rounded-lg border px-4 py-3 text-sm",
+          failed
+            ? "border-destructive/40 bg-destructive/5 text-destructive"
+            : "bg-muted/40 text-foreground",
+        )}
+      >
+        {checkSummary(statement)}
+        {failed && " Fix the misread values below; the checks run again on each save."}
+      </p>
+    </div>
+  );
+}
+
+function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Statement) => void }) {
+  const saved = headerForm(statement);
+  const [form, setForm] = useState<HeaderForm>(saved);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A save elsewhere (a row) brings new totals: start again from them.
+  const [seen, setSeen] = useState(statement);
+  if (seen !== statement) {
+    setSeen(statement);
+    setForm(saved);
+  }
+  const fields = headerFieldsFor(statement.accountType);
+  const dirty = isDirty(form, saved);
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const invalid = headerFormError(form);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await callApi<unknown>(
+      "PUT",
+      `/statements/${encodeURIComponent(statement.id)}`,
+      toHeaderBody(form),
+    );
+    setSaving(false);
+    const next = result.ok ? parseStatement(result.data) : null;
+    if (!next) {
+      setError(
+        result.ok ? "Saved, but couldn't show the result. Reload the page." : result.message,
+      );
+      return;
+    }
+    onSaved(next);
+  };
+
+  return (
+    <form
+      onSubmit={(e) => void save(e)}
+      className="flex flex-col gap-3 rounded-lg border p-4"
+      data-testid="statement-totals"
+    >
+      <h2 className="text-sm font-medium">Totals</h2>
+      {statement.checks.length > 0 && (
+        <ul className="flex flex-col gap-1.5" aria-label="Checks">
+          {statement.checks.map((c) => (
+            <li key={c.name} className="flex items-start gap-2 text-sm" data-testid="total-check">
+              {c.ok ? (
+                <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Adds up" />
+              ) : (
+                <X
+                  className="mt-0.5 size-4 shrink-0 text-destructive"
+                  aria-label="Doesn't add up"
+                />
+              )}
+              <span className="flex flex-col">
+                <span className={cn(!c.ok && "text-destructive")}>{checkLabel(c.name)}</span>
+                {checkDetail(c, statement.currency) && (
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {checkDetail(c, statement.currency)}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <fieldset
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+        disabled={!statement.editable || saving}
+      >
+        <legend className="sr-only">Printed totals</legend>
+        {fields.map((field) => {
+          const id = `statement-${field}`;
+          return (
+            <div key={field} className="flex flex-col gap-1">
+              <Label htmlFor={id}>{HEADER_LABELS[field]}</Label>
+              <Input
+                id={id}
+                name={field}
+                inputMode="decimal"
+                className="tabular-nums"
+                value={form[field]}
+                placeholder="Not printed"
+                onChange={(e) => setForm((f) => ({ ...f, [field]: e.target.value }))}
+              />
+            </div>
+          );
+        })}
+      </fieldset>
+      <div className="flex items-center gap-3">
+        <Button
+          type="submit"
+          size="sm"
+          disabled={!dirty || saving || !statement.editable}
+          data-testid="statement-totals-save"
+        >
+          {saving ? "Saving…" : "Save totals"}
+        </Button>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {!statement.editable && (
+          <p className="text-sm text-muted-foreground">Being read again. Try again in a moment.</p>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function Rows({
+  statement,
+  onSaved,
+  onShowPage,
+}: {
+  statement: Statement;
+  onSaved: (s: Statement) => void;
+  onShowPage: (page: number) => void;
+}) {
+  const failedCount = statement.rows.filter((r) => r.check === "failed").length;
+  const [onlyFailed, setOnlyFailed] = useState(failedCount > 0);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const rows =
+    onlyFailed && failedCount > 0
+      ? statement.rows.filter((r) => r.check === "failed" || r.id === editing)
+      : statement.rows;
+  const currency = statement.currency;
+
+  const choose = (row: StatementRow) => {
+    setSelected(row.id);
+    onShowPage(row.amountPageNo);
+  };
+
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border" aria-label="Transactions">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+        <h2 className="text-sm font-medium">
+          Transactions{" "}
+          <span className="font-normal text-muted-foreground">({statement.rows.length})</span>
+        </h2>
+        {failedCount > 0 && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={onlyFailed}
+              onChange={(e) => setOnlyFailed(e.target.checked)}
+              data-testid="only-failed"
+            />
+            Only rows that don&apos;t add up
+          </label>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" data-testid="statement-rows">
+          <thead className="border-b text-left text-xs text-muted-foreground">
+            <tr>
+              <th className="px-2 py-2 pl-4 font-medium">#</th>
+              <th className="px-2 py-2 font-medium">Date</th>
+              <th className="px-2 py-2 font-medium">Description</th>
+              <th className="px-2 py-2 text-right font-medium">Debit</th>
+              <th className="px-2 py-2 text-right font-medium">Credit</th>
+              <th className="px-2 py-2 text-right font-medium">Balance</th>
+              <th className="px-2 py-2 pr-4">
+                <span className="sr-only">Edit</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const failed = row.check === "failed";
+              return (
+                <Fragment key={row.id}>
+                  <tr
+                    data-testid="statement-row"
+                    data-check={row.check ?? "none"}
+                    aria-selected={selected === row.id}
+                    onClick={() => choose(row)}
+                    className={cn(
+                      "cursor-pointer border-b align-top last:border-0 hover:bg-muted/50",
+                      failed && "bg-destructive/10 hover:bg-destructive/15",
+                      selected === row.id && "outline outline-2 -outline-offset-2 outline-ring",
+                    )}
+                  >
+                    <td className="px-2 py-2 pl-4 tabular-nums text-muted-foreground">
+                      {row.rowNo}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2">
+                      {row.date ? formatDay(row.date) : ""}
+                    </td>
+                    <td className="max-w-64 px-2 py-2">
+                      <span className="line-clamp-2 break-words">{row.description ?? ""}</span>
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                      {row.debit ? formatMoney(row.debit, null) : ""}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                      {row.credit ? formatMoney(row.credit, null) : ""}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                      {row.balance ? formatMoney(row.balance, null) : ""}
+                      {failed && row.expectedBalance && (
+                        <span
+                          className="block text-xs text-destructive"
+                          data-testid="expected-balance"
+                        >
+                          Expected {formatMoney(row.expectedBalance, null)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-2 py-1 pr-4 text-right">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={`Edit row ${row.rowNo}`}
+                        disabled={!statement.editable}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          choose(row);
+                          setEditing(editing === row.id ? null : row.id);
+                        }}
+                      >
+                        <Pencil className="size-3.5" aria-hidden />
+                      </Button>
+                    </td>
+                  </tr>
+                  {editing === row.id && (
+                    <tr className="border-b bg-muted/30">
+                      <td colSpan={7} className="px-4 py-3">
+                        <RowEditor
+                          key={`${row.id}:${row.debit}:${row.credit}:${row.balance}`}
+                          statementId={statement.id}
+                          row={row}
+                          currency={currency}
+                          onCancel={() => setEditing(null)}
+                          onSaved={(next) => {
+                            setEditing(null);
+                            onSaved(next);
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function RowEditor({
+  statementId,
+  row,
+  currency,
+  onCancel,
+  onSaved,
+}: {
+  statementId: string;
+  row: StatementRow;
+  currency: string | null;
+  onCancel: () => void;
+  onSaved: (s: Statement) => void;
+}) {
+  const [saved] = useState<RowForm>(() => rowForm(row));
+  const [form, setForm] = useState<RowForm>(saved);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (field: keyof RowForm, value: string) => setForm((f) => ({ ...f, [field]: value }));
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const invalid = rowFormError(form);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    const result = await callApi<unknown>(
+      "PUT",
+      `/statements/${encodeURIComponent(statementId)}/transactions/${encodeURIComponent(row.id)}`,
+      toRowBody(form),
+    );
+    setSaving(false);
+    const next = result.ok ? parseStatement(result.data) : null;
+    if (!next) {
+      setError(
+        result.ok ? "Saved, but couldn't show the result. Reload the page." : result.message,
+      );
+      return;
+    }
+    onSaved(next);
+  };
+
+  const field = (name: keyof RowForm, label: string, numeric = false, type = "text") => {
+    const id = `row-${row.rowNo}-${name}`;
+    return (
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={id}>{label}</Label>
+        <Input
+          id={id}
+          type={type}
+          inputMode={numeric ? "decimal" : undefined}
+          className={numeric ? "tabular-nums" : undefined}
+          value={form[name]}
+          onChange={(e) => set(name, e.target.value)}
+        />
+      </div>
+    );
+  };
+
+  return (
+    <form
+      onSubmit={(e) => void save(e)}
+      className="flex flex-col gap-3"
+      data-testid="row-editor"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {field("date", "Date", false, "date")}
+        {field("debit", currency ? `Debit (${currency})` : "Debit", true)}
+        {field("credit", currency ? `Credit (${currency})` : "Credit", true)}
+        {field("balance", "Balance", true)}
+        <div className="col-span-2 sm:col-span-4">{field("description", "Description")}</div>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button
+          type="submit"
+          size="sm"
+          disabled={saving || !isDirty(form, saved)}
+          data-testid="row-save"
+        >
+          {saving ? "Saving…" : "Save row"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}

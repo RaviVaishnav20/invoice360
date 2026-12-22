@@ -1,0 +1,217 @@
+"""The statement review API (S-25.3, architecture §9.3).
+
+    GET /statements/{id}                      the statement: totals, checks, every row and its check
+    PUT /statements/{id}                      save the totals; the checks run again
+    PUT /statements/{id}/transactions/{tid}   save one row; the checks run again
+
+The signed-in user's own statements only, read in their row-level-security scope. An admin's
+"view as" never opens a statement (§13). Every changed value becomes a correction
+(`app.statements.review`), and the document moves to `needs_review` or `processed` to match the
+checks.
+"""
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi import status as http
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth.deps import CurrentUser, UserDB
+from app.models import Account, Document, Statement, Transaction
+from app.models.statement import Direction
+from app.statements.accounts import account_label
+from app.statements.review import (
+    EDITABLE,
+    HeaderEdit,
+    NotEditable,
+    RowEdit,
+    apply_header_edit,
+    apply_row_edit,
+    transactions_of,
+)
+
+router = APIRouter(prefix="/statements", tags=["statements"], responses={401: {}})
+
+NOT_FOUND = "Statement not found."
+ROW_NOT_FOUND = "Transaction not found."
+NOT_EDITABLE = "This statement is being read again. Try again in a moment."
+
+
+class CheckOut(BaseModel):
+    name: str
+    printed: Decimal | None
+    expected: Decimal | None
+    ok: bool
+
+
+class PageOut(BaseModel):
+    page_no: int
+    check: str  # ok, mismatch or none
+    totals: dict[str, Decimal | None]
+
+
+class TransactionOut(BaseModel):
+    id: uuid.UUID
+    row_no: int
+    page_no: int
+    amount_page_no: int
+    date: dt.date | None
+    description: str | None
+    debit: Decimal | None
+    credit: Decimal | None
+    balance: Decimal | None
+    expected_balance: Decimal | None
+    amount_aed: Decimal | None
+    check: str | None  # ok, failed or none
+
+
+class StatementOut(BaseModel):
+    id: uuid.UUID
+    document_id: uuid.UUID
+    document_status: str
+    editable: bool
+    account_label: str | None
+    account_type: str  # bank_account or credit_card
+    currency: str | None
+    period_start: dt.date | None
+    period_end: dt.date | None
+    opening_balance: Decimal | None
+    closing_balance: Decimal | None
+    previous_balance: Decimal | None
+    total_due: Decimal | None
+    purchases: Decimal | None
+    payments: Decimal | None
+    fees_and_interest: Decimal | None
+    total_debits: Decimal | None
+    total_credits: Decimal | None
+    check_status: str | None  # ok, failed or none
+    checks: list[CheckOut]
+    pages: list[PageOut]
+    transactions: list[TransactionOut]
+
+
+def _transaction_out(row: Transaction) -> TransactionOut:
+    debit = row.direction == Direction.DEBIT.value
+    return TransactionOut(
+        id=row.id,
+        row_no=row.row_no,
+        page_no=row.page_no,
+        amount_page_no=row.amount_page_no,
+        date=row.txn_date,
+        description=row.description_raw,
+        debit=row.amount if debit else None,
+        credit=None if debit else row.amount,
+        balance=row.balance_after,
+        expected_balance=row.expected_balance,
+        amount_aed=row.amount_aed,
+        check=row.check,
+    )
+
+
+def _page_out(page: dict[str, Any]) -> PageOut:
+    return PageOut(
+        page_no=page["page_no"],
+        check=page.get("check", "none"),
+        totals=page.get("totals") or {},
+    )
+
+
+def statement_out(db: Session, statement: Statement) -> StatementOut:
+    status: str = db.scalars(
+        select(Document.status).where(
+            Document.id == statement.document_id, Document.user_id == statement.user_id
+        )
+    ).one()
+    account = db.get(Account, statement.account_id) if statement.account_id else None
+    return StatementOut(
+        id=statement.id,
+        document_id=statement.document_id,
+        document_status=status,
+        editable=status in EDITABLE,
+        account_label=account_label(account) if account else None,
+        account_type=statement.account_type,
+        currency=statement.currency,
+        period_start=statement.period_start,
+        period_end=statement.period_end,
+        opening_balance=statement.opening_balance,
+        closing_balance=statement.closing_balance,
+        previous_balance=statement.previous_balance,
+        total_due=statement.total_due,
+        purchases=statement.purchases,
+        payments=statement.payments,
+        fees_and_interest=statement.fees_and_interest,
+        total_debits=statement.total_debits,
+        total_credits=statement.total_credits,
+        check_status=statement.check_status,
+        checks=[CheckOut.model_validate(c) for c in statement.checks],
+        pages=[_page_out(p) for p in statement.pages],
+        transactions=[_transaction_out(r) for r in transactions_of(db, statement)],
+    )
+
+
+def _found(db: Session, user_id: uuid.UUID, statement_id: uuid.UUID) -> Statement:
+    statement = db.scalar(
+        select(Statement).where(Statement.id == statement_id, Statement.user_id == user_id)
+    )
+    if statement is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
+    return statement
+
+
+@router.get("/{statement_id}", response_model=StatementOut, responses={404: {}})
+def read_statement(statement_id: uuid.UUID, user: CurrentUser, db: UserDB) -> StatementOut:
+    return statement_out(db, _found(db, user.id, statement_id))
+
+
+@router.put("/{statement_id}", response_model=StatementOut, responses={404: {}, 409: {}, 422: {}})
+def save_statement_totals(
+    statement_id: uuid.UUID, edit: HeaderEdit, user: CurrentUser, db: UserDB
+) -> StatementOut:
+    """Save the totals form. Every changed value becomes a correction; the checks run again."""
+    statement = _found(db, user.id, statement_id)
+    try:
+        apply_header_edit(db, statement, edit)
+    except NotEditable:
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, NOT_EDITABLE) from None
+    db.commit()
+    db.refresh(statement)
+    return statement_out(db, statement)
+
+
+@router.put(
+    "/{statement_id}/transactions/{transaction_id}",
+    response_model=StatementOut,
+    responses={404: {}, 409: {}, 422: {}},
+)
+def save_statement_row(
+    statement_id: uuid.UUID,
+    transaction_id: uuid.UUID,
+    edit: RowEdit,
+    user: CurrentUser,
+    db: UserDB,
+) -> StatementOut:
+    """Save one row. Every changed value becomes a correction; the checks run again."""
+    statement = _found(db, user.id, statement_id)
+    row = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id,
+            Transaction.statement_id == statement.id,
+            Transaction.user_id == user.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, ROW_NOT_FOUND)
+    try:
+        apply_row_edit(db, statement, row, edit)
+    except NotEditable:
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, NOT_EDITABLE) from None
+    db.commit()
+    db.refresh(statement)
+    return statement_out(db, statement)

@@ -35,7 +35,7 @@ from app.models.product import (
     RecurringProduct,
 )
 from app.models.reminder import ReminderSent
-from app.models.statement import Direction, Statement, Transaction
+from app.models.statement import Direction, Statement, StatementCorrection, Transaction
 from app.models.trip import Trip, TripItem, TripItemSource, TripRole
 from app.models.type_registry import (
     Activation,
@@ -100,6 +100,7 @@ __all__ = [
     "ReminderSent",
     "SourceChannel",
     "Statement",
+    "StatementCorrection",
     "Transaction",
     "Trip",
     "TripItem",

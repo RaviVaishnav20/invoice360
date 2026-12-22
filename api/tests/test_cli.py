@@ -1,5 +1,7 @@
 """`python -m app.cli create-admin` (S-2.1)."""
 
+from decimal import Decimal
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -165,6 +167,55 @@ def test_seed_e2e_removes_accounts(db: Session, monkeypatch: pytest.MonkeyPatch)
     assert cli.main(["seed-e2e"]) == 0
     with user_session(user.id) as scoped:
         assert scoped.scalars(select(Account)).all() == []
+
+
+def test_seed_e2e_removes_accounts_a_statement_was_matched_to(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A statement uploaded by an e2e run keeps its document; it no longer names the account."""
+    from app.db import user_session
+    from app.models import Account, Document, Statement, Transaction
+    from tests.pipeline_helpers import make_document
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    document = make_document(user.id)
+    with user_session(user.id) as scoped:
+        account = Account(
+            user_id=user.id, bank="FAB", country="AE", type="savings", last4="1234", currency="AED"
+        )
+        scoped.add(account)
+        scoped.flush()
+        scoped.get(Document, document.id).account_id = account.id  # type: ignore[union-attr]
+        statement = Statement(
+            user_id=user.id,
+            document_id=document.id,
+            account_id=account.id,
+            account_type="bank_account",
+            page_count=1,
+        )
+        scoped.add(statement)
+        scoped.flush()
+        scoped.add(
+            Transaction(
+                user_id=user.id,
+                statement_id=statement.id,
+                account_id=account.id,
+                row_no=1,
+                page_no=1,
+                amount=Decimal("1.00"),
+                direction="debit",
+            )
+        )
+        scoped.commit()
+    assert cli.main(["seed-e2e"]) == 0
+    with user_session(user.id) as scoped:
+        assert scoped.scalars(select(Account)).all() == []
+        kept = scoped.get(Document, document.id)
+        assert kept is not None and kept.account_id is None
+        assert [s.account_id for s in scoped.scalars(select(Statement))] == [None]
+        assert [t.account_id for t in scoped.scalars(select(Transaction))] == [None]
 
 
 def test_seed_e2e_removes_saved_passwords(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:

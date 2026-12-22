@@ -16,11 +16,15 @@ Triage sends a bank or card statement on to the extract stage, which hands it he
 5. **Read the rows** (S-25.2): every page in parallel (`app.statements.extract`), joined and
    repaired across page breaks (`app.statements.merge`), and saved as the document's statement and
    its transactions (`app.statements.save`).
+6. **Check the balances** (S-25.3, `app.statements.review`): every row's running balance and the
+   statement's totals. Any failure ends the document `needs_review`, to be fixed on the statement
+   review screen.
 
 The document stores its account (`documents.account_id`), and `documents.extraction` holds the
 header (bank, kind, last 4, currency), the type and version, how each was found, the prompt
 versions, and how many pages and rows were read (never the rows). The document ends `processed`
-with a note naming its account and the number of transactions read. A statement with no type for
+(or `needs_review` when a balance check failed) with a note naming its account, the number of
+transactions read and what doesn't add up. A statement with no type for
 its country (only AE and IN have them) is finished with no rows. An invoice or contract saved from
 an earlier reading of the same document is deleted.
 
@@ -36,7 +40,7 @@ from sqlalchemy.orm import Session
 
 from app.documents.states import transition
 from app.extraction.statement_schema import statement_account_type
-from app.models import AccountType, Contract, Document, DocumentStatus, Invoice
+from app.models import AccountType, Contract, Document, DocumentStatus, Invoice, Statement
 from app.pipeline.save import country_of
 from app.registry.proposals import record_statement_sample
 from app.registry.resolve import resolve_statement_type
@@ -46,32 +50,15 @@ from app.statements.accounts import (
     default_account_type,
     match_account,
 )
+from app.statements.checks import Results
 from app.statements.extract import extract_pages
 from app.statements.identify import PROMPT_VERSION, identify_statement
 from app.statements.merge import PageCheck, merge_pages
+from app.statements.review import check_saved, note, settle
 from app.statements.save import drop_statement, save_statement
 from app.storage import Storage
 
 log = logging.getLogger(__name__)
-
-UNKNOWN_ACCOUNT = "Couldn't tell which account this statement is for."
-NOT_READ = "Its transactions can't be read yet: there is no statement type for its country."
-
-
-def rows_read(count: int | None) -> str:
-    if count is None:
-        return NOT_READ
-    return f"{count} transaction{'' if count == 1 else 's'} read."
-
-
-def note(how: MatchedHow, label: str | None, count: int | None) -> str:
-    """What the user sees with the processed statement. `count` is None when the rows weren't
-    read."""
-    if how == MatchedHow.MATCHED and label:
-        return f"Matched to {label}. {rows_read(count)}"
-    if how == MatchedHow.ADDED and label:
-        return f"Added {label} from this statement. {rows_read(count)}"
-    return f"{UNKNOWN_ACCOUNT} {rows_read(count)}"
 
 
 def _was_added(document: Document) -> bool:
@@ -127,12 +114,14 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
 
     document.account_id = account.id if account is not None else None
     summary: dict[str, Any] | None = None
+    statement: Statement | None = None
+    checked: Results | None = None
     if resolution is not None and country is not None:
         results, page_prompt = extract_pages(
             db, document, resolution, statement_type, country, storage
         )
         merged = merge_pages([r.page for r in results], statement_type)
-        save_statement(
+        statement = save_statement(
             db,
             document,
             merged,
@@ -152,6 +141,8 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             },
             "prompt_version": page_prompt,
         }
+        checked = check_saved(db, statement)
+        summary["checks"] = checked.status.value
     else:
         drop_statement(db, document)
 
@@ -169,25 +160,20 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
         },
         "prompt_version": PROMPT_VERSION,
     }
-    document.rejection_reason = note(
-        how,
-        account_label(account) if account else None,
-        summary["rows"] if summary is not None else None,
-    )
     db.flush()
     db.execute(delete(Invoice).where(Invoice.document_id == document.id))
     db.execute(delete(Contract).where(Contract.document_id == document.id))
-    transition(
-        db,
-        document,
-        DocumentStatus.PROCESSED,
-        {
-            "stage": "extract",
-            "doc_kind": document.doc_kind,
-            "account": how.value,
-            "rows": summary["rows"] if summary is not None else None,
-        },
-    )
+    event = {
+        "stage": "extract",
+        "doc_kind": document.doc_kind,
+        "account": how.value,
+        "rows": summary["rows"] if summary is not None else None,
+    }
+    if statement is not None and checked is not None:
+        settle(db, document, statement, checked, event)
+    else:
+        document.rejection_reason = note(how, account_label(account) if account else None, None)
+        transition(db, document, DocumentStatus.PROCESSED, event)
     if resolution is None or resolution.provisional:
         record_statement_sample(header.bank or bank, country, statement_type, document.id)
     log.info(

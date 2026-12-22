@@ -1,0 +1,293 @@
+[
+ {
+  "bank": "Emirates NBD",
+  "account_last4": "3301",
+  "account_type": "current",
+  "period_start": "2026-11-01",
+  "period_end": "2026-11-30",
+  "currency": "AED",
+  "opening_balance": "12500.00",
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-01",
+    "posting_date": null,
+    "description": "CARREFOUR MOE DUBAI",
+    "debit": "17.00",
+    "credit": null,
+    "balance": "12483.00",
+    "reference": null
+   },
+   {
+    "date": "2026-11-02",
+    "posting_date": null,
+    "description": "DEWA BILL PAYMENT",
+    "debit": "154.07",
+    "credit": null,
+    "balance": "12328.93",
+    "reference": null
+   },
+   {
+    "date": "2026-11-03",
+    "posting_date": null,
+    "description": "ATM WDL DUBAI MALL",
+    "debit": "291.14",
+    "credit": null,
+    "balance": "12037.79",
+    "reference": null
+   },
+   {
+    "date": "2026-11-04",
+    "posting_date": null,
+    "description": "SALARY NOV 2026 ACME LLC",
+    "debit": null,
+    "credit": "18500.00",
+    "balance": "30537.79",
+    "reference": null
+   },
+   {
+    "date": "2026-11-05",
+    "posting_date": null,
+    "description": "DU TELECOM AUTOPAY",
+    "debit": "565.28",
+    "credit": null,
+    "balance": "29972.51",
+    "reference": null
+   },
+   {
+    "date": "2026-11-06",
+    "posting_date": null,
+    "description": "LULU HYPERMARKET",
+    "debit": "702.35",
+    "credit": null,
+    "balance": "29270.16",
+    "reference": null
+   },
+   {
+    "date": "2026-11-07",
+    "posting_date": null,
+    "description": "TRANSFER TO 0099",
+    "debit": "839.42",
+    "credit": null,
+    "balance": "28430.74",
+    "reference": null
+   },
+   {
+    "date": "2026-11-08",
+    "posting_date": null,
+    "description": "ENOC 1021 DUBAI",
+    "debit": "76.49",
+    "credit": null,
+    "balance": "28354.25",
+    "reference": null
+   }
+  ],
+  "account_fields": {
+   "account_holder": "ASHA MENON",
+   "iban_last4": null,
+   "branch": null,
+   "total_debits": null,
+   "total_credits": null
+  },
+  "page_totals": {
+   "brought_forward": null,
+   "carried_forward": null,
+   "total_debits": null,
+   "total_credits": null
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": null,
+  "transactions": [
+   {
+    "date": "2026-11-09",
+    "posting_date": null,
+    "description": "CAREEM RIDE DUBAI",
+    "debit": "213.56",
+    "credit": null,
+    "balance": "28140.69",
+    "reference": null
+   },
+   {
+    "date": "2026-11-10",
+    "posting_date": null,
+    "description": "IKEA FESTIVAL CITY",
+    "debit": "350.63",
+    "credit": null,
+    "balance": "27790.06",
+    "reference": null
+   },
+   {
+    "date": "2026-11-11",
+    "posting_date": null,
+    "description": "REFUND AMAZON.AE",
+    "debit": null,
+    "credit": "487.70",
+    "balance": "28277.76",
+    "reference": null
+   },
+   {
+    "date": "2026-11-12",
+    "posting_date": null,
+    "description": "SALIK RECHARGE",
+    "debit": "714.77",
+    "credit": null,
+    "balance": "27652.99",
+    "reference": null
+   },
+   {
+    "date": "2026-11-13",
+    "posting_date": null,
+    "description": "CARREFOUR MOE DUBAI",
+    "debit": "761.84",
+    "credit": null,
+    "balance": "26891.15",
+    "reference": null
+   },
+   {
+    "date": "2026-11-14",
+    "posting_date": null,
+    "description": "DEWA BILL PAYMENT",
+    "debit": "898.91",
+    "credit": null,
+    "balance": "25992.24",
+    "reference": null
+   },
+   {
+    "date": "2026-11-15",
+    "posting_date": null,
+    "description": "ATM WDL DUBAI MALL",
+    "debit": "135.98",
+    "credit": null,
+    "balance": "25856.26",
+    "reference": null
+   },
+   {
+    "date": "2026-11-16",
+    "posting_date": null,
+    "description": "SALARY NOV 2026 ACME LLC",
+    "debit": null,
+    "credit": "18500.00",
+    "balance": "44356.26",
+    "reference": null
+   }
+  ],
+  "account_fields": {
+   "account_holder": null,
+   "iban_last4": null,
+   "branch": null,
+   "total_debits": null,
+   "total_credits": null
+  },
+  "page_totals": {
+   "brought_forward": null,
+   "carried_forward": null,
+   "total_debits": null,
+   "total_credits": null
+  }
+ },
+ {
+  "bank": null,
+  "account_last4": null,
+  "account_type": null,
+  "period_start": null,
+  "period_end": null,
+  "currency": null,
+  "opening_balance": null,
+  "closing_balance": "41508.42",
+  "transactions": [
+   {
+    "date": "2026-11-17",
+    "posting_date": null,
+    "description": "DU TELECOM AUTOPAY",
+    "debit": "409.12",
+    "credit": null,
+    "balance": "43947.14",
+    "reference": null
+   },
+   {
+    "date": "2026-11-18",
+    "posting_date": null,
+    "description": "LULU HYPERMARKET",
+    "debit": "546.19",
+    "credit": null,
+    "balance": "43400.95",
+    "reference": null
+   },
+   {
+    "date": "2026-11-19",
+    "posting_date": null,
+    "description": "TRANSFER TO 0099",
+    "debit": "683.26",
+    "credit": null,
+    "balance": "42717.69",
+    "reference": null
+   },
+   {
+    "date": "2026-11-20",
+    "posting_date": null,
+    "description": "ENOC 1021 DUBAI",
+    "debit": "820.33",
+    "credit": null,
+    "balance": "41897.36",
+    "reference": null
+   },
+   {
+    "date": "2026-11-21",
+    "posting_date": null,
+    "description": "CAREEM RIDE DUBAI",
+    "debit": "57.40",
+    "credit": null,
+    "balance": "41839.96",
+    "reference": null
+   },
+   {
+    "date": "2026-11-22",
+    "posting_date": null,
+    "description": "IKEA FESTIVAL CITY",
+    "debit": "194.47",
+    "credit": null,
+    "balance": "41645.49",
+    "reference": null
+   },
+   {
+    "date": "2026-11-23",
+    "posting_date": null,
+    "description": "REFUND AMAZON.AE",
+    "debit": null,
+    "credit": "331.54",
+    "balance": "41977.03",
+    "reference": null
+   },
+   {
+    "date": "2026-11-24",
+    "posting_date": null,
+    "description": "SALIK RECHARGE",
+    "debit": "468.61",
+    "credit": null,
+    "balance": "41508.42",
+    "reference": null
+   }
+  ],
+  "account_fields": {
+   "account_holder": null,
+   "iban_last4": null,
+   "branch": null,
+   "total_debits": null,
+   "total_credits": null
+  },
+  "page_totals": {
+   "brought_forward": null,
+   "carried_forward": null,
+   "total_debits": null,
+   "total_credits": null
+  }
+ }
+]

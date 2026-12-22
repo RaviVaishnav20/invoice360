@@ -19,7 +19,7 @@ import sys
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.auth.lockout import LoginLockout
@@ -37,6 +37,8 @@ from app.models import (
     LineItem,
     Merchant,
     Notification,
+    Statement,
+    Transaction,
     User,
     UserRole,
     UserStatus,
@@ -129,8 +131,15 @@ def seed_e2e(db: Session, password: str) -> list[User]:
         # Notifications are user-owned: row-level security needs a session scoped to each user.
         with user_session(user.id) as scoped:
             scoped.execute(delete(Notification).where(Notification.user_id == user.id))
-            # Accounts, cards and saved passwords the settings tests added (S-24.1, S-24.2).
+            # Accounts, cards and saved passwords the settings tests added (S-24.1, S-24.2). A
+            # statement an earlier run uploaded is kept, no longer naming its account.
             scoped.execute(delete(DocumentPassword).where(DocumentPassword.user_id == user.id))
+            for table in (Transaction, Statement, Document):
+                scoped.execute(
+                    update(table)
+                    .where(table.user_id == user.id, table.account_id.is_not(None))
+                    .values(account_id=None)
+                )
             scoped.execute(delete(Account).where(Account.user_id == user.id))
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")

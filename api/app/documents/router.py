@@ -62,7 +62,14 @@ from app.documents.service import (
     upload_documents,
 )
 from app.documents.states import InvalidTransition
-from app.models import Contract, Document, DocumentEvent, DocumentPage, DocumentStatus
+from app.models import (
+    Contract,
+    Document,
+    DocumentEvent,
+    DocumentPage,
+    DocumentStatus,
+    Statement,
+)
 from app.passwords.prompt import (
     Invalid,
     NotNeeded,
@@ -165,6 +172,8 @@ class DocumentDetail(DocumentOut):
     failed_pages: list[int]
     # The contract whose terms were read from it, for a `contract` document (S-21.4).
     contract_id: uuid.UUID | None
+    # The statement read from it, for a bank or card statement (S-25.3).
+    statement_id: uuid.UUID | None = None
     # The password prompt, while the document is `password_needed` (S-24.3).
     password: PasswordPromptOut | None = None
 
@@ -294,6 +303,11 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
             "contract_id": db.scalar(
                 select(Contract.id).where(
                     Contract.document_id == document.id, Contract.user_id == user_id
+                )
+            ),
+            "statement_id": db.scalar(
+                select(Statement.id).where(
+                    Statement.document_id == document.id, Statement.user_id == user_id
                 )
             ),
             "password": _prompt(db, document),

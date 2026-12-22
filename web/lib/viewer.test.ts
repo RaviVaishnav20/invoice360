@@ -34,6 +34,7 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   failedPages: [],
   version: "",
   contractId: null,
+  statementId: null,
   password: null,
   ...over,
 });
@@ -67,12 +68,17 @@ describe("parseDocumentDetail", () => {
       failedPages: [],
       version: "",
       contractId: null,
+      statementId: null,
       password: null,
     });
   });
 
   it("reads the contract read from a contract document (S-21.4)", () => {
     expect(parseDocumentDetail({ id: "d1", contract_id: "c1" })?.contractId).toBe("c1");
+  });
+
+  it("reads the statement read from a statement document (S-25.3)", () => {
+    expect(parseDocumentDetail({ id: "d1", statement_id: "s1" })?.statementId).toBe("s1");
   });
 
   it("reads the reason, the failed pages and the file's version", () => {
