@@ -49,6 +49,11 @@ is no longer in one (its counterpart was deleted or edited) is typed again from 
 rules don't know it, by the AI (in the call, when the caller allows it, otherwise in the
 background).
 
+A row the user typed ("Not mine" on a probable own transfer, `txn_type_source` `user`) never
+pairs. After pairing, the debits that still look like a transfer to the user's own account become
+probable own transfers (S-27.3, `app.statements.probable`): left out of spend, with a prompt to
+add the other account.
+
 The pairs are worked out again from scratch over all the user's transactions each time, so
 running it again on the same rows gives the same pairs and adds no rows. It runs whenever types
 change (`app.statements.classify.classify_rows`) and whenever an account's rows or links change
@@ -88,12 +93,14 @@ from app.models.statement import Direction
 from app.statements import spend
 from app.statements.classify import classify_rows, facts_of, load_prompt, type_by_rule
 from app.statements.merchants import normalise
+from app.statements.probable import Probable, is_probable, refresh_prompts
 
 log = logging.getLogger(__name__)
 
 BANK, CARD = "bank_account", "credit_card"
 DEBIT, CREDIT = Direction.DEBIT.value, Direction.CREDIT.value
 PAIR = TxnTypeSource.PAIR.value
+USER = TxnTypeSource.USER.value
 MAX_DAYS = 1  # same or next day
 
 # Signal points: the other account's digits are the strongest sign, the user's name next.
@@ -163,6 +170,7 @@ class Result:
     added: int = 0
     removed: int = 0
     retyped: int = 0
+    probable: int = 0  # debits that look like a transfer to an account not in the app (S-27.3)
 
 
 # --- signals -----------------------------------------------------------------------------------
@@ -442,8 +450,8 @@ def _sides(db: Session, user_id: uuid.UUID) -> tuple[list[Transaction], list[Sid
     credits: list[Side] = []
     for row, account_type, last4, _member in result:
         rows.append(row)
-        if not _eligible(row):
-            continue
+        if not _eligible(row) or row.txn_type_source == USER:
+            continue  # the user said what it is
         by_rule = type_by_rule(facts_of(row, account_type), rules)
         # A row a pair typed is judged by what the rules make of it (None: not typed yet).
         kind = (
@@ -568,6 +576,14 @@ def refresh_pairs(db: Session, user_id: uuid.UUID, *, use_ai: bool = False) -> R
         if untyped and not use_ai:
             _queue_after_commit(db, user_id, untyped)
     result.retyped = len(unpaired)
+    probable = [
+        Probable(side.row, side.last4)
+        for side in debits
+        if side.account_type == BANK
+        and side.row.id not in kind_of
+        and is_probable(side.row, named=side.named)
+    ]
+    result.probable = refresh_prompts(db, user_id, probable).prompts
     if result.added or result.removed:
         log.info(
             "transfers: user %s: %d pairs (%d added, %d removed, %d retyped)",

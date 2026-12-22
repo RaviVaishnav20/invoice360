@@ -304,9 +304,15 @@ def test_never_paired(asha: User) -> None:
     )
     book.statement(inr, [("OWN ACCOUNT TRANSFER", "500.00", CREDIT, day)], currency="INR")
     assert pairs(asha.id) == set()
-    # Worded as own transfers, they are still left out (S-27.3 flags them); the rest count.
+    # Worded as own transfers, they are left out as probable own transfers (S-27.3).
     assert state(asha.id, sent[0])[3] is None  # untyped: the AI decides later
-    assert state(asha.id, sent[1]) == ("own_transfer", "rule", None, "excluded", "own_transfer")
+    assert state(asha.id, sent[1]) == (
+        "own_transfer",
+        "rule",
+        None,
+        "excluded",
+        "probable_own_transfer",
+    )
 
 
 def test_running_again_keeps_the_same_pairs(asha: User) -> None:

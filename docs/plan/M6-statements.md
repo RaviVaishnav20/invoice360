@@ -280,15 +280,15 @@ reference conversion, the pair is matched and excluded, and about AED 100 is cou
 from the start.
 
 **Tasks**
-- [ ] A debit with own-transfer signals but no counterpart → `probable_own_transfer` (excluded,
+- [x] A debit with own-transfer signals but no counterpart → `probable_own_transfer` (excluded,
   flagged).
-- [ ] Prompt: "Looks like a transfer to your own account (HDFC ••7788). Add it?"
+- [x] Prompt: "Looks like a transfer to your own account (HDFC ••7788). Add it?"
   - Yes → add the account
   - Not mine → `sent_to_others`
-- [ ] When the other account's statement arrives later, pair automatically and reclassify.
-- [ ] `payees` table, with row-level security. Each payee has a kind (own / family / friend /
+- [x] When the other account's statement arrives later, pair automatically and reclassify.
+- [x] `payees` table, with row-level security. Each payee has a kind (own / family / friend /
   merchant) and `counts_as_spend` (default yes for others).
-- [ ] Settings → Payees.
+- [x] Settings → Payees.
 
 **Acceptance criteria:** a probable own transfer is excluded until confirmed. "Not mine" makes it
 spend under Transfers to others, which can be switched off per payee.

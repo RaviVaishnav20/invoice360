@@ -27,6 +27,7 @@ from app.models.fx_rate import FxRate, FxSource
 from app.models.invoice import Correction, Invoice, LineItem, Merchant
 from app.models.llm_call import LLMCall, LLMCallStatus
 from app.models.notification import Notification
+from app.models.payee import Payee, PayeeKind
 from app.models.product import (
     MatchMethod,
     Product,
@@ -42,12 +43,14 @@ from app.models.statement import (
     MerchantAlias,
     MerchantCategory,
     MerchantSource,
+    PromptStatus,
     SpendStatus,
     Statement,
     StatementCorrection,
     Transaction,
     TransferKind,
     TransferPair,
+    TransferPrompt,
     TxnType,
     TxnTypeSource,
 )
@@ -111,9 +114,12 @@ __all__ = [
     "MergeState",
     "MergeSuggestion",
     "Notification",
+    "Payee",
+    "PayeeKind",
     "Product",
     "ProductAlias",
     "ProductUnit",
+    "PromptStatus",
     "ProposalStatus",
     "PurchaseNature",
     "RecurringProduct",
@@ -125,6 +131,7 @@ __all__ = [
     "Transaction",
     "TransferKind",
     "TransferPair",
+    "TransferPrompt",
     "Trip",
     "TripItem",
     "TripItemSource",

@@ -31,6 +31,10 @@ User-owned tables with row-level security. The admin never sees them: there is n
 - `transfer_pairs`: a debit in one of the user's accounts and the credit it became in another
   (S-27.1, `app.statements.transfers`): an own transfer, or a card bill payment. Both sides are
   typed as the pair's kind and left out of spend. A row is in one pair at most.
+- `transfer_prompts`: a debit that looks like a transfer to the user's own account with no other
+  side yet (S-27.3, `app.statements.probable`): the other account's bank and last 4 as read from
+  the description, whether the user added that account, and the account. While it exists the row
+  is left out of spend (`probable_own_transfer`).
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
 
@@ -90,6 +94,7 @@ class TxnTypeSource(enum.StrEnum):
     RULE = "rule"  # `schemas/txn_type/v<n>/rules.json`, or an instalment found by S-25.6
     AI = "ai"  # the batched `txn_type` call
     PAIR = "pair"  # one side of a pair of the user's own accounts (S-27.1, `transfer_pairs`)
+    USER = "user"  # the user said so ("Not mine" on a probable own transfer, S-27.3): kept
 
 
 TXN_TYPE_SOURCES_SQL = ", ".join(f"'{s.value}'" for s in TxnTypeSource)
@@ -114,6 +119,9 @@ class ExcludedReason(enum.StrEnum):
     OWN_TRANSFER = "own_transfer"
     CARD_PAYMENT = "card_payment"
     INVESTMENT = "investment"  # savings and investments are shown apart
+    # Looks like a transfer to the user's own account, with no other side yet (S-27.3).
+    PROBABLE_OWN_TRANSFER = "probable_own_transfer"
+    PAYEE = "payee"  # sent to a payee the user doesn't count as spend (S-27.3)
 
 
 EXCLUDED_REASONS_SQL = ", ".join(f"'{r.value}'" for r in ExcludedReason)
@@ -358,7 +366,7 @@ class Transaction(Base):
     # again whenever the type or the account's links change (`app.statements.spend`). Null while
     # the type is unknown (unless it is a duplicate or a reversal).
     spend_status: Mapped[str | None] = mapped_column(String(8))
-    excluded_reason: Mapped[str | None] = mapped_column(String(16))
+    excluded_reason: Mapped[str | None] = mapped_column(String(24))
     created_at: Mapped[dt.datetime] = _created_at()
 
 
@@ -448,6 +456,52 @@ class TransferPair(Base):
     credit_txn_id: Mapped[uuid.UUID] = mapped_column()
     kind: Mapped[str] = mapped_column(String(16))
     cost_aed: Mapped[Decimal | None] = mapped_column(MONEY)
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+class PromptStatus(enum.StrEnum):
+    """Where a probable own transfer's prompt stands (S-27.3)."""
+
+    OPEN = "open"  # waiting for the user: "Add it?"
+    ADDED = "added"  # the user added the account: waiting for its statement
+
+
+PROMPT_STATUSES_SQL = ", ".join(f"'{s.value}'" for s in PromptStatus)
+
+
+class TransferPrompt(Base):
+    """A debit that looks like a transfer to the user's own account, with no other side yet
+    (S-27.3). Worked out again by `app.statements.probable.refresh_prompts`; it goes when the row
+    pairs or the user says "Not mine". `bank` and `last4` are what the description names (null
+    when it names none); `account_id` is the user's account with them, when there is one."""
+
+    __tablename__ = "transfer_prompts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["txn_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_transfer_prompts_txn_id_transactions",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["account_id"],
+            ["accounts.id"],
+            name="fk_transfer_prompts_account_id_accounts",
+            ondelete="SET NULL",
+        ),
+        UniqueConstraint("txn_id", name="uq_transfer_prompts_txn_id"),
+        CheckConstraint(f"status IN ({PROMPT_STATUSES_SQL})", name="status"),
+        CheckConstraint("last4 ~ '^[0-9]{4}$'", name="last4"),
+        Index("ix_transfer_prompts_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    txn_id: Mapped[uuid.UUID] = mapped_column()
+    bank: Mapped[str | None] = mapped_column(String(100))
+    last4: Mapped[str | None] = mapped_column(String(4))
+    account_id: Mapped[uuid.UUID | None] = mapped_column()
+    status: Mapped[str] = mapped_column(String(8), default=PromptStatus.OPEN.value)
     created_at: Mapped[dt.datetime] = _created_at()
 
 
