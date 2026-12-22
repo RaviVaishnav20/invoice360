@@ -266,8 +266,8 @@ spend.
 **Story:** As a user, I want to know how much GST and VAT I've paid.
 
 **Tasks**
-- [ ] Tax totals by month and country: CGST, SGST, IGST and VAT, in the original currency and in
+- [x] Tax totals by month and country: CGST, SGST, IGST and VAT, in the original currency and in
   AED.
-- [ ] CSV export of this view.
+- [x] CSV export of this view.
 
 **Acceptance criteria:** totals equal the sum of the invoices' tax fields.

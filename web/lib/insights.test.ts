@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DINING_PATH,
   MERCHANTS_PATH,
+  TAX_PATH,
   insightsPath,
   insightsRangeFromParams,
   insightsRangeToParams,
@@ -10,6 +11,10 @@ import {
   originalLabel,
   parseDining,
   parseMerchants,
+  parseTax,
+  taxCsvHref,
+  taxKindLabel,
+  taxOriginalLabel,
   visitsLabel,
 } from "@/lib/insights";
 
@@ -115,5 +120,67 @@ describe("display", () => {
     expect(originalLabel(india, "AED")).toBe("₹2,500");
     expect(originalLabel(india, "INR")).toBeNull();
     expect(originalLabel({ ...india, currency: null }, "AED")).toBeNull();
+  });
+});
+
+describe("tax paid", () => {
+  const amount = (original: string, aed: string) => ({ original, aed });
+
+  it("parses groups, kinds and months", () => {
+    const totals = {
+      by_kind: { cgst: amount("90.00", "3.96"), sgst: amount("90.00", "3.96") },
+      total: amount("180.00", "7.92"),
+      invoices: 1,
+    };
+    const tax = parseTax({
+      date_from: "2026-01-01",
+      date_to: "2026-12-15",
+      total_aed: "7.92",
+      groups: [
+        {
+          ...totals,
+          country: "IN",
+          currency: "INR",
+          kinds: ["cgst", "sgst", 3],
+          months: [{ ...totals, month: "2026-12-01" }],
+        },
+      ],
+    });
+    expect(tax.totalAed).toBe("7.92");
+    const [india] = tax.groups;
+    expect(india.kinds).toEqual(["cgst", "sgst"]);
+    expect(india.byKind.cgst).toEqual({ original: "90.00", aed: "3.96" });
+    expect(india.months[0]).toMatchObject({ month: "2026-12-01", invoices: 1 });
+    expect(india.months[0].total).toEqual({ original: "180.00", aed: "7.92" });
+  });
+
+  it("copes with an empty or broken body", () => {
+    expect(parseTax(null)).toEqual({ dateFrom: "", dateTo: "", totalAed: "0.00", groups: [] });
+  });
+
+  it("labels each kind of tax", () => {
+    expect(["cgst", "sgst", "igst", "cess", "gst", "vat", "tax"].map(taxKindLabel)).toEqual([
+      "CGST",
+      "SGST",
+      "IGST",
+      "Cess",
+      "GST, not split",
+      "VAT",
+      "Tax",
+    ]);
+  });
+
+  it("shows the printed amount only for another currency than AED", () => {
+    expect(taxOriginalLabel(amount("1180.00", "51.92"), "INR")).toBe("₹1,180");
+    expect(taxOriginalLabel(amount("5.00", "5.00"), "AED")).toBeNull();
+    expect(taxOriginalLabel(amount("5.00", "5.00"), null)).toBeNull();
+  });
+
+  it("links the CSV with the range", () => {
+    expect(TAX_PATH).toBe("/insights/tax");
+    expect(taxCsvHref({ dateFrom: "", dateTo: "" })).toBe("/api/insights/tax.csv");
+    expect(taxCsvHref({ dateFrom: "2026-03-01", dateTo: "" })).toBe(
+      "/api/insights/tax.csv?date_from=2026-03-01",
+    );
   });
 });

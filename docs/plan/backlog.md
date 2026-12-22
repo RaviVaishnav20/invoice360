@@ -127,3 +127,5 @@ comes up during a story that's outside its scope.
 | Repair the end-to-end suite | `make e2e` has 27 failures that predate S-22.3: upload and viewer specs find two `input[type=file]` (folder upload, S-17.1), `admin.spec.ts` waits for a "Coming in" placeholder that /overview no longer shows, and the invoices and scan specs fail too. Update the specs and run `make e2e` in CI or before each merge |
 | Three-letter months in dates | `formatInvoiceDate` uses en-GB, which writes September as "Sept" ("22 Sept 2026") while chart labels say "Sep"; seen on the Insights merchants list (S-23.1) and everywhere dates show |
 | Dining share by line | S-23.1 counts a dining bill in full and others not at all; a grocery bill with a cafe meal on it could add its dining lines' share instead |
+| Line-level GST when no total split is printed | S-23.2 shows an Indian invoice's tax as "GST, not split" unless the type extension prints `cgst`/`sgst`/`igst`; lines' `tax_type` ("CGST+SGST") or the GSTIN state codes could split it |
+| Tax paid in the demo PDFs | Demo Indian tax invoices now carry a GST split (S-23.2), but their PDFs still print one tax line |

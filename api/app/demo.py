@@ -827,6 +827,17 @@ def _extras(shop: Shop, day: dt.date, printed: dict[str, Any] | None = None) -> 
     return extras
 
 
+def _gst_parts(shop: Shop, tax_total: Decimal) -> dict[str, str] | None:
+    """The GST parts an Indian tax invoice prints (S-23.2): IGST for an online order shipped from
+    another state, else CGST and SGST, half each. A receipt prints only the total."""
+    if shop.country != "IN" or shop.doc_kind != "invoice" or not tax_total:
+        return None
+    if shop.platform == "Amazon" and shop.kind != SUBSCRIPTION:
+        return {"igst": f"{tax_total:.2f}"}
+    cgst = _money(tax_total / 2)
+    return {"cgst": f"{cgst:.2f}", "sgst": f"{tax_total - cgst:.2f}"}
+
+
 def _merchant(db: Session, shop: Shop, cache: dict[tuple[str, str], uuid.UUID]) -> uuid.UUID:
     """The merchant for `shop`, created (marked demo) if new. An existing one is reused as is."""
     normalised = normalise_merchant_name(shop.name)
@@ -1000,6 +1011,9 @@ def _save_purchase(
     printed = {**(purchase.fields or {}), **{k: f"{v:.2f}" for k, v in charges.items()}}
     if purchase.wrong_total:
         grand_total += Decimal(10) if shop.currency != "INR" else Decimal(100)
+    extras = _extras(shop, purchase.date, printed or None)
+    if gst := _gst_parts(shop, tax_total):
+        extras["type_fields"] = gst
     invoice = Invoice(
         user_id=user_id,
         document_id=document.id,
@@ -1016,7 +1030,7 @@ def _save_purchase(
         grand_total_aed=_money(grand_total * rate),
         payment_method=purchase.payment,
         card_last4="4242" if purchase.payment == "card" else None,
-        extras=_extras(shop, purchase.date, printed or None),
+        extras=extras,
         provisional=False,
         created_at=uploaded,
     )

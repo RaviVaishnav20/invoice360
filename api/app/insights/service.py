@@ -116,7 +116,7 @@ class Merchants:
     platforms: list[Platform]
 
 
-def _range(date_from: dt.date | None, date_to: dt.date | None) -> tuple[dt.date, dt.date]:
+def date_range(date_from: dt.date | None, date_to: dt.date | None) -> tuple[dt.date, dt.date]:
     default_from, default_to = overview.default_range(overview.today())
     start, end = date_from or default_from, date_to or default_to
     if start > end:
@@ -124,7 +124,7 @@ def _range(date_from: dt.date | None, date_to: dt.date | None) -> tuple[dt.date,
     return start, end
 
 
-def _rows(agg: Aggregator, start: dt.date, end: dt.date) -> list[Any]:
+def included_rows(agg: Aggregator, start: dt.date, end: dt.date) -> list[Any]:
     base = agg.base
     return list(
         agg.db.execute(
@@ -144,7 +144,7 @@ def _charge(text: str | None) -> Decimal | None:
     return amount if amount.is_finite() and amount > 0 else None
 
 
-def _in_aed(amount: Decimal, row: Any) -> Decimal | None:
+def in_aed(amount: Decimal, row: Any) -> Decimal | None:
     rate: Decimal | None = row.fx_rate
     if rate is not None:
         return amount * rate
@@ -159,9 +159,9 @@ def dining(
     date_to: dt.date | None = None,
     source: Source = USER_TABLES,
 ) -> Dining:
-    start, end = _range(date_from, date_to)
+    start, end = date_range(date_from, date_to)
     agg = Aggregator(db, user_id, display_currency, (), source)
-    rows = _rows(agg, start, end)
+    rows = included_rows(agg, start, end)
 
     # Lines decide dining for invoices that aren't a restaurant's.
     li = source.line_items.c
@@ -187,7 +187,7 @@ def dining(
             continue
         for printed, into in ((row.tip, tips), (row.service_charge, service)):
             amount = _charge(printed)
-            aed = _in_aed(amount, row) if amount is not None else None
+            aed = in_aed(amount, row) if amount is not None else None
             if aed is not None:
                 into.add(aed, agg.display.total(None, None, aed, row.day))
 
@@ -216,9 +216,9 @@ def merchants(
     date_to: dt.date | None = None,
     source: Source = USER_TABLES,
 ) -> Merchants:
-    start, end = _range(date_from, date_to)
+    start, end = date_range(date_from, date_to)
     agg = Aggregator(db, user_id, display_currency, (), source)
-    rows = [row for row in _rows(agg, start, end) if row.merchant_id is not None]
+    rows = [row for row in included_rows(agg, start, end) if row.merchant_id is not None]
 
     m = source.merchants.c
     ids = list({row.merchant_id for row in rows})

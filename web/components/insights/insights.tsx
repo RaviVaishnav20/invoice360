@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { DiningPanel } from "@/components/insights/dining";
 import { PlatformsPanel, TopMerchantsPanel } from "@/components/insights/merchants";
+import { TaxPanel } from "@/components/insights/tax";
 import { TripsPanel } from "@/components/insights/trips";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,21 +16,24 @@ import {
   DEFAULT_INSIGHTS_RANGE,
   DINING_PATH,
   MERCHANTS_PATH,
+  TAX_PATH,
   insightsPath,
   insightsRangeFromParams,
   insightsRangeToParams,
   parseDining,
   parseMerchants,
+  parseTax,
   type Dining,
   type InsightsRange,
   type Merchants,
+  type TaxPaid,
 } from "@/lib/insights";
 
-type Loaded = { path: string; dining: Dining; merchants: Merchants };
+type Loaded = { path: string; dining: Dining; merchants: Merchants; tax: TaxPaid };
 
 /**
- * The Insights tab: dining, top merchants and platforms for a date range kept in the URL (S-23.1),
- * then trips (S-22.3), which have their own dates. Every sum is worked out by the API.
+ * The Insights tab: dining, top merchants and platforms (S-23.1) and tax paid (S-23.2) for a date
+ * range kept in the URL, then trips (S-22.3), which have their own dates. Every sum is worked out by the API.
  */
 export function Insights() {
   const router = useRouter();
@@ -38,6 +42,7 @@ export function Insights() {
   const range = insightsRangeFromParams(new URLSearchParams(searchParams.toString()));
   const diningPath = insightsPath(DINING_PATH, range);
   const merchantsPath = insightsPath(MERCHANTS_PATH, range);
+  const taxPath = insightsPath(TAX_PATH, range);
 
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<{ path: string; message: string } | null>(null);
@@ -52,24 +57,26 @@ export function Insights() {
     void Promise.all([
       callApi<unknown>("GET", diningPath),
       callApi<unknown>("GET", merchantsPath),
-    ]).then(([dining, merchants]) => {
+      callApi<unknown>("GET", taxPath),
+    ]).then(([dining, merchants, tax]) => {
       if (!live) return;
-      if (dining.ok && merchants.ok) {
+      if (dining.ok && merchants.ok && tax.ok) {
         setData({
           path: diningPath,
           dining: parseDining(dining.data),
           merchants: parseMerchants(merchants.data),
+          tax: parseTax(tax.data),
         });
         setError(null);
       } else {
-        const message = !dining.ok ? dining.message : !merchants.ok ? merchants.message : "";
-        setError({ path: diningPath, message });
+        const failed = [dining, merchants, tax].find((r) => !r.ok);
+        setError({ path: diningPath, message: failed && !failed.ok ? failed.message : "" });
       }
     });
     return () => {
       live = false;
     };
-  }, [diningPath, merchantsPath]);
+  }, [diningPath, merchantsPath, taxPath]);
 
   const loading = data?.path !== diningPath && error?.path !== diningPath;
   const isFiltered = Boolean(range.dateFrom || range.dateTo);
@@ -127,6 +134,7 @@ export function Insights() {
             <TopMerchantsPanel data={data.merchants} />
             <PlatformsPanel data={data.merchants} />
           </div>
+          <TaxPanel data={data.tax} range={range} />
         </>
       )}
 
