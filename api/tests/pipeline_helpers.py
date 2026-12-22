@@ -254,6 +254,27 @@ def fake_contract(
     return router
 
 
+STATEMENT_FIXTURES = Path(__file__).parent / "fixtures" / "statements"
+
+
+def statement_fixture(name: str = "enbd_card") -> dict[str, Any]:
+    """A recorded statement identify answer (S-25.1) from `fixtures/statements/<name>.json`."""
+    data: dict[str, Any] = json.loads((STATEMENT_FIXTURES / f"{name}.json").read_text("utf-8"))
+    return data
+
+
+def fake_identify(
+    monkeypatch: pytest.MonkeyPatch, answer: str | Answer | list[Answer] = "enbd_card"
+) -> FakeRouter:
+    """Make the statement identify call (S-25.1) answer with a fixture name, a dict, an error, or
+    a list of them in turn."""
+    from app.statements import identify
+
+    router = FakeRouter(statement_fixture(answer) if isinstance(answer, str) else answer)
+    monkeypatch.setattr(identify, "get_provider", lambda stage: router)
+    return router
+
+
 GENERATOR_FIXTURES = Path(__file__).parent / "fixtures" / "generator"
 
 

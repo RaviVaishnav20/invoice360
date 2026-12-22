@@ -25,6 +25,12 @@ adds the document to it. Samples are counted across all users; once a proposal h
   `failed` for good: it stops spending on generation, the admin is notified, and its documents keep
   the generic fallback. The admin can still make the type by hand (S-10.3).
 
+**Statements** (S-25.1): a statement read with a generic statement fallback adds itself to the
+proposal for `{bank}.{cc}.{account_type}` (`record_statement_sample`), e.g.
+`emiratesnbd.ae.credit_card`. Those proposals only collect samples for now: the generator and the
+background test check invoices, and statement types will be generated once the statement checks
+exist (S-25.3), so `ready_for_generation` and `claim_for_generation` leave them alone.
+
 The registry tables accept writes only from an unscoped session, while the extract stage runs as
 the document's user, so the sample is written in a separate system session and committed at once.
 Only document ids are stored, never content.
@@ -41,6 +47,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.extraction.statement_schema import STATEMENT_ACCOUNT_TYPES
 from app.models import InvoiceType, ProposalStatus, TypeProposal
 from app.models.type_registry import TYPE_KEY_PATTERN
 from app.notifications.service import notify_admins
@@ -80,10 +87,42 @@ def intended_type(triage: dict[str, Any]) -> IntendedType | None:
     return None
 
 
+def intended_statement_type(
+    bank: str | None, country: str | None, account_type: str
+) -> IntendedType | None:
+    """The key a statement's own type would have, `{bank}.{cc}.{account_type}`, or None when the
+    bank or country isn't known."""
+    name = _text(bank)
+    if name is None or country is None or account_type not in STATEMENT_ACCOUNT_TYPES:
+        return None
+    slug = _NOT_SLUG.sub("", normalise_merchant_name(name))
+    key = f"{slug}.{country.lower()}.{account_type}"
+    if not slug or not re.fullmatch(TYPE_KEY_PATTERN, key):
+        return None
+    return IntendedType(
+        key=key, merchant=name[:255], country=country.upper(), doc_kind=account_type
+    )
+
+
+def is_statement_proposal(proposal: TypeProposal) -> bool:
+    """A proposal for a statement type: its doc kind is an account type."""
+    return proposal.doc_kind in STATEMENT_ACCOUNT_TYPES
+
+
 def record_sample(triage: dict[str, Any], document_id: uuid.UUID) -> TypeProposal | None:
     """Add a document read with a generic fallback to the proposal for its intended key, in a
     system session of its own. Returns the proposal, or None when there's nothing to propose."""
-    intended = intended_type(triage)
+    return _record(intended_type(triage), document_id)
+
+
+def record_statement_sample(
+    bank: str | None, country: str | None, account_type: str, document_id: uuid.UUID
+) -> TypeProposal | None:
+    """`record_sample` for a statement read with a generic statement fallback."""
+    return _record(intended_statement_type(bank, country, account_type), document_id)
+
+
+def _record(intended: IntendedType | None, document_id: uuid.UUID) -> TypeProposal | None:
     if intended is None:
         log.info("proposals: document %s has no intended type key", document_id)
         return None
@@ -136,7 +175,10 @@ def add_sample(db: Session, intended: IntendedType, document_id: uuid.UUID) -> T
 
 
 def ready_for_generation(proposal: TypeProposal) -> bool:
-    """True once the proposal has at least `TYPE_MIN_SAMPLES` samples (§5.4 step 2)."""
+    """True once the proposal has at least `TYPE_MIN_SAMPLES` samples (§5.4 step 2). Never for a
+    statement proposal, until statement types can be generated (S-25.3)."""
+    if is_statement_proposal(proposal):
+        return False
     return len(proposal.sample_documents) >= get_settings().type_min_samples
 
 
@@ -149,6 +191,7 @@ def claim_for_generation(db: Session, proposal_id: uuid.UUID) -> bool:
         .where(
             TypeProposal.id == proposal_id,
             TypeProposal.status == ProposalStatus.COLLECTING.value,
+            func.coalesce(TypeProposal.doc_kind, "").not_in(STATEMENT_ACCOUNT_TYPES),
             func.cardinality(TypeProposal.sample_documents) >= get_settings().type_min_samples,
         )
         .values(status=ProposalStatus.GENERATING.value, updated_at=func.now())

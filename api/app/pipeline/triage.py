@@ -10,7 +10,8 @@ The answer is stored whole in `documents.triage`; `doc_kind` is copied to its co
 document is routed:
 
 - not a bill → `not_a_bill`, with the model's short reason as `rejection_reason`;
-- a bank or card statement → parked as `processed` with a note, until statements arrive in M6;
+- a bank or card statement → stays in `triage`; the extract stage matches its account and type
+  instead of reading an invoice (S-25.1, `app.pipeline.statement`);
 - a screenshot that doesn't show the total → `unclear_image`, asking for one that does (S-18.1).
   Screenshots skip the quality gate's blur and lighting checks, so this is their legibility check;
 - several receipts in one image → `needs_review`, asking for one photo per receipt;
@@ -59,7 +60,6 @@ TOTAL_TEXT_LIMIT = 16_000
 
 # What the user sees (rejection_reason) after each stopping route.
 NOT_A_BILL_DEFAULT = "This doesn't look like a bill"
-STATEMENT_PARKED = "Statements supported in M6"
 SEVERAL_RECEIPTS = "Several receipts in one photo — please photograph separately"
 SCREENSHOT_NO_TOTAL = "Total not visible — take a screenshot that shows the total"
 SCREENSHOT_UNCLEAR_TITLE = "Screenshot has no total — take it again"
@@ -124,7 +124,7 @@ def route(
     if not result["is_bill"] or result["doc_kind"] == NOT_A_BILL:
         return DocumentStatus.NOT_A_BILL, result.get("not_a_bill_reason") or NOT_A_BILL_DEFAULT
     if result["doc_kind"] in STATEMENT_KINDS:
-        return DocumentStatus.PROCESSED, STATEMENT_PARKED
+        return None, None  # its account and type are found by the extract stage (S-25.1)
     if result["doc_kind"] == CONTRACT:
         return None, None  # its terms are read by the extract stage (S-21.4)
     if screenshot and "total" in result.get("missing_parts", []):
@@ -157,6 +157,8 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
     document.triage = {**result, "prompt_version": PROMPT_VERSION}
     document.doc_kind = NOT_A_BILL if not_a_bill else result["doc_kind"]
     document.rejection_reason = reason
+    if document.doc_kind not in STATEMENT_KINDS:
+        document.account_id = None  # read as a statement before, but not any more
     db.flush()
     if status is None:
         return

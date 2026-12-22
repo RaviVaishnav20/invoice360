@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import user_session
 from app.models import Document, Invoice, InvoiceType, InvoiceTypeVersion, TypeStatus, User
-from app.registry.resolve import MatchedBy, resolve_type
+from app.registry.resolve import MatchedBy, resolve_statement_type, resolve_type
 from app.registry.seed import seed_types
 from tests.helpers import make_user, signed_in
 from tests.pipeline_helpers import (
@@ -249,3 +249,99 @@ def test_an_unknown_store_is_read_with_the_fallback_and_marked_provisional(
     assert extraction["provisional"] is True
     assert invoice.provisional is True
     assert invoice.type_version_id is not None
+
+
+# --- Statement types (S-25.1) ---
+
+
+def add_statement_type(db: Session, key: str, aliases: list[str]) -> None:
+    """A bank statement type with one active version, as seeding would add it."""
+    from datetime import UTC, datetime
+
+    from app.models import InvoiceTypeAlias
+    from app.pipeline.save import normalise_merchant_name
+
+    bank, country, account_type = key.split(".")
+    type_ = InvoiceType(
+        key=key,
+        family="statement",
+        display_name=key,
+        merchant_or_bank=bank,
+        country=country.upper(),
+        category_or_account_type=account_type,
+        doc_kind=account_type,
+        origin="manual",
+    )
+    db.add(type_)
+    db.flush()
+    db.add(
+        InvoiceTypeVersion(
+            type_id=type_.id,
+            version=1,
+            prompt="Read it. {region_rules}",
+            is_active=True,
+            activated_at=datetime.now(UTC),
+            activation="manual",
+        )
+    )
+    for alias in aliases:
+        db.add(
+            InvoiceTypeAlias(
+                type_id=type_.id, alias=alias, normalised_alias=normalise_merchant_name(alias)
+            )
+        )
+    db.commit()
+
+
+ENBD_CARD = "emiratesnbd.ae.credit_card"
+GENERIC_CARD = "generic.ae.credit_card"
+CARD, BANK = "credit_card", "bank_account"
+
+# Each case: (id, bank names, country, account type, the account's type key, key, how).
+STATEMENT_CASES: list[tuple[str, list[str | None], str, str, str | None, str, MatchedBy]] = [
+    ("exact", ["Emirates NBD"], "AE", CARD, None, ENBD_CARD, M.EXACT),
+    ("alias", ["ENBD"], "AE", CARD, None, ENBD_CARD, M.ALIAS),
+    ("fuzzy", ["Emirats NBD"], "AE", CARD, None, ENBD_CARD, M.FUZZY),
+    ("account's name", [None, "ENBD"], "AE", CARD, None, ENBD_CARD, M.ALIAS),
+    ("other kind", ["Emirates NBD"], "AE", BANK, None, "generic.ae.bank_account", M.FALLBACK),
+    ("other country", ["Emirates NBD"], "IN", CARD, None, "generic.in.credit_card", M.FALLBACK),
+    ("unknown bank", ["Mashreq"], "AE", CARD, None, "generic.ae.credit_card", M.FALLBACK),
+    ("no bank", [None], "AE", CARD, None, "generic.ae.credit_card", M.FALLBACK),
+    ("account's type", ["Mashreq"], "AE", CARD, ENBD_CARD, ENBD_CARD, M.EXACT),
+    ("generic gives way", ["Emirates NBD"], "AE", CARD, GENERIC_CARD, ENBD_CARD, M.EXACT),
+]
+
+
+@pytest.mark.parametrize(
+    ("banks", "country", "account_type", "preferred", "key", "matched_by"),
+    [c[1:] for c in STATEMENT_CASES],
+    ids=[c[0] for c in STATEMENT_CASES],
+)
+def test_statement_resolution_cases(
+    seeded: Session,
+    banks: list[str | None],
+    country: str,
+    account_type: str,
+    preferred: str | None,
+    key: str,
+    matched_by: MatchedBy,
+) -> None:
+    add_statement_type(seeded, ENBD_CARD, ["ENBD", "Emirates NBD Bank"])
+    result = resolve_statement_type(seeded, banks, country, account_type, preferred)
+    assert result is not None
+    assert (result.key, result.matched_by) == (key, matched_by)
+    assert result.provisional is (matched_by == M.FALLBACK)
+
+
+def test_statement_resolution_needs_a_country(seeded: Session) -> None:
+    assert resolve_statement_type(seeded, ["Emirates NBD"], None, "credit_card") is None
+
+
+def test_invoices_never_resolve_to_a_statement_type_and_back(seeded: Session) -> None:
+    add_statement_type(seeded, ENBD_CARD, ["ENBD"])
+    answer = triage("Emirates NBD", doc_kind="credit_card", category=None)
+    result = resolve_type(seeded, answer)
+    assert result is not None and result.key == "generic.ae.general"
+    # And a statement never falls back to an invoice type.
+    statement = resolve_statement_type(seeded, ["Amazon"], "AE", "credit_card")
+    assert statement is not None and statement.key == "generic.ae.credit_card"

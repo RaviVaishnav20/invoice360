@@ -18,6 +18,8 @@ S-17.4 adds near-duplicates (processed or needs_review → duplicate) and "Not a
 S-18.1 adds triage → unclear_image, for a screenshot that doesn't show the total.
 S-21.4 adds extracting → processed, for a contract (its terms are read; there is no invoice to
 validate).
+S-25.1 drops triage → processed: a statement is no longer parked there, but goes on to the extract
+stage, which matches its account and ends it as `processed` (extracting → processed).
 """
 
 import json
@@ -42,12 +44,11 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.QUEUED: frozenset({S.PREPROCESSING, S.FAILED}),
     S.PREPROCESSING: frozenset({S.QUALITY, S.PASSWORD_NEEDED, S.FAILED}),
     S.QUALITY: frozenset({S.TRIAGE, S.UNCLEAR_IMAGE, S.FAILED}),
-    # processed: a statement parked until M6; needs_review: several receipts in one photo.
+    # needs_review: several receipts in one photo.
     # unclear_image: a screenshot that doesn't show the total (S-18.1).
-    S.TRIAGE: frozenset(
-        {S.EXTRACTING, S.NOT_A_BILL, S.PROCESSED, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED}
-    ),
-    # → processed: a contract, whose terms were read instead of an invoice (S-21.4).
+    S.TRIAGE: frozenset({S.EXTRACTING, S.NOT_A_BILL, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED}),
+    # → processed: a contract, whose terms were read instead of an invoice (S-21.4), or a
+    # statement, matched to its account (S-25.1).
     S.EXTRACTING: frozenset({S.VALIDATING, S.PROCESSED, S.FAILED}),
     S.VALIDATING: frozenset({S.PROCESSED, S.NEEDS_REVIEW, S.FAILED}),
     # → queued: the file (or one page) was replaced, or an admin retried (S-6.3, S-5.1).

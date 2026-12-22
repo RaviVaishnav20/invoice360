@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "statement_identify",
+  "description": "Which account a bank or card statement is for (S-25.1, architecture §9.1).",
+  "type": "object",
+  "properties": {
+    "bank": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "The bank or card issuer, as printed. Null if not shown."
+    },
+    "account_type": {
+      "type": ["string", "null"],
+      "enum": ["savings", "current", "credit_card", "debit_card", "wallet", null],
+      "description": "The kind of account. Null if it can't be told."
+    },
+    "account_last4": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9]{4}$",
+      "description": "The last 4 digits of the account or card number, never more. Null if not shown."
+    },
+    "currency": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the account's currency, e.g. AED, INR. Null if it can't be told."
+    },
+    "card_member": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "For a card, the card member's name as printed. Null otherwise."
+    }
+  },
+  "required": ["bank", "account_type", "account_last4", "currency", "card_member"],
+  "additionalProperties": false
+}

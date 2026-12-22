@@ -18,6 +18,8 @@ from app.pipeline.extract import extract_document
 from app.registry.proposals import (
     IntendedType,
     add_sample,
+    claim_for_generation,
+    intended_statement_type,
     intended_type,
     ready_for_generation,
 )
@@ -256,3 +258,45 @@ def test_extracting_again_adds_no_duplicate_sample(
 
     [proposal] = proposals(seeded)
     assert proposal.sample_documents == [document_id]
+
+
+# --- Statement proposals (S-25.1) ---
+
+
+@pytest.mark.parametrize(
+    ("bank", "country", "account_type", "key"),
+    [
+        ("Emirates NBD", "AE", "credit_card", "emiratesnbd.ae.credit_card"),
+        ("HDFC Bank Ltd.", "IN", "bank_account", "hdfcbank.in.bank_account"),
+        (None, "AE", "credit_card", None),
+        ("Emirates NBD", None, "credit_card", None),
+        ("Emirates NBD", "AE", "savings", None),  # not a statement account type
+        ("***", "AE", "credit_card", None),
+    ],
+)
+def test_intended_statement_key(
+    bank: str | None, country: str | None, account_type: str, key: str | None
+) -> None:
+    intended = intended_statement_type(bank, country, account_type)
+    assert (intended.key if intended else None) == key
+    if intended is not None:
+        assert intended.doc_kind == account_type
+
+
+def test_statement_proposals_collect_samples_but_are_never_generated(
+    monkeypatch: pytest.MonkeyPatch, db: Session
+) -> None:
+    monkeypatch.setattr(get_settings(), "type_min_samples", 1)
+    intended = intended_statement_type("Emirates NBD", "AE", "credit_card")
+    assert intended is not None
+    proposal = add_sample(db, intended, uuid.uuid4())
+    proposal = add_sample(db, intended, uuid.uuid4())
+    assert proposal is not None and len(proposal.sample_documents) == 2
+    assert not ready_for_generation(proposal)
+    assert not claim_for_generation(db, proposal.id)
+    db.refresh(proposal)
+    assert proposal.status == ProposalStatus.COLLECTING
+    # An invoice proposal with the same number of samples still is.
+    invoice = add_sample(db, SPINNEYS, uuid.uuid4())
+    assert invoice is not None and ready_for_generation(invoice)
+    assert claim_for_generation(db, invoice.id)

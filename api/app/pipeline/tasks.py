@@ -18,12 +18,13 @@ When the last stage finishes, a document read with a generic fallback is read ag
 its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`); otherwise it is compared
 with its neighbours in its batch, and merged with one that holds more pages of the same invoice
 (S-17.3, `app.documents.merging`). A service contract's terms are read by the extract stage
-instead of an invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`).
-If it is still finished after that, an order screenshot and the
-real invoice of the same order are linked (S-18.1, `app.documents.screenshots`), and it is checked
-for being the same invoice as one uploaded before in another form (S-17.4,
-`app.documents.duplicates`). Before that, its booking is counted once (S-22.2) and the user's trips
-are grouped again (S-22.3, `app.trips.grouping`).
+instead of an invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`). A
+bank or card statement is matched to its account and type by the extract stage, and ends there as
+`processed` too (S-25.1, `app.pipeline.statement`). If it is still finished after that, an order
+screenshot and the real invoice of the same order are linked (S-18.1,
+`app.documents.screenshots`), and it is checked for being the same invoice as one uploaded
+before in another form (S-17.4, `app.documents.duplicates`). Before that, its booking is counted
+once (S-22.2) and the user's trips are grouped again (S-22.3, `app.trips.grouping`).
 
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
 limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
@@ -56,7 +57,8 @@ from app.pipeline.contract import CONTRACT, extract_contract
 from app.pipeline.extract import extract_document
 from app.pipeline.preprocess import preprocess_document
 from app.pipeline.quality import quality_document
-from app.pipeline.triage import triage_document
+from app.pipeline.statement import route_statement
+from app.pipeline.triage import STATEMENT_KINDS, triage_document
 from app.pipeline.validate import validate_document
 from app.worker import celery_app
 
@@ -164,16 +166,24 @@ def _stub_work(db: Session, stage: Stage, document: Document) -> None:
 
 StageWork = Callable[[Session, Stage, Document], None]
 
+
+def _extract(db: Session, document: Document) -> None:
+    """The extract stage: a contract's terms (S-21.4), a statement's account and type (S-25.1),
+    or an invoice."""
+    if document.doc_kind == CONTRACT:
+        extract_contract(db, document)
+    elif document.doc_kind in STATEMENT_KINDS:
+        route_statement(db, document)
+    else:
+        extract_document(db, document)
+
+
 # Each stage's real work, filled in story by story. Looked up when the stage runs.
 STAGE_WORK: dict[str, StageWork] = {
     "preprocess": lambda db, stage, document: preprocess_document(db, document),
     "quality": lambda db, stage, document: quality_document(db, document),
     "triage": lambda db, stage, document: triage_document(db, document),
-    "extract": lambda db, stage, document: (
-        extract_contract(db, document)
-        if document.doc_kind == CONTRACT
-        else extract_document(db, document)
-    ),
+    "extract": lambda db, stage, document: _extract(db, document),
     "validate": lambda db, stage, document: validate_document(db, document),
 }
 

@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "statement credit_card v1",
+  "description": "Account-type layer: credit card statements. Joined to the statement base with allOf; every field is optional and null when not printed.",
+  "type": "object",
+  "properties": {
+    "account_fields": {
+      "type": "object",
+      "description": "Fields for a credit card statement.",
+      "properties": {
+        "card_member": {
+          "type": ["string", "null"],
+          "maxLength": 200,
+          "description": "The card member's name as printed."
+        },
+        "statement_date": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "The statement date as YYYY-MM-DD."
+        },
+        "due_date": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "The payment due date as YYYY-MM-DD."
+        },
+        "previous_balance": {
+          "type": ["string", "null"],
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+          "description": "The previous statement's balance, as printed."
+        },
+        "total_due": {
+          "type": ["string", "null"],
+          "pattern": "^-?[0-9]+\\.[0-9]{2}$",
+          "description": "Total amount due, as printed."
+        },
+        "minimum_due": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Minimum amount due, as printed."
+        },
+        "credit_limit": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "The card's credit limit, as printed."
+        },
+        "purchases": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Total purchases and cash advances of the period, as printed."
+        },
+        "payments": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Total payments and refunds of the period, as printed."
+        },
+        "fees_and_interest": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]+\\.[0-9]{2}$",
+          "description": "Total fees, charges and interest of the period, as printed."
+        },
+        "instalment_plans": {
+          "type": "array",
+          "description": "Instalment plans (EMI, Easy Payment Plan) listed on the statement.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": ["string", "null"],
+                "maxLength": 300,
+                "description": "The plan's description as printed, usually the original purchase."
+              },
+              "original_amount": {
+                "type": ["string", "null"],
+                "pattern": "^[0-9]+\\.[0-9]{2}$",
+                "description": "The original purchase amount."
+              },
+              "instalment_amount": {
+                "type": ["string", "null"],
+                "pattern": "^[0-9]+\\.[0-9]{2}$",
+                "description": "The amount of one instalment."
+              },
+              "instalments_total": {
+                "type": ["integer", "null"],
+                "minimum": 1,
+                "description": "How many instalments the plan has."
+              },
+              "instalments_paid": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "description": "How many have been billed so far, this one included."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

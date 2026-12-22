@@ -14,11 +14,16 @@ of both `amazon.ae` and `amazon.in`, and a tax-invoice prompt doesn't fit an ord
 Every step skips disabled types and types with no active version. When nothing matches, not even a
 fallback (a country with no generic types, or a registry that was never seeded), it returns None
 and the extract stage uses the generic prompt files.
+
+Statements (S-25.1) resolve with `resolve_statement_type`, among statement types only: the type
+already set on the statement's account, then the same exact, alias and fuzzy steps on the bank
+name among the country's types of that account type (`bank_account` or `credit_card`), then
+`generic.{cc}.{account_type}`.
 """
 
 import logging
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -80,7 +85,7 @@ def resolve_type(db: Session, triage: dict[str, Any]) -> Resolution | None:
     country = country_of(triage, _text(triage.get("currency")))
     if country is None:
         return None
-    candidates = _candidates(db, country)
+    candidates = _candidates(db, country, TypeFamily.INVOICE)
     doc_kind = _text(triage.get("doc_kind"))
     own = [
         c
@@ -90,29 +95,75 @@ def resolve_type(db: Session, triage: dict[str, Any]) -> Resolution | None:
         and c.type_.merchant_or_bank != GENERIC_MERCHANT
     ]
     names = _names(triage.get("merchant_name"), triage.get("platform"))
-
-    if own and names:
-        keys = {c.type_.key: c for c in own}
-        for name in names:
-            for slug in _slugs(name):
-                found = keys.get(f"{slug}.{country.lower()}.{doc_kind}")
-                if found is not None:
-                    return _resolution(found, MatchedBy.EXACT)
-        for name in names:
-            for c in own:  # sorted by key, so a name two types share resolves the same way
-                if name in c.names:
-                    return _resolution(c, MatchedBy.ALIAS)
-        choices = {(i, n): n for i, c in enumerate(own) for n in sorted(c.names)}
-        for name in names:
-            best = process.extractOne(
-                name, choices, scorer=fuzz.token_sort_ratio, score_cutoff=FUZZY_THRESHOLD
-            )
-            if best is not None:
-                index, _ = best[2]
-                return _resolution(own[index], MatchedBy.FUZZY)
+    found = _match(own, names, country, doc_kind)
+    if found is not None:
+        return found
 
     category = triage.get("category")
     key = fallback_key(country, category if category in CATEGORIES else GENERAL_CATEGORY)
+    return _fallback(candidates, key, country)
+
+
+def resolve_statement_type(
+    db: Session,
+    banks: Sequence[str | None],
+    country: str | None,
+    account_type: str,
+    preferred_key: str | None = None,
+) -> Resolution | None:
+    """The statement type and active version for a statement from a bank in `country`, read as
+    `account_type` (`bank_account` or `credit_card`), or None when there is none, not even a
+    fallback. `banks` are the bank's names to try, in order (as the statement prints it, then as
+    the user's account has it). `preferred_key` is the type already set on the statement's
+    account: a bank type wins while it is enabled, of that account type and has an active version
+    (a generic one doesn't, so a bank type that switches on later takes over)."""
+    if country is None:
+        return None
+    country = country.upper()
+    candidates = [
+        c
+        for c in _candidates(db, country, TypeFamily.STATEMENT)
+        if c.type_.category_or_account_type == account_type
+    ]
+    if preferred_key is not None and not preferred_key.startswith(f"{GENERIC_MERCHANT}."):
+        preferred = next((c for c in candidates if c.type_.key == preferred_key), None)
+        if preferred is not None:
+            return _resolution(preferred, MatchedBy.EXACT)
+    own = [c for c in candidates if c.type_.merchant_or_bank != GENERIC_MERCHANT]
+    found = _match(own, _names(*banks), country, account_type)
+    if found is not None:
+        return found
+    return _fallback(candidates, fallback_key(country, account_type), country)
+
+
+def _match(
+    own: list[_Candidate], names: list[str], country: str, kind: str | None
+) -> Resolution | None:
+    """Steps 1-3 (exact key, alias, fuzzy) among a document's own candidate types."""
+    if not own or not names or kind is None:
+        return None
+    keys = {c.type_.key: c for c in own}
+    for name in names:
+        for slug in _slugs(name):
+            found = keys.get(f"{slug}.{country.lower()}.{kind}")
+            if found is not None:
+                return _resolution(found, MatchedBy.EXACT)
+    for name in names:
+        for c in own:  # sorted by key, so a name two types share resolves the same way
+            if name in c.names:
+                return _resolution(c, MatchedBy.ALIAS)
+    choices = {(i, n): n for i, c in enumerate(own) for n in sorted(c.names)}
+    for name in names:
+        best = process.extractOne(
+            name, choices, scorer=fuzz.token_sort_ratio, score_cutoff=FUZZY_THRESHOLD
+        )
+        if best is not None:
+            index, _ = best[2]
+            return _resolution(own[index], MatchedBy.FUZZY)
+    return None
+
+
+def _fallback(candidates: list[_Candidate], key: str, country: str) -> Resolution | None:
     fallback = next((c for c in candidates if c.type_.key == key), None)
     if fallback is None:
         log.info("resolve: no type and no fallback %s for a %s document", key, country)
@@ -120,14 +171,14 @@ def resolve_type(db: Session, triage: dict[str, Any]) -> Resolution | None:
     return _resolution(fallback, MatchedBy.FALLBACK)
 
 
-def _candidates(db: Session, country: str) -> list[_Candidate]:
-    """Every enabled invoice type of `country` with an active version, sorted by key."""
+def _candidates(db: Session, country: str, family: TypeFamily) -> list[_Candidate]:
+    """Every enabled type of `family` and `country` with an active version, sorted by key."""
     rows = db.execute(
         select(InvoiceType, InvoiceTypeVersion)
         .join(InvoiceTypeVersion, InvoiceTypeVersion.type_id == InvoiceType.id)
         .where(
             InvoiceType.country == country,
-            InvoiceType.family == TypeFamily.INVOICE.value,
+            InvoiceType.family == family.value,
             InvoiceType.status == TypeStatus.ACTIVE.value,
             InvoiceTypeVersion.is_active,
         )

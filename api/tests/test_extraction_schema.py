@@ -20,6 +20,13 @@ from app.extraction.schema import (
     load_category,
     load_region_rules,
 )
+from app.extraction.statement_schema import (
+    STATEMENT_ACCOUNT_TYPES,
+    compose_statement_schema,
+    load_account_layer,
+    load_statement_region_rules,
+    statement_account_type,
+)
 from app.llm.base import (
     LLMConfigError,
     SchemaValidationError,
@@ -321,3 +328,68 @@ def _as_strict_output(value: Any, node: dict[str, Any]) -> Any:
     if isinstance(value, list) and isinstance(node.get("items"), dict):
         return [_as_strict_output(item, node["items"]) for item in value]
     return value
+
+
+# --- Statement layers (S-25.1) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("account_type", sorted(STATEMENT_ACCOUNT_TYPES))
+def test_statement_layers_compose_and_pass_the_strict_adapter(
+    schemas_path: Path, account_type: str
+) -> None:
+    composed = compose_statement_schema(schemas_path, account_type)
+    assert composed["title"] == "statement"
+    for layer in composed["allOf"]:
+        Draft202012Validator.check_schema(layer)
+    strict = to_strict(composed)
+    assert set(strict["required"]) == set(strict["properties"])
+    assert {"bank", "account_last4", "period_start", "opening_balance", "transactions"} <= set(
+        strict["properties"]
+    )
+    row = strict["properties"]["transactions"]["items"]["properties"]
+    columns = {"date", "posting_date", "description", "debit", "credit", "balance", "reference"}
+    assert set(row) == columns
+    assert strict["properties"]["account_fields"]["additionalProperties"] is False
+
+
+def test_a_card_statement_validates_and_a_full_card_number_doesnt(schemas_path: Path) -> None:
+    validator = Draft202012Validator(compose_statement_schema(schemas_path, "credit_card"))
+    statement: dict[str, Any] = {
+        "bank": "Emirates NBD",
+        "account_last4": "4821",
+        "account_type": "credit_card",
+        "period_start": "2026-11-01",
+        "period_end": "2026-11-30",
+        "currency": "AED",
+        "opening_balance": "1200.00",
+        "closing_balance": "-50.00",
+        "transactions": [
+            {
+                "date": "2026-11-03",
+                "posting_date": None,
+                "description": "CARREFOUR MOE DUBAI",
+                "debit": "245.10",
+                "credit": None,
+                "balance": None,
+                "reference": None,
+            }
+        ],
+        "account_fields": {"due_date": "2026-12-25", "minimum_due": "100.00"},
+    }
+    assert list(validator.iter_errors(statement)) == []
+    assert list(validator.iter_errors({**statement, "account_last4": "4111111111114821"}))
+
+
+def test_statement_account_types_and_region_rules(schemas_path: Path) -> None:
+    from app.models import AccountType
+
+    assert statement_account_type(AccountType.CREDIT_CARD) == "credit_card"
+    for kind in (AccountType.SAVINGS, AccountType.CURRENT, AccountType.DEBIT_CARD):
+        assert statement_account_type(kind) == "bank_account"
+    india = load_statement_region_rules(schemas_path, "IN")
+    assert india is not None and "UPI" in india and "1,00,000.00" in india and "Dr/Cr" in india
+    uae = load_statement_region_rules(schemas_path, "ae")
+    assert uae is not None and "Arabic" in uae and "foreign currency" in uae
+    assert load_statement_region_rules(schemas_path, "GB") is None
+    with pytest.raises(LLMConfigError):
+        load_account_layer(schemas_path, "savings")
