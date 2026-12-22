@@ -133,12 +133,12 @@ uses a statement type.
 **Story:** As a user, I want any misread row caught and shown, not quietly saved.
 
 **Tasks**
-- [ ] Row check: balance = previous balance ± amount.
-- [ ] Statement checks:
+- [x] Row check: balance = previous balance ± amount.
+- [x] Statement checks:
   - bank account: opening + credits − debits = closing
   - card: previous balance + purchases − payments/refunds + fees/interest = total due
-- [ ] Any failure → `needs_review`.
-- [ ] Statement review screen: the rows table next to the page image, failing rows highlighted, and
+- [x] Any failure → `needs_review`.
+- [x] Statement review screen: the rows table next to the page image, failing rows highlighted, and
   edits re-run the checks.
 
 **Acceptance criteria:** changing one amount in a fixture makes exactly that row and the statement

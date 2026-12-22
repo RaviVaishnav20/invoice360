@@ -66,6 +66,10 @@ BASE_TABLES = (
     # S-24.1, S-24.2: never shown to an admin.
     "accounts",
     "document_passwords",
+    # S-25.2, S-25.3: statements are never shown to an admin.
+    "statements",
+    "transactions",
+    "statement_corrections",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {

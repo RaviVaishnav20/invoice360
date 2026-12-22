@@ -202,14 +202,12 @@ def join_rows(pages: list[StatementPage]) -> tuple[list[Row], list[PageSummary]]
     return kept, summaries
 
 
-def check_page(summary: PageSummary, rows: list[Row], account_type: str) -> PageCheck:
-    """Compare a page's printed totals with the rows whose amount it prints."""
-    totals = summary.totals
+def check_page_totals(
+    totals: PageTotals, debits: Decimal, credits: Decimal, account_type: str
+) -> PageCheck:
+    """A page's printed totals against the sums of the rows whose amount it prints."""
     if not totals.printed():
         return PageCheck.NONE
-    own = [r for r in rows if r.amount_page == summary.page_no]
-    debits = sum((r.amount for r in own if r.direction == Direction.DEBIT), Decimal(0))
-    credits = sum((r.amount for r in own if r.direction == Direction.CREDIT), Decimal(0))
     agrees: list[bool] = []
     if totals.total_debits is not None:
         agrees.append(totals.total_debits == debits)
@@ -222,6 +220,14 @@ def check_page(summary: PageSummary, rows: list[Row], account_type: str) -> Page
     if not agrees:
         return PageCheck.NONE
     return PageCheck.OK if all(agrees) else PageCheck.MISMATCH
+
+
+def check_page(summary: PageSummary, rows: list[Row], account_type: str) -> PageCheck:
+    """Compare a page's printed totals with the rows whose amount it prints."""
+    own = [r for r in rows if r.amount_page == summary.page_no]
+    debits = sum((r.amount for r in own if r.direction == Direction.DEBIT), Decimal(0))
+    credits = sum((r.amount for r in own if r.direction == Direction.CREDIT), Decimal(0))
+    return check_page_totals(summary.totals, debits, credits, account_type)
 
 
 def _first(values: list[Any]) -> Any:

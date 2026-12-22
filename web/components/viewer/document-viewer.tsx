@@ -35,12 +35,16 @@ import {
 export function DocumentViewer({
   source: given,
   openUrl,
+  jumpTo = null,
 }: {
   source: ViewSource;
   /** The file, to open in a new tab when the preview isn't enough. */
   openUrl: string | null;
+  /** Show this page; a new `at` shows it again after the user paged away (S-25.3). */
+  jumpTo?: { page: number; at: number } | null;
 }) {
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(jumpTo?.page ?? 1);
+  const [jumped, setJumped] = useState(jumpTo?.at ?? null);
   const [pdfPages, setPdfPages] = useState(0);
   const [pdfFailure, setPdfFailure] = useState<PdfFailure | null>(null);
   const [view, setView] = useState<View>(INITIAL_VIEW);
@@ -56,6 +60,13 @@ export function DocumentViewer({
     setPage(clampPage(n, pageCount));
     setView((v) => ({ ...v, x: 0, y: 0 }));
   };
+
+  // A new page asked for from outside: shown at once, while rendering (no effect needed).
+  if (jumpTo && jumpTo.at !== jumped) {
+    setJumped(jumpTo.at);
+    setPage(pageCount > 0 ? clampPage(jumpTo.page, pageCount) : Math.max(1, jumpTo.page));
+    setView((v) => ({ ...v, x: 0, y: 0 }));
+  }
 
   if (source.kind === "none") {
     return (

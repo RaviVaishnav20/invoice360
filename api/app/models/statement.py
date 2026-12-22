@@ -6,11 +6,14 @@ User-owned tables with row-level security. The admin never sees them: there is n
 - `statements`: one per document. The header as printed (period, balances, totals, card fields),
   the statement type it was read with, and per page what was read (`pages`: rows, printed page
   totals and whether they agree). `account_id` is null when the statement's account couldn't be
-  told. `check_status` is filled in by the balance checks (S-25.3).
+  told. `check_status` and `checks` are the balance checks' result (S-25.3).
 - `transactions`: one per printed row, in printed order (`row_no`, from 1), after the pages are
   joined and rows split across a page break repaired (`app.statements.merge`). `amount` is
   positive; `direction` says which way the money went. The AED amount and the rate used are kept
-  next to the original (`app.fx.convert`), null when there's no rate yet.
+  next to the original (`app.fx.convert`), null when there's no rate yet. `check` and
+  `expected_balance` are the row's balance check (S-25.3).
+- `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
+  (S-25.3), as `corrections` are for invoices.
 
 Reading the statement again replaces its transactions (`app.statements.save`).
 """
@@ -98,12 +101,20 @@ class Statement(Base):
     type_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("invoice_type_versions.id", ondelete="SET NULL")
     )
-    # The balance checks' result (S-25.3); null until they run.
+    # The balance checks' result (S-25.3, `app.statements.checks`): ok, failed or none; null
+    # until they run. `checks` holds every statement-level check that ran:
+    # [{"name", "printed", "expected", "ok"}], amounts as strings.
     check_status: Mapped[str | None] = mapped_column(String(16))
+    checks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+def _starting_page(context: Any) -> Any:
+    """`amount_page_no` when not given: the page the row starts on."""
+    return context.get_current_parameters()["page_no"]
 
 
 class Transaction(Base):
@@ -126,6 +137,8 @@ class Transaction(Base):
         CheckConstraint("amount > 0", name="amount_positive"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
         CheckConstraint("row_no >= 1", name="row_no"),
+        CheckConstraint("amount_page_no >= page_no", name="amount_page_no"),
+        CheckConstraint("\"check\" IN ('ok', 'failed', 'none')", name="check"),
         Index("ix_transactions_user_id_account_id_txn_date", "user_id", "account_id", "txn_date"),
     )
 
@@ -134,7 +147,9 @@ class Transaction(Base):
     statement_id: Mapped[uuid.UUID] = mapped_column()
     account_id: Mapped[uuid.UUID | None] = mapped_column()
     row_no: Mapped[int] = mapped_column()
-    page_no: Mapped[int] = mapped_column()
+    page_no: Mapped[int] = mapped_column()  # the page the row starts on
+    # The page its amount is printed on: a later one when a page break split the row (S-25.3).
+    amount_page_no: Mapped[int] = mapped_column(default=_starting_page)
     txn_date: Mapped[dt.date | None] = mapped_column(Date)
     post_date: Mapped[dt.date | None] = mapped_column(Date)
     # As printed. Document content: never log it.
@@ -147,4 +162,33 @@ class Transaction(Base):
     amount_aed: Mapped[Decimal | None] = mapped_column(MONEY)
     balance_after: Mapped[Decimal | None] = mapped_column(MONEY)
     reference: Mapped[str | None] = mapped_column(String(100))
+    # The row's balance check (S-25.3): ok, failed or none (no balance to check against), and the
+    # balance worked out from the row before. Null until the checks run.
+    check: Mapped[str | None] = mapped_column(String(8))
+    expected_balance: Mapped[Decimal | None] = mapped_column(MONEY)
     created_at: Mapped[dt.datetime] = _created_at()
+
+
+class StatementCorrection(Base):
+    """A user's change to one value of a statement (S-25.3): a total (`closing_balance`) or a
+    row's field (`rows.12.amount`). Values are document content: never log them."""
+
+    __tablename__ = "statement_corrections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["statement_id", "user_id"],
+            ["statements.id", "statements.user_id"],
+            name="fk_statement_corrections_statement_id_statements",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("field_path <> ''", name="field_path"),
+        Index("ix_statement_corrections_statement_id_at", "statement_id", "at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    statement_id: Mapped[uuid.UUID] = mapped_column()
+    field_path: Mapped[str] = mapped_column(String(64))
+    old_value: Mapped[Any] = mapped_column(JSONB, nullable=True)
+    new_value: Mapped[Any] = mapped_column(JSONB, nullable=True)
+    at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

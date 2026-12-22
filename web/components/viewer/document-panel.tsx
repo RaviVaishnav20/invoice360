@@ -10,6 +10,7 @@ import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { PasswordPromptForm } from "@/components/viewer/password-prompt";
 import { callApi } from "@/lib/api";
+import { statementHref } from "@/lib/statements";
 import { ACCEPT_ATTR } from "@/lib/upload";
 import {
   contractHref,
@@ -95,6 +96,7 @@ export function DocumentPanel({
         ) : doc ? (
           <>
             <ContractBar doc={doc} />
+            <StatementBar doc={doc} />
             <FixBar
               key={`fix:${doc.id}:${doc.version}`}
               doc={doc}
@@ -129,6 +131,29 @@ function ContractBar({ doc }: { doc: ViewerDocument }) {
       </p>
       <Link href={href} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
         View contract
+      </Link>
+    </div>
+  );
+}
+
+/** For a bank or card statement: a link to its rows and balance checks (S-25.3). */
+function StatementBar({ doc }: { doc: ViewerDocument }) {
+  const href = statementHref(doc.statementId, doc.status);
+  if (!href) return null;
+  const review = doc.status === "needs_review";
+  return (
+    <div
+      data-testid="statement-bar"
+      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+    >
+      <p className="text-sm text-muted-foreground">
+        {review ? "Some balances don't add up. Check the rows." : "A statement."}
+      </p>
+      <Link
+        href={href}
+        className={cn(buttonVariants({ variant: review ? "default" : "outline", size: "sm" }))}
+      >
+        {review ? "Review statement" : "View statement"}
       </Link>
     </div>
   );

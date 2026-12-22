@@ -140,3 +140,6 @@ comes up during a story that's outside its scope.
 | Re-read only the failed pages | S-25.2 reads every page again when one page hits a rate limit or fails; page answers could be kept until the statement is saved, so a retry reads only what's missing |
 | Keep transaction links when a statement is read again | S-25.2 deletes and re-inserts a statement's transactions on a re-run; once invoices, transfers or overrides point at them (S-27, S-28), match the new rows to the old ones (date, amount, description) and keep their links |
 | Photographed statements | S-25.2 labels every part "Page i of n"; photos of a statement that overlap repeat rows that are dropped only when a printed balance shows them to be the same |
+| Approve a statement as is | S-25.3 leaves a statement that can't reconcile (a bank's odd totals) in `needs_review`; an "Approve as is" on its review screen, like the invoice review queue's, would accept it without changing a value |
+| Statements needing review in a list | S-25.3 links a statement's review screen from its document panel only; the Accounts and statements tab (S-29.2) could list the ones that don't add up |
+| Keep review edits when a statement is read again | Reading a statement again replaces its rows, losing what the user fixed on the review screen; `statement_corrections` could be applied again to the new rows |

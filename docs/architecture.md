@@ -449,7 +449,15 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - every row's running balance equals the previous balance ± the row's amount
   - opening + credits − debits = closing
   - for cards: previous balance + purchases − payments/refunds + fees/interest = total due
-  - failing rows are flagged on a statement review screen
+  - card statements without a running balance are checked through their totals: previous balance
+    + the rows' charges - their credits = total due
+  - a row's check starts from the printed balance before it, so one misread amount fails only its
+    own row; rows printed newest first are checked from the bottom up
+  - each page's printed totals are checked again against its rows (`transactions.amount_page_no`)
+  - any failure ends the document `needs_review`; failing rows are flagged on the statement review
+    screen (`/statements/{id}`), next to the page image. Each edit there is a
+    `statement_corrections` row and runs the checks again, moving the document between
+    `needs_review` and `processed` (S-25.3)
 - **Overlap:** transactions repeated across statements are dropped. They're matched on account,
   date, amount and reference or description similarity.
 - **Special rows:**
@@ -779,7 +787,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice (one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user). Transactions join from M6 (S-22.3) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
-| `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result |
+| `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, fx_fee, balance_after, reference, channel, txn_type, category, spend_status, excluded_reason |
 | `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
@@ -792,6 +800,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |
 | `contract_corrections` | contract, field, old, new (S-21.4) |
+| `statement_corrections` | statement, field (`closing_balance`, `rows.12.amount`), old, new (S-25.3) |
 
 **Views:**
 - `spend_ledger` (§10)

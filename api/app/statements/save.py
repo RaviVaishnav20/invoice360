@@ -87,7 +87,7 @@ def save_statement(
     for row_no, row in enumerate(merged.rows, 1):
         on = row.date or fallback_date
         amount = row.amount
-        conversion = _convert(db, rates, amount, currency, on)
+        conversion = convert_amount(db, rates, amount, currency, on)
         db.add(
             Transaction(
                 user_id=document.user_id,
@@ -95,6 +95,7 @@ def save_statement(
                 account_id=statement.account_id,
                 row_no=row_no,
                 page_no=row.page_no,
+                amount_page_no=row.amount_page,
                 txn_date=row.date,
                 post_date=row.post_date,
                 description_raw=row.description,
@@ -111,7 +112,7 @@ def save_statement(
     return statement
 
 
-def _convert(
+def convert_amount(
     db: Session,
     rates: dict[dt.date, Conversion],
     amount: Decimal,
