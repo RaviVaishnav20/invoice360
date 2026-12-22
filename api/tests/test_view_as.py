@@ -52,6 +52,8 @@ ALLOWED = {
     ("GET", "/trips/for-invoice/{invoice_id}"),  # S-22.3
     ("GET", "/insights/dining"),  # S-23.1
     ("GET", "/insights/merchants"),  # S-23.1
+    ("GET", "/insights/tax"),  # S-23.2
+    ("GET", "/insights/tax.csv"),  # S-23.2
 }
 # Need no session at all.
 PUBLIC = {("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")}

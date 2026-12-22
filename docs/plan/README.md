@@ -165,7 +165,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-22.2 | [One booking, several documents, and refunds](M5-analysis.md) | E22 | S-22.1 | M | Done |
 | S-22.3 | [Trips](M5-analysis.md) | E22 | S-22.2 | L | Done |
 | S-23.1 | [Dining and merchants](M5-analysis.md) | E23 | S-14.2 | M | Done |
-| S-23.2 | [Tax paid](M5-analysis.md) | E23 | S-14.2 | S | To do |
+| S-23.2 | [Tax paid](M5-analysis.md) | E23 | S-14.2 | S | Ready for test |
 
 ### M6
 

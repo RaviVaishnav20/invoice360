@@ -517,6 +517,19 @@ admin sees the same panels (API: `GET /insights/dining`, `GET /insights/merchant
 Run `make migrate` after pulling this, and `make seed-demo` again: demo restaurant bills now carry
 tips and service charges, and the UAE demo user has two Amazon India orders.
 
+### Tax paid (S-23.2)
+
+Insights also shows **Tax paid** for the same date range: GST and VAT by country and month, in AED
+with the amount as printed next to it. Indian tax invoices that print their GST split (a type
+extension's `cgst`, `sgst`, `igst`, `cess`) show each part; tax printed only as a total shows as
+"GST, not split" for India, "VAT" for the UAE and "Tax" for other countries, so each country's
+total equals the sum of its invoices' tax. A refund lowers it. **Download CSV** saves the same
+figures, one row per month, country and currency. Invoices are counted as on the Overview. During
+"view as" an admin sees the same (API: `GET /insights/tax`, `GET /insights/tax.csv`).
+
+Run `make migrate` after pulling this, and `make seed-demo` again: demo Indian tax invoices now
+print their GST split (IGST for Amazon India, CGST and SGST for the others).
+
 ## Services
 
 | Service | Port | Notes |

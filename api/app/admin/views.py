@@ -78,6 +78,11 @@ INVOICES = Table(
     Column("subscription_renewal_date", String),
     Column("restaurant_tip", String),  # S-23.1, restaurant bills only
     Column("restaurant_service_charge", String),  # S-23.1, restaurant bills only
+    # GST parts an Indian tax invoice prints (S-23.2, migration 0045), as printed text.
+    Column("gst_cgst", String),
+    Column("gst_sgst", String),
+    Column("gst_igst", String),
+    Column("gst_cess", String),
 )
 LINE_ITEMS = Table(
     "admin_spending_line_items",

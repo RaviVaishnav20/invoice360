@@ -587,7 +587,14 @@ reads spend from it.
     country, with the printed amount when a country's invoices share one currency. The admin sees
     them through `admin_spending_merchants.platform` and the restaurant-only `restaurant_tip` and
     `restaurant_service_charge` of `admin_spending_invoices`
-- **Tax paid:** GST (CGST/SGST/IGST) and VAT totals by month and country.
+- **Tax paid** (S-23.2, `app.insights.tax`), over a date range, on the invoices the Overview
+  counts: an invoice's tax is its printed `tax_total`, else the sum of its printed GST parts
+  (`extras.type_fields`: `cgst`, `sgst`, `igst`, `cess`). The parts are kept apart; the rest is
+  "GST, not split" (IN), VAT (AE) or tax (other countries), so the kinds always add up to the
+  tax. A refund's parts take the sign of its `tax_total`. Grouped by country and currency, then
+  by calendar month, as printed and in AED at the invoice's rate; also a CSV export. The admin
+  sees the parts through `admin_spending_invoices.gst_*` (migration 0045), never GSTINs or other
+  type fields
 
 ## 12. Dashboard tabs
 

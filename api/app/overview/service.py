@@ -34,6 +34,7 @@ from app.admin import views
 from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
 from app.insights.dining import RESTAURANT
+from app.insights.gst import GST_PARTS
 from app.models import Document, DocumentStatus, Invoice
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
@@ -145,7 +146,8 @@ class Aggregator:
 
     def _included(self) -> CTE:
         """The invoices that count as spend, with their spend day. Also their rate, category, and
-        a restaurant bill's tip and service charge as printed (for Insights, S-23.1)."""
+        a restaurant bill's tip and service charge as printed (for Insights, S-23.1), and its tax
+        total and the GST parts it prints (for Tax paid, S-23.2)."""
         if self.source.views:
             return self._included_from_view()
         uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
@@ -154,6 +156,10 @@ class Aggregator:
         def restaurant(name: str) -> Any:
             """A restaurant bill's printed charge, as the admin view gives it (migration 0044)."""
             return case((category == RESTAURANT, Invoice.extras["category_fields"][name].astext))
+
+        def gst(name: str) -> Any:
+            """A GST part as printed, as the admin view gives it (migration 0045)."""
+            return Invoice.extras["type_fields"][name].astext.label(f"gst_{name}")
 
         query = (
             select(
@@ -169,6 +175,8 @@ class Aggregator:
                 category.label("category"),
                 restaurant("tip").label("tip"),
                 restaurant("service_charge").label("service_charge"),
+                Invoice.tax_total,
+                *(gst(name) for name in GST_PARTS),
             )
             .join(
                 Document,
@@ -201,6 +209,8 @@ class Aggregator:
             v.category,
             v.restaurant_tip.label("tip"),
             v.restaurant_service_charge.label("service_charge"),
+            v.tax_total,
+            *(v[f"gst_{name}"] for name in GST_PARTS),
         ).where(
             v.user_id == self.user_id,
             v.document_status.in_(INCLUDED),

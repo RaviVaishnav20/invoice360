@@ -1,4 +1,4 @@
-// Insights (S-23.1): dining, top merchants and platforms. The date range lives in the URL, and
+// Insights (S-23.1): dining, top merchants and platforms; tax paid (S-23.2). The date range lives in the URL, and
 // every sum is worked out by the API; amounts stay decimal strings, never floats.
 
 import { formatMoney, formatOriginal } from "@/lib/invoices";
@@ -6,6 +6,8 @@ import type { Amount } from "@/lib/overview";
 
 export const DINING_PATH = "/insights/dining";
 export const MERCHANTS_PATH = "/insights/merchants";
+export const TAX_PATH = "/insights/tax";
+export const TAX_CSV_PATH = "/insights/tax.csv";
 
 export type InsightsRange = {
   dateFrom: string; // YYYY-MM-DD or "" (the API's default: the last 12 months)
@@ -48,6 +50,31 @@ export type Merchants = {
   displayCurrency: string;
   merchants: MerchantRow[];
   platforms: Platform[];
+};
+
+/** Tax as printed, in the group's currency, and in AED at each invoice's own rate. */
+export type TaxAmount = { original: string; aed: string };
+
+/** Tax by kind (only the kinds seen), their total, and how many invoices it came from. */
+export type TaxTotals = {
+  byKind: Record<string, TaxAmount>;
+  total: TaxAmount;
+  invoices: number;
+};
+
+/** One country's tax in one currency, month by month (oldest first, months with tax only). */
+export type TaxGroup = TaxTotals & {
+  country: string | null;
+  currency: string | null;
+  kinds: string[];
+  months: (TaxTotals & { month: string })[];
+};
+
+export type TaxPaid = {
+  dateFrom: string;
+  dateTo: string;
+  totalAed: string;
+  groups: TaxGroup[];
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -113,6 +140,40 @@ export function parseDining(body: unknown): Dining {
   };
 }
 
+function taxAmount(v: unknown): TaxAmount {
+  const a = obj(v);
+  return { original: str(a.original) ?? "0.00", aed: str(a.aed) ?? "0.00" };
+}
+
+function taxTotals(v: Json): TaxTotals {
+  const byKind = Object.fromEntries(
+    Object.entries(obj(v.by_kind)).map(([kind, amount]) => [kind, taxAmount(amount)]),
+  );
+  return { byKind, total: taxAmount(v.total), invoices: num(v.invoices) };
+}
+
+export function parseTax(body: unknown): TaxPaid {
+  const b = obj(body);
+  return {
+    dateFrom: str(b.date_from) ?? "",
+    dateTo: str(b.date_to) ?? "",
+    totalAed: str(b.total_aed) ?? "0.00",
+    groups: list(b.groups).map((g) => {
+      const row = obj(g);
+      return {
+        ...taxTotals(row),
+        country: str(row.country),
+        currency: str(row.currency),
+        kinds: list(row.kinds).flatMap((k) => (typeof k === "string" ? [k] : [])),
+        months: list(row.months).map((m) => ({
+          ...taxTotals(obj(m)),
+          month: str(obj(m).month) ?? "",
+        })),
+      };
+    }),
+  };
+}
+
 export function parseMerchants(body: unknown): Merchants {
   const b = obj(body);
   return {
@@ -168,4 +229,30 @@ export function originalLabel(row: PlatformCountry, shownCurrency: string): stri
 /** Whether a platform is seen in more than one country: then it's a comparison. */
 export function isComparison(platform: Platform): boolean {
   return platform.countries.length > 1;
+}
+
+const TAX_LABELS: Record<string, string> = {
+  cgst: "CGST",
+  sgst: "SGST",
+  igst: "IGST",
+  cess: "Cess",
+  gst: "GST, not split",
+  vat: "VAT",
+  tax: "Tax",
+};
+
+/** A kind of tax as a column heading. */
+export function taxKindLabel(kind: string): string {
+  return TAX_LABELS[kind] ?? kind.toUpperCase();
+}
+
+/** The tax as printed ("₹1,180"), when the group's currency isn't AED: shown next to the AED. */
+export function taxOriginalLabel(amount: TaxAmount, currency: string | null): string | null {
+  if (currency === null || currency === "AED") return null;
+  return formatOriginal(amount.original, currency);
+}
+
+/** Where the browser downloads the CSV of the range's tax (same-origin API pass-through). */
+export function taxCsvHref(range: InsightsRange): string {
+  return `/api${insightsPath(TAX_CSV_PATH, range)}`;
 }
