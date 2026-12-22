@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_OVERVIEW_FILTERS,
+  categoryKey,
   categoryName,
   chartValue,
   countryLabel,
@@ -81,10 +82,40 @@ describe("parseOverview", () => {
       name: null,
       hasChildren: false,
       amount: { aed: "1.00", display: null },
+      cashUnaccounted: false,
     });
     expect(data.merchants[0].amount).toEqual({ aed: "140.00", display: null });
     expect(data.recent[0].grandTotalDisplay).toBe("113.00");
     expect(data.alerts).toEqual({ needsReview: 1, possibleDuplicates: 2, notConverted: 3 });
+  });
+
+  it("tells unaccounted cash from uncategorised spend (S-27.4)", () => {
+    const data = parseOverview({
+      ...BODY,
+      categories: {
+        parent: null,
+        items: [
+          {
+            id: null,
+            name: "Cash (unaccounted)",
+            cash_unaccounted: true,
+            has_children: false,
+            amount: { aed: "380.00", display: null },
+          },
+          { id: null, name: null, has_children: false, amount: { aed: "120.00", display: null } },
+        ],
+      },
+    });
+    const [cash, other] = data.categories.items;
+    expect(cash.cashUnaccounted).toBe(true);
+    expect([categoryKey(cash), categoryName(cash.name, cash.cashUnaccounted)]).toEqual([
+      "cash-unaccounted",
+      "Cash (unaccounted)",
+    ]);
+    expect([categoryKey(other), categoryName(other.name, other.cashUnaccounted)]).toEqual([
+      "uncategorised",
+      "Uncategorised",
+    ]);
   });
 
   it("survives an empty or odd answer", () => {

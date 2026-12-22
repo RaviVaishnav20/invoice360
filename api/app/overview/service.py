@@ -14,6 +14,13 @@ Until the spend ledger takes over (M6), spend is read from invoices:
 - Display amounts (S-12.3) are worked out per spend day with `DisplayConverter`, the same rate an
   invoice on that day is shown with, then summed. They are None when a day has no display rate.
 
+- **Cash (unaccounted)** (S-27.4, `app.statements.cash`): cash withdrawn and not yet matched by a
+  cash receipt counts as spend on top of the invoices, in every total, the trend, the categories
+  (a top-level "Cash (unaccounted)" line) and the countries (the withdrawing account's country). It
+  is the Overview's only spend read from statements until the spend ledger (S-29.1); Insights,
+  Recurring and Trips don't count it yet, and neither does an admin's "view as", which can't read
+  transactions.
+
 Every query filters on `user_id` as well as running in the user's session (row-level security).
 For an admin's "view as" (S-15.2) the same queries read the `admin_spending_*` views instead
 (`source=ADMIN_VIEWS`), in a transaction run as `app_admin`.
@@ -36,6 +43,7 @@ from app.fx.convert import FILS, DisplayConverter
 from app.insights.dining import RESTAURANT
 from app.insights.gst import GST_PARTS
 from app.models import Document, DocumentStatus, Invoice
+from app.statements import cash
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
 TREND_MONTHS = 12
@@ -109,7 +117,8 @@ class Overview:
     invoice_count: int
     trend: list[tuple[dt.date, Money]]
     category_parent: CategoryNode | None
-    categories: list[tuple[CategoryNode | None, bool, Money]]  # node (None: uncategorised), drill
+    # node (None: uncategorised, or unaccounted cash), can be drilled into, amount, unaccounted cash
+    categories: list[tuple[CategoryNode | None, bool, Money, bool]]
     merchants: list[tuple[uuid.UUID | None, str | None, str | None, Money]]  # id, name, country
     countries: list[tuple[str | None, Money]]
     recent: list[dict[str, Any]]
@@ -141,6 +150,7 @@ class Aggregator:
         self.display = DisplayConverter(db, display_currency, source.fx_rates)
         self.countries = [c.upper() for c in countries]
         self.base = self._included()
+        self._cash: list[cash.Unaccounted] | None = None
 
     # --- Building blocks ---
 
@@ -233,6 +243,22 @@ class Aggregator:
             bucket.count += count
         return buckets
 
+    def unaccounted_cash(self, start: dt.date, end: dt.date) -> list[cash.Unaccounted]:
+        """Cash withdrawn and not matched by cash receipts (S-27.4), per withdrawal, between the
+        dates and in the chosen countries. None for an admin: the views hold no transactions."""
+        if self.source.views:
+            return []
+        if self._cash is None:
+            self._cash = cash.unaccounted(
+                cash.withdrawals_of(self.db, self.user_id),
+                cash.receipts_of(self.db, self.user_id),
+            )
+        return [
+            u
+            for u in self._cash
+            if start <= u.day <= end and (not self.countries or u.country in self.countries)
+        ]
+
     # --- Totals ---
 
     def daily(self, start: dt.date, end: dt.date) -> dict[dt.date, Bucket]:
@@ -289,12 +315,16 @@ class Aggregator:
             result.append((b.key, name, country, b.money.rounded()))
         return result
 
-    def by_country(self, start: dt.date, end: dt.date) -> list[tuple[Any, Money]]:
+    def by_country(
+        self, start: dt.date, end: dt.date, extra: Iterable[Any] = ()
+    ) -> list[tuple[Any, Money]]:
+        """Spend per country; `extra` adds rows of (country, day, aed, count)."""
         rows = self.db.execute(
             select(self.base.c.country, self.base.c.day, func.sum(self.base.c.aed), func.count())
             .where(self._between(start, end))
             .group_by(self.base.c.country, self.base.c.day)
         ).all()
+        rows = [*rows, *extra]
         return [
             (b.key, b.money.rounded()) for b in sorted(self._buckets(rows).values(), key=_largest)
         ]
@@ -510,9 +540,19 @@ def overview(
     window_start = min(start, trend_start, dt.date(now.year, 1, 1))
     window_end = max(end, now, add_months(end, 1) - dt.timedelta(days=1))
     days = agg.daily(window_start, window_end)
+    unaccounted = agg.unaccounted_cash(window_start, window_end)
+    for day, bucket in agg._buckets((u.day, u.day, u.aed, 0) for u in unaccounted).items():
+        days.setdefault(day, Bucket(day)).money.add(bucket.money.aed, bucket.money.display)
 
     in_range, count = agg.total(days, start, end)
-    parent, categories = agg.by_category(start, end, category_id)
+    in_range_cash = [u for u in unaccounted if start <= u.day <= end]
+    parent, nodes = agg.by_category(start, end, category_id)
+    categories = [(node, drill, money, False) for node, drill, money in nodes]
+    if parent is None and in_range_cash:
+        cash_days = agg._buckets((u.day, u.day, u.aed, 0) for u in in_range_cash)
+        money = agg.total(cash_days, start, end)[0]
+        categories.append((None, False, money, True))
+        categories.sort(key=lambda item: -item[2].aed)  # stable: ties keep their order
     needs_review, duplicates, not_converted = agg.alerts()
     return Overview(
         date_from=start,
@@ -526,7 +566,7 @@ def overview(
         category_parent=parent,
         categories=categories,
         merchants=agg.by_merchant(start, end),
-        countries=agg.by_country(start, end),
+        countries=agg.by_country(start, end, ((u.country, u.day, u.aed, 0) for u in in_range_cash)),
         recent=agg.recent(start, end),
         needs_review=needs_review,
         possible_duplicates=duplicates,

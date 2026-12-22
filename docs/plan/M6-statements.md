@@ -300,11 +300,11 @@ spend under Transfers to others, which can be switched off per payee.
 to it a second time.
 
 **Tasks**
-- [ ] Cash withdrawals → spend under "Cash", in their currency.
-- [ ] Each month and currency, invoices with `payment_method = cash` draw down the pool. The pool
+- [x] Cash withdrawals → spend under "Cash", in their currency.
+- [x] Each month and currency, invoices with `payment_method = cash` draw down the pool. The pool
   never goes below zero; any extra counts as normal invoice spend.
-- [ ] The Overview shows "Cash (unaccounted)" = withdrawals − cash receipts.
-- [ ] Wallet top-ups count as spend, unless the wallet is added as an account (then they're own
+- [x] The Overview shows "Cash (unaccounted)" = withdrawals − cash receipts.
+- [x] Wallet top-ups count as spend, unless the wallet is added as an account (then they're own
   transfers).
 
 **Acceptance criteria:** AED 500 withdrawn + a AED 120 cash restaurant receipt → Restaurants 120,

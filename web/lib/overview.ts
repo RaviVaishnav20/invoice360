@@ -27,7 +27,14 @@ export type Overview = {
   trend: { month: string; amount: Amount }[];
   categories: {
     parent: { id: string; name: string } | null;
-    items: { id: string | null; name: string | null; hasChildren: boolean; amount: Amount }[];
+    items: {
+      id: string | null;
+      name: string | null;
+      hasChildren: boolean;
+      amount: Amount;
+      // Cash withdrawn and not matched by cash receipts (S-27.4), top level only.
+      cashUnaccounted: boolean;
+    }[];
   };
   merchants: { id: string | null; name: string | null; country: string | null; amount: Amount }[];
   countries: { country: string | null; amount: Amount }[];
@@ -126,6 +133,7 @@ export function parseOverview(body: unknown): Overview {
           name: str(item.name),
           hasChildren: item.has_children === true,
           amount: amount(item.amount),
+          cashUnaccounted: item.cash_unaccounted === true,
         };
       }),
     },
@@ -212,8 +220,15 @@ export function merchantLabel(
   return twin && country ? `${name} (${country})` : name;
 }
 
-export function categoryName(name: string | null): string {
+export function categoryName(name: string | null, cashUnaccounted = false): string {
+  if (cashUnaccounted) return "Cash (unaccounted)";
   return name ?? "Uncategorised";
+}
+
+/** A category row's list key: its ID, or what stands in for one. */
+export function categoryKey(item: { id: string | null; cashUnaccounted: boolean }): string {
+  if (item.cashUnaccounted) return "cash-unaccounted";
+  return item.id ?? "uncategorised";
 }
 
 const SHORT_NAMES: Record<string, string> = { AE: "UAE" };
