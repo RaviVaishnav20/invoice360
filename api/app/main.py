@@ -1,7 +1,11 @@
 """Invoice 360 API entry point."""
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi import status as http
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
+from app.accounts.router import router as accounts_router
 from app.admin.router import router as admin_router
 from app.assets.router import router as assets_router
 from app.auth.router import router as auth_router
@@ -24,9 +28,19 @@ from app.trips.router import router as trips_router
 from app.upload_tokens.router import router as upload_tokens_router
 
 
+async def validation_error(_: Request, exc: Exception) -> JSONResponse:
+    """FastAPI's 422, without the values that failed: a request can carry a card number pasted
+    where only the last 4 digits belong, or a password, and an error must never repeat it."""
+    if not isinstance(exc, RequestValidationError):  # registered for this type only
+        raise exc
+    errors = [{k: e[k] for k in ("type", "loc", "msg") if k in e} for e in exc.errors()]
+    return JSONResponse({"detail": errors}, status_code=http.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
 def create_app() -> FastAPI:
     get_settings()  # Fail fast, naming any missing or invalid variable.
     app = FastAPI(title="Invoice 360 API", version="0.1.0")
+    app.add_exception_handler(RequestValidationError, validation_error)
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(admin_router)
@@ -46,6 +60,7 @@ def create_app() -> FastAPI:
     app.include_router(insights_router)
     app.include_router(assets_router)
     app.include_router(events_router)
+    app.include_router(accounts_router)
     return app
 
 

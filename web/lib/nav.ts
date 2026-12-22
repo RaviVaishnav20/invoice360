@@ -1,6 +1,7 @@
 import {
   Coins,
   FileText,
+  Landmark,
   LayoutDashboard,
   Lightbulb,
   Package,
@@ -62,6 +63,8 @@ export const TABS: readonly Tab[] = [
     primary: true,
     spending: true,
   },
+  // The user's own money: never shown while an admin views as a user (S-24.1, architecture §13).
+  { href: "/accounts", label: "Accounts and statements", icon: Landmark, milestone: "M6" },
   { href: "/settings", label: "Settings", icon: Settings, milestone: "M0" },
   {
     href: "/invoice-types",

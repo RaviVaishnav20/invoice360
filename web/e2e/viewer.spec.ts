@@ -94,7 +94,7 @@ function pdf(pages: number): Buffer {
 const tag = () => randomBytes(4).toString("hex");
 
 async function upload(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
-  await page.locator("input[type=file]").setInputFiles(files);
+  await page.getByLabel("Choose files").setInputFiles(files);
   for (const { name } of files) {
     await expect(page.getByTestId("upload-row").filter({ hasText: name })).toHaveAttribute(
       "data-outcome",
@@ -199,7 +199,7 @@ test("a combined document shows each photo as a page", async ({ page }) => {
   await page.getByLabel("These are one invoice").check();
   const first = `page-a-${tag()}.png`;
   const second = `page-b-${tag()}.png`;
-  await page.locator("input[type=file]").setInputFiles([
+  await page.getByLabel("Choose files").setInputFiles([
     { name: first, mimeType: "image/png", buffer: randomPng() },
     { name: second, mimeType: "image/png", buffer: randomPng() },
   ]);

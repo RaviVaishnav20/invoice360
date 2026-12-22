@@ -63,6 +63,8 @@ BASE_TABLES = (
     "contract_corrections",
     "trips",
     "trip_items",
+    # S-24.1: never shown to an admin.
+    "accounts",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {
@@ -81,6 +83,8 @@ HIDDEN = {
     "early_termination_fee",
     "notice_days",
     "excluded",
+    "last4",
+    "card_member",
 }
 
 

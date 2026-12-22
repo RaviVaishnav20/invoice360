@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 
+import { AccountsSettings } from "@/components/settings/accounts";
 import { NotificationForm } from "@/components/settings/notification-form";
 import { PasswordForm } from "@/components/settings/password-form";
 import { ProfileForm } from "@/components/settings/profile-form";
@@ -43,6 +44,20 @@ export default function SettingsPage() {
           </Suspense>
         </CardContent>
       </Card>
+      <Card id="accounts" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>
+            <h2>Accounts and cards</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Suspense
+            fallback={<div aria-busy="true" className="h-10 animate-pulse rounded-lg bg-muted" />}
+          >
+            <Accounts />
+          </Suspense>
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>
@@ -75,4 +90,9 @@ async function Profile() {
 async function Notifications() {
   const user = await requireUser();
   return <NotificationForm user={user} />;
+}
+
+async function Accounts() {
+  const user = await requireUser();
+  return <AccountsSettings homeCountry={user.homeCountry} />;
 }

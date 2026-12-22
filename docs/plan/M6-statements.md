@@ -27,12 +27,12 @@ the full spending picture:
 understood.
 
 **Tasks**
-- [ ] `accounts` table, with row-level security:
+- [x] `accounts` table, with row-level security:
   - bank, country, type (savings, current, credit card, debit card, wallet)
   - last4, currency, nickname, card_member, type_key, status
-- [ ] Settings → Accounts and cards: add, edit, archive.
-- [ ] Only the last 4 digits are ever accepted or stored; full numbers are rejected.
-- [ ] Add the "Accounts and statements" tab to the shell, hidden from admin view-as.
+- [x] Settings → Accounts and cards: add, edit, archive.
+- [x] Only the last 4 digits are ever accepted or stored; full numbers are rejected.
+- [x] Add the "Accounts and statements" tab to the shell, hidden from admin view-as.
 
 **Acceptance criteria:** a user adds "ENBD Visa ••4821 (AED)" and "HDFC Savings ••7788 (INR)", and
 another user and the admin's view-as can't see them.

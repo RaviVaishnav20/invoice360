@@ -28,6 +28,7 @@ from app.auth.router import normalize_email
 from app.config import get_settings
 from app.db import get_sessionmaker, user_session
 from app.models import (
+    Account,
     AuditLog,
     Document,
     DocumentStatus,
@@ -96,8 +97,9 @@ def create_admin(db: Session, email: str, name: str, password: str) -> User:
 
 
 def seed_e2e(db: Session, password: str) -> list[User]:
-    """Create the E2E_USERS, or reset their password, role, status and notifications, and remove
-    the accounts earlier test runs created (with their audit entries). Safe to run again."""
+    """Create the E2E_USERS, or reset their password, role, status, notifications and bank
+    accounts, and remove the users earlier test runs created (with their audit entries). Safe to
+    run again."""
     if len(password) < MIN_PASSWORD_LENGTH:
         raise CliError(
             f"{E2E_PASSWORD_ENV} must be set and at least {MIN_PASSWORD_LENGTH} characters."
@@ -126,6 +128,8 @@ def seed_e2e(db: Session, password: str) -> list[User]:
         # Notifications are user-owned: row-level security needs a session scoped to each user.
         with user_session(user.id) as scoped:
             scoped.execute(delete(Notification).where(Notification.user_id == user.id))
+            # Accounts and cards the settings test added (S-24.1).
+            scoped.execute(delete(Account).where(Account.user_id == user.id))
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
