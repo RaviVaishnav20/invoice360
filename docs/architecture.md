@@ -402,7 +402,13 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 - **Statement types:** a credit card's statements are read as `credit_card`, every other kind of
   account's as `bank_account`. Resolution tries the account's own bank type (`accounts.type_key`),
   then the bank's name (exact key, alias, fuzzy), then `generic.{cc}.{account_type}`.
-- **Coverage:** shown month by month per account, with gaps highlighted.
+- **Coverage (S-25.5):** shown month by month per account, with gaps highlighted.
+  - a statement covers its printed period, or its first to last transaction date when none is
+    printed (a CSV export)
+  - each month is covered (every day), partial (some days) or missing (none)
+  - the months run from the first covered one to the later of the last covered one and the
+    month before the current one, so an unfinished month is never missing
+  - gaps are runs of months not covered, listed on the Accounts tab (`GET /accounts/coverage`)
 
 ### 9.2 Passwords
 
@@ -476,8 +482,18 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     screen (`/statements/{id}`), next to the page image. Each edit there is a
     `statement_corrections` row and runs the checks again, moving the document between
     `needs_review` and `processed` (S-25.3)
-- **Overlap:** transactions repeated across statements are dropped. They're matched on account,
-  date, amount and reference or description similarity.
+- **Overlap (S-25.5):** a transaction repeated across statements counts once.
+  - statements are taken in upload order; the first to print a transaction keeps it, and a later
+    statement's repeat is marked `transactions.duplicate_of_id`. It stays on its statement, so
+    that statement's checks and review screen still see every printed row (tagged "Duplicate"),
+    but nothing that adds up spend counts it
+  - a repeat has the same account, direction and amount, shares a date (transaction or posting
+    date of either), and has the same reference, or, when one has none, a description at least
+    80% alike (or one cut short from the other)
+  - matching is one to one between two statements and never inside one: two equal coffees on one
+    day are two transactions
+  - the account is worked out again whenever one of its statements is saved, read again, has a
+    row corrected or is deleted
 - **Special rows:**
   - instalment plans (EMI / Easy Payment Plan): the original purchase is spend, and instalment
     rows are excluded
@@ -806,7 +822,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
-| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, fx_fee, balance_after, reference, channel, txn_type, category, spend_status, excluded_reason |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, fx_fee, balance_after, reference, duplicate_of (S-25.5), channel, txn_type, category, spend_status, excluded_reason |
 | `transfer_pairs` | debit_txn, credit_txn, kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed |
 | `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
 | `payees` | name/pattern, kind (own/family/friend/merchant), counts_as_spend |

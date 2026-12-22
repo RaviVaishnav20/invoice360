@@ -68,6 +68,8 @@ class TransactionOut(BaseModel):
     expected_balance: Decimal | None
     amount_aed: Decimal | None
     check: str | None  # ok, failed or none
+    # Already on an earlier statement of the account (S-25.5): shown, but never counted.
+    duplicate: bool
 
 
 class StatementOut(BaseModel):
@@ -110,6 +112,7 @@ def _transaction_out(row: Transaction) -> TransactionOut:
         expected_balance=row.expected_balance,
         amount_aed=row.amount_aed,
         check=row.check,
+        duplicate=row.duplicate_of_id is not None,
     )
 
 

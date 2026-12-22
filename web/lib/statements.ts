@@ -20,6 +20,8 @@ export type StatementRow = {
   expectedBalance: string | null;
   amountAed: string | null;
   check: RowCheck | null;
+  /** Already printed on an earlier statement of the account (S-25.5): shown, never counted. */
+  duplicate: boolean;
 };
 
 export type TotalCheck = {
@@ -104,6 +106,7 @@ function parseRow(value: unknown): StatementRow | null {
     expectedBalance: text(r.expected_balance),
     amountAed: text(r.amount_aed),
     check: check(r.check),
+    duplicate: r.duplicate === true,
   };
 }
 

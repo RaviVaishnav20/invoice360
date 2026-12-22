@@ -56,6 +56,7 @@ const body = {
       expected_balance: "12483.00",
       amount_aed: "17.00",
       check: "ok",
+      duplicate: true,
     },
     {
       id: "t2",
@@ -88,9 +89,9 @@ describe("parseStatement", () => {
       { name: "bogus", printed: null, expected: null, ok: false },
     ]);
     expect(s.pages).toEqual([{ pageNo: 1, check: "none" }]);
-    expect(s.rows.map((r) => [r.rowNo, r.amountPageNo, r.check])).toEqual([
-      [1, 1, "ok"],
-      [2, 2, "failed"],
+    expect(s.rows.map((r) => [r.rowNo, r.amountPageNo, r.check, r.duplicate])).toEqual([
+      [1, 1, "ok", true],
+      [2, 2, "failed", false],
     ]);
   });
 

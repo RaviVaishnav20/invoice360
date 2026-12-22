@@ -145,3 +145,5 @@ comes up during a story that's outside its scope.
 | Keep review edits when a statement is read again | Reading a statement again replaces its rows, losing what the user fixed on the review screen; `statement_corrections` could be applied again to the new rows |
 | Old Excel `.xls` statements | S-25.4 reads CSV and `.xlsx`; HDFC and SBI still export the old binary `.xls`, which needs `xlrd` (one more dependency) to read |
 | Spreadsheet statement row view | S-25.4 shows "no page to show" next to a CSV/XLSX statement's rows; the review screen could show the file's own row (its line number is known) instead |
+| Spend ledger skips repeated rows | S-25.5 marks a row an earlier statement already printed (`transactions.duplicate_of_id`); the ledger, transactions list and matching (S-28.1, S-29.1, S-29.3) must leave those rows out |
+| Undo a wrong overlap match | S-25.5 matches repeats automatically; two genuinely separate equal transactions on different statements' overlapping days can't be told apart yet, and the review screen could offer "Not a repeat" |
