@@ -184,7 +184,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-26.2 | [Transaction types, categories and spend status](M6-statements.md) | E26 | S-26.1, S-13.1 | M | Done |
 | S-27.1 | [Own transfers and card bill payments (same currency)](M6-statements.md) | E27 | S-26.2 | M | Done |
 | S-27.2 | [Cross-currency transfers and exchange houses](M6-statements.md) | E27 | S-27.1, S-12.1 | L | Done |
-| S-27.3 | [Probable own transfers, the add-account prompt and payees](M6-statements.md) | E27 | S-27.1 | M | Ready for test |
+| S-27.3 | [Probable own transfers, the add-account prompt and payees](M6-statements.md) | E27 | S-27.1 | M | Done |
 | S-27.4 | [Cash pool and wallet top-ups](M6-statements.md) | E27 | S-26.2, S-7.3 | M | To do |
 | S-28.1 | [Matching engine](M6-statements.md) | E28 | S-26.2, S-12.2 | L | To do |
 | S-28.2 | [Split payments and manual linking](M6-statements.md) | E28 | S-28.1 | M | To do |
