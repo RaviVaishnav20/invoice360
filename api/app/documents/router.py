@@ -11,6 +11,7 @@
     POST   /documents/{id}/process-anyway    a `not_a_bill` document is a bill after all (S-6.3)
     POST   /documents/{id}/is-contract       a `not_a_bill` document is a service contract (S-21.4)
     POST   /documents/{id}/split             undo the merges into this document (S-17.3)
+    POST   /documents/{id}/password          the password of a `password_needed` PDF (S-24.3)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their documents; the explicit `user_id` filters are a second layer. Another user's
@@ -36,7 +37,7 @@ from fastapi import (
 )
 from fastapi import status as http
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -62,6 +63,17 @@ from app.documents.service import (
 )
 from app.documents.states import InvalidTransition
 from app.models import Contract, Document, DocumentEvent, DocumentPage, DocumentStatus
+from app.passwords.prompt import (
+    Invalid,
+    NotNeeded,
+    PromptError,
+    Submission,
+    TooManyTries,
+    WrongPassword,
+    prompt_for,
+    submit_password,
+)
+from app.passwords.service import MAX_PASSWORD_LENGTH
 from app.storage import Storage, get_storage
 
 router = APIRouter(prefix="/documents", tags=["documents"], responses={401: {}})
@@ -133,6 +145,19 @@ class EventOut(BaseModel):
     at: datetime
 
 
+class PasswordPromptOut(BaseModel):
+    """What the password prompt of a `password_needed` document shows (S-24.3). Never a
+    password."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    bank: str | None  # the bank the file seems to be from
+    account_id: uuid.UUID | None  # its account, when the user has exactly one there
+    hint: str | None  # the hint saved for that bank
+    ask_every_time: bool  # that bank is set to "ask every time"
+    attempts_left: int
+
+
 class DocumentDetail(DocumentOut):
     pages: list[PageOut]
     events: list[EventOut]
@@ -140,6 +165,8 @@ class DocumentDetail(DocumentOut):
     failed_pages: list[int]
     # The contract whose terms were read from it, for a `contract` document (S-21.4).
     contract_id: uuid.UUID | None
+    # The password prompt, while the document is `password_needed` (S-24.3).
+    password: PasswordPromptOut | None = None
 
 
 class DocumentList(BaseModel):
@@ -269,8 +296,14 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
                     Contract.document_id == document.id, Contract.user_id == user_id
                 )
             ),
+            "password": _prompt(db, document),
         }
     )
+
+
+def _prompt(db: Session, document: Document) -> PasswordPromptOut | None:
+    prompt = prompt_for(db, document)
+    return PasswordPromptOut.model_validate(prompt) if prompt is not None else None
 
 
 @router.get("/{document_id}", response_model=DocumentDetail, responses={404: {}})
@@ -443,4 +476,59 @@ def split_document(
         db.rollback()
         message = str(exc) if isinstance(exc, (Changed, NotMerged)) else CHANGED_MEANWHILE
         raise HTTPException(http.HTTP_409_CONFLICT, message) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+# --- The password of a protected PDF (S-24.3) ---
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+    save: bool = False
+    account_id: uuid.UUID | None = None
+    bank: str | None = Field(default=None, max_length=100)
+    hint: str | None = Field(default=None, max_length=100)
+
+    def submission(self) -> Submission:
+        return Submission(
+            password=self.password,
+            save=self.save,
+            account_id=self.account_id,
+            bank=self.bank,
+            hint=self.hint,
+        )
+
+    def __repr__(self) -> str:  # never shows the password
+        return f"PasswordIn(save={self.save}, account_id={self.account_id!s}, bank={self.bank!r})"
+
+    __str__ = __repr__
+
+
+PROMPT_ERRORS: dict[type[PromptError], int] = {
+    Invalid: http.HTTP_400_BAD_REQUEST,
+    WrongPassword: http.HTTP_400_BAD_REQUEST,
+    NotNeeded: http.HTTP_409_CONFLICT,
+    TooManyTries: http.HTTP_429_TOO_MANY_REQUESTS,
+}
+
+
+@router.post(
+    "/{document_id}/password",
+    response_model=DocumentDetail,
+    responses={400: {}, 404: {}, 409: {}, 429: {}},
+)
+def give_document_password(
+    document_id: uuid.UUID, body: PasswordIn, user: CurrentUser, db: UserDB, storage: StorageDep
+) -> DocumentDetail:
+    """Open a `password_needed` PDF with the password the user typed, saving it for an account or
+    bank when asked, and process it again. A wrong one is a 400 and counts as one of five tries;
+    after five, 429 until the file is replaced. No answer ever carries the password."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        submit_password(db, storage, document, body.submission())
+    except (PromptError, InvalidTransition) as exc:
+        db.rollback()
+        if isinstance(exc, InvalidTransition):
+            raise HTTPException(http.HTTP_409_CONFLICT, CHANGED_MEANWHILE) from None
+        raise HTTPException(PROMPT_ERRORS[type(exc)], str(exc)) from None
     return _fresh_detail(db, user.id, document_id)

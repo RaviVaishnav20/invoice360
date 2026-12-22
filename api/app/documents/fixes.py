@@ -111,6 +111,7 @@ def _reset_findings(document: Document) -> None:
     document.triage = None
     document.quality = None
     document.rejection_reason = None
+    document.password_attempts = 0  # a new file gets five tries of its own (S-24.3)
 
 
 def _delete_files(storage: Storage, keys: Iterable[str]) -> None:

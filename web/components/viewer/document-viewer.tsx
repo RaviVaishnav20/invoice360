@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { PdfPage } from "@/components/viewer/pdf-page";
+import { PDF_FAILED, PDF_LOCKED, PdfPage, type PdfFailure } from "@/components/viewer/pdf-page";
 import {
   INITIAL_VIEW,
   MAX_ZOOM,
@@ -33,7 +33,7 @@ import {
  * zoomed, rotated and dragged around. Reusable anywhere a document is shown (S-3.3, S-8.2).
  */
 export function DocumentViewer({
-  source,
+  source: given,
   openUrl,
 }: {
   source: ViewSource;
@@ -42,7 +42,14 @@ export function DocumentViewer({
 }) {
   const [page, setPage] = useState(1);
   const [pdfPages, setPdfPages] = useState(0);
+  const [pdfFailure, setPdfFailure] = useState<PdfFailure | null>(null);
   const [view, setView] = useState<View>(INITIAL_VIEW);
+  // A PDF pdf.js can't open (a protected statement stays encrypted on disk) shows the page
+  // images the pipeline rendered from it, when there are any (S-24.3).
+  const source: ViewSource =
+    given.kind === "pdf" && pdfFailure && given.pageUrls.length > 0
+      ? { kind: "images", urls: given.pageUrls }
+      : given;
   const pageCount = source.kind === "images" ? source.urls.length : pdfPages;
 
   const goTo = (n: number) => {
@@ -53,6 +60,12 @@ export function DocumentViewer({
   if (source.kind === "none") {
     return (
       <Unavailable openUrl={openUrl} message="There's nothing to preview for this document." />
+    );
+  }
+  if (source.kind === "pdf" && pdfFailure) {
+    // Nothing to page through or zoom: no toolbar.
+    return (
+      <Unavailable openUrl={openUrl} message={pdfFailure === "locked" ? PDF_LOCKED : PDF_FAILED} />
     );
   }
 
@@ -142,6 +155,7 @@ export function DocumentViewer({
             url={source.url}
             page={page}
             onLoaded={setPdfPages}
+            onFailed={setPdfFailure}
             fallback={(message) => <Unavailable openUrl={openUrl} message={message} />}
           />
         )}

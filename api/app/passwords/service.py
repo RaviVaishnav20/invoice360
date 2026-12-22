@@ -44,7 +44,8 @@ class Secret:
         return f"Secret(hint={self.hint!r}, ask_every_time={self.ask_every_time})"
 
 
-def _checked(secret: Secret) -> Secret:
+def checked_secret(secret: Secret) -> Secret:
+    """`secret` tidied up (hint spacing), or `PasswordError` when it can't be saved."""
     password = secret.password or None
     hint = " ".join((secret.hint or "").split()) or None
     if secret.ask_every_time:
@@ -112,7 +113,7 @@ def create_password(
     bank = " ".join((bank or "").split()) or None
     if (account_id is None) == (bank is None):
         raise PasswordError(ACCOUNT_OR_BANK)
-    secret = _checked(secret)
+    secret = checked_secret(secret)
     if (
         account_id is not None
         and db.scalar(
@@ -131,7 +132,7 @@ def create_password(
 
 def replace_password(db: Session, row: DocumentPassword, secret: Secret) -> DocumentPassword:
     """Replace the password, hint and "ask every time" of a saved row, and commit."""
-    _apply(row, _checked(secret))
+    _apply(row, checked_secret(secret))
     return _commit(db, row)
 
 

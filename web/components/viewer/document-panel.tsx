@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
+import { PasswordPromptForm } from "@/components/viewer/password-prompt";
 import { callApi } from "@/lib/api";
 import { ACCEPT_ATTR } from "@/lib/upload";
 import {
@@ -150,6 +151,9 @@ function FixBar({
   const [target, setTarget] = useState<Target>({ kind: "replace" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Five wrong passwords: only Replace file is left (S-24.3).
+  const [triesUsedUp, setTriesUsedUp] = useState(false);
+  const prompt = triesUsedUp ? null : fixes.password;
 
   if (!fixes.reason && !fixes.replace && !fixes.processAnyway) return null;
 
@@ -184,6 +188,14 @@ function FixBar({
           {fixes.reason}
         </p>
       )}
+      {prompt && (
+        <PasswordPromptForm
+          documentId={doc.id}
+          prompt={prompt}
+          onOpened={onChanged}
+          onTriesUsedUp={() => setTriesUsedUp(true)}
+        />
+      )}
       {(fixes.replace || fixes.processAnyway) && (
         <div className="flex flex-wrap gap-2">
           {fixes.retakePages.map((pageNo) => (
@@ -203,7 +215,7 @@ function FixBar({
           {fixes.replace && (
             <Button
               size="sm"
-              variant={fixes.retakePages.length > 0 ? "outline" : "default"}
+              variant={fixes.retakePages.length > 0 || prompt ? "outline" : "default"}
               disabled={busy}
               onClick={() => pick({ kind: "replace" })}
             >

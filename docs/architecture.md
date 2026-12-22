@@ -398,7 +398,18 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   2. Try that user's stored passwords for that bank (its accounts' first, then the bank's own),
      then the user's other stored passwords, so a file whose bank can't be told still opens.
   3. If none work, set `password_needed`.
-- **Files:** the original stays encrypted on disk and is unlocked only in memory.
+- **Asking the user (S-24.3):** a `password_needed` document (statement or invoice) shows a
+  password field, "Save for this account or bank" and an optional hint, with the saved hint for
+  the bank the file seems to be from.
+  - The API tries the password at once, in memory. A wrong one says "That password didn't work.
+    Try again." and counts: five tries per document (`documents.password_attempts`), then only
+    "Replace file". Replacing the file or opening it starts the count again.
+  - With "save", it is saved for the chosen account or bank, replacing the one there, so the next
+    file from that bank opens by itself. Without, it reaches the worker once: encrypted with the
+    app key, in Redis for an hour, deleted when read.
+  - The document then goes back to `queued` and the pipeline runs again from the start.
+- **Files:** the original stays encrypted on disk and is unlocked only in memory. The viewer shows
+  a protected PDF's rendered page images, since the browser can't open the file itself.
 
 ### 9.3 Extraction and checks
 

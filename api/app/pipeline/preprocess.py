@@ -24,7 +24,7 @@ A PDF becomes one page per PDF page (S-5.3):
 
 - a password-protected PDF is opened, in memory only, with one of the user's saved passwords
   (S-24.2, `app.passwords.unlock`); when none works it stops at `password_needed` ("Password
-  protected"), and S-24.3 asks the user;
+  protected"), and the user is asked for it (S-24.3, `app.passwords.prompt`);
 - one with more than `PDF_MAX_PAGES` pages, or one that can't be read, becomes `failed`;
 - each page is rendered at `PDF_RENDER_DPI` (fewer pixels when a huge page would pass
   `IMAGE_MAX_PIXELS`), and its built-in text layer is stored with the page;
@@ -73,8 +73,8 @@ REASONS = {
     TOO_MANY_PAGES: "PDF has too many pages — upload only the pages of the bill",
     PDF_UNREADABLE: "PDF can't be opened — it may be damaged; replace the file",
 }
-# Unlocking with a password arrives with statements (M6).
-PASSWORD_PROTECTED = "Password protected — upload a copy without a password"  # noqa: S105
+# The user is then asked for the password (S-24.3).
+PASSWORD_PROTECTED = "Password protected. Enter its password to open it."  # noqa: S105
 
 DIGITAL = "digital"
 SCANNED = "scanned"
