@@ -16,6 +16,7 @@ import {
   statementHref,
   toHeaderBody,
   toRowBody,
+  typeTag,
   type Statement,
 } from "@/lib/statements";
 
@@ -63,6 +64,10 @@ const body = {
       merchant_location: "Mall of the Emirates",
       merchant_city: "Dubai",
       merchant_country: "AE",
+      txn_type: "purchase",
+      category: "Groceries",
+      spend_status: "spend",
+      excluded_reason: null,
     },
     {
       id: "t2",
@@ -86,6 +91,8 @@ const body = {
       bank_fx_rate: "3.672500000000",
       fx_fee: "7.35",
       counted: false,
+      txn_type: "bogus",
+      spend_status: "bogus",
     },
     { row_no: 3 },
   ],
@@ -140,6 +147,17 @@ describe("parseStatement", () => {
       merchantCountry: "AE",
     });
     expect([second.merchant, second.merchantCity]).toEqual([null, null]);
+  });
+
+  it("reads a row's type, category and spend status", () => {
+    const [first, second] = statement().rows;
+    expect(first).toMatchObject({
+      txnType: "purchase",
+      category: "Groceries",
+      spendStatus: "spend",
+      excludedReason: null,
+    });
+    expect([second.txnType, second.category, second.spendStatus]).toEqual([null, null, null]);
   });
 
   it("refuses a body that isn't a statement", () => {
@@ -238,8 +256,8 @@ describe("rowTags", () => {
   const labels = (row: Partial<typeof plain>) => rowTags({ ...plain, ...row }).map((t) => t.label);
 
   it("says why a row isn't counted, and how it was charged", () => {
-    expect(labels({ duplicate: false })).toEqual([]);
-    expect(labels({})).toEqual(["Duplicate"]);
+    expect(labels({ duplicate: false, txnType: null })).toEqual([]);
+    expect(labels({ txnType: null })).toEqual(["Duplicate"]);
     expect(rowTags(card).map((t) => t.label)).toEqual([
       "Instalment 3/12",
       "USD 100.00 @ 3.6725, fee 7.35",
@@ -247,16 +265,57 @@ describe("rowTags", () => {
   });
 
   it("names a plan booking, an instalment without its purchase, and a reversal pair", () => {
-    const base = { duplicate: false, instalmentNo: 5, instalmentsTotal: 12 };
+    const base = { duplicate: false, txnType: null, instalmentNo: 5, instalmentsTotal: 12 };
     expect(labels({ ...base, instalment: "not_found" })).toEqual([
       "Instalment 5/12, purchase not found",
     ]);
     expect(labels({ ...base, instalment: "booking" })).toEqual(["Plan booking"]);
-    expect(labels({ duplicate: false, reversal: "reverses" })).toEqual(["Reversal"]);
-    expect(labels({ duplicate: false, reversal: "reversed" })).toEqual(["Reversed"]);
-    expect(labels({ duplicate: false, foreignAmount: "12.00", foreignCurrency: "EUR" })).toEqual([
+    expect(labels({ ...base, reversal: "reverses" })).toEqual(["Reversal"]);
+    expect(labels({ ...base, reversal: "reversed" })).toEqual(["Reversed"]);
+    expect(labels({ ...base, foreignAmount: "12.00", foreignCurrency: "EUR" })).toEqual([
       "EUR 12.00",
     ]);
+  });
+});
+
+describe("typeTag", () => {
+  const [plain] = statement().rows;
+  const tag = (row: Partial<typeof plain>) => typeTag({ ...plain, duplicate: false, ...row });
+
+  it("names the type, with the merchant's category for purchases and refunds", () => {
+    expect(tag({})).toEqual({
+      key: "type",
+      label: "Purchase · Groceries",
+      title: "Counted as spending under Groceries",
+    });
+    expect(tag({ txnType: "refund", spendStatus: "refund" })).toMatchObject({
+      label: "Refund · Groceries",
+      title: "Money back: takes spending down",
+    });
+    expect(tag({ txnType: "fee", category: "Bank and transfer fees" })?.label).toBe("Bank fee");
+    expect(tag({ txnType: "cash_withdrawal", category: "Cash" })?.label).toBe("Cash withdrawal");
+  });
+
+  it("says how income and excluded rows count", () => {
+    expect(tag({ txnType: "salary", category: null, spendStatus: "income" })).toMatchObject({
+      label: "Salary",
+      title: "Income, not counted as spending",
+    });
+    const payment = {
+      txnType: "card_payment" as const,
+      category: null,
+      spendStatus: "excluded" as const,
+      excludedReason: "card_payment",
+    };
+    expect(tag(payment)?.title).toBe(
+      "Pays off a card whose purchases are counted, so it isn't counted",
+    );
+  });
+
+  it("shows nothing before the type is known, or for an instalment", () => {
+    expect(tag({ txnType: null })).toBeNull();
+    expect(tag({ txnType: "instalment", instalment: "linked" })).toBeNull();
+    expect(rowTags({ ...plain, duplicate: false })[0].label).toBe("Purchase · Groceries");
   });
 });
 

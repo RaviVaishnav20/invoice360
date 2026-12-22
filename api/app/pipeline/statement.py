@@ -18,7 +18,9 @@ Triage sends a bank or card statement on to the extract stage, which hands it he
    its transactions (`app.statements.save`).
 6. **Name the merchants** (S-26.1, `app.statements.merchants`): each row's channel and merchant
    from its description, by rules, the global cache, then one batched AI call for the rest.
-7. **Check the balances** (S-25.3, `app.statements.review`): every row's running balance and the
+7. **Classify** (S-26.2, `app.statements.classify`): each row's type (rules, then one batched AI
+   call), its category from the type or the merchant, and its first spend status (§10.1).
+8. **Check the balances** (S-25.3, `app.statements.review`): every row's running balance and the
    statement's totals. Any failure ends the document `needs_review`, to be fixed on the statement
    review screen.
 
@@ -61,6 +63,7 @@ from app.statements.accounts import (
     only_account_at,
 )
 from app.statements.checks import Results
+from app.statements.classify import classify_statement
 from app.statements.extract import extract_pages
 from app.statements.identify import PROMPT_VERSION, identify_statement
 from app.statements.merchants import name_statement
@@ -162,6 +165,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             "prompt_version": triage.get("prompt_version"),
         }
         summary["merchants"] = name_statement(db, statement, document_id=document.id).by_source
+        summary["types"] = classify_statement(db, statement, document_id=document.id).by_source
         checked = check_saved(db, statement)
         summary["checks"] = checked.status.value
         if table.from_ai:
@@ -192,6 +196,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             "prompt_version": page_prompt,
         }
         summary["merchants"] = name_statement(db, statement, document_id=document.id).by_source
+        summary["types"] = classify_statement(db, statement, document_id=document.id).by_source
         checked = check_saved(db, statement)
         summary["checks"] = checked.status.value
     else:

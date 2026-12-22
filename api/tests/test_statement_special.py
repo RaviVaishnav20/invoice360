@@ -317,7 +317,12 @@ def test_a_3600_purchase_in_12_instalments_counts_as_3600_once(
     assert {(r.txn_type, r.instalment_of_id) for r in instalments} == {("instalment", purchase.id)}
     assert [r.instalment_no for r in instalments] == list(range(1, 13))
     assert booking.txn_type == "instalment" and booking.instalment_of_id == purchase.id
-    assert purchase.txn_type is None
+    assert purchase.txn_type == "purchase"  # typed by S-26.2
+    # Their spend status (S-26.2) agrees: the purchase counts, the plan's rows don't.
+    assert (purchase.spend_status, booking.spend_status) == ("spend", "excluded")
+    assert {(r.spend_status, r.excluded_reason) for r in instalments} == {
+        ("excluded", "instalment")
+    }
     assert spend(asha.id) == D("3600.00")
 
     # The review screen tags them.

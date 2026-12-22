@@ -19,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -100,6 +100,9 @@ match-products: migrate ## Match line items without a product to products (real 
 
 name-merchants: migrate ## Name the merchants of statement transactions without one (real AI calls for unknown texts; NO_AI=1 skips them)
 	$(API_RUN) python -m app.statements merchants $(if $(NO_AI),--no-ai)
+
+classify-transactions: migrate ## Type and categorise statement transactions, and set their spend status (real AI calls for unknown rows; NO_AI=1 skips them)
+	$(API_RUN) python -m app.statements classify $(if $(NO_AI),--no-ai)
 
 detect-recurring: migrate ## Find the products each user buys regularly now, as the nightly job does
 	$(API_RUN) python -m app.products recurring

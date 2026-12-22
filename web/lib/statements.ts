@@ -34,14 +34,45 @@ export type StatementRow = {
   foreignCurrency: string | null;
   bankFxRate: string | null;
   fxFee: string | null;
-  /** Whether the row adds up into spend. */
+  /** Whether the row counts (as spending, a refund or income): false when it is left out. */
   counted: boolean;
   /** The merchant read from the description (S-26.1), and where: null when it names none. */
   merchant: string | null;
   merchantLocation: string | null;
   merchantCity: string | null;
   merchantCountry: string | null;
+  /** What it is and how it counts (S-26.2): null until worked out. `category` is "Parent > Child". */
+  txnType: TxnType | null;
+  category: string | null;
+  spendStatus: SpendStatus | null;
+  excludedReason: string | null;
 };
+
+export const TXN_TYPE_LABELS = {
+  purchase: "Purchase",
+  refund: "Refund",
+  own_transfer: "Own transfer",
+  card_payment: "Card payment",
+  salary: "Salary",
+  income_other: "Income",
+  interest: "Interest",
+  fee: "Bank fee",
+  cash_withdrawal: "Cash withdrawal",
+  wallet_topup: "Wallet top-up",
+  instalment: "Instalment",
+  investment: "Investment",
+  sent_to_others: "Sent to others",
+} as const;
+
+export type TxnType = keyof typeof TXN_TYPE_LABELS;
+export type SpendStatus = "spend" | "refund" | "income" | "excluded";
+
+const isTxnType = (value: unknown): value is TxnType =>
+  typeof value === "string" && Object.hasOwn(TXN_TYPE_LABELS, value);
+const spendStatus = (value: unknown): SpendStatus | null =>
+  value === "spend" || value === "refund" || value === "income" || value === "excluded"
+    ? value
+    : null;
 
 export type RowTag = { key: string; label: string; title: string };
 
@@ -144,7 +175,38 @@ function parseRow(value: unknown): StatementRow | null {
     merchantLocation: text(r.merchant_location),
     merchantCity: text(r.merchant_city),
     merchantCountry: text(r.merchant_country),
+    txnType: isTxnType(r.txn_type) ? r.txn_type : null,
+    category: text(r.category),
+    spendStatus: spendStatus(r.spend_status),
+    excludedReason: text(r.excluded_reason),
   };
+}
+
+// Types whose category is their merchant's, shown next to the type.
+const MERCHANT_TYPES: ReadonlySet<TxnType> = new Set(["purchase", "refund", "wallet_topup"]);
+
+const EXCLUDED_TITLES: Record<string, string> = {
+  own_transfer: "Money moved between your own accounts, so it isn't counted",
+  card_payment: "Pays off a card whose purchases are counted, so it isn't counted",
+  investment: "Savings and investments are shown apart, not counted as spending",
+};
+
+/** The tag naming what a row is, "Purchase · Groceries", and how it counts in its title. Null
+ * until its type is known, and for an instalment (its own tag says so). */
+export function typeTag(row: StatementRow): RowTag | null {
+  if (!row.txnType || row.instalment) return null;
+  const category = row.category && MERCHANT_TYPES.has(row.txnType) ? ` · ${row.category}` : "";
+  const title =
+    row.spendStatus === "spend"
+      ? `Counted as spending${row.category ? ` under ${row.category}` : ""}`
+      : row.spendStatus === "refund"
+        ? "Money back: takes spending down"
+        : row.spendStatus === "income"
+          ? "Income, not counted as spending"
+          : row.spendStatus === "excluded"
+            ? (EXCLUDED_TITLES[row.excludedReason ?? ""] ?? "Not counted")
+            : "";
+  return { key: "type", label: `${TXN_TYPE_LABELS[row.txnType]}${category}`, title };
 }
 
 /** Where the merchant is, for the line under its name: "Mall of the Emirates, Dubai". The
@@ -160,9 +222,12 @@ function shortRate(rate: string): string {
   return rate.includes(".") ? rate.replace(/0+$/, "").replace(/\.$/, "") : rate;
 }
 
-/** The tags shown under a row's description: why it isn't counted, or how it was charged. */
+/** The tags shown under a row's description: what it is, why it isn't counted, or how it was
+ * charged. */
 export function rowTags(row: StatementRow): RowTag[] {
   const tags: RowTag[] = [];
+  const kind = typeTag(row);
+  if (kind) tags.push(kind);
   if (row.duplicate) {
     tags.push({
       key: "duplicate",

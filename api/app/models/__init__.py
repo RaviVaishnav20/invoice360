@@ -38,12 +38,16 @@ from app.models.reminder import ReminderSent
 from app.models.statement import (
     Channel,
     Direction,
+    ExcludedReason,
     MerchantAlias,
+    MerchantCategory,
     MerchantSource,
+    SpendStatus,
     Statement,
     StatementCorrection,
     Transaction,
     TxnType,
+    TxnTypeSource,
 )
 from app.models.trip import Trip, TripItem, TripItemSource, TripRole
 from app.models.type_registry import (
@@ -85,6 +89,7 @@ __all__ = [
     "DocumentPage",
     "DocumentPassword",
     "DocumentStatus",
+    "ExcludedReason",
     "FxRate",
     "FxSource",
     "Invoice",
@@ -98,6 +103,7 @@ __all__ = [
     "MatchMethod",
     "Merchant",
     "MerchantAlias",
+    "MerchantCategory",
     "MerchantSource",
     "MergeSignal",
     "MergeState",
@@ -111,6 +117,7 @@ __all__ = [
     "RecurringProduct",
     "ReminderSent",
     "SourceChannel",
+    "SpendStatus",
     "Statement",
     "StatementCorrection",
     "Transaction",
@@ -119,6 +126,7 @@ __all__ = [
     "TripItemSource",
     "TripRole",
     "TxnType",
+    "TxnTypeSource",
     "TypeFamily",
     "TypeOrigin",
     "TypeProposal",

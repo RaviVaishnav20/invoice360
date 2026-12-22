@@ -22,9 +22,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, UserDB
-from app.models import Account, Document, MerchantSource, Statement, Transaction, TxnType
+from app.categorise.service import category_labels
+from app.models import (
+    Account,
+    Document,
+    MerchantSource,
+    SpendStatus,
+    Statement,
+    Transaction,
+    TxnType,
+)
 from app.models.statement import Direction
 from app.statements.accounts import account_label
+from app.statements.classify import needs_work
 from app.statements.review import (
     EDITABLE,
     HeaderEdit,
@@ -83,7 +93,8 @@ class TransactionOut(BaseModel):
     foreign_currency: str | None = None
     bank_fx_rate: Decimal | None = None
     fx_fee: Decimal | None = None
-    # Whether it adds up into spend (`app.statements.special.counts`).
+    # Whether it counts (as spending, a refund or income): its spend status isn't excluded (S-26.2),
+    # or, before it has one, `app.statements.special.counts`.
     counted: bool = True
     # The merchant read from the description (S-26.1): how it was paid, the name, its branch or
     # mall, city and country. Null until worked out, or when it names no merchant.
@@ -92,6 +103,13 @@ class TransactionOut(BaseModel):
     merchant_location: str | None = None
     merchant_city: str | None = None
     merchant_country: str | None = None
+    # What it is and how it counts (S-26.2): the type (`TxnType`), the category's "Parent > Child"
+    # label, the spend status (spend, refund, income, excluded) and, when excluded, why. Null
+    # until worked out.
+    txn_type: str | None = None
+    category: str | None = None
+    spend_status: str | None = None
+    excluded_reason: str | None = None
 
 
 class StatementOut(BaseModel):
@@ -127,7 +145,9 @@ def _instalment(row: Transaction) -> str | None:
     return "linked" if row.instalment_of_id is not None else "not_found"
 
 
-def _transaction_out(row: Transaction, reversed_ids: set[uuid.UUID]) -> TransactionOut:
+def _transaction_out(
+    row: Transaction, reversed_ids: set[uuid.UUID], labels: dict[uuid.UUID, str]
+) -> TransactionOut:
     debit = row.direction == Direction.DEBIT.value
     instalment = _instalment(row)
     reversal = (
@@ -159,7 +179,9 @@ def _transaction_out(row: Transaction, reversed_ids: set[uuid.UUID]) -> Transact
         foreign_currency=row.foreign_currency,
         bank_fx_rate=row.bank_fx_rate,
         fx_fee=row.fx_fee,
-        counted=row.duplicate_of_id is None
+        counted=row.spend_status != SpendStatus.EXCLUDED.value
+        if row.spend_status is not None
+        else row.duplicate_of_id is None
         and reversal is None
         and instalment not in ("linked", "booking"),
         channel=row.channel,
@@ -167,6 +189,10 @@ def _transaction_out(row: Transaction, reversed_ids: set[uuid.UUID]) -> Transact
         merchant_location=row.merchant_location,
         merchant_city=row.merchant_city,
         merchant_country=row.merchant_country,
+        txn_type=row.txn_type,
+        category=labels.get(row.category_id) if row.category_id else None,
+        spend_status=row.spend_status,
+        excluded_reason=row.excluded_reason,
     )
 
 
@@ -196,6 +222,7 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         )
         if r is not None
     }
+    labels = category_labels(db, (r.category_id for r in rows))
     return StatementOut(
         id=statement.id,
         document_id=statement.document_id,
@@ -218,7 +245,7 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         check_status=statement.check_status,
         checks=[CheckOut.model_validate(c) for c in statement.checks],
         pages=[_page_out(p) for p in statement.pages],
-        transactions=[_transaction_out(r, reversed_ids) for r in rows],
+        transactions=[_transaction_out(r, reversed_ids, labels) for r in rows],
     )
 
 
@@ -281,9 +308,8 @@ def save_statement_row(
         db.rollback()
         raise HTTPException(http.HTTP_409_CONFLICT, NOT_EDITABLE) from None
     db.commit()
-    if (
-        any(p.endswith(".description") for p in changed)
-        and row.merchant_source == MerchantSource.TEXT.value
+    if any(p.endswith((".description", ".direction")) for p in changed) and (
+        row.merchant_source == MerchantSource.TEXT.value or needs_work(row)
     ):
         queue_merchants(user.id, statement.id)
     db.refresh(statement)

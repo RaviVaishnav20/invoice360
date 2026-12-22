@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "txn_type",
+  "description": "The type and spending category of each numbered statement transaction (architecture §9.4). Code fills in the allowed category numbers.",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "One entry per item number given, in any order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "integer",
+            "description": "The item's number, as given."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "refund",
+              "own_transfer",
+              "card_payment",
+              "salary",
+              "income_other",
+              "interest",
+              "fee",
+              "cash_withdrawal",
+              "wallet_topup",
+              "investment",
+              "sent_to_others"
+            ],
+            "description": "What the transaction is."
+          },
+          "category": {
+            "type": ["integer", "null"],
+            "enum": [],
+            "description": "For a purchase, refund or wallet top-up, the number of the merchant's spending category from the list in the instructions; otherwise null."
+          }
+        },
+        "required": ["item", "type", "category"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}

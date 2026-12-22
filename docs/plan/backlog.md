@@ -154,3 +154,4 @@ comes up during a story that's outside its scope.
 | UAE instant transfers and more bank formats | S-26.1 parses POS, UPI, NEFT, IMPS, RTGS and ATM; UAE Aani/IPP instant transfers, `FT`/`TT` remittances and cheque rows fall through to the AI as plain text, and could get rules once real samples show their layouts |
 | Admin edits to the merchant cache | `merchant_aliases` keeps the first AI answer for a text forever; the admin could correct a wrong answer, or clear it so it's asked again |
 | Grow the brand list from the cache | S-26.1's `rules.json` lists ~80 UAE and Indian brands; the most frequent AI answers in `merchant_aliases` could be reviewed and added to a v2 rules file |
+| Change a transaction's type or category by hand | S-26.2 sets them from rules, the cache and the AI only; the user could change them on the statement review or transactions list, with the choice remembered per merchant for that user (like `user_category_overrides` for line items) |

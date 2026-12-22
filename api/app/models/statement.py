@@ -19,9 +19,15 @@ User-owned tables with row-level security. The admin never sees them: there is n
   reversal is linked to the charge it cancels (`reversal_of_id`). The merchant read from the
   description (S-26.1, `app.statements.merchants`): how it was paid (`channel`), the name, branch
   or mall, city and country, a UPI payee's VPA and the bank's reference for the payment.
+  What it is (S-26.2, `app.statements.classify`): `txn_type`, how it was found
+  (`txn_type_source`), the spending category, and the first `spend_status` (§10.1), with
+  `excluded_reason` when it is left out of spend.
 - `merchant_aliases` (global, no `user_id`): a normalised merchant text from a description → the
   merchant's name and location, from earlier AI answers for any user (S-26.1). Every session
   reads it; only an unscoped (system) session writes it.
+- `merchant_categories` (global, no `user_id`): a normalised merchant name → its spending
+  category, from earlier AI answers for any user (S-26.2). Every session reads it; only an
+  unscoped (system) session writes it.
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
 
@@ -54,7 +60,8 @@ from app.models.invoice import FX_RATE, MONEY, _created_at, _user_fk, _uuid_pk
 
 
 class TxnType(enum.StrEnum):
-    """What a transaction is (architecture §9.4). S-25.6 sets `instalment`; S-26.2 the rest."""
+    """What a transaction is (architecture §9.4). S-25.6 sets `instalment`; S-26.2 the rest, and
+    E27 settles transfers and card payments."""
 
     PURCHASE = "purchase"
     REFUND = "refund"
@@ -72,6 +79,40 @@ class TxnType(enum.StrEnum):
 
 
 TXN_TYPES_SQL = ", ".join(f"'{t.value}'" for t in TxnType)
+
+
+class TxnTypeSource(enum.StrEnum):
+    """Where a transaction's type came from (S-26.2)."""
+
+    RULE = "rule"  # `schemas/txn_type/v<n>/rules.json`, or an instalment found by S-25.6
+    AI = "ai"  # the batched `txn_type` call
+
+
+TXN_TYPE_SOURCES_SQL = ", ".join(f"'{s.value}'" for s in TxnTypeSource)
+
+
+class SpendStatus(enum.StrEnum):
+    """How a transaction counts (S-26.2, architecture §10.1). Null until its type is known."""
+
+    SPEND = "spend"  # adds to spending
+    REFUND = "refund"  # money back: negative spend
+    INCOME = "income"  # salary, interest, other money in (the user's only, never the admin's)
+    EXCLUDED = "excluded"  # left out: `excluded_reason` says why
+
+
+SPEND_STATUSES_SQL = ", ".join(f"'{s.value}'" for s in SpendStatus)
+
+
+class ExcludedReason(enum.StrEnum):
+    DUPLICATE = "duplicate"  # an earlier statement already printed it (S-25.5)
+    REVERSAL = "reversal"  # one side of a charge and its reversal (S-25.6)
+    INSTALMENT = "instalment"  # an instalment of a counted purchase, or a plan's booking credit
+    OWN_TRANSFER = "own_transfer"
+    CARD_PAYMENT = "card_payment"
+    INVESTMENT = "investment"  # savings and investments are shown apart
+
+
+EXCLUDED_REASONS_SQL = ", ".join(f"'{r.value}'" for r in ExcludedReason)
 
 
 class Channel(enum.StrEnum):
@@ -215,6 +256,13 @@ class Transaction(Base):
         CheckConstraint("reversal_of_id <> id", name="reversal_of"),
         CheckConstraint(f"txn_type IN ({TXN_TYPES_SQL})", name="txn_type"),
         CheckConstraint(f"channel IN ({CHANNELS_SQL})", name="channel"),
+        CheckConstraint(f"txn_type_source IN ({TXN_TYPE_SOURCES_SQL})", name="txn_type_source"),
+        CheckConstraint(f"spend_status IN ({SPEND_STATUSES_SQL})", name="spend_status"),
+        CheckConstraint(f"excluded_reason IN ({EXCLUDED_REASONS_SQL})", name="excluded_reason"),
+        CheckConstraint(
+            "(spend_status = 'excluded') = (excluded_reason IS NOT NULL)",
+            name="excluded_reason_set",
+        ),
         CheckConstraint(f"merchant_source IN ({MERCHANT_SOURCES_SQL})", name="merchant_source"),
         CheckConstraint("merchant_country ~ '^[A-Z]{2}$'", name="merchant_country"),
         CheckConstraint("foreign_currency ~ '^[A-Z]{3}$'", name="foreign_currency"),
@@ -236,6 +284,7 @@ class Transaction(Base):
         Index("ix_transactions_duplicate_of_id", "duplicate_of_id"),
         Index("ix_transactions_instalment_of_id", "instalment_of_id"),
         Index("ix_transactions_reversal_of_id", "reversal_of_id"),
+        Index("ix_transactions_category_id", "category_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -294,6 +343,18 @@ class Transaction(Base):
     merchant_source: Mapped[str | None] = mapped_column(String(8))
     upi_vpa: Mapped[str | None] = mapped_column(String(255))
     channel_ref: Mapped[str | None] = mapped_column(String(64))
+    # Where `txn_type` came from (S-26.2, `TxnTypeSource`); null while the type is unknown.
+    txn_type_source: Mapped[str | None] = mapped_column(String(8))
+    # The spending category (S-26.2): from the type (fees, cash, transfers to others) or the
+    # merchant. Null for income, transfers, card payments and investments, or when unknown.
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL")
+    )
+    # How it counts (`SpendStatus`, §10.1), and why it is left out (`ExcludedReason`). Worked out
+    # again whenever the type or the account's links change (`app.statements.spend`). Null while
+    # the type is unknown (unless it is a duplicate or a reversal).
+    spend_status: Mapped[str | None] = mapped_column(String(8))
+    excluded_reason: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[dt.datetime] = _created_at()
 
 
@@ -308,6 +369,27 @@ class MerchantAlias(Base):
     pattern: Mapped[str] = mapped_column(String(255), primary_key=True)
     merchant: Mapped[str | None] = mapped_column(String(255))
     location: Mapped[str | None] = mapped_column(String(255))
+    prompt_version: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class MerchantCategory(Base):
+    """Global: a normalised merchant name ("cafe nero") → its spending category, from an AI answer
+    (S-26.2). Read by every session, written only by an unscoped one (the worker's system
+    session)."""
+
+    __tablename__ = "merchant_categories"
+    __table_args__ = (CheckConstraint("pattern <> ''", name="pattern"),)
+
+    pattern: Mapped[str] = mapped_column(String(255), primary_key=True)
+    category_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("categories.id", ondelete="CASCADE"), index=True
+    )
     prompt_version: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
