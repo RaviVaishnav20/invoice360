@@ -57,14 +57,24 @@ class GoogleError(Exception):
     """Google refused a request or answered something unexpected. The message is safe to log: it
     holds Google's error codes at most, never a token, a code or Google's free text. `code` is
     Google's error code when it answered with one (`invalid_grant`, `PERMISSION_DENIED`), and
-    `reasons` are the machine-readable reasons Google gave, like `SERVICE_DISABLED`."""
+    `reasons` are the machine-readable reasons Google gave, like `SERVICE_DISABLED`. `status` is
+    the HTTP status of an error answer, and `retry_after` the seconds Google asked to wait
+    (`Retry-After`), when it said."""
 
     def __init__(
-        self, message: str, reasons: frozenset[str] = frozenset(), code: str | None = None
+        self,
+        message: str,
+        reasons: frozenset[str] = frozenset(),
+        code: str | None = None,
+        *,
+        status: int | None = None,
+        retry_after: float | None = None,
     ) -> None:
         super().__init__(message)
         self.reasons = reasons
         self.code = code
+        self.status = status
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -146,11 +156,14 @@ class PendingStore:
 
 
 class Http(Protocol):
-    """The two kinds of request made to Google. Tests replace it."""
+    """The two kinds of request made to Google. Tests replace it. `max_bytes` caps the answer
+    read; Gmail messages and attachments (S-31.1) are larger than the default."""
 
     def post_form(self, url: str, form: dict[str, str]) -> dict[str, Any]: ...
 
-    def get_json(self, url: str, bearer: str) -> dict[str, Any]: ...
+    def get_json(
+        self, url: str, bearer: str, max_bytes: int = MAX_RESPONSE_BYTES
+    ) -> dict[str, Any]: ...
 
 
 class UrllibHttp:
@@ -163,17 +176,21 @@ class UrllibHttp:
         )
         return self._send(request)
 
-    def get_json(self, url: str, bearer: str) -> dict[str, Any]:
+    def get_json(
+        self, url: str, bearer: str, max_bytes: int = MAX_RESPONSE_BYTES
+    ) -> dict[str, Any]:
         request = urllib.request.Request(  # noqa: S310 - a fixed https address
             url, headers={"Authorization": f"Bearer {bearer}"}
         )
-        return self._send(request)
+        return self._send(request, max_bytes)
 
     @staticmethod
-    def _send(request: urllib.request.Request) -> dict[str, Any]:
+    def _send(
+        request: urllib.request.Request, max_bytes: int = MAX_RESPONSE_BYTES
+    ) -> dict[str, Any]:
         try:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
-                raw = response.read(MAX_RESPONSE_BYTES)
+                raw = response.read(max_bytes + 1)
         except urllib.error.HTTPError as exc:
             code, reasons = _error_codes(exc)
             detail = ", ".join([code, *sorted(reasons)])
@@ -181,9 +198,13 @@ class UrllibHttp:
                 f"Google answered HTTP {exc.code}: {detail}",
                 reasons,
                 code=None if code == "unknown" else code,
+                status=exc.code,
+                retry_after=_retry_after(exc),
             ) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise GoogleError(f"Google could not be reached: {type(exc).__name__}") from None
+        if len(raw) > max_bytes:
+            raise GoogleError(f"Google's answer is larger than {max_bytes} bytes")
         if not raw.strip():  # the revoke endpoint answers 200 with no body
             return {}
         try:
@@ -201,6 +222,16 @@ def _safe(value: object) -> str | None:
     if isinstance(value, str) and value.replace("_", "").replace(".", "").isalnum():
         return value if len(value) <= 64 else None
     return None
+
+
+def _retry_after(exc: urllib.error.HTTPError) -> float | None:
+    """The seconds in a `Retry-After` header, when it holds a number (0 to an hour)."""
+    value = exc.headers.get("Retry-After") if exc.headers is not None else None
+    try:
+        seconds = float(value) if value is not None else None
+    except ValueError:
+        return None
+    return seconds if seconds is not None and 0 <= seconds <= 3600 else None
 
 
 def _error_codes(exc: urllib.error.HTTPError) -> tuple[str, frozenset[str]]:

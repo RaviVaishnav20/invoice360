@@ -1,0 +1,115 @@
+"""Gmail search presets and date ranges (S-31.1, architecture §8.3).
+
+The presets live in `<schemas_path>/email/search/v1/presets.json`, so the terms and the known
+sender domains can change without touching code. `build_query` turns a preset (or the user's own
+query, for `custom`) and a date range into Gmail's `q`:
+
+    (<term> OR <term> OR (from:(<domain> OR <domain>) -category:promotions)) after:2025/12/23
+
+A known sender's promotions are left out; an email from anyone that matches a term is kept.
+"""
+
+import datetime as dt
+import json
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+
+from app.config import get_settings
+
+PRESETS_FILE = Path("email/search/v1/presets.json")
+CUSTOM = "custom"
+MAX_CUSTOM_QUERY = 500
+
+
+class SearchError(ValueError):
+    """An unknown preset or date range, or a custom search without a query. Safe to show."""
+
+
+@dataclass(frozen=True)
+class Preset:
+    key: str
+    label: str
+    terms: tuple[str, ...]
+    domains: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DateRange:
+    key: str
+    label: str
+    months: int | None  # None: all time
+
+
+@dataclass(frozen=True)
+class Presets:
+    presets: dict[str, Preset]
+    date_ranges: dict[str, DateRange]
+
+
+def _unique(items: list[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(items))
+
+
+@cache
+def load_presets(schemas_path: Path) -> Presets:
+    raw = json.loads((schemas_path / PRESETS_FILE).read_text(encoding="utf-8"))
+    entries = raw["presets"]
+    presets: dict[str, Preset] = {}
+    for key, entry in entries.items():
+        terms = list(entry["terms"])
+        domains = list(entry["domains"])
+        for other in entry["include"]:
+            terms += entries[other]["terms"]
+            domains += entries[other]["domains"]
+        presets[key] = Preset(key, entry["label"], _unique(terms), _unique(domains))
+    ranges = {
+        key: DateRange(key, entry["label"], entry["months"])
+        for key, entry in raw["date_ranges"].items()
+    }
+    return Presets(presets, ranges)
+
+
+def presets() -> Presets:
+    return load_presets(get_settings().schemas_path)
+
+
+def months_before(day: dt.date, months: int) -> dt.date:
+    """The same day `months` earlier; the month's last day when it has no such day (29 Feb)."""
+    total = day.year * 12 + day.month - 1 - months
+    year, month = divmod(total, 12)
+    month += 1
+    for candidate in (day.day, 30, 29, 28):
+        try:
+            return dt.date(year, month, candidate)
+        except ValueError:
+            continue
+    raise AssertionError("unreachable")
+
+
+def build_query(preset_key: str, date_range: str, custom: str | None, today: dt.date) -> str:
+    """Gmail's `q` for a preset and date range. Raises `SearchError` on unknown keys, or a
+    custom search without a query."""
+    found = presets()
+    preset = found.presets.get(preset_key)
+    if preset is None:
+        raise SearchError("Unknown search.")
+    when = found.date_ranges.get(date_range)
+    if when is None:
+        raise SearchError("Unknown date range.")
+    if preset.key == CUSTOM:
+        text = " ".join((custom or "").split())
+        if not text:
+            raise SearchError("Enter what to search for.")
+        if len(text) > MAX_CUSTOM_QUERY:
+            raise SearchError(f"Keep the search under {MAX_CUSTOM_QUERY} characters.")
+        what = f"({text})"
+    else:
+        parts = list(preset.terms)
+        if preset.domains:
+            parts.append(f"(from:({' OR '.join(preset.domains)}) -category:promotions)")
+        what = f"({' OR '.join(parts)})"
+    if when.months is None:
+        return what
+    after = months_before(today, when.months)
+    return f"{what} after:{after:%Y/%m/%d}"

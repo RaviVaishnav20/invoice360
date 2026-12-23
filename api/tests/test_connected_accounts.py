@@ -101,7 +101,7 @@ class FakeGoogle:
         self.forms.append(form)
         return self.token_answer
 
-    def get_json(self, url: str, bearer: str) -> dict[str, Any]:
+    def get_json(self, url: str, bearer: str, max_bytes: int = 0) -> dict[str, Any]:
         assert url == PROFILE_URL
         self.bearers.append(bearer)
         if self.profile_error is not None:

@@ -19,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -118,6 +118,12 @@ group-trips: migrate ## Group every user's trips again, as the nightly job does
 
 google-check: migrate ## Check every connected Gmail account's token now, as the hourly job does
 	$(API_RUN) python -m app.google check
+
+gmail-search: migrate ## Search a user's Gmail for bills, 50 a page (real Gmail calls): make gmail-search EMAIL=… [PRESET=all_bills] [RANGE=12m] [PAGES=1] [QUERY=…]
+	$(API_RUN) python -m app.google search --email "$(EMAIL)" --preset "$(or $(PRESET),all_bills)" --range "$(or $(RANGE),12m)" --pages "$(or $(PAGES),1)" $(if $(QUERY),--query "$(QUERY)")
+
+gmail-next: migrate ## Load the next page of a Gmail search (real Gmail calls): make gmail-next EMAIL=… SESSION=…
+	$(API_RUN) python -m app.google next --email "$(EMAIL)" --session "$(SESSION)"
 
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
 

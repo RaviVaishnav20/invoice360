@@ -1,0 +1,142 @@
+"""Gmail review: search sessions and the emails they found (S-31.1, architecture §8.3, §13, §16).
+
+User-owned tables with row-level security. The admin never sees them: there is no
+`admin_spending_*` view of them and `app_admin` has no grant (§13).
+
+- `mail_review_sessions`: one search of one connected account: the preset, the date range, Gmail's
+  query built from them, how many pages of 50 have been fetched (`page_no`), the token for the next
+  page (NULL once there are no more) and Gmail's estimate of the result count. `status` is
+  `loading` while a page is being fetched, then `ready` or `failed` (with a message to show).
+- `mail_messages`: one email of a connected account, as the review screen shows it: sender,
+  subject, date, preview text and attachments (name, type, size, PDF encrypted or not). Unique per
+  account and Gmail id, so listing it again updates the row; it then belongs to the latest session
+  and page that listed it (`page_position` keeps Gmail's order). `body_text` is the email's text,
+  kept only until the user decides about the email (S-31.5 clears it). `ai_label`, `group_key`,
+  `decision` and `decided_at` are filled by later stories (S-31.2 to S-31.5).
+
+Disconnecting the account deletes its sessions and emails (cascade).
+"""
+
+import datetime as dt
+import enum
+import uuid
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+from app.models.connected_account import _in
+from app.models.invoice import _created_at, _user_fk, _uuid_pk
+
+
+class ReviewStatus(enum.StrEnum):
+    LOADING = "loading"
+    READY = "ready"
+    FAILED = "failed"
+
+
+def _updated_at() -> Mapped[dt.datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MailReviewSession(Base):
+    __tablename__ = "mail_review_sessions"
+    __table_args__ = (
+        CheckConstraint(_in("status", ReviewStatus), name="status"),
+        CheckConstraint("page_no >= 0", name="page_no"),
+        ForeignKeyConstraint(
+            ["connected_account_id", "user_id"],
+            ["connected_accounts.id", "connected_accounts.user_id"],
+            name="fk_mail_review_sessions_connected_account_id_connected_accounts",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("id", "user_id", name="uq_mail_review_sessions_id_user_id"),
+        Index("ix_mail_review_sessions_connected_account_id", "connected_account_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    connected_account_id: Mapped[uuid.UUID] = mapped_column()
+    preset: Mapped[str] = mapped_column(String(32))
+    date_range: Mapped[str] = mapped_column(String(16))
+    query: Mapped[str] = mapped_column(Text)
+    page_no: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    next_page_token: Mapped[str | None] = mapped_column(Text)
+    estimate: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default=ReviewStatus.LOADING)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+    @property
+    def has_more(self) -> bool:
+        return self.page_no == 0 or self.next_page_token is not None
+
+    def __repr__(self) -> str:  # never shows the query
+        return f"MailReviewSession(id={self.id!s}, page_no={self.page_no}, status={self.status})"
+
+
+class MailMessage(Base):
+    __tablename__ = "mail_messages"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["connected_account_id", "user_id"],
+            ["connected_accounts.id", "connected_accounts.user_id"],
+            name="fk_mail_messages_connected_account_id_connected_accounts",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["session_id", "user_id"],
+            ["mail_review_sessions.id", "mail_review_sessions.user_id"],
+            name="fk_mail_messages_session_id_mail_review_sessions",
+            ondelete="SET NULL (session_id)",
+        ),
+        UniqueConstraint(
+            "user_id",
+            "connected_account_id",
+            "gmail_message_id",
+            name="uq_mail_messages_user_id_connected_account_id_gmail_message_id",
+        ),
+        Index("ix_mail_messages_session_id_page_no", "session_id", "page_no", "page_position"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    connected_account_id: Mapped[uuid.UUID] = mapped_column()
+    session_id: Mapped[uuid.UUID | None] = mapped_column()
+    page_no: Mapped[int | None] = mapped_column(Integer)
+    page_position: Mapped[int | None] = mapped_column(Integer)
+    gmail_message_id: Mapped[str] = mapped_column(String(64))
+    thread_id: Mapped[str] = mapped_column(String(64))
+    from_name: Mapped[str | None] = mapped_column(String(255))
+    from_email: Mapped[str | None] = mapped_column(String(320))
+    subject: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    snippet: Mapped[str | None] = mapped_column(Text)
+    # [{filename, mime_type, size, attachment_id, encrypted}]
+    attachments: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    body_text: Mapped[str | None] = mapped_column(Text)
+    ai_label: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    group_key: Mapped[str | None] = mapped_column(String(128))
+    decision: Mapped[str | None] = mapped_column(String(32))
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+    def __repr__(self) -> str:  # never shows the sender, subject or body
+        return f"MailMessage(id={self.id!s}, gmail_message_id={self.gmail_message_id})"
