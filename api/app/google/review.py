@@ -6,7 +6,8 @@
    50 messages in full, and each PDF attachment up to `MAX_PDF_CHECK_BYTES` to tell whether it's
    encrypted. The Gmail calls run with no database transaction open. The emails are then upserted
    (one row per account and Gmail id) and the session moves to the page, with the next token and
-   Gmail's estimate, as `ready`. Any failure leaves the session `failed` with a message to show and
+   Gmail's estimate, as `ready`, with its AI quick read `pending` (S-31.2, `app.google.label`,
+   queued by the task). Any failure leaves the session `failed` with a message to show and
    the page where it was, so asking for it again retries the same page.
 3. `request_next_page` moves a `ready` (or `failed`) session with more pages back to `loading`;
    the caller commits and queues the fetch again.
@@ -43,6 +44,7 @@ from app.google.service import NeedsReconnect, access_token, google_client
 from app.models import (
     ConnectedAccount,
     ConnectionStatus,
+    LabelStatus,
     MailMessage,
     MailReviewSession,
     ReviewStatus,
@@ -246,11 +248,12 @@ def fetch_page(
     redis_client: redis.Redis,
     *,
     sleep: Sleep | None = None,
-) -> None:
-    """Fetch and save the session's next page. Never raises: a failure is saved on the session."""
+) -> int | None:
+    """Fetch and save the session's next page. Never raises: a failure is saved on the session.
+    Returns the page number saved, whose AI quick read is then `pending` (S-31.2), or None."""
     work = _prepare(user_id, session_id, http)
     if work is None:
-        return
+        return None
     sleep = sleep or _sleep
     try:
         budget = QuotaBudget(redis_client, work.account_id, sleep=sleep, clock=_clock)
@@ -266,17 +269,17 @@ def fetch_page(
     except GmailRateLimited as exc:
         log.warning("Gmail page failed: session=%s page=%d: %s", session_id, work.page, exc)
         _fail(user_id, session_id, work.page, RATE_LIMITED)
-        return
+        return None
     except GoogleError as exc:
         log.warning("Gmail page failed: session=%s page=%d: %s", session_id, work.page, exc)
         _fail(user_id, session_id, work.page, GMAIL_FAILED)
-        return
+        return None
     except Exception as exc:  # the session must not stay `loading`
         log.exception(
             "Gmail page failed: session=%s page=%d: %s", session_id, work.page, type(exc).__name__
         )
         _fail(user_id, session_id, work.page, FAILED)
-        return
+        return None
 
     next_token = listing.get("nextPageToken")
     estimate = listing.get("resultSizeEstimate")
@@ -287,13 +290,14 @@ def fetch_page(
             or session.status != ReviewStatus.LOADING
             or session.page_no != work.page - 1
         ):
-            return  # another delivery of this task saved the page first
+            return None  # another delivery of this task saved the page first
         _save(db, user_id, work, session_id, messages)
         session.page_no = work.page
         session.next_page_token = next_token if isinstance(next_token, str) and next_token else None
         session.estimate = estimate if isinstance(estimate, int) else session.estimate
         session.status = ReviewStatus.READY
         session.error = None
+        session.label_status = LabelStatus.PENDING
         db.commit()
     log.info(
         "Gmail page saved: session=%s page=%d messages=%d more=%s",
@@ -302,6 +306,7 @@ def fetch_page(
         len(messages),
         next_token is not None,
     )
+    return work.page
 
 
 def page_messages(db: Session, session: MailReviewSession, page: int) -> list[MailMessage]:

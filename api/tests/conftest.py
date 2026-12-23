@@ -140,12 +140,13 @@ def db(clean_state: None) -> Iterator[Session]:
 def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Pipeline tasks run inline in tests (no worker, no broker), the stub stages don't wait, and
     triage, extraction, contract reading, statement identification (S-25.1) and pages (S-25.2),
-    the type generator, item categorisation, product matching, merchant naming (S-26.1) and
-    transaction typing (S-26.2) answer from recorded fixtures."""
+    the type generator, item categorisation, product matching, merchant naming (S-26.1),
+    transaction typing (S-26.2) and the Gmail quick read (S-31.2) answer from recorded fixtures."""
     from app.pipeline import tasks
     from app.worker import celery_app
     from tests.pipeline_helpers import (
         fake_contract,
+        fake_email_label,
         fake_extract,
         fake_generate,
         fake_identify,
@@ -173,6 +174,7 @@ def eager_pipeline(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     fake_product_match(monkeypatch)
     fake_merchant(monkeypatch)
     fake_txn_type(monkeypatch)
+    fake_email_label(monkeypatch)
     celery_app.conf.task_always_eager = True
     yield
     celery_app.conf.task_always_eager = False

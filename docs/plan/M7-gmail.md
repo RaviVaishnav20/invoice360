@@ -101,14 +101,14 @@ estimate; page 2 continues where page 1 ended.
 **Story:** As a user, I want each email summarised, so I can tell at a glance whether it's a bill.
 
 **Tasks**
-- [ ] `schemas/email/label.v1` prompt and schema.
-- [ ] One `email_label` call per page with compact records (sender, subject, preview text,
+- [x] `schemas/email/label/v1/` prompt and schema (the prompt-set layout).
+- [x] One `email_label` call per page with compact records (sender, subject, preview text,
   attachment names, first ~1,000 characters of body text). Returns for each email:
   - kind and merchant
   - amount and currency
   - one key detail
   - a short reason and a confidence
-- [ ] Default ticks follow the table in §8.3. Statements from registered accounts are ticked.
+- [x] Default ticks follow the table in §8.3. Statements from registered accounts are ticked.
 
 **Acceptance criteria:** on a recorded page, airline tickets, invoices and shipping updates are
 labelled correctly, and the default ticks follow the table.
