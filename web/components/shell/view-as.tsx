@@ -32,7 +32,6 @@ export function useViewAs(): ViewedUser | null {
 
 /** "Viewing as Asha (read-only)" across the top of every page, with Exit. */
 export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
-  const router = useRouter();
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,8 +44,11 @@ export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
       setError(result.message);
       return;
     }
-    router.push("/admin");
-    router.refresh();
+    // A full load, not router.push and refresh: until the layout reloads it still says "viewing", so
+    // ViewAsGuard would send /admin back to the Overview; and the query cache still holds the
+    // viewed user's data.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load
+    window.location.assign("/admin");
   }
 
   return (

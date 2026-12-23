@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { KeyRound, Loader2, MoreHorizontal, RotateCcw, UserPlus } from "lucide-react";
 import { cn } from "cn";
 
@@ -49,7 +48,6 @@ export function AdminConsole({ selfId }: { selfId: string }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failed, setFailed] = useState<FailedDocument[]>([]);
   const [overview, setOverview] = useState<UserOverview[] | null>(null);
-  const router = useRouter();
 
   const reload = useCallback(async () => {
     const [u, a, f, o] = await Promise.all([
@@ -97,8 +95,10 @@ export function AdminConsole({ selfId }: { selfId: string }) {
       setNotice({ kind: "error", text: result.message });
       return;
     }
-    router.push("/overview");
-    router.refresh();
+    // A full load, not router.push and refresh: the refresh can cancel the push, and the query
+    // cache still holds the admin's own data. The banner's Exit does the same.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load
+    window.location.assign("/overview");
   }
 
   async function act(user: ManagedUser, label: string, call: () => ReturnType<typeof callApi>) {
