@@ -82,8 +82,10 @@ Then restart the stack so the API reads the new values:
 make up-tunnel
 ```
 
-To check, open `https://invoices.yourdomain.com` and sign in. The **Connect Google** button comes
-with the next story (S-30.2).
+To check, open `https://invoices.yourdomain.com`, sign in, and go to **Settings** → **Connected
+accounts** → **Connect Google**. Pick the Gmail account, allow "View your email messages and
+settings", and you're back in Settings with "Connected as you@gmail.com". Each user connects their
+own Gmail this way, one or more accounts each.
 
 If Cloudflare Access protects the hostname, nothing extra is needed: Google sends the user's own
 browser back to the callback, and that browser already passed Access.
@@ -110,3 +112,7 @@ connected once still counts after it disconnects.
 | `Error 403: access_denied`, "has not completed the Google verification process" | The Gmail address isn't a test user. Add it in step 2.6. |
 | `invalid_client` | Client ID or secret wrong, or a space copied into `.env`. |
 | Gmail asks to reconnect every week | The app is still in Testing. See section 6. |
+| "Google isn't set up yet" in Settings | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` or `GOOGLE_REDIRECT_URI` is empty. Fill them in (section 5), then `make up-tunnel`. |
+| "That Google sign-in expired" | More than 10 minutes passed on Google's screen, or the page was reloaded after coming back. Click **Connect Google** again. |
+| "The Gmail API is off in the Google Cloud project" (API log: `PERMISSION_DENIED, SERVICE_DISABLED`) | The Gmail API isn't enabled in the project that owns the OAuth client. Do step 1.3 in that project, wait a minute, then connect again. |
+| "Tick the Gmail permission" | The Gmail checkbox was left unticked on Google's screen. Connect again and tick it. |
