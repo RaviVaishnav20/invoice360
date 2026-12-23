@@ -19,6 +19,7 @@ export type CurrentUser = {
   notifyContractEnd: boolean;
   /** S-28.3: a large electronics or appliance charge with no invoice a week later. */
   notifyMissingInvoice: boolean;
+  notifyCardDue: boolean;
   /** Set while an admin views another user's spending (S-15.2). */
   viewAs: ViewedUser | null;
 };
@@ -44,6 +45,7 @@ export function parseUser(body: unknown): CurrentUser | null {
     notifyReturnWindow: b.notify_return_window !== false,
     notifyContractEnd: b.notify_contract_end !== false,
     notifyMissingInvoice: b.notify_missing_invoice !== false,
+    notifyCardDue: b.notify_card_due !== false,
     viewAs: parseViewedUser(b.view_as),
   };
 }

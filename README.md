@@ -600,6 +600,32 @@ Run `make migrate` after pulling this.
 
 Run `make migrate` after pulling this.
 
+### Accounts and statements tab (S-29.2)
+
+The Accounts tab now shows each active account or card's spend this month and in the last 12
+months. A credit card shows its latest statement's payment due date, total and minimum due and
+credit limit, marked "Due in N days", "Paid" or overdue. "Show details" opens:
+
+- the balance trend (each month's last printed balance; not for credit cards)
+- income and spend per month
+- bank fees, interest and FX fees
+- money moved to and from the user's other accounts
+- the statement coverage strip
+
+An account's spend is its share of the spend ledger: statement rows and cash on it, and the part
+of each invoice its linked charges paid. The Overview's new "Paid from" panel splits spend the
+same way, so it adds up to the Overview total. Invoices paid in cash go under "Cash", and the
+rest under "Not linked to an account". Neither shows during "view as".
+
+The daily reminder job sends "Card payment due in 3 days: …" from 3 days before a card's due
+date until the day itself, unless card payments since the statement already cover the total due.
+Its link opens the card on the Accounts tab, and Settings → Notifications has a switch for it.
+
+Run `make migrate` after pulling this (migration 0063), and `make seed-demo` again. The demo
+card statement now prints a due date 25 days after the month, with a fee and interest. Each demo
+user also gets a current account, "Demo Current ••1111", with a salary, a cash withdrawal, a
+monthly fee and the card bill payment.
+
 ## Services
 
 | Service | Port | Notes |

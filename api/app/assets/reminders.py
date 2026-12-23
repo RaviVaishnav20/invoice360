@@ -17,11 +17,17 @@ And over the user's card and bank transactions (S-28.3, `app.matching.nudge`):
 - **missing_invoice**: a large electronics or appliance charge with no invoice a week later, once
   per transaction.
 
+And over the user's credit cards (S-29.2, `app.accounts.reminders`):
+
+- **card_due**: from 3 days before the latest statement's payment due date, until that day, unless
+  it is already paid; once per statement.
+
 A reminder is sent on any day in its window, not only on the first, so a missed run or an invoice
 uploaded late still gets one. `reminders_sent` makes it exactly one: its key names the invoice, the
 line number (or the contract) and the date, so a changed date gets a new reminder. The user turns
 each kind off in Settings (`users.notify_warranty_expiry`, `users.notify_return_window`,
-`users.notify_contract_end` for both contract kinds, `users.notify_missing_invoice`).
+`users.notify_contract_end` for both contract kinds, `users.notify_missing_invoice`,
+`users.notify_card_due`).
 
 Each user runs in their own session and transaction, scoped to them.
 """
@@ -36,6 +42,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.accounts import reminders as card_reminders
 from app.assets.service import AssetRow, list_assets, today
 from app.contracts.terms import notice_by
 from app.db import get_sessionmaker, user_session
@@ -90,6 +97,7 @@ class Preferences:
     returns: bool = True
     contracts: bool = True
     missing_invoice: bool = True
+    card_due: bool = True
 
 
 @dataclass
@@ -238,6 +246,13 @@ def remind_user(db: Session, user_id: uuid.UUID, prefs: Preferences, day: dt.dat
             title, body = nudge.message(missing)
             notify(db, user_id, title, body=body, link=NUDGE_LINK, type=NOTIFICATION_TYPE)
             sent += 1
+    if prefs.card_due:
+        for card in card_reminders.card_payments_due(db, user_id, day):
+            if not _claim(db, user_id, card.key, day):
+                continue
+            title, body = card_reminders.message(card, day)
+            notify(db, user_id, title, body=body, link=card.link, type=NOTIFICATION_TYPE)
+            sent += 1
     return sent
 
 
@@ -252,13 +267,14 @@ def remind_all(day: dt.date | None = None) -> RunResult:
                 User.notify_return_window,
                 User.notify_contract_end,
                 User.notify_missing_invoice,
+                User.notify_card_due,
             )
             .where(User.status == UserStatus.ACTIVE)
             .order_by(User.created_at)
         ).all()
     out = RunResult(users=len(users))
-    for user_id, warranty, returns, contracts, missing in users:
-        prefs = Preferences(warranty, returns, contracts, missing)
+    for user_id, warranty, returns, contracts, missing, card_due in users:
+        prefs = Preferences(warranty, returns, contracts, missing, card_due)
         with user_session(user_id) as db:
             out.sent += remind_user(db, user_id, prefs, day)
             db.commit()

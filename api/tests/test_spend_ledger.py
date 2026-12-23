@@ -614,10 +614,35 @@ BY_HAND = """
         WHERE t.user_id = :user AND t.spend_status IN ('spend', 'refund')
           AND coalesce(t.txn_date, t.post_date) BETWEEN :start AND :end
           AND t.id NOT IN (SELECT txn_id FROM payment_links WHERE status IN ('auto', 'user'))
+          AND t.txn_type IS DISTINCT FROM 'cash_withdrawal'
+    ),
+    -- The demo bank account's cash withdrawal (S-29.2), in the user's home currency: only what
+    -- the month's cash receipts in that currency don't account for counts (§10.3).
+    withdrawn AS (
+        SELECT sum(t.amount) AS amount, sum(abs(t.amount_aed)) AS aed, max(t.currency) AS currency
+        FROM transactions t
+        WHERE t.user_id = :user AND t.txn_type = 'cash_withdrawal' AND t.direction = 'debit'
+          AND t.spend_status = 'spend'
+          AND coalesce(t.txn_date, t.post_date) BETWEEN :start AND :end
+    ),
+    receipts AS (
+        SELECT coalesce(sum(i.grand_total), 0) AS spent
+        FROM public.invoices i JOIN documents d ON d.id = i.document_id  -- the table, not the CTE
+        WHERE i.user_id = :user AND i.payment_method = 'cash' AND i.counts_in_totals
+          AND d.status IN ('processed', 'needs_review')
+          AND i.currency = (SELECT currency FROM withdrawn)
+          AND coalesce(i.date, (d.created_at AT TIME ZONE 'UTC')::date) BETWEEN :start AND :end
+    ),
+    cash AS (
+        SELECT CASE WHEN w.amount > 0
+                    THEN w.aed * (w.amount - least(r.spent, w.amount)) / w.amount
+                    ELSE 0 END AS aed
+        FROM withdrawn w, receipts r
     )
     SELECT i.unlinked, i.linked_reference, i.linked_count,
            coalesce((SELECT sum(aed) FROM charges), 0) AS charged,
-           coalesce((SELECT sum(aed) FROM rows), 0) AS statement_only
+           coalesce((SELECT sum(aed) FROM rows), 0)
+               + coalesce((SELECT aed FROM cash), 0) AS statement_only
     FROM invoices i
 """
 

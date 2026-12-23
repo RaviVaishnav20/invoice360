@@ -71,6 +71,7 @@ class UserOut(BaseModel):
     notify_return_window: bool
     notify_contract_end: bool  # S-21.4
     notify_missing_invoice: bool  # S-28.3
+    notify_card_due: bool  # S-29.2
     # The user an admin is viewing as, read-only (S-15.2); only `GET /auth/me` fills it.
     view_as: ViewedUser | None = None
 
@@ -85,6 +86,7 @@ class ProfileUpdate(BaseModel):
     notify_return_window: bool | None = None
     notify_contract_end: bool | None = None
     notify_missing_invoice: bool | None = None
+    notify_card_due: bool | None = None
 
 
 class PasswordChange(BaseModel):
@@ -208,6 +210,8 @@ def update_me(
         user.notify_contract_end = body.notify_contract_end
     if body.notify_missing_invoice is not None:
         user.notify_missing_invoice = body.notify_missing_invoice
+    if body.notify_card_due is not None:
+        user.notify_card_due = body.notify_card_due
     db.commit()
     return user
 

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { paidFromPath, parsePaidFrom, type PaidFromSlice } from "@/lib/accounts-summary";
 import { callApi } from "@/lib/api";
 import { detailHref } from "@/lib/invoice-detail";
 import { DUPLICATES_HREF, formatInvoiceDate, formatTotal } from "@/lib/invoices";
@@ -72,6 +73,7 @@ export function Overview() {
     };
   }, [path]);
 
+  const viewing = useViewAs() !== null;
   const loading = loadedPath !== path;
   const currency = data?.displayCurrency ?? "AED";
   const isFiltered = Boolean(filters.dateFrom || filters.dateTo || filters.country);
@@ -219,7 +221,12 @@ export function Overview() {
                 }))}
               />
             </Panel>
-            <Panel title="Recent purchases" testId="recent">
+            {!viewing && <PaidFromPanel filters={filters} currency={currency} />}
+            <Panel
+              title="Recent purchases"
+              testId="recent"
+              className={viewing ? undefined : "lg:col-span-2"}
+            >
               {data.recent.length === 0 ? (
                 <Empty />
               ) : (
@@ -322,6 +329,44 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
         </span>
       )}
     </>
+  );
+}
+
+/**
+ * "Paid from" (S-29.2): spend in the same range and countries by the account or card that paid
+ * it, plus cash and what no statement shows. The user's own: never asked for during "view as",
+ * when the API refuses it anyway (§13).
+ */
+function PaidFromPanel({ filters, currency }: { filters: OverviewFilters; currency: string }) {
+  const path = paidFromPath(filters);
+  const [items, setItems] = useState<PaidFromSlice[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void callApi<unknown>("GET", path).then((result) => {
+      if (!live) return;
+      setFailed(!result.ok);
+      setItems(result.ok ? parsePaidFrom(result.data).items : []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [path]);
+
+  return (
+    <Panel title="Paid from" testId="paid-from">
+      {failed ? (
+        <p className="text-sm text-muted-foreground">Couldn&apos;t load this right now.</p>
+      ) : items === null ? (
+        <div aria-busy="true" className="h-16 animate-pulse rounded-md bg-muted" />
+      ) : (
+        <BarList
+          currency={currency}
+          rows={items.map((item) => ({ key: item.key, label: item.name, amount: item.amount }))}
+        />
+      )}
+    </Panel>
   );
 }
 

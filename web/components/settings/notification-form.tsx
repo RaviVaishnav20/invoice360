@@ -11,7 +11,8 @@ type Preference =
   | "notify_warranty_expiry"
   | "notify_return_window"
   | "notify_contract_end"
-  | "notify_missing_invoice";
+  | "notify_missing_invoice"
+  | "notify_card_due";
 
 const OPTIONS: { key: Preference; label: string; hint: string }[] = [
   {
@@ -34,9 +35,14 @@ const OPTIONS: { key: Preference; label: string; hint: string }[] = [
     label: "Missing invoices",
     hint: "When an electronics or appliance purchase on a statement has no invoice after a week.",
   },
+  {
+    key: "notify_card_due",
+    label: "Card payment due",
+    hint: "3 days before a credit card's payment is due, unless it's already paid.",
+  },
 ];
 
-/** Reminder preferences (S-20.3, S-21.4, S-28.3). Each switch saves as soon as it changes. */
+/** Reminder preferences (S-20.3, S-21.4, S-28.3, S-29.2). Each switch saves as soon as it changes. */
 export function NotificationForm({ user }: { user: CurrentUser }) {
   const router = useRouter();
   const hydrated = useHydrated();
@@ -45,6 +51,7 @@ export function NotificationForm({ user }: { user: CurrentUser }) {
     notify_return_window: user.notifyReturnWindow,
     notify_contract_end: user.notifyContractEnd,
     notify_missing_invoice: user.notifyMissingInvoice,
+    notify_card_due: user.notifyCardDue,
   });
   const [pending, setPending] = useState<Preference | null>(null);
   const [error, setError] = useState<string | null>(null);

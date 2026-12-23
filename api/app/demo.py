@@ -877,7 +877,7 @@ class Seeded:
     recurring: int = 0  # recurring products found, over both users
     warranties: int = 0  # default warranties of durable items, over both users
     trips: int = 0  # over both users
-    transactions: int = 0  # demo card statement rows, over both users (S-28.1)
+    transactions: int = 0  # demo card and bank statement rows, over both users (S-28.1, S-29.2)
     payment_links: int = 0  # invoices linked to their card charge, over both users
 
 
@@ -1180,7 +1180,7 @@ def main(argv: list[str] | None = None) -> int:
         f"Seeded {seeded.users} demo users ({emails}): {seeded.invoices} invoices, "
         f"{seeded.line_items} line items, {seeded.needs_review} needing review, "
         f"{seeded.recurring} recurring products, {seeded.warranties} warranties, "
-        f"{seeded.trips} trips, {seeded.transactions} card statement rows, "
+        f"{seeded.trips} trips, {seeded.transactions} statement rows, "
         f"{seeded.payment_links} invoices linked to their card charge."
     )
     return 0

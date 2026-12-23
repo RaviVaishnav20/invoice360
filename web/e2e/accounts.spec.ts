@@ -79,6 +79,33 @@ test("a user adds, edits, archives and restores accounts, and sees them on the t
   await expect(page.getByRole("list", { name: "Accounts" })).toContainText(`${visa} travel`);
 });
 
+// S-29.2: `make e2e` seeds "E2E Card ••9090", whose payment of AED 1,250 is due in 10 days, and
+// "E2E Current ••9191" with a salary and a balance of AED 13,000.
+test("the tab shows a card's payment due and a bank account's balance and income", async ({
+  page,
+}) => {
+  await signIn(page, USER_EMAIL);
+  await page.goto("/accounts");
+  const card = page.getByTestId("account").filter({ hasText: "E2E Card" });
+  const due = card.getByTestId("card-due");
+  await expect(due).toContainText("Due in 10 days");
+  await expect(due).toContainText("AED 1,250.00");
+  await expect(due).toContainText("AED 100.00");
+  await expect(card.getByTestId("account-spend")).toContainText("AED 1,250.00");
+
+  const bank = page.getByTestId("account").filter({ hasText: "E2E Current" });
+  await expect(bank.getByTestId("card-due")).toHaveCount(0);
+  await bank.getByRole("button", { name: "Show details" }).click();
+  await expect(bank.getByTestId("latest-balance")).toHaveText("AED 13,000.00");
+  await expect(bank.getByTestId("income-vs-spend")).toContainText("AED 8,000.00");
+  await bank.getByRole("button", { name: "Hide details" }).click();
+  await expect(bank.getByTestId("account-detail")).toHaveCount(0);
+
+  // The Overview says what paid for the spending.
+  await page.goto("/overview");
+  await expect(page.getByTestId("paid-from")).toContainText("E2E Card ••9090");
+});
+
 test("the admin's view-as has no accounts tab and can't open it", async ({ page }) => {
   await signIn(page, ADMIN_EMAIL);
   await page.goto("/admin");
@@ -88,6 +115,12 @@ test("the admin's view-as has no accounts tab and can't open it", async ({ page 
 
   const api = await page.request.get("/api/accounts");
   expect(api.status()).toBe(403);
+  // S-29.2: no "Paid from", and no figures through the API.
+  await expect(page.getByTestId("categories")).toBeVisible();
+  await expect(page.getByTestId("paid-from")).toHaveCount(0);
+  for (const path of ["/api/accounts/summary", "/api/accounts/paid-from"]) {
+    expect((await page.request.get(path)).status()).toBe(403);
+  }
   await page.goto("/accounts");
   await expect(page).toHaveURL(/\/overview$/);
 
