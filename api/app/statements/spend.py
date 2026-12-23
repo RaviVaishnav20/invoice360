@@ -26,11 +26,10 @@ A wallet top-up (S-27.4) is money moved to the user's own wallet when the wallet
 active accounts (type `wallet`): the row is in that account, or its merchant or description names
 the account's provider (`bank`) or nickname, as whole words in order (`own_wallet`). Adding,
 changing or archiving a wallet account works the top-ups out again (`refresh_wallet_topups`). A
-cash withdrawal counts under "Cash"; cash receipts draw it down in the Overview
-(`app.statements.cash`). The
-spend ledger (S-29.1) reads this status. `refresh` works it out again for whole accounts whenever
-their links change (`app.statements.special.refresh_accounts`), and `apply` for any rows whose
-type was just set (`app.statements.classify`).
+cash withdrawal counts under "Cash"; cash receipts draw it down (`app.statements.cash`). The
+spend ledger (S-29.1, `app.ledger`) reads this status. `refresh` works it out again for whole
+accounts whenever their links change (`app.statements.special.refresh_accounts`), and `apply`
+for any rows whose type was just set (`app.statements.classify`).
 """
 
 import uuid

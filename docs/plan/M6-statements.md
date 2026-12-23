@@ -381,7 +381,7 @@ electronics charge produces one nudge.
 **Story:** As a user, I want every total in the app to count each dirham exactly once.
 
 **Tasks**
-- [ ] `spend_ledger` view that puts every rule in §10.1 into effect:
+- [x] `spend_ledger` view that puts every rule in §10.1 into effect:
   - linked invoice + transaction → one line at the AED actually charged, with items from the
     invoice, plus an "FX and bank fees" line for the difference
   - invoice-only lines
@@ -391,12 +391,14 @@ electronics charge produces one nudge.
   - exclusions as in §10.1
   - the cost of each cross-currency transfer (`transfer_pairs.cost_aed`, S-27.2) as spend under
     "Bank and transfer fees", dated on the debit
-- [ ] Every dashboard aggregation (Overview, Recurring, Insights, Trips, admin views) switches to
-  reading the ledger.
-- [ ] Recurring and subscription detection (S-19.2, S-21.3) also runs on statement-only spend, e.g.
-  rent, school fees, gym, a Netflix charge with no invoice.
-- [ ] Trip grouping (S-22.3) also picks up statement-only spend inside a trip's date window.
-- [ ] A scenario test suite covers every row of the §10.1 table.
+- [x] Every dashboard aggregation (Overview, Recurring, Insights, Trips, admin views) switches to
+  reading the ledger. (An admin's "view as" reads invoice lines only, from
+  `admin_spending_invoices`, until S-29.4.)
+- [x] Recurring and subscription detection (S-19.2, S-21.3) also runs on statement-only spend, e.g.
+  rent, school fees, gym, a Netflix charge with no invoice. (Subscriptions, S-21.3; recurring
+  products, S-19.2, need product lines, which a statement row doesn't have.)
+- [x] Trip grouping (S-22.3) also picks up statement-only spend inside a trip's date window.
+- [x] A scenario test suite covers every row of the §10.1 table.
 
 **Acceptance criteria:** the scenario tests pass, and the demo month's total equals a hand-worked
 figure (included in the report).

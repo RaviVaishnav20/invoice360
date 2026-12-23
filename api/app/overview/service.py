@@ -1,29 +1,29 @@
 """Spending totals for the Overview tab (S-14.2, architecture §12).
 
-Until the spend ledger takes over (M6), spend is read from invoices:
+Spend is read from the spend ledger (S-29.1, `app.ledger`), which counts every dirham once:
+invoices that count, at their AED amount; the FX and bank fees of the ones paid by linked
+transactions; statement-only spend; unaccounted cash; and the cost of cross-currency transfers.
 
-- An invoice counts when its document is `processed` or `needs_review`, it counts in totals (not an
-  order screenshot replaced by its invoice, S-18.1) and it has an AED amount (`grand_total_aed`).
-  One with a total but no AED amount yet (no rate) is left out and counted in `not_converted`.
-- Its **spend day** is its own date, or the UTC day its document was uploaded: the same day its AED
-  amount was converted at (`app.fx.convert.conversion_date`). Every date filter and bucket uses it.
+- Every line has a **spend day** (an invoice's own date, or the UTC day its document was
+  uploaded; a transaction's date). Every date filter and bucket uses it.
+- An invoice with a total but no AED amount yet (no rate) is left out and counted in
+  `not_converted`.
 - **By category**, an invoice's AED amount is split over its lines in proportion to their
   `line_total` (lines with a positive total only), so tax, shipping and discounts are shared out and
   category totals add up to total spend. A line without a category, and an invoice without such
-  lines, count as uncategorised. Amounts are rounded to fils only after summing.
+  lines, count as uncategorised. Other lines carry their own category (a statement row's, "Bank
+  and transfer fees" for fees). **Cash (unaccounted)** (§10.3) is a top-level line of its own and
+  never shows in a drill-down. Amounts are rounded to fils only after summing.
+- **Purchases** are invoice and statement lines (refunds included); fees and cash are not.
+- **Merchants**: an invoice's merchant, or the name a statement row gives. A statement name equal
+  to one of the invoice merchants' names (case aside) joins that merchant.
+- **Recent** lists purchases: invoices (with a link to them) and statement rows.
 - Display amounts (S-12.3) are worked out per spend day with `DisplayConverter`, the same rate an
   invoice on that day is shown with, then summed. They are None when a day has no display rate.
 
-- **Cash (unaccounted)** (S-27.4, `app.statements.cash`): cash withdrawn and not yet matched by a
-  cash receipt counts as spend on top of the invoices, in every total, the trend, the categories
-  (a top-level "Cash (unaccounted)" line) and the countries (the withdrawing account's country). It
-  is the Overview's only spend read from statements until the spend ledger (S-29.1); Insights,
-  Recurring and Trips don't count it yet, and neither does an admin's "view as", which can't read
-  transactions.
-
 Every query filters on `user_id` as well as running in the user's session (row-level security).
 For an admin's "view as" (S-15.2) the same queries read the `admin_spending_*` views instead
-(`source=ADMIN_VIEWS`), in a transaction run as `app_admin`.
+(`source=ADMIN_VIEWS`), in a transaction run as `app_admin`: invoice lines only, until S-29.4.
 """
 
 import datetime as dt
@@ -34,16 +34,14 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import CTE, Date, and_, case, cast, func, literal, select
+from sqlalchemy import CTE, and_, case, func, select
 from sqlalchemy.orm import Session
 
+from app import ledger
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
-from app.insights.dining import RESTAURANT
-from app.insights.gst import GST_PARTS
 from app.models import Document, DocumentStatus, Invoice
-from app.statements import cash
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
 TREND_MONTHS = 12
@@ -114,7 +112,7 @@ class Overview:
     this_month: Money
     year_to_date: Money
     in_range: Money
-    invoice_count: int
+    purchase_count: int  # invoice and statement lines
     trend: list[tuple[dt.date, Money]]
     category_parent: CategoryNode | None
     # node (None: uncategorised, or unaccounted cash), can be drilled into, amount, unaccounted cash
@@ -150,86 +148,12 @@ class Aggregator:
         self.display = DisplayConverter(db, display_currency, source.fx_rates)
         self.countries = [c.upper() for c in countries]
         self.base = self._included()
-        self._cash: list[cash.Unaccounted] | None = None
 
     # --- Building blocks ---
 
     def _included(self) -> CTE:
-        """The invoices that count as spend, with their spend day. Also their rate, category, and
-        a restaurant bill's tip and service charge as printed (for Insights, S-23.1), and its tax
-        total and the GST parts it prints (for Tax paid, S-23.2)."""
-        if self.source.views:
-            return self._included_from_view()
-        uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
-        category = Invoice.extras["category"].astext
-
-        def restaurant(name: str) -> Any:
-            """A restaurant bill's printed charge, as the admin view gives it (migration 0044)."""
-            return case((category == RESTAURANT, Invoice.extras["category_fields"][name].astext))
-
-        def gst(name: str) -> Any:
-            """A GST part as printed, as the admin view gives it (migration 0045)."""
-            return Invoice.extras["type_fields"][name].astext.label(f"gst_{name}")
-
-        query = (
-            select(
-                Invoice.id,
-                Invoice.merchant_id,
-                Invoice.country,
-                Invoice.currency,
-                Invoice.grand_total,
-                Invoice.grand_total_aed.label("aed"),
-                func.coalesce(Invoice.date, uploaded_day).label("day"),
-                Invoice.created_at,
-                Invoice.fx_rate,
-                category.label("category"),
-                restaurant("tip").label("tip"),
-                restaurant("service_charge").label("service_charge"),
-                Invoice.tax_total,
-                *(gst(name) for name in GST_PARTS),
-            )
-            .join(
-                Document,
-                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
-            )
-            .where(
-                Invoice.user_id == self.user_id,
-                Document.status.in_(INCLUDED),
-                Invoice.counts_in_totals.is_(True),
-                Invoice.grand_total_aed.is_not(None),
-            )
-        )
-        if self.countries:
-            query = query.where(Invoice.country.in_(self.countries))
-        return query.cte("included")
-
-    def _included_from_view(self) -> CTE:
-        """`_included` from `admin_spending_invoices`, which has the spend day already."""
-        v = views.INVOICES.c
-        query = select(
-            v.id,
-            v.merchant_id,
-            v.country,
-            v.currency,
-            v.grand_total,
-            v.grand_total_aed.label("aed"),
-            v.spend_day.label("day"),
-            v.created_at,
-            v.fx_rate,
-            v.category,
-            v.restaurant_tip.label("tip"),
-            v.restaurant_service_charge.label("service_charge"),
-            v.tax_total,
-            *(v[f"gst_{name}"] for name in GST_PARTS),
-        ).where(
-            v.user_id == self.user_id,
-            v.document_status.in_(INCLUDED),
-            v.counts_in_totals.is_(True),
-            v.grand_total_aed.is_not(None),
-        )
-        if self.countries:
-            query = query.where(v.country.in_(self.countries))
-        return query.cte("included")
+        """The ledger lines that count as spend (`app.ledger.lines`), with their spend day."""
+        return ledger.lines(self.source, self.user_id, self.countries)
 
     def _between(self, start: dt.date, end: dt.date) -> Any:
         return and_(self.base.c.day >= start, self.base.c.day <= end)
@@ -243,27 +167,16 @@ class Aggregator:
             bucket.count += count
         return buckets
 
-    def unaccounted_cash(self, start: dt.date, end: dt.date) -> list[cash.Unaccounted]:
-        """Cash withdrawn and not matched by cash receipts (S-27.4), per withdrawal, between the
-        dates and in the chosen countries. None for an admin: the views hold no transactions."""
-        if self.source.views:
-            return []
-        if self._cash is None:
-            self._cash = cash.unaccounted(
-                cash.withdrawals_of(self.db, self.user_id),
-                cash.receipts_of(self.db, self.user_id),
-            )
-        return [
-            u
-            for u in self._cash
-            if start <= u.day <= end and (not self.countries or u.country in self.countries)
-        ]
-
     # --- Totals ---
 
     def daily(self, start: dt.date, end: dt.date) -> dict[dt.date, Bucket]:
         rows = self.db.execute(
-            select(self.base.c.day, self.base.c.day, func.sum(self.base.c.aed), func.count())
+            select(
+                self.base.c.day,
+                self.base.c.day,
+                func.sum(self.base.c.aed),
+                func.count().filter(self.base.c.kind.in_(ledger.PURCHASES)),
+            )
             .where(self._between(start, end))
             .group_by(self.base.c.day)
         ).all()
@@ -291,47 +204,60 @@ class Aggregator:
     def by_merchant(
         self, start: dt.date, end: dt.date
     ) -> list[tuple[Any, str | None, str | None, Money]]:
+        """The top merchants: (id, name, country, amount). A statement row's merchant has no id;
+        it joins an invoice merchant of the same name (case aside)."""
+        base = self.base.c
         rows = self.db.execute(
-            select(
-                self.base.c.merchant_id,
-                self.base.c.day,
-                func.sum(self.base.c.aed),
-                func.count(),
-            )
+            select(base.merchant_id, base.merchant, base.day, func.sum(base.aed), func.count())
             .where(self._between(start, end))
-            .group_by(self.base.c.merchant_id, self.base.c.day)
+            # Purchases (an unknown merchant among them) and an invoice's fees; not cash or
+            # transfer costs.
+            .where(base.kind.in_(ledger.PURCHASES) | base.merchant_id.is_not(None))
+            .group_by(base.merchant_id, base.merchant, base.day)
         ).all()
-        top = sorted(self._buckets(rows).values(), key=_largest)[:TOP_MERCHANTS]
-        ids = [b.key for b in top if b.key is not None]
         m = self.source.merchants.c
+        ids = {row.merchant_id for row in rows if row.merchant_id is not None}
         found = {
             row.id: row
             for row in self.db.execute(select(m.id, m.name, m.country).where(m.id.in_(ids)))
         }
-        result = []
-        for b in top:
+        by_name: dict[str, list[uuid.UUID]] = defaultdict(list)
+        for row in found.values():
+            by_name[row.name.casefold()].append(row.id)
+
+        def key(merchant_id: uuid.UUID | None, name: str | None) -> Any:
+            if merchant_id is not None:
+                return merchant_id
+            same = by_name.get((name or "").casefold(), [])
+            return same[0] if len(same) == 1 else ("name", name)
+
+        buckets = self._buckets((key(r[0], r[1]), r[2], r[3], r[4]) for r in rows)
+        result: list[tuple[Any, str | None, str | None, Money]] = []
+        for b in sorted(buckets.values(), key=_largest)[:TOP_MERCHANTS]:
+            if isinstance(b.key, tuple):
+                result.append((None, b.key[1], None, b.money.rounded()))
+                continue
             merchant = found.get(b.key)
             name, country = (merchant.name, merchant.country) if merchant else (None, None)
             result.append((b.key, name, country, b.money.rounded()))
         return result
 
-    def by_country(
-        self, start: dt.date, end: dt.date, extra: Iterable[Any] = ()
-    ) -> list[tuple[Any, Money]]:
-        """Spend per country; `extra` adds rows of (country, day, aed, count)."""
+    def by_country(self, start: dt.date, end: dt.date) -> list[tuple[Any, Money]]:
+        """Spend per country."""
         rows = self.db.execute(
             select(self.base.c.country, self.base.c.day, func.sum(self.base.c.aed), func.count())
             .where(self._between(start, end))
             .group_by(self.base.c.country, self.base.c.day)
         ).all()
-        rows = [*rows, *extra]
         return [
             (b.key, b.money.rounded()) for b in sorted(self._buckets(rows).values(), key=_largest)
         ]
 
     def by_category(
         self, start: dt.date, end: dt.date, parent_id: uuid.UUID | None
-    ) -> tuple[CategoryNode | None, list[tuple[CategoryNode | None, bool, Money]]]:
+    ) -> tuple[CategoryNode | None, list[tuple[CategoryNode | None, bool, Money, bool]]]:
+        """Spend per category under `parent_id` (top level when None): (node, can be drilled
+        into, amount, is unaccounted cash). Unaccounted cash is a top-level line of its own."""
         c = self.source.categories.c
         nodes = {
             row.id: CategoryNode(row.id, row.parent_id, row.name)
@@ -366,18 +292,26 @@ class Aggregator:
             (lines.c.invoice_id.is_(None), self.base.c.aed),
             else_=self.base.c.aed * lines.c.line_total / lines.c.lines_total,
         )
+        # Only an invoice line has an `id`: other lines (fees, statement rows) keep their own
+        # category.
         joined = and_(
             lines.c.invoice_id == self.base.c.id, lines.c.sign == func.sign(self.base.c.aed)
         )
+        is_cash = self.base.c.kind == ledger.Kind.CASH.value
+        category = func.coalesce(lines.c.category_id, self.base.c.category_id)
         rows = self.db.execute(
-            select(lines.c.category_id, self.base.c.day, func.sum(amount), literal(0))
+            select(is_cash, category, self.base.c.day, func.sum(amount))
             .select_from(self.base.outerjoin(lines, joined))
             .where(self._between(start, end))
-            .group_by(lines.c.category_id, self.base.c.day)
+            .group_by(is_cash, category, self.base.c.day)
         ).all()
 
+        cash = [(day, day, aed, 0) for unaccounted, _, day, aed in rows if unaccounted]
         rolled: dict[uuid.UUID | None, Money] = defaultdict(Money)
-        for leaf, money in ((b.key, b.money) for b in self._buckets(rows).values()):
+        leaves = self._buckets(
+            (leaf, day, aed, 0) for unaccounted, leaf, day, aed in rows if not unaccounted
+        )
+        for leaf, money in ((b.key, b.money) for b in leaves.values()):
             bucket = _bucket_under(nodes, leaf, parent_id)
             if not isinstance(bucket, _Outside):
                 rolled[bucket].add(money.aed, money.display)
@@ -385,21 +319,38 @@ class Aggregator:
         for key, money in sorted(rolled.items(), key=lambda kv: (-kv[1].aed, str(kv[0]))):
             node = nodes.get(key) if key is not None else None
             drill = key is not None and key != parent_id and key in has_children
-            items.append((node, drill, money.rounded()))
+            items.append((node, drill, money.rounded(), False))
+        if parent_id is None and cash:
+            money = self.total(self._buckets(cash), start, end)[0]
+            items.append((None, False, money, True))
+            items.sort(key=lambda item: -item[2].aed)  # stable: ties keep their order
         return parent, items
 
     def recent(self, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
+        """The latest purchases: invoices (`invoice_id` set) and statement rows."""
         merchants = self.source.merchants
+        base = self.base.c
         rows = self.db.execute(
-            select(self.base, merchants.c.name.label("merchant"))
-            .outerjoin(merchants, merchants.c.id == self.base.c.merchant_id)
-            .where(self._between(start, end))
-            .order_by(self.base.c.day.desc(), self.base.c.created_at.desc(), self.base.c.id.desc())
+            select(
+                base.kind,
+                base.line_id,
+                base.id,
+                base.day,
+                base.currency,
+                base.grand_total,
+                base.aed,
+                func.coalesce(merchants.c.name, base.merchant).label("merchant"),
+            )
+            .outerjoin(merchants, merchants.c.id == base.merchant_id)
+            .where(self._between(start, end), base.kind.in_(ledger.PURCHASES))
+            .order_by(base.day.desc(), base.created_at.desc(), base.line_id.desc())
             .limit(RECENT)
         ).all()
         return [
             {
-                "id": row.id,
+                "id": row.line_id,
+                "kind": row.kind,
+                "invoice_id": row.id,
                 "date": row.day,
                 "merchant": row.merchant,
                 "currency": row.currency,
@@ -540,19 +491,9 @@ def overview(
     window_start = min(start, trend_start, dt.date(now.year, 1, 1))
     window_end = max(end, now, add_months(end, 1) - dt.timedelta(days=1))
     days = agg.daily(window_start, window_end)
-    unaccounted = agg.unaccounted_cash(window_start, window_end)
-    for day, bucket in agg._buckets((u.day, u.day, u.aed, 0) for u in unaccounted).items():
-        days.setdefault(day, Bucket(day)).money.add(bucket.money.aed, bucket.money.display)
 
     in_range, count = agg.total(days, start, end)
-    in_range_cash = [u for u in unaccounted if start <= u.day <= end]
-    parent, nodes = agg.by_category(start, end, category_id)
-    categories = [(node, drill, money, False) for node, drill, money in nodes]
-    if parent is None and in_range_cash:
-        cash_days = agg._buckets((u.day, u.day, u.aed, 0) for u in in_range_cash)
-        money = agg.total(cash_days, start, end)[0]
-        categories.append((None, False, money, True))
-        categories.sort(key=lambda item: -item[2].aed)  # stable: ties keep their order
+    parent, categories = agg.by_category(start, end, category_id)
     needs_review, duplicates, not_converted = agg.alerts()
     return Overview(
         date_from=start,
@@ -561,12 +502,12 @@ def overview(
         this_month=agg.total(days, month_start(now), now)[0],
         year_to_date=agg.total(days, dt.date(now.year, 1, 1), now)[0],
         in_range=in_range,
-        invoice_count=count,
+        purchase_count=count,
         trend=agg.trend(days, end),
         category_parent=parent,
         categories=categories,
         merchants=agg.by_merchant(start, end),
-        countries=agg.by_country(start, end, ((u.country, u.day, u.aed, 0) for u in in_range_cash)),
+        countries=agg.by_country(start, end),
         recent=agg.recent(start, end),
         needs_review=needs_review,
         possible_duplicates=duplicates,

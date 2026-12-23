@@ -244,7 +244,7 @@ def spend(client: TestClient) -> tuple[str, int]:
     response = client.get("/overview", params={"date_from": "2026-01-01", "date_to": "2026-12-31"})
     assert response.status_code == 200, response.text
     cards = response.json()["cards"]
-    return cards["in_range"]["aed"], cards["invoice_count"]
+    return cards["in_range"]["aed"], cards["purchase_count"]
 
 
 def aed(inr: str) -> str:

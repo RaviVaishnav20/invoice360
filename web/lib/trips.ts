@@ -23,7 +23,8 @@ export type Trip = {
 };
 
 export type TripItem = {
-  invoiceId: string;
+  id: string; // the invoice, or the statement row: what split and take out name
+  invoiceId: string | null; // null: statement-only spend (S-29.1), with no page to open
   role: TripRole;
   date: string;
   merchant: string | null;
@@ -96,7 +97,8 @@ function parseItem(v: unknown): TripItem {
   const i = obj(v);
   const role = str(i.role);
   return {
-    invoiceId: str(i.invoice_id) ?? "",
+    id: str(i.id) ?? str(i.invoice_id) ?? "",
+    invoiceId: str(i.invoice_id),
     role: role && ROLES.includes(role) ? (role as TripRole) : "local",
     date: str(i.date) ?? "",
     merchant: str(i.merchant),

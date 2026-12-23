@@ -164,7 +164,10 @@ def trips_of(user_id: uuid.UUID) -> list[tuple[Trip, dict[uuid.UUID, TripItem]]]
         trips = db.scalars(select(Trip).order_by(Trip.start_date)).all()
         rows = db.scalars(select(TripItem)).all()
         db.expunge_all()
-    return [(t, {r.invoice_id: r for r in rows if r.trip_id == t.id}) for t in trips]
+    return [
+        (t, {r.invoice_id: r for r in rows if r.trip_id == t.id and r.invoice_id is not None})
+        for t in trips
+    ]
 
 
 def listed(client: TestClient) -> list[dict[str, Any]]:
@@ -522,7 +525,7 @@ def test_split_then_merge_survive_regrouping(client: TestClient, asha: User) -> 
     ids = mumbai(asha.id)
     regroup(asha.id)
     [trip] = listed(client)
-    split = client.post(f"/trips/{trip['id']}/split", json={"invoice_ids": [str(ids["hotel"])]})
+    split = client.post(f"/trips/{trip['id']}/split", json={"item_ids": [str(ids["hotel"])]})
     assert split.status_code == 200, split.text
     new = split.json()["trip"]
     assert new["hotel"]["aed"] == "1147.50" and new["destination"] == "Mumbai"
@@ -555,11 +558,9 @@ def test_bad_edits_are_refused(client: TestClient, asha: User) -> None:
     regroup(asha.id)
     [trip] = listed(client)
     every = [str(i) for k, i in ids.items() if k in {"flight", "hotel", "ride", "dinner"}]
-    assert client.post(f"/trips/{trip['id']}/split", json={"invoice_ids": every}).status_code == 400
+    assert client.post(f"/trips/{trip['id']}/split", json={"item_ids": every}).status_code == 400
     other = str(ids["home_groceries"])
-    assert (
-        client.post(f"/trips/{trip['id']}/split", json={"invoice_ids": [other]}).status_code == 400
-    )
+    assert client.post(f"/trips/{trip['id']}/split", json={"item_ids": [other]}).status_code == 400
     assert (
         client.post("/trips/merge", json={"trip_ids": [trip["id"], trip["id"]]}).status_code == 400
     )
@@ -705,3 +706,57 @@ def test_demo_trip_days_fall_back_when_14_jan_is_not_in_the_year() -> None:
         placed = demo.trip_days(demo.TRIPS["AE"], today)
         ends = [(first, first + dt.timedelta(days=s.length - 1)) for s, first in placed]
         assert all(a_end < b_start for (_, a_end), (b_start, _) in pairwise(ends))
+
+
+# --- Statement-only spend (S-29.1) ---------------------------------------------------------------
+
+
+def test_statement_only_spend_joins_a_trip(client: TestClient, asha: User) -> None:
+    from tests.test_spend_ledger import Books
+
+    ids = mumbai(asha.id)
+    books = Books(asha.id)
+    card = books.account("credit_card")
+    taxi = books.row(
+        card,
+        "25.50",
+        merchant="Meru Cabs",
+        category_name="Fuel and transport",
+        day=d("2026-01-15"),
+        foreign_amount=Decimal("600.00"),
+        foreign_currency="INR",
+        merchant_country="IN",
+    )
+    streaming = books.row(  # a bill paid from anywhere
+        card, "56.00", merchant="Netflix", category_name="Subscriptions", day=d("2026-01-15")
+    )
+    at_home = books.row(
+        card, "90.00", merchant="Spinneys", category_name="Groceries", day=d("2026-01-16")
+    )
+    regroup(asha.id)
+
+    with user_session(asha.id) as db:
+        held = {r.txn_id for r in db.scalars(select(TripItem)) if r.txn_id is not None}
+    assert held == {taxi}
+    assert streaming not in held and at_home not in held
+
+    [body] = listed(client)
+    assert body["local"]["aed"] == "95.63"  # 19.13 + 51.00 + 25.50
+    assert body["items"] == 5
+    detail = client.get(f"/trips/{body['id']}").json()
+    [row] = [i for i in detail["items"] if i["invoice_id"] is None]
+    assert (row["id"], row["merchant"], row["amount_aed"]["aed"]) == (
+        str(taxi),
+        "Meru Cabs",
+        "25.50",
+    )
+
+    # Taken out by its id, it stays out; put back, it counts again.
+    assert client.delete(f"/trips/{body['id']}/items/{taxi}").status_code == 204
+    regroup(asha.id)
+    assert listed(client)[0]["local"]["aed"] == "70.13"
+    back = client.post(f"/trips/{body['id']}/items", json={"txn_id": str(taxi)})
+    assert back.status_code == 200, back.text
+    assert listed(client)[0]["local"]["aed"] == "95.63"
+    both = {"invoice_id": str(ids["dinner"]), "txn_id": str(taxi)}
+    assert client.post(f"/trips/{body['id']}/items", json=both).status_code == 422

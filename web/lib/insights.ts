@@ -29,7 +29,7 @@ export type Dining = Tally & {
 };
 
 export type MerchantRow = Tally & {
-  id: string;
+  id: string | null; // null: a merchant only statement rows name (S-29.1)
   name: string;
   country: string | null;
   platform: string | null;
@@ -184,7 +184,7 @@ export function parseMerchants(body: unknown): Merchants {
       const row = obj(m);
       return {
         ...tally(row),
-        id: str(row.id) ?? "",
+        id: str(row.id),
         name: str(row.name) ?? "",
         country: str(row.country),
         platform: str(row.platform),

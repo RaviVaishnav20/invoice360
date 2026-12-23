@@ -153,8 +153,8 @@ export function Overview() {
               testId="card-range"
             />
             <div className="rounded-xl border p-4" data-testid="card-count">
-              <p className="text-xs text-muted-foreground">Invoices in range</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">{data.cards.invoiceCount}</p>
+              <p className="text-xs text-muted-foreground">Purchases in range</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{data.cards.purchaseCount}</p>
             </div>
           </div>
 
@@ -200,7 +200,7 @@ export function Overview() {
               <BarList
                 currency={currency}
                 rows={data.merchants.map((m) => ({
-                  key: m.id ?? "unknown",
+                  key: m.id ?? `name:${m.name ?? "unknown"}`,
                   label: merchantLabel(m.name, m.country, data.merchants),
                   amount: m.amount,
                 }))}
@@ -219,23 +219,21 @@ export function Overview() {
                 }))}
               />
             </Panel>
-            <Panel title="Recent invoices" testId="recent">
+            <Panel title="Recent purchases" testId="recent">
               {data.recent.length === 0 ? (
                 <Empty />
               ) : (
                 <ul className="divide-y text-sm">
-                  {data.recent.map((r) => (
-                    <li key={r.id}>
-                      <Link
-                        href={detailHref(r.id, "")}
-                        className="flex items-center justify-between gap-3 py-2 hover:bg-muted/50"
-                      >
+                  {data.recent.map((r) => {
+                    const content = (
+                      <>
                         <span className="min-w-0">
                           <span className="block truncate font-medium">
                             {r.merchant ?? "Unknown merchant"}
                           </span>
                           <span className="text-xs text-muted-foreground">
                             {formatInvoiceDate(r.date)}
+                            {r.invoiceId ? "" : " · From a statement"}
                           </span>
                         </span>
                         <span className="shrink-0 text-right tabular-nums">
@@ -244,9 +242,24 @@ export function Overview() {
                             amount: r.grandTotalDisplay,
                           })}
                         </span>
-                      </Link>
-                    </li>
-                  ))}
+                      </>
+                    );
+                    const row = "flex items-center justify-between gap-3 py-2";
+                    return (
+                      <li key={`${r.kind}:${r.id}`}>
+                        {r.invoiceId ? (
+                          <Link
+                            href={detailHref(r.invoiceId, "")}
+                            className={`${row} hover:bg-muted/50`}
+                          >
+                            {content}
+                          </Link>
+                        ) : (
+                          <div className={row}>{content}</div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </Panel>

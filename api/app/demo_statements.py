@@ -14,6 +14,10 @@
     miss;
   - statement-only spend (rent, fuel without a receipt) and the "payment received" credit.
 
+Rows get the category the classifier would give them (S-26.2): a charge its invoice's (the
+top-level category of most of its lines), statement-only spend the one named in `EXTRAS`, so the
+spend ledger (S-29.1) shows them under it.
+
 Rows are typed, named and given their spend status as the rules would; no AI is called. Each
 charge of an invoice carries the invoice's number in `reference`: the ground truth that
 `python -m app.matching report` checks the links against. The engine never reads it.
@@ -29,6 +33,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 import pymupdf
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.documents.keys import original_key
@@ -36,9 +41,11 @@ from app.fx.convert import FILS
 from app.models import (
     Account,
     AccountType,
+    Category,
     Document,
     DocumentStatus,
     Invoice,
+    LineItem,
     Statement,
     Transaction,
 )
@@ -101,8 +108,10 @@ class Extra:
     amount: Decimal
     txn_type: TxnType
     direction: Direction = Direction.DEBIT
+    category: str | None = None  # a top-level category's name
 
 
+HOME, FUEL = "Home", "Fuel and transport"
 EXTRAS: dict[str, tuple[Extra, ...]] = {
     "AE": (
         Extra(
@@ -111,8 +120,16 @@ EXTRAS: dict[str, tuple[Extra, ...]] = {
             "Dubai Holding",
             Decimal("7500.00"),
             TxnType.PURCHASE,
+            category=HOME,
         ),
-        Extra(17, "EMARAT 207 JUMEIRAH DUBAI AE", "Emarat", Decimal("118.40"), TxnType.PURCHASE),
+        Extra(
+            17,
+            "EMARAT 207 JUMEIRAH DUBAI AE",
+            "Emarat",
+            Decimal("118.40"),
+            TxnType.PURCHASE,
+            category=FUEL,
+        ),
         Extra(
             25,
             "PAYMENT RECEIVED - THANK YOU",
@@ -124,7 +141,12 @@ EXTRAS: dict[str, tuple[Extra, ...]] = {
     ),
     "IN": (
         Extra(
-            3, "NOBROKER RENT PAY BANGALORE IN", "NoBroker", Decimal("32000.00"), TxnType.PURCHASE
+            3,
+            "NOBROKER RENT PAY BANGALORE IN",
+            "NoBroker",
+            Decimal("32000.00"),
+            TxnType.PURCHASE,
+            category=HOME,
         ),
         Extra(
             14,
@@ -132,6 +154,7 @@ EXTRAS: dict[str, tuple[Extra, ...]] = {
             "Bharat Petroleum",
             Decimal("2140.00"),
             TxnType.PURCHASE,
+            category=FUEL,
         ),
         Extra(
             26,
@@ -244,6 +267,8 @@ def seed_card_statement(
         (p for p in purchases if p.invoice.date and start <= p.invoice.date <= end),
         key=lambda p: (p.invoice.date, p.invoice.invoice_no or ""),
     )
+    tops = _top_categories(db)
+    by_invoice = _invoice_categories(db, [p.invoice.id for p in in_month], tops)
     printed_foreign = False
     for purchase in in_month:
         invoice = purchase.invoice
@@ -255,6 +280,7 @@ def seed_card_statement(
         row.reference = invoice.invoice_no  # ground truth for the report only
         row.merchant_country = purchase.shop_country
         row.channel = Channel.POS.value
+        row.category_id = by_invoice.get(invoice.id)
         if invoice.currency == currency:
             row.amount = purchase.charged
         else:
@@ -272,6 +298,8 @@ def seed_card_statement(
         row.amount = extra.amount
         row.direction = extra.direction.value
         row.txn_type = extra.txn_type.value
+        if extra.category:
+            row.category_id = next((i for i, n in tops.items() if n == extra.category), None)
         if extra.txn_type == TxnType.CARD_PAYMENT:
             row.spend_status = SpendStatus.EXCLUDED.value
             row.excluded_reason = ExcludedReason.CARD_PAYMENT.value
@@ -299,6 +327,45 @@ def seed_card_statement(
     document.original_key = key
     document.size_bytes = stored.size
     return len(rows)
+
+
+def _top_categories(db: Session) -> dict[uuid.UUID, str]:
+    """Top-level category id → name."""
+    rows = db.execute(select(Category.id, Category.name).where(Category.parent_id.is_(None)))
+    return {row.id: row.name for row in rows}
+
+
+def _invoice_categories(
+    db: Session, invoice_ids: list[uuid.UUID], tops: dict[uuid.UUID, str]
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Each invoice's top-level category: the one most of its line totals are under."""
+    parents: dict[uuid.UUID, uuid.UUID | None] = {
+        row.id: row.parent_id for row in db.execute(select(Category.id, Category.parent_id))
+    }
+
+    def top(category_id: uuid.UUID) -> uuid.UUID:
+        seen: set[uuid.UUID] = set()
+        while category_id not in tops and category_id in parents and category_id not in seen:
+            seen.add(category_id)
+            parent = parents[category_id]
+            if parent is None:
+                break
+            category_id = parent
+        return category_id
+
+    weights: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+    if invoice_ids:
+        for invoice_id, category_id, total in db.execute(
+            select(LineItem.invoice_id, LineItem.category_id, LineItem.line_total).where(
+                LineItem.invoice_id.in_(invoice_ids), LineItem.category_id.is_not(None)
+            )
+        ):
+            if category_id is None:  # not reached: filtered above
+                continue
+            share = weights.setdefault(invoice_id, {})
+            key = top(category_id)
+            share[key] = share.get(key, Decimal(0)) + abs(total or Decimal(0))
+    return {i: max(w, key=lambda k: (w[k], str(k))) for i, w in weights.items() if w}
 
 
 def _row(

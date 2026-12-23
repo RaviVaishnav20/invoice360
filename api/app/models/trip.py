@@ -7,10 +7,11 @@ inside those days joins it (`app.trips.grouping`). Its total is worked out on re
 - `trips.name` is the user's own name; null means the default (the destination). `user_edited` is
   set once the user merges or splits it: grouping then keeps its dates and never removes items from
   it, and only adds new spend inside its dates.
-- `trip_items` links an invoice to a trip, with its part of the split (`role`: flight, hotel or
-  local). An invoice is in at most one trip. `source = user` rows (added, split or merged by the
-  user) are never moved by grouping, and `excluded` rows are invoices the user took out: grouping
-  never adds them back. Bank transactions join from M6.
+- `trip_items` links an invoice, or statement-only spend (a transaction, `txn_id`, S-29.1), to a
+  trip, with its part of the split (`role`: flight, hotel or local). Each item holds exactly one
+  of the two, and each is in at most one trip. `source = user` rows (added, split or merged by the
+  user) are never moved by grouping, and `excluded` rows are items the user took out: grouping
+  never adds them back.
 
 Both tables are user-owned, with row-level security.
 """
@@ -79,6 +80,7 @@ class TripItem(Base):
     __tablename__ = "trip_items"
     __table_args__ = (
         UniqueConstraint("user_id", "invoice_id", name="uq_trip_items_user_id_invoice_id"),
+        UniqueConstraint("user_id", "txn_id", name="uq_trip_items_user_id_txn_id"),
         ForeignKeyConstraint(
             ["trip_id", "user_id"],
             ["trips.id", "trips.user_id"],
@@ -91,6 +93,13 @@ class TripItem(Base):
             name="fk_trip_items_invoice_id_invoices",
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["txn_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_trip_items_txn_id_transactions",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("(invoice_id IS NULL) <> (txn_id IS NULL)", name="invoice_or_txn"),
         CheckConstraint(_in("role", TripRole), name="role"),
         CheckConstraint(_in("source", TripItemSource), name="source"),
         Index("ix_trip_items_trip_id", "trip_id"),
@@ -99,7 +108,8 @@ class TripItem(Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = _user_fk()
     trip_id: Mapped[uuid.UUID] = mapped_column()
-    invoice_id: Mapped[uuid.UUID] = mapped_column()
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column()
+    txn_id: Mapped[uuid.UUID | None] = mapped_column()  # statement-only spend (S-29.1)
     role: Mapped[str] = mapped_column(String(16))
     source: Mapped[str] = mapped_column(String(16), default=TripItemSource.AUTO.value)
     excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

@@ -1,8 +1,13 @@
 """Subscriptions with their renewal dates: the Recurring tab's subscriptions list (S-21.3, §11).
 
-Worked out from invoices when the tab is read; nothing is stored. Charges are the invoices that
-count as spend (as on the Overview: `app.overview.service.Aggregator`) from the last
-`HISTORY_DAYS`.
+Worked out from the spend ledger (S-29.1, `app.ledger`) when the tab is read; nothing is stored.
+Charges are the purchases that count as spend (as on the Overview:
+`app.overview.service.Aggregator`) from the last `HISTORY_DAYS`: invoices, at what was charged for
+them (their FX and bank fees added), and statement-only spend, so rent, school fees, a gym or a
+Netflix charge with no invoice are found by their pattern too. A statement row is grouped by the
+merchant name it gives (under the invoice merchant of that name when there is exactly one), and is
+marked a subscription, or a utility bill, by its category. It prints no service, plan, period or
+renewal date.
 
 - **A subscription charge** is an invoice whose document kind or category is `subscription`
   (`schemas/categories/subscription.v1.json`), or whose lines are mostly (by positive
@@ -58,6 +63,7 @@ from sqlalchemy.orm import Session
 
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
+from app.ledger import Kind, charged
 from app.models import Document, DocumentStatus, Invoice
 from app.overview import service as overview
 from app.overview.service import Aggregator, Money
@@ -120,7 +126,9 @@ class Basis(StrEnum):
 
 @dataclass
 class Charge:
-    invoice_id: uuid.UUID
+    id: uuid.UUID  # the invoice, or the statement row
+    invoice_id: uuid.UUID | None  # None: a statement row
+    group: str  # the merchant the charge is grouped under
     merchant_id: uuid.UUID | None
     merchant: str | None
     day: dt.date
@@ -326,6 +334,8 @@ def _charges(agg: Aggregator, now: dt.date) -> list[Charge]:
     invoices, fields, invoice_id = _fields(source)
     base = agg.base
     m = source.merchants.c
+    since = and_(base.c.day >= now - dt.timedelta(days=HISTORY_DAYS), base.c.day <= now)
+    fees, amount = charged(base)
     rows = agg.db.execute(
         select(
             base.c.id,
@@ -334,7 +344,7 @@ def _charges(agg: Aggregator, now: dt.date) -> list[Charge]:
             base.c.day,
             base.c.currency,
             base.c.grand_total,
-            base.c.aed,
+            amount.label("aed"),
             lines.c.total,
             lines.c.subscription,
             lines.c.utility,
@@ -342,17 +352,21 @@ def _charges(agg: Aggregator, now: dt.date) -> list[Charge]:
         )
         .select_from(base)
         .join(invoices, invoice_id == base.c.id)
+        .outerjoin(fees, fees.c.invoice_id == base.c.id)
         .outerjoin(lines, lines.c.invoice_id == base.c.id)
         .outerjoin(source.merchants, m.id == base.c.merchant_id)
-        .where(and_(base.c.day >= now - dt.timedelta(days=HISTORY_DAYS), base.c.day <= now))
+        .where(since)
         .order_by(base.c.day, base.c.created_at, base.c.id)
     ).all()
     charges = []
     for row in rows:
         lines_total = row.total or Decimal(0)
+        group = str(row.merchant_id) if row.merchant_id else f"invoice:{row.id}"
         charges.append(
             Charge(
+                id=row.id,
                 invoice_id=row.id,
+                group=group,
                 merchant_id=row.merchant_id,
                 merchant=row.merchant,
                 day=row.day,
@@ -369,6 +383,67 @@ def _charges(agg: Aggregator, now: dt.date) -> list[Charge]:
                 plan=_text(row.plan),
                 period=_period(row.period),
                 renewal_date=_date(row.renewal_date),
+            )
+        )
+    charges += _statement_charges(agg, since, charges, subscription_ids, utility_ids)
+    charges.sort(key=lambda c: c.day)  # stable: a day's invoices keep their order
+    return charges
+
+
+def _statement_charges(
+    agg: Aggregator,
+    since: ColumnElement[bool],
+    invoices: Sequence[Charge],
+    subscription_ids: set[uuid.UUID],
+    utility_ids: set[uuid.UUID],
+) -> list[Charge]:
+    """Statement-only spend as charges (S-29.1): rent, school fees, a gym or a Netflix charge
+    with no invoice. Grouped by the merchant name the row gives, under the invoice merchant of the
+    same name when there is exactly one; marked and utility by the row's category."""
+    base = agg.base
+    rows = agg.db.execute(
+        select(
+            base.c.line_id,
+            base.c.merchant,
+            base.c.day,
+            base.c.currency,
+            base.c.grand_total,
+            base.c.aed,
+            base.c.category_id,
+        )
+        .where(since, base.c.kind == Kind.STATEMENT.value, base.c.merchant.is_not(None))
+        .order_by(base.c.day, base.c.created_at, base.c.line_id)
+    ).all()
+    by_name: dict[str, set[uuid.UUID]] = defaultdict(set)
+    names: dict[uuid.UUID, str | None] = {}
+    for charge in invoices:
+        if charge.merchant_id is not None and charge.merchant:
+            by_name[charge.merchant.casefold()].add(charge.merchant_id)
+            names[charge.merchant_id] = charge.merchant
+    charges = []
+    for row in rows:
+        same = by_name.get(row.merchant.casefold(), set())
+        merchant_id = next(iter(same)) if len(same) == 1 else None
+        charges.append(
+            Charge(
+                id=row.line_id,
+                invoice_id=None,
+                group=str(merchant_id) if merchant_id else f"name:{row.merchant.casefold()}",
+                merchant_id=merchant_id,
+                merchant=names[merchant_id] if merchant_id else row.merchant,
+                day=row.day,
+                currency=row.currency,
+                grand_total=row.grand_total,
+                money=Money(
+                    row.aed,
+                    agg.display.total(row.grand_total, row.currency, row.aed, row.day),
+                ),
+                marked=row.category_id in subscription_ids,
+                utility=row.category_id in utility_ids,
+                service=None,
+                plan=None,
+                period=None,
+                renewal_date=None,
             )
         )
     return charges
@@ -404,8 +479,7 @@ def _groups(charges: Sequence[Charge]) -> list[list[Charge]]:
     """Charges per merchant, split by service when the merchant has several (see the module)."""
     by_merchant: dict[str, list[Charge]] = defaultdict(list)
     for charge in charges:
-        merchant = str(charge.merchant_id) if charge.merchant_id else f"invoice:{charge.invoice_id}"
-        by_merchant[merchant].append(charge)
+        by_merchant[charge.group].append(charge)
     groups: list[list[Charge]] = []
     for merchant_charges in by_merchant.values():
         services = {c.service.casefold() for c in merchant_charges if c.service}
@@ -497,9 +571,8 @@ def _subscription(
 
     service = next((c.service for c in reversed(charges) if c.service), None)
     plan = next((c.plan for c in reversed(charges) if c.plan), None)
-    merchant_key = last.merchant_id or last.invoice_id
     return Subscription(
-        key=f"{merchant_key}:{service.casefold() if service else ''}",
+        key=f"{last.group.removeprefix('invoice:')}:{service.casefold() if service else ''}",
         name=service or last.merchant or "Unknown merchant",
         merchant=last.merchant,
         plan=plan,
@@ -508,7 +581,7 @@ def _subscription(
         amount=last.money.rounded(),
         original_amount=last.grand_total,
         original_currency=last.currency,
-        charges=len({c.invoice_id for c in charges}),
+        charges=len({c.id for c in charges}),
         first_charged_on=charges[0].day,
         last_charged_on=last.day,
         last_invoice_id=last.invoice_id,

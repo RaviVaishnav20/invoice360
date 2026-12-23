@@ -92,12 +92,16 @@ export function TripDetail() {
   }
 
   async function split() {
-    const created = await change("POST", `${tripPath(id)}/split`, { invoice_ids: chosen });
+    const created = await change("POST", `${tripPath(id)}/split`, { item_ids: chosen });
     if (created) router.push(tripHref(created.trip.id));
   }
 
   async function putBack(item: TripItem) {
-    const updated = await change("POST", `${tripPath(id)}/items`, { invoice_id: item.invoiceId });
+    const updated = await change(
+      "POST",
+      `${tripPath(id)}/items`,
+      item.invoiceId ? { invoice_id: item.invoiceId } : { txn_id: item.id },
+    );
     if (updated) setData(updated);
   }
 
@@ -115,15 +119,22 @@ export function TripDetail() {
           aria-hidden
         />
         <span className="min-w-0 flex-1">
-          <Link
-            href={`/invoices/${encodeURIComponent(item.invoiceId)}`}
-            className="block truncate font-medium hover:underline"
-          >
-            {item.merchant ?? "Unknown merchant"}
-          </Link>
+          {item.invoiceId ? (
+            <Link
+              href={`/invoices/${encodeURIComponent(item.invoiceId)}`}
+              className="block truncate font-medium hover:underline"
+            >
+              {item.merchant ?? "Unknown merchant"}
+            </Link>
+          ) : (
+            <span className="block truncate font-medium">
+              {item.merchant ?? "Unknown merchant"}
+            </span>
+          )}
           <span className="text-xs text-muted-foreground">
             {formatInvoiceDate(item.date)} · {ROLE_LABELS[item.role]}
             {item.docKind === "refund" ? " · Refund" : ""}
+            {item.invoiceId ? "" : " · From a statement"}
           </span>
         </span>
         <span className="shrink-0 text-right tabular-nums whitespace-nowrap">
@@ -132,17 +143,15 @@ export function TripDetail() {
       </>
     );
     return (
-      <li key={item.invoiceId} className="flex items-start gap-3 py-2" data-testid="trip-item">
+      <li key={item.id} className="flex items-start gap-3 py-2" data-testid="trip-item">
         {checkable && (
           <input
             type="checkbox"
             className="mt-1 size-4 shrink-0"
-            checked={chosen.includes(item.invoiceId)}
+            checked={chosen.includes(item.id)}
             onChange={() =>
               setChosen((now) =>
-                now.includes(item.invoiceId)
-                  ? now.filter((c) => c !== item.invoiceId)
-                  : [...now, item.invoiceId],
+                now.includes(item.id) ? now.filter((c) => c !== item.id) : [...now, item.id],
               )
             }
             aria-label={`Move ${item.merchant ?? "this item"}`}
@@ -156,7 +165,7 @@ export function TripDetail() {
             disabled={busy}
             aria-label={`Take ${item.merchant ?? "this item"} out of the trip`}
             title="Take out of the trip"
-            onClick={() => void change("DELETE", `${tripPath(id)}/items/${item.invoiceId}`)}
+            onClick={() => void change("DELETE", `${tripPath(id)}/items/${item.id}`)}
           >
             <X />
           </Button>

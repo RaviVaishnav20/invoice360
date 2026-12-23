@@ -23,7 +23,7 @@ from app.models import Account, Document, Invoice, Statement, Transaction, User
 from app.pipeline import tasks
 from app.registry.seed import seed_types
 from app.statements import extract
-from tests.helpers import make_user, signed_in
+from tests.helpers import admin_views_reading, make_user, signed_in
 from tests.isolation import assert_isolated
 from tests.pipeline_helpers import (
     ONE_PAGE,
@@ -372,11 +372,4 @@ def test_app_admin_has_no_access(asha: User, table: str) -> None:
 
 
 def test_no_admin_view_shows_statements_or_transactions(owner_engine: Any) -> None:
-    with owner_engine.connect() as conn:
-        views = conn.scalars(
-            text(
-                "SELECT DISTINCT view_name FROM information_schema.view_table_usage "
-                "WHERE table_name IN ('statements', 'transactions')"
-            )
-        ).all()
-    assert views == []
+    assert admin_views_reading(owner_engine, "statements", "transactions") == []

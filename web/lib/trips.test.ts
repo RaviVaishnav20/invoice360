@@ -66,10 +66,12 @@ describe("parsing", () => {
           removed: false,
         },
         { invoice_id: "i2", role: "boat", amount_aed: null, removed: true },
+        { id: "t1", invoice_id: null, role: "local", merchant: "Meru Cabs", removed: false },
       ],
     });
     expect(detail.items[0]).toMatchObject({ role: "hotel", merchant: "Trident", removed: false });
     expect(detail.items[1]).toMatchObject({ role: "local", amountAed: null, removed: true });
+    expect(detail.items[2]).toMatchObject({ id: "t1", invoiceId: null });
   });
 
   it("reads the trip an invoice is on", () => {

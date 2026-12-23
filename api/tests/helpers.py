@@ -2,9 +2,11 @@
 
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.auth.passwords import hash_password
+from app.config import APP_ADMIN_ROLE
 from app.main import app
 from app.models import User, UserRole, UserStatus
 
@@ -41,3 +43,28 @@ def signed_in(email: str, password: str = PASSWORD) -> TestClient:
     response = login(client, email, password)
     assert response.status_code == 200, response.text
     return client
+
+
+def admin_views_reading(engine: Engine, *tables: str) -> list[str]:
+    """The views `app_admin` can read that read any of `tables` (architecture §13). A user's own
+    views, like `spend_ledger` (S-29.1), may read them: the admin has no grant on those."""
+    with engine.connect() as conn:
+        found = conn.scalars(
+            text(
+                "SELECT DISTINCT view_name FROM information_schema.view_table_usage "
+                "WHERE table_name = ANY(:tables) "
+                "AND has_table_privilege(:role, quote_ident(view_name), 'SELECT')"
+            ),
+            {"tables": list(tables), "role": APP_ADMIN_ROLE},
+        ).all()
+    return sorted(found)
+
+
+def admin_can_read(engine: Engine, relation: str) -> bool:
+    with engine.connect() as conn:
+        return bool(
+            conn.scalar(
+                text("SELECT has_table_privilege(:role, :relation, 'SELECT')"),
+                {"role": APP_ADMIN_ROLE, "relation": relation},
+            )
+        )

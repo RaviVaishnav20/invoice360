@@ -23,7 +23,7 @@ const BODY = {
     this_month: { aed: "145.00", display: "3300.50" },
     year_to_date: { aed: "389.00", display: null },
     in_range: { aed: "389.00", display: "8850.00" },
-    invoice_count: 5,
+    purchase_count: 5,
   },
   trend: [{ month: "2026-12-01", amount: { aed: "145.00", display: "3300.50" } }],
   categories: {
@@ -38,6 +38,8 @@ const BODY = {
   recent: [
     {
       id: "i",
+      kind: "invoice",
+      invoice_id: "i",
       date: "2026-12-10",
       merchant: null,
       currency: "AED",
@@ -75,7 +77,7 @@ describe("parseOverview", () => {
     expect(data.displayCurrency).toBe("INR");
     expect(data.cards.thisMonth).toEqual({ aed: "145.00", display: "3300.50" });
     expect(data.cards.yearToDate.display).toBeNull();
-    expect(data.cards.invoiceCount).toBe(5);
+    expect(data.cards.purchaseCount).toBe(5);
     expect(data.categories.parent).toEqual({ id: "g", name: "Groceries" });
     expect(data.categories.items[1]).toEqual({
       id: null,
@@ -86,6 +88,7 @@ describe("parseOverview", () => {
     });
     expect(data.merchants[0].amount).toEqual({ aed: "140.00", display: null });
     expect(data.recent[0].grandTotalDisplay).toBe("113.00");
+    expect(data.recent[0].invoiceId).toBe("i");
     expect(data.alerts).toEqual({ needsReview: 1, possibleDuplicates: 2, notConverted: 3 });
   });
 
@@ -150,5 +153,27 @@ describe("display", () => {
     expect(merchantLabel("Starbucks", "IN", all)).toBe("Starbucks (IN)");
     expect(merchantLabel("Lulu", "AE", all)).toBe("Lulu");
     expect(merchantLabel(null, null, all)).toBe("Unknown merchant");
+  });
+});
+
+describe("recent purchases (S-29.1)", () => {
+  it("tells a statement row, which has no invoice, from an invoice", () => {
+    const data = parseOverview({
+      ...BODY,
+      recent: [
+        {
+          id: "t",
+          kind: "statement",
+          invoice_id: null,
+          date: "2026-12-11",
+          merchant: "Dubai Holding",
+          currency: "AED",
+          grand_total: "7500.00",
+          grand_total_aed: "7500.00",
+          grand_total_display: null,
+        },
+      ],
+    });
+    expect(data.recent[0]).toMatchObject({ id: "t", kind: "statement", invoiceId: null });
   });
 });
