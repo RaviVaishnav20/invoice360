@@ -117,7 +117,7 @@ def save_page(
                     from_name=item["from_name"],
                     from_email=item["from_email"],
                     subject=item["subject"],
-                    sent_at=dt.datetime(2026, 12, 1, tzinfo=dt.UTC),
+                    sent_at=item.get("sent_at", dt.datetime(2026, 12, 1, tzinfo=dt.UTC)),
                     snippet=item["snippet"],
                     attachments=item["attachments"],
                     body_text=item["body_text"],

@@ -379,6 +379,19 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    - already imported
    - matches an existing invoice
    - several emails for the same order or PNR, grouped into one row with the best one ticked
+
+   (S-31.3, `app.google.grouping`, run as the quick read is saved. The quick read, now
+   `schemas/email/label/v2/`, also returns each email's `reference`: its order number, booking
+   reference or PNR. `group_key` is that reference upper-cased, letters and digits only, from 5
+   characters. Refunds, statements, wallet top-ups, OTPs and promotions never join a group. On one
+   page, emails with the same key are one row, led by the best email: invoice, then receipt or
+   booking or renewal, then payment, then shipping update or boarding pass; then the one with a
+   PDF, then the newest. Only the lead can stay ticked; the page API gives each member its
+   `group_lead_id`. `mail_messages.markers` holds `already_imported` (decided `processed` before),
+   `matches_invoice` (a bill with the same currency, total and a similar merchant as an invoice of
+   the user, within 3 days; a refund only matches a refund) and `pays_invoice` (a payment
+   confirmation of the same, 1 day before to 45 days after the invoice). An email with
+   `matches_invoice` or `pays_invoice` is unticked. A decided email keeps its tick.)
 6. **Default ticks:**
 
 | Kind | Default |
@@ -1089,7 +1102,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
 | `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1) |
-| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), group_key, decision, decided_at, documents |
+| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision, decided_at, documents |
 | `sender_rules` | sender or domain, rule (always_process / always_skip) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |

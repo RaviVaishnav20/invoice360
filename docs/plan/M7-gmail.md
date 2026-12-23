@@ -119,11 +119,12 @@ labelled correctly, and the default ticks follow the table.
 **Story:** As a user, I want related emails grouped and things I already have marked.
 
 **Tasks**
-- [ ] Group by order number or PNR (`group_key`) into one row, with the best email ticked (the
-  invoice over the confirmation over the shipping update).
-- [ ] Markers:
+- [x] Group by order number or PNR (`group_key`) into one row, with the best email ticked (the
+  invoice over the confirmation over the shipping update). (The quick read moved to
+  `email/label/v2`, which adds `reference`.)
+- [x] Markers:
   - "Already imported" (same `gmail_message_id`)
-  - "Matches an invoice you have" (merchant + amount + date)
+  - "Matches an invoice you have" (merchant + amount + date); such an email is unticked too
   - "Payment for an imported bill"
 
 **Acceptance criteria:** three emails for one Amazon order show as one row with the invoice ticked.

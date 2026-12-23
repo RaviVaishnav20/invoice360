@@ -4,20 +4,25 @@ After `fetch_page` saves a page, the session's `label_status` is `pending` and
 `google.label_page` (on the `llm` queue) makes one `email_label` call for the whole page. Each
 email is sent as a short record: sender, subject, date, attachment names, preview text and the
 first `BODY_CHARS` characters of its body. Each email gets back its kind, merchant, amount and
-currency, one key detail, a short reason and a confidence, saved in `mail_messages.ai_label`.
+currency, one key detail, its order number or PNR (`reference`, v2, S-31.3), a short reason and a
+confidence, saved in `mail_messages.ai_label`.
 
 The default tick (`mail_messages.ticked`) follows the §8.3 table:
 
 - an invoice, receipt, subscription renewal or refund is ticked, and so is a flight, hotel or car
   booking that shows a price;
-- a payment confirmation is ticked (S-31.3 unticks it when it matches an invoice);
+- a payment confirmation is ticked;
 - a statement is ticked only when it is from one of the user's own accounts: same bank, and the
   same last 4 digits when the email shows them;
 - a wallet top-up, shipping update, boarding pass, OTP, promotion or anything else is not.
 
-An email the user already decided about keeps its tick. The call is best effort: when it fails the
-page stays usable without labels (`label_status` `failed`), and nothing is ticked. Running it twice
-on the same page changes nothing: the second run finds the page already `done`.
+Then `app.google.grouping` (S-31.3) sets each email's `group_key` and `markers`, unticks an
+email that matches an invoice the user has (or pays one), and leaves only the best email of each
+order or PNR ticked. An email the user already decided about keeps its tick.
+
+The call is best effort: when it fails the page stays usable without labels (`label_status`
+`failed`), and nothing is ticked. Running it twice on the same page changes nothing: the second
+run finds the page already `done`.
 
 Email contents are personal data: they are never logged, only counts and ids. Amounts stay
 strings (two decimals), never floats.
@@ -35,9 +40,11 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
 from app.db import user_session
+from app.google import grouping
 from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
 from app.models import (
@@ -51,8 +58,8 @@ from app.passwords.banks import same_bank
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("email") / "label" / "v1"
-PROMPT_VERSION = "email/label/v1"
+PROMPT_DIR = Path("email") / "label" / "v2"
+PROMPT_VERSION = "email/label/v2"
 SCHEMA_NAME = "email_label"
 BODY_CHARS = 1000  # the most of an email's body text the model sees
 SNIPPET_CHARS = 300
@@ -80,7 +87,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The email_label prompt files in `<schemas_path>/email/label/v1/`."""
+    """The email_label prompt files in `<schemas_path>/email/label/v2/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(
@@ -297,11 +304,41 @@ def _finish(
             )
             for row in rows:
                 row.ai_label = labels[row.id]
-                if row.decision is None:
-                    row.ticked = default_tick(row.ai_label, accounts)
+            _group_and_mark(db, user_id, session_id, page, accounts)
             session.label_status = LabelStatus.DONE
         db.commit()
     return True
+
+
+def _group_and_mark(
+    db: Session,
+    user_id: uuid.UUID,
+    session_id: uuid.UUID,
+    page: int,
+    accounts: Sequence[OwnAccount],
+) -> None:
+    """Group keys, markers and ticks for every email of the page (S-31.3)."""
+    rows = list(
+        db.scalars(
+            select(MailMessage).where(
+                MailMessage.user_id == user_id,
+                MailMessage.session_id == session_id,
+                MailMessage.page_no == page,
+            )
+        )
+    )
+    dates = [r.sent_at.astimezone(dt.UTC).date() for r in rows if r.sent_at and r.ai_label]
+    invoices = grouping.known_invoices(db, user_id, dates)
+    for row in rows:
+        row.group_key = grouping.group_key(row.ai_label)
+        row.markers = grouping.markers(row.ai_label, row.sent_at, row.decision, invoices)
+        if row.decision is None:
+            known = grouping.KNOWN.intersection(row.markers)
+            row.ticked = default_tick(row.ai_label, accounts) and not known
+    leads = grouping.leads(grouping.Member.of(r) for r in rows)
+    for row in rows:
+        if row.decision is None and leads.get(row.id, row.id) != row.id:
+            row.ticked = False
 
 
 def mark_failed(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> None:
