@@ -480,4 +480,6 @@ def test_the_search_command_reads_each_page_and_prints_counts_only(
     assert google_cli.main(["search", "--email", asha.email, "--pages", "2"]) == 0
     out = capsys.readouterr().out
     assert out.count("Quick read done: 2 labelled (invoice 1, shipping_update 1), 1 ticked.") == 2
+    assert out.count("Groups: 1 (2 emails). Markers: none.") == 2  # one order (S-31.3)
+    assert "405-1234567" not in out  # no order number either
     assert "Your invoice" not in out and "Shop" not in out
