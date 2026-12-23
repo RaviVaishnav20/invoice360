@@ -234,6 +234,32 @@ def test_suggestions_and_unlinked_invoices_show_nothing(
 # --- What the admin sees ---
 
 
+def readable(payload: Any) -> Iterator[str]:
+    """Every key and value of a JSON payload as text, leaving out ids and timestamps."""
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            yield str(key)
+            yield from readable(value)
+    elif isinstance(payload, list):
+        for value in payload:
+            yield from readable(value)
+    elif payload is not None and not _is_id_or_timestamp(value := str(payload)):
+        yield value
+
+
+def _is_id_or_timestamp(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+        return True
+    except ValueError:
+        pass
+    try:
+        dt.datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return "T" in value
+
+
 def test_view_as_shows_the_payment_type_only(
     asha: User, asha_client: TestClient, admin_client: TestClient
 ) -> None:
@@ -250,7 +276,8 @@ def test_view_as_shows_the_payment_type_only(
         detail = ok(response)
         assert (detail["payment_type"], detail["paid_with"]) == (expected, [])
         assert "Travel card" not in response.text
-        assert "4821" not in response.text
+        # Not the raw text: a random id or a timestamp's microseconds can hold "4821" by chance.
+        assert not [value for value in readable(detail) if "4821" in value]
     assert admin_client.get("/assets").status_code == 403
 
 
