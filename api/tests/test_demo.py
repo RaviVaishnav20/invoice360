@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app import demo
 from app.db import user_session
+from app.matching.report import report
 from app.models import Merchant, User
 from app.pipeline.save import find_or_create_merchant
 from app.registry.admin import system_session
@@ -19,7 +20,16 @@ from tests.test_categories import load_migration
 
 TODAY = dt.date(2026, 12, 19)
 PASSWORD = "demo password for tests"  # noqa: S105 - test value
-USER_TABLES = ("batches", "documents", "invoices", "line_items")
+USER_TABLES = (
+    "batches",
+    "documents",
+    "invoices",
+    "line_items",
+    "accounts",
+    "statements",
+    "transactions",
+    "payment_links",
+)
 
 
 @pytest.fixture
@@ -152,6 +162,8 @@ def test_seed_twice_then_clear_leaves_no_demo_rows(
     first = demo.seed_demo(db, PASSWORD, TODAY)
     again = demo.seed_demo(db, PASSWORD, TODAY)
     assert again.invoices == first.invoices
+    assert (again.transactions, again.payment_links) == (first.transactions, first.payment_links)
+    assert demo_rows(owner_engine)["transactions"] == first.transactions
     assert demo_rows(owner_engine)["invoices"] == first.invoices  # replaced, not added
 
     assert demo.clear_demo(db) == 2
@@ -160,6 +172,24 @@ def test_seed_twice_then_clear_leaves_no_demo_rows(
         assert owner_count(owner_engine, f"SELECT count(*) FROM {table}") == 0  # noqa: S608
     assert owner_count(owner_engine, "SELECT count(*) FROM merchants") == 0
     assert db.scalars(select(User.email)).all() == [real.email]
+
+
+@pytest.mark.parametrize("today", [TODAY, dt.date(2026, 7, 2), dt.date(2027, 3, 31)])
+def test_the_demo_months_card_paid_invoices_link_to_their_charges(
+    db: Session, categories: None, today: dt.date
+) -> None:
+    """S-28.1's acceptance: at least 90% of the demo month's card-paid invoices link
+    automatically, and no link is wrong (each charge names its invoice in `reference`)."""
+    seeded = demo.seed_demo(db, PASSWORD, today)
+    assert seeded.transactions > 0
+    month = (today.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
+    for user in db.scalars(select(User).where(User.is_demo.is_(True))).all():
+        with user_session(user.id) as scoped:
+            found = report(scoped, user.id)
+        assert found.month == month
+        assert found.card_paid >= 10, user.email
+        assert found.wrong == 0, user.email
+        assert found.linked >= Decimal("0.9") * found.card_paid, (user.email, found.lines)
 
 
 def test_clear_keeps_a_demo_merchant_a_real_invoice_uses(

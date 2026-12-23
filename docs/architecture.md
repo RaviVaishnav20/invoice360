@@ -673,6 +673,28 @@ reads spend from it.
   (split shipments) and one invoice can be paid several ways (gift card + card).
 - **Results:** invoices and their line items show "Paid with <nickname> ••last4 on <date>".
   Payment proofs are linked to transactions the same way.
+- **How a link is chosen (S-28.1, `app.matching`):** the invoices that count, with a date, a
+  currency and a total, whose documents are finished, are matched. Refunds and cash receipts are
+  left out, and so is a payment proof linked to its invoice (S-18.2): the invoice carries the
+  link. The transactions are debits that count as spend (a purchase, a fee, a wallet top-up, sent
+  to others) or aren't typed yet. A transaction is a candidate when:
+  - it is dated (transaction or posting date) 0 to `MATCH_MAX_DAYS` (5) days after the invoice;
+  - its amount is the invoice's exactly, in the invoice's currency or as the foreign amount the
+    bank printed; otherwise the AED amounts are within `MATCH_FX_TOLERANCE` (4%);
+  - a card last 4 printed on the invoice isn't another card's.
+
+  The score is amount 0.45 (in full when exact or within half the FX tolerance, down to half at
+  its edge), date 0.20 (in full at 0–1 days, 0.4 of it at 5), merchant 0.35 (the invoice
+  merchant's name, aliases and platform against the transaction's merchant and description:
+  every word found, banks' shortened words included, or close by rapidfuzz), plus 0.10 when the
+  invoice's card last 4 is the account's. From `MATCH_AUTO_SCORE` (0.9), and only when it is the
+  only such pair of both its invoice and its transaction, the pair is linked; from
+  `MATCH_SUGGEST_SCORE` (0.6) it is suggested, unless either side is linked. The links are worked
+  out again from scratch when a document finishes, an invoice is edited (amount, date, currency,
+  merchant, payment method or card) or deleted, and after every transfer pairing (a statement
+  saved, edited or deleted, an account changed); only the engine's own rows change, so running it
+  again changes nothing. The demo seeds a card statement for the last full month
+  (`app.demo_statements`); `make match-report` shows how its card-paid invoices matched.
 - **Nudge:** a large electronics or appliance transaction with no invoice prompts the user to
   upload the invoice so the warranty is tracked. The threshold is a setting, default AED 500.
 
@@ -916,7 +938,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2) |
 | `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.2: what a cross-currency move cost) |
 | `transfer_prompts` | txn (unique), bank and last4 as the description names them, account (the user's account with them), status (open / added) (S-27.3) |
-| `payment_links` | invoice, transaction, allocated_amount, score, method (auto/suggested/manual), status |
+| `payment_links` | invoice, transaction (unique pair), allocated_amount (in the transaction's currency), score (0–1), status (auto / suggested; S-28.2 adds the user's own) (S-28.1) |
 | `payees` | name, pattern (normalised words, or a UPI VPA; unique per user), kind (own/family/friend/merchant), counts_as_spend (S-27.3) |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |

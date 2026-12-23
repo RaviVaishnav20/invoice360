@@ -15,6 +15,8 @@ without real documents (S-14.1, architecture §17).
     (flight, hotel, Uber rides and meals; a relative date when 14-17 Jan isn't inside the year),
     the India user to Dubai. Tickets print their route and the hotel its stay, so trips group.
   - AE and IN merchants; AED, INR, USD and EUR
+  - a card statement for the last full month, its charges linked to the card-paid invoices
+    (S-28.1, `app.demo_statements`)
 - `python -m app.demo clear` (`make clear-demo`) deletes them, and every merchant only demo data
   uses.
 
@@ -54,9 +56,11 @@ from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.categorise.nature import CategoryNature, load_natures, purchase_nature
 from app.config import get_settings
 from app.db import get_sessionmaker, user_session
+from app.demo_statements import CardPurchase, seed_card_statement
 from app.documents.keys import original_key
 from app.fx.convert import FILS, RATE_PLACES, to_aed
 from app.insights.dining import RESTAURANT
+from app.matching.engine import refresh_links
 from app.models import (
     Batch,
     Category,
@@ -873,6 +877,8 @@ class Seeded:
     recurring: int = 0  # recurring products found, over both users
     warranties: int = 0  # default warranties of durable items, over both users
     trips: int = 0  # over both users
+    transactions: int = 0  # demo card statement rows, over both users (S-28.1)
+    payment_links: int = 0  # invoices linked to their card charge, over both users
 
 
 @dataclass
@@ -959,7 +965,8 @@ def _save_purchase(
     purchase: Purchase,
     ctx: _Context,
     seeded: Seeded,
-) -> None:
+) -> CardPurchase | None:
+    """Save one purchase. Returns it with the amount really paid when a card paid it (S-28.1)."""
     shop = purchase.shop
     uploaded = dt.datetime.combine(purchase.date, dt.time(12), tzinfo=dt.UTC)
     document = Document(
@@ -1009,6 +1016,7 @@ def _save_purchase(
     charges = _restaurant_charges(shop, number, subtotal)
     grand_total = subtotal + tax_total + sum(charges.values(), Decimal(0))
     printed = {**(purchase.fields or {}), **{k: f"{v:.2f}" for k, v in charges.items()}}
+    charged = grand_total
     if purchase.wrong_total:
         grand_total += Decimal(10) if shop.currency != "INR" else Decimal(100)
     extras = _extras(shop, purchase.date, printed or None)
@@ -1050,6 +1058,9 @@ def _save_purchase(
     document.size_bytes = stored.size
     seeded.invoices += 1
     seeded.line_items += len(lines)
+    if purchase.payment != "card":
+        return None
+    return CardPurchase(invoice, shop.name, shop.country, charged)
 
 
 def clear_demo(db: Session, storage: Storage | None = None) -> int:
@@ -1109,8 +1120,24 @@ def seed_demo(
             batch = Batch(user_id=user.id, source_channel="upload")
             scoped.add(batch)
             scoped.flush()
+            card_paid: list[CardPurchase] = []
             for number, purchase in enumerate(build_plan(spec, today).purchases, start=1):
-                _save_purchase(scoped, user.id, batch.id, number, purchase, ctx, seeded)
+                paid = _save_purchase(scoped, user.id, batch.id, number, purchase, ctx, seeded)
+                if paid is not None:
+                    card_paid.append(paid)
+            scoped.commit()
+            # S-28.1: the last full month's card statement, and its charges linked to invoices.
+            seeded.transactions += seed_card_statement(
+                scoped,
+                user.id,
+                spec.home,
+                spec.seed,
+                today,
+                card_paid,
+                lambda currency, on: _aed_rate(scoped, currency, on),
+                storage,
+            )
+            seeded.payment_links += refresh_links(scoped, user.id).linked
             scoped.commit()
             lines = scoped.scalars(select(LineItem).where(LineItem.user_id == user.id)).all()
             match_lines(scoped, user.id, lines, use_ai=False)
@@ -1153,7 +1180,8 @@ def main(argv: list[str] | None = None) -> int:
         f"Seeded {seeded.users} demo users ({emails}): {seeded.invoices} invoices, "
         f"{seeded.line_items} line items, {seeded.needs_review} needing review, "
         f"{seeded.recurring} recurring products, {seeded.warranties} warranties, "
-        f"{seeded.trips} trips."
+        f"{seeded.trips} trips, {seeded.transactions} card statement rows, "
+        f"{seeded.payment_links} invoices linked to their card charge."
     )
     return 0
 

@@ -70,6 +70,8 @@ BASE_TABLES = (
     "statements",
     "transactions",
     "statement_corrections",
+    # S-28.1: which transaction paid an invoice is the user's alone.
+    "payment_links",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {

@@ -213,3 +213,6 @@ def refresh_wallet_topups(db: Session, user_id: uuid.UUID) -> None:
         )
     ).all()
     apply(db, user_id, rows)
+    from app.matching.engine import refresh_links  # it reads invoices and the pipeline
+
+    refresh_links(db, user_id)  # a top-up that counts again can pay an invoice (S-28.1)

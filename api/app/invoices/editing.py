@@ -150,6 +150,10 @@ HEADER_FIELDS = (
     "payment_method",
     "card_last4",
 )
+# Header fields that decide which transaction paid the invoice (S-28.1, `app.matching`).
+MATCH_FIELDS = frozenset(
+    {"date", "currency", "grand_total", "payment_method", "card_last4", "merchant"}
+)
 # Line fields: form name → column.
 LINE_FIELDS = {
     "description": "description_raw",
@@ -329,6 +333,10 @@ def apply_edit(
     if document.status != target.value:
         transition(db, document, target, {"stage": "review", "fields": failed})
     db.flush()
+    if any(row.field_path in MATCH_FIELDS for row in out.rows):
+        from app.matching.engine import refresh_links  # it imports the pipeline
+
+        refresh_links(db, user_id)  # another amount, date or merchant: another payment
     log.info(
         "invoice %s edited: %d corrections at %s; %s",
         invoice.id,
