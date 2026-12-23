@@ -204,7 +204,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-31.1 | [Search and pages of 50](M7-gmail.md) | E31 | S-30.2 | L | Done |
 | S-31.2 | [AI quick-read labels and default ticks](M7-gmail.md) | E31 | S-31.1, S-4.3 | M | Done |
 | S-31.3 | [Grouping and "already known" markers](M7-gmail.md) | E31 | S-31.2 | M | Done |
-| S-31.4 | [Review screen](M7-gmail.md) | E31 | S-31.3 | L | To do |
+| S-31.4 | [Review screen](M7-gmail.md) | E31 | S-31.3 | L | Ready for test |
 | S-31.5 | [Decisions, sender rules and next page](M7-gmail.md) | E31 | S-31.4 | M | To do |
 | S-32.1 | [Processing selected emails](M7-gmail.md) | E32 | S-31.5, S-5.1 | L | To do |
 | S-32.2 | [Statements and protected PDFs from Gmail](M7-gmail.md) | E32 | S-32.1, S-24.3, S-25.1 | S | To do |

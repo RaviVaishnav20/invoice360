@@ -7,32 +7,56 @@
     POST /mail/sessions/{id}/next           load the next page, or the failed one again (202)
     GET  /mail/sessions/{id}/pages/{page}   the page's emails, in Gmail's order, with their quick
                                             read, tick, group (S-31.3) and markers
+    GET  /mail/sessions/latest              the newest search, to reopen the screen (S-31.4)
+    PUT  /mail/sessions/{id}/ticks          tick and untick emails of the search (S-31.4)
+    GET  /mail/messages/{id}/body           an email's text, for the preview (S-31.4)
+    GET  /mail/messages/{id}/attachments/{n}  a PDF or image attachment, read from Gmail when the
+                                            preview opens and never stored (S-31.4)
 
 The user's own data only: none of these answers while an admin views as a user (§13). No answer
-carries an email's body or a token.
+carries a token, and only the preview's own calls carry an email's text or attachment.
 """
 
 import datetime as dt
 import uuid
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Path
+import redis
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from fastapi import status as http
 from pydantic import BaseModel, Field
 
 from app.auth.deps import CurrentUser, UserDB
+from app.google import tasks
 from app.google.grouping import MARKERS, Member, leads
-from app.google.review import NotReady, page_messages, request_next_page, start_session
+from app.google.oauth import GoogleError
+from app.google.review import (
+    MAX_TICK_CHANGES,
+    AttachmentRefused,
+    NotInSearch,
+    NotReady,
+    TickRefused,
+    latest_session,
+    page_messages,
+    prepare_attachment,
+    read_attachment,
+    request_next_page,
+    set_ticks,
+    sniff,
+    start_session,
+)
 from app.google.search import MAX_CUSTOM_QUERY, SearchError, presets
 from app.google.service import get_connection
 from app.google.tasks import queue_fetch_page
 from app.models import ConnectionStatus, MailMessage, MailReviewSession
+from app.redis_client import get_redis
 
 router = APIRouter(prefix="/mail", tags=["mail"], responses={401: {}})
 
 NOT_FOUND = "This search doesn't exist."
 ACCOUNT_NOT_FOUND = "This account isn't connected."
 RECONNECT_FIRST = "Reconnect this account in Settings first."
+GMAIL_UNAVAILABLE = "Gmail couldn't send this attachment. Try again."
 
 
 def today() -> dt.date:
@@ -205,6 +229,14 @@ def create_session(body: SessionIn, user: CurrentUser, db: UserDB) -> SessionOut
     return SessionOut.of(row)
 
 
+@router.get("/sessions/latest", response_model=SessionOut, responses={404: {}})
+def get_latest_session(user: CurrentUser, db: UserDB) -> SessionOut:
+    row = latest_session(db, user.id)
+    if row is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, "You haven't searched Gmail yet.")
+    return SessionOut.of(row)
+
+
 @router.get("/sessions/{session_id}", response_model=SessionOut, responses={404: {}})
 def get_session(session_id: uuid.UUID, user: CurrentUser, db: UserDB) -> SessionOut:
     return SessionOut.of(_session(db, user.id, session_id))
@@ -244,4 +276,124 @@ def get_page(
         session=SessionOut.of(row),
         page=page,
         messages=[MessageOut.of(m, group_leads.get(m.id)) for m in messages],
+    )
+
+
+# --- The review screen (S-31.4) ---
+
+
+class TicksIn(BaseModel):
+    ticked: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_TICK_CHANGES)
+    unticked: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_TICK_CHANGES)
+
+
+class TicksOut(BaseModel):
+    changed: list[uuid.UUID]
+
+
+class BodyOut(BaseModel):
+    id: uuid.UUID
+    from_name: str | None
+    from_email: str | None
+    subject: str | None
+    sent_at: dt.datetime | None
+    # Plain text (HTML was turned into text when the email was read); None once it's dropped.
+    body_text: str | None
+
+
+def _message(db: UserDB, user_id: uuid.UUID, message_id: uuid.UUID) -> MailMessage:
+    row = db.get(MailMessage, message_id)
+    if row is None or row.user_id != user_id:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, "This email doesn't exist.")
+    return row
+
+
+@router.put(
+    "/sessions/{session_id}/ticks",
+    response_model=TicksOut,
+    responses={404: {}, 409: {}, 422: {}},
+)
+def put_ticks(session_id: uuid.UUID, body: TicksIn, user: CurrentUser, db: UserDB) -> TicksOut:
+    row = _session(db, user.id, session_id)
+    if len(body.ticked) + len(body.unticked) > MAX_TICK_CHANGES:
+        raise HTTPException(
+            http.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Change at most {MAX_TICK_CHANGES} emails at once.",
+        )
+    try:
+        changed = set_ticks(db, row, set(body.ticked), set(body.unticked))
+    except NotInSearch as exc:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, str(exc)) from None
+    except TickRefused as exc:
+        raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
+    db.commit()
+    return TicksOut(changed=changed)
+
+
+@router.get("/messages/{message_id}/body", response_model=BodyOut, responses={404: {}})
+def get_body(message_id: uuid.UUID, user: CurrentUser, db: UserDB) -> BodyOut:
+    row = _message(db, user.id, message_id)
+    return BodyOut(
+        id=row.id,
+        from_name=row.from_name,
+        from_email=row.from_email,
+        subject=row.subject,
+        sent_at=row.sent_at,
+        body_text=row.body_text,
+    )
+
+
+_REFUSED_STATUS = {
+    "missing": http.HTTP_404_NOT_FOUND,
+    "type": http.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+    "locked": http.HTTP_409_CONFLICT,
+    "size": http.HTTP_413_CONTENT_TOO_LARGE,
+    "reconnect": http.HTTP_409_CONFLICT,
+}
+
+
+@router.get(
+    "/messages/{message_id}/attachments/{index}",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/pdf": {}, "image/*": {}}},
+        404: {},
+        409: {},
+        413: {},
+        415: {},
+        502: {},
+    },
+)
+def get_attachment(
+    message_id: uuid.UUID,
+    index: Annotated[int, Path(ge=0, le=99)],
+    user: CurrentUser,
+    db: UserDB,
+    redis_client: Annotated[redis.Redis, Depends(get_redis)],
+) -> Response:
+    row = _message(db, user.id, message_id)
+    google_http = tasks.make_http()
+    try:
+        work = prepare_attachment(db, row, index, google_http)
+    except AttachmentRefused as exc:
+        db.commit()  # a refused token marks the account as needing a reconnect
+        raise HTTPException(_REFUSED_STATUS[exc.reason], str(exc)) from None
+    except GoogleError:
+        raise HTTPException(http.HTTP_502_BAD_GATEWAY, GMAIL_UNAVAILABLE) from None
+    db.commit()  # no transaction stays open while Gmail answers
+    try:
+        data = read_attachment(work, google_http, redis_client)
+    except AttachmentRefused as exc:
+        raise HTTPException(_REFUSED_STATUS[exc.reason], str(exc)) from None
+    except GoogleError:
+        raise HTTPException(http.HTTP_502_BAD_GATEWAY, GMAIL_UNAVAILABLE) from None
+    return Response(
+        content=data,
+        media_type=sniff(data),
+        headers={
+            "Content-Disposition": "inline",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
     )

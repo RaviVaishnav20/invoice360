@@ -4,6 +4,7 @@ import {
   Landmark,
   LayoutDashboard,
   Lightbulb,
+  Mail,
   Package,
   Repeat,
   ScanLine,
@@ -52,6 +53,8 @@ export const TABS: readonly Tab[] = [
   // Phones scan; the laptop uploads. Upload stays under "More" on phones (S-16.2).
   { href: "/scan", label: "Scan", icon: ScanLine, milestone: "M4", primary: true, phoneOnly: true },
   { href: "/upload", label: "Upload", icon: Upload, milestone: "M0" },
+  // The user's own emails: never shown while an admin views as a user (S-31.4, architecture §13).
+  { href: "/email", label: "Email", icon: Mail, milestone: "M7" },
   // Not a spending tab yet: its API doesn't answer during "view as" (S-20.2, backlog).
   { href: "/assets", label: "Assets", icon: Package, milestone: "M5" },
   { href: "/recurring", label: "Recurring", icon: Repeat, milestone: "M5", spending: true },

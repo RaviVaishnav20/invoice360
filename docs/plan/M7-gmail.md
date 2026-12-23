@@ -135,15 +135,15 @@ labelled correctly, and the default ticks follow the table.
 **Story:** As a user, I want a fast, clear screen to pick which emails to process.
 
 **Tasks**
-- [ ] Add an "Email" tab to the app shell for the review screen. It's hidden in admin view-as.
-- [ ] Rows: sender initials, sender + subject, key detail, attachment (with a lock icon when
+- [x] Add an "Email" tab to the app shell for the review screen. It's hidden in admin view-as.
+- [x] Rows: sender initials, sender + subject, key detail, attachment (with a lock icon when
   encrypted), kind chip, amount, checkbox.
-- [ ] Filter chips with counts (All, Invoices and receipts, Travel, Payments, Statements, Order
+- [x] Filter chips with counts (All, Invoices and receipts, Travel, Payments, Statements, Order
   updates, Not bills, New).
-- [ ] Select all in a filter; select all from a sender.
-- [ ] Preview side panel: email body (sanitised) and the first page of the attachment, fetched
+- [x] Select all in a filter; select all from a sender.
+- [x] Preview side panel: email body (sanitised) and the first page of the attachment, fetched
   only when opened.
-- [ ] Works on phone width.
+- [x] Works on phone width.
 
 **Acceptance criteria:** filtering, selecting and previewing all work on a page of 50.
 
