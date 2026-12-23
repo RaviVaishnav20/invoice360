@@ -16,6 +16,7 @@ import {
   parseInvoiceDetail,
   pathLabel,
   problemsAt,
+  sourceEmailLine,
   toEditBody,
   trimDecimals,
 } from "./invoice-detail";
@@ -129,6 +130,34 @@ describe("parseInvoiceDetail", () => {
 
   it("keeps a missing validation as null", () => {
     expect(parseInvoiceDetail({ ...BODY, validation: null })?.validation).toBeNull();
+  });
+
+  it("reads the email an invoice was imported from (S-32.1)", () => {
+    const detail = parseInvoiceDetail({
+      ...BODY,
+      source: "gmail",
+      source_email: {
+        from_name: "Noon",
+        from_email: "orders@noon.com",
+        subject: "Your order N123 is confirmed",
+        sent_at: "2026-11-12T21:30:00Z",
+      },
+    });
+    expect(detail?.sourceEmail).toEqual({
+      fromName: "Noon",
+      fromEmail: "orders@noon.com",
+      subject: "Your order N123 is confirmed",
+      sentAt: "2026-11-12T21:30:00Z",
+    });
+    expect(sourceEmailLine(detail!.sourceEmail!, "UTC")).toBe("Noon · 12 Nov 2026");
+    expect(sourceEmailLine(detail!.sourceEmail!, "Asia/Dubai")).toBe("Noon · 13 Nov 2026");
+  });
+
+  it("has no source email for an upload or an empty one", () => {
+    expect(parseInvoiceDetail(BODY)?.sourceEmail).toBeNull();
+    expect(parseInvoiceDetail({ ...BODY, source_email: {} })?.sourceEmail).toBeNull();
+    const bare = { fromName: null, fromEmail: "a@b.ae", subject: null, sentAt: "not a date" };
+    expect(sourceEmailLine(bare)).toBe("a@b.ae");
   });
 });
 

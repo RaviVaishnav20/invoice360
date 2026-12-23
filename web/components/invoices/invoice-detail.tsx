@@ -39,6 +39,7 @@ import {
   parseInvoiceDetail,
   pathLabel,
   problemsAt,
+  sourceEmailLine,
   toEditBody,
   type HeaderField,
   type InvoiceDetail as Detail,
@@ -460,6 +461,19 @@ function InvoiceEditor({
         <p className="-mt-2 text-sm text-muted-foreground" data-testid="invoice-paid-with">
           Paid with {paidWith}
         </p>
+      )}
+      {detail.sourceEmail && (
+        <div
+          className="-mt-2 min-w-0 text-sm text-muted-foreground"
+          data-testid="invoice-source-email"
+        >
+          <p className="truncate">From email · {sourceEmailLine(detail.sourceEmail)}</p>
+          {detail.sourceEmail.subject && (
+            <p className="truncate" title={detail.sourceEmail.subject}>
+              {detail.sourceEmail.subject}
+            </p>
+          )}
+        </div>
       )}
 
       {problems.length > 0 && (

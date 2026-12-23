@@ -484,6 +484,8 @@ def post_decisions(
     except TickRefused as exc:
         raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
     db.commit()
+    if body.action == "process":
+        tasks.queue_import(user.id, changed)  # S-32.1: the emails become documents
     return DecisionsOut(changed=changed)
 
 

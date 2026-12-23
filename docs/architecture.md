@@ -436,6 +436,24 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - An email with no attachment is rendered as HTML in headless Chromium, with JavaScript off and
     remote content blocked (no tracking pixels), and becomes an image plus text.
   - Each Gmail message is processed only once (`gmail_message_id` is unique).
+
+  (S-32.1, `app.google.importing`: "Process selected" sets `import_status = queued` and, after the
+  commit, queues `google.import_messages` on the `pipeline` queue. Under a row lock, an email that
+  isn't `processed` or is already `done` is left alone; the token is taken and the lock released
+  before Gmail is read. The message is read again (its text was dropped on deciding). Each
+  attachment that is a PDF or an image by its bytes, up to 25 MB, is one document; an image the
+  HTML shows by Content-ID and that isn't marked as an attachment (a logo) doesn't count. An email
+  with none is printed to an A4 PDF by headless Chromium (`app.google.render`: JavaScript off,
+  every request aborted, context offline, a CSP allowing only inline styles and `data:` images,
+  meta refresh removed, the email's own `cid:` images inlined, a From/Subject/Date header on top,
+  at most 10 pages), so the PDF stage reads its text. Documents are `source_channel = gmail` with
+  `connected_account_id`, `mail_message_id`, `mail_part` (the attachment's index, -1 for the
+  rendered email) and `source_email` (sender, subject, date, kept after a "keep data"
+  disconnect), unique per user, email and part. They join one batch per review page
+  (`batches.mail_session_id`, `mail_page`) and are stored with the email marked `done` in one
+  commit; an exact repeat of an earlier file is a `duplicate` as for uploads. When Gmail fails,
+  the account needs reconnecting or rendering fails, the email is `failed` with `import_error`
+  and nothing is stored. The invoice detail shows `source_email`; "view as" never does.)
 - **Sync:** every ~5 minutes, `history.list` runs from the last saved position. If that position
   has expired, a date search from the last sync is used instead. New bill-like emails appear under
   a "New" filter with a notification. Always-process senders skip review.
@@ -1090,8 +1108,8 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `users` | email, password_hash, display_name, role, status, display_currency, home_country, notification switches (notify_warranty_expiry, notify_return_window, notify_contract_end, notify_missing_invoice, notify_card_due) |
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
-| `batches` | source_channel, created_at, counts by status |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1), connected_account_id (the Gmail account it was imported from; disconnect deletes these or keeps them unlinked, S-30.3) |
+| `batches` | source_channel, created_at, counts by status, mail_session_id and mail_page (one batch per Gmail review page, S-32.1) |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1), connected_account_id (the Gmail account it was imported from; disconnect deletes these or keeps them unlinked, S-30.3), mail_message_id, mail_part and source_email (the email and part it was imported from, unique per email and part; sender, subject and date, S-32.1) |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |
@@ -1125,7 +1143,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
 | `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1), current_page, failed_label_pages (S-31.5) |
-| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), documents |
+| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), documents |
 | `sender_rules` | sender address (lower case, unique per user), rule (always_process / always_skip) (S-31.5) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |

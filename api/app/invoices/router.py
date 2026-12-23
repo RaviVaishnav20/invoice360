@@ -149,6 +149,13 @@ class LineCategory(BaseModel):
     category_id: uuid.UUID | None
 
 
+class SourceEmail(BaseModel):
+    from_name: str | None = None
+    from_email: str | None = None
+    subject: str | None = None
+    sent_at: dt.datetime | None = None
+
+
 class InvoiceDetail(BaseModel):
     id: uuid.UUID
     document_id: uuid.UUID
@@ -193,6 +200,8 @@ class InvoiceDetail(BaseModel):
     paid_with: list[PaidWith] = []
     # card, bank, wallet or cash: all the admin may see of a payment (§13). "View as" only.
     payment_type: str | None = None
+    # The email it was imported from (S-32.1): sender, subject and date. Never during "view as".
+    source_email: SourceEmail | None = None
 
 
 NOT_FOUND = "Invoice not found."
@@ -476,6 +485,7 @@ def invoice_detail(
             Merchant.name,
             Document.created_at,
             original.id,
+            Document.source_email,
         )
         .join(
             Document,
@@ -493,7 +503,7 @@ def invoice_detail(
     ).one_or_none()
     if row is None:
         raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
-    invoice, doc_status, source, merchant, uploaded_at, duplicate_of = row
+    invoice, doc_status, source, merchant, uploaded_at, duplicate_of, source_email = row
     lines = db.scalars(
         select(LineItem)
         .where(LineItem.invoice_id == invoice.id, LineItem.user_id == user_id)
@@ -562,6 +572,7 @@ def invoice_detail(
         counts_in_totals=invoice.counts_in_totals,
         linked_invoice_id=invoice.linked_invoice_id,
         paid_with=paid_with(db, user_id, [invoice.id]).get(invoice.id, []),
+        source_email=SourceEmail.model_validate(source_email) if source_email else None,
     )
 
 

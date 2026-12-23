@@ -446,6 +446,30 @@ test("the preview shows the email's text and the attachment's first page", async
 
 const notice = (page: Page) => page.getByTestId("review-notice");
 
+test("the actions stay on screen above the phone's navigation while the list scrolls", async ({
+  page,
+}) => {
+  await openScreen(page);
+  const actions = page.getByTestId("review-actions");
+  const process = actions.getByRole("button", { name: "Process 3 selected" });
+  // Seen without scrolling to the end of the 48 rows, and still after scrolling half way.
+  for (const y of [0, 1500]) {
+    await page.evaluate((top) => window.scrollTo(0, top), y);
+    await expect(process).toBeInViewport();
+    await expect(rows(page).last()).not.toBeInViewport();
+    const bar = await actions.boundingBox();
+    const viewport = page.viewportSize();
+    expect(bar && viewport).toBeTruthy();
+    // On a phone the bottom navigation is fixed below it; the bar must not hide behind it. (On a
+    // desktop the "Main" navigation is the sidebar, not at the bottom.)
+    const navs = await page.getByRole("navigation", { name: "Main" }).all();
+    const boxes = await Promise.all(navs.map((n) => n.boundingBox()));
+    const bottomNav = boxes.find((b) => b && b.y > viewport!.height / 2);
+    const limit = bottomNav ? bottomNav.y : viewport!.height;
+    expect(bar!.y + bar!.height).toBeLessThanOrEqual(limit + 1);
+  }
+});
+
 test("process the selected, skip the rest, then undo", async ({ page }) => {
   const played = await openScreen(page);
   await page.getByRole("button", { name: "Process 3 selected" }).click();

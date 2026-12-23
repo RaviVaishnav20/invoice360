@@ -13,6 +13,14 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project
 
+# Headless Chromium for rendering Gmail emails that have no attachment (S-32.1,
+# app/google/render.py): only the headless shell, with the system libraries it needs.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+# Playwright's bundled Node needs libatomic before it can install anything.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY . .
 
 EXPOSE 8000

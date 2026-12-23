@@ -554,8 +554,10 @@ export function EmailReview() {
               ))}
             </ul>
           )}
+          {/* Stays on screen while the 50 rows scroll: above the phone's bottom navigation (3.5rem
+              and the safe area), at the bottom of the window from md up. */}
           <div
-            className="flex flex-wrap items-center gap-2 border-t pt-3"
+            className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
             data-testid="review-actions"
           >
             <Button disabled={busy || selected.length === 0} onClick={() => void processSelected()}>

@@ -164,9 +164,12 @@ class GmailClient:
         url = f"{MESSAGES_URL}/{_check_id(message_id)}?format=full"
         return self._get(url, COST_MESSAGE, MAX_MESSAGE_BYTES)
 
-    def get_attachment(self, message_id: str, attachment_id: str) -> bytes:
+    def get_attachment(
+        self, message_id: str, attachment_id: str, max_bytes: int = MAX_ATTACHMENT_BYTES
+    ) -> bytes:
+        """One attachment's bytes. `max_bytes` caps Gmail's answer (base64 in JSON)."""
         url = f"{MESSAGES_URL}/{_check_id(message_id)}/attachments/{_check_id(attachment_id)}"
-        data = self._get(url, COST_ATTACHMENT, MAX_ATTACHMENT_BYTES).get("data")
+        data = self._get(url, COST_ATTACHMENT, max_bytes).get("data")
         if not isinstance(data, str):
             raise GoogleError("Gmail's attachment has no data")
         return decode_data(data)
@@ -191,10 +194,22 @@ class Attachment:
     attachment_id: str | None  # None when the data came inline
     data: bytes | None = None  # inline data, for small parts
     encrypted: bool | None = None  # PDFs only: None when not checked
+    # The part's Content-ID (without <>) and whether it says `Content-Disposition: attachment`:
+    # an image with a Content-ID that isn't an attachment is part of the email's body (a logo).
+    content_id: str | None = None
+    disposition_attachment: bool = False
 
     @property
     def is_pdf(self) -> bool:
         return self.mime_type == "application/pdf" or self.filename.lower().endswith(".pdf")
+
+    @property
+    def is_body_image(self) -> bool:
+        return (
+            self.content_id is not None
+            and not self.disposition_attachment
+            and self.mime_type.startswith("image/")
+        )
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -217,6 +232,11 @@ class Message:
     snippet: str | None
     body_text: str | None
     attachments: list[Attachment] = field(default_factory=list)
+    # The email's own HTML and plain text, as sent (S-32.1 renders them). Never stored or logged.
+    body_html: str | None = field(default=None, repr=False)
+    body_plain: str | None = field(default=None, repr=False)
+    # Images the HTML shows by Content-ID (`cid:`), such as a logo; some are also attachments.
+    body_images: list[Attachment] = field(default_factory=list, repr=False)
 
 
 def _header(headers: list[dict[str, Any]], name: str) -> str | None:
@@ -321,24 +341,30 @@ def parse_message(raw: dict[str, Any]) -> Message:
     attachments: list[Attachment] = []
     plain: list[str] = []
     rich: list[str] = []
+    markup: list[str] = []
+    body_images: list[Attachment] = []
     for part in _walk(payload):
         mime = str(part.get("mimeType") or "").lower()
         filename = part.get("filename") or ""
         body = part.get("body") or {}
+        part_headers = part.get("headers") or []
+        content_id = (_header(part_headers, "content-id") or "").strip().strip("<>") or None
+        disposition = (_header(part_headers, "content-disposition") or "").strip().lower()
+        inline = body.get("data")
+        attachment_id = body.get("attachmentId")
+        found = Attachment(
+            filename=str(filename)[:255],
+            mime_type=mime or "application/octet-stream",
+            size=int(body.get("size") or 0),
+            attachment_id=_check_id(attachment_id) if isinstance(attachment_id, str) else None,
+            data=decode_data(inline) if isinstance(inline, str) else None,
+            content_id=content_id[:255] if content_id else None,
+            disposition_attachment=disposition.startswith("attachment"),
+        )
+        if found.is_body_image:
+            body_images.append(found)
         if filename:
-            attachment_id = body.get("attachmentId")
-            inline = body.get("data")
-            attachments.append(
-                Attachment(
-                    filename=str(filename)[:255],
-                    mime_type=mime or "application/octet-stream",
-                    size=int(body.get("size") or 0),
-                    attachment_id=_check_id(attachment_id)
-                    if isinstance(attachment_id, str)
-                    else None,
-                    data=decode_data(inline) if isinstance(inline, str) else None,
-                )
-            )
+            attachments.append(found)
         elif mime == "text/plain":
             text = _text_of(part)
             if text:
@@ -346,6 +372,7 @@ def parse_message(raw: dict[str, Any]) -> Message:
         elif mime == "text/html":
             text = _text_of(part)
             if text:
+                markup.append(text)
                 rich.append(html_to_text(text))
 
     snippet = raw.get("snippet")
@@ -359,4 +386,7 @@ def parse_message(raw: dict[str, Any]) -> Message:
         snippet=html.unescape(snippet)[:500] if isinstance(snippet, str) and snippet else None,
         body_text=_tidy("\n".join(plain or rich)),
         attachments=attachments,
+        body_html="\n".join(markup) or None,
+        body_plain="\n".join(plain) or None,
+        body_images=body_images,
     )
