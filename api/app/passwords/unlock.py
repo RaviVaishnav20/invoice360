@@ -1,7 +1,7 @@
 """Opening a password-protected PDF with the user's saved passwords (S-24.2, architecture §9.2).
 
-1. Work out the bank from the file name (`bank_from_filename`); later also the upload choice or
-   the email sender.
+1. Work out the bank: for a file from Gmail, from the email's sender first (`bank_from_sender`,
+   S-32.2); then from the file name (`bank_from_filename`).
 2. Try the user's saved passwords: that bank's first (its accounts', then the bank's own), then
    the user's others, most recently used first. Rows set to "ask every time" have none to try.
 3. Each password is decrypted in memory, handed to the open PDF and dropped. The file on disk stays
@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from app.crypto import DecryptionError, decrypt
 from app.models import Account, Document, DocumentPassword
 from app.passwords import one_time
-from app.passwords.banks import bank_from_filename, same_bank
+from app.passwords.banks import bank_from_filename, bank_from_sender, same_bank
 from app.passwords.service import list_passwords
 
 log = logging.getLogger(__name__)
@@ -45,8 +45,14 @@ def user_banks(db: Session, user_id: uuid.UUID) -> list[str]:
 
 
 def bank_for(db: Session, document: Document) -> str | None:
-    """The user's bank that `document` is from, as far as can be told; None when unknown."""
-    return bank_from_filename(document.original_filename, user_banks(db, document.user_id))
+    """The user's bank that `document` is from, as far as can be told; None when unknown. A file
+    from Gmail is from its sender's bank when the sender names one of the user's banks."""
+    banks = user_banks(db, document.user_id)
+    source = document.source_email or {}
+    by_sender = bank_from_sender(source.get("from_email"), source.get("from_name"), banks)
+    if by_sender is not None:
+        return by_sender
+    return bank_from_filename(document.original_filename, banks)
 
 
 def candidates(db: Session, document: Document) -> list[Candidate]:

@@ -10,6 +10,11 @@ A rule names one sender address, lower case. It is applied:
   the user already has (`matches_invoice`, `pays_invoice`);
 - right away to the user's undecided emails when the rule is set (`set_rule`).
 
+An always-process sender's statement email needs no review (S-32.2, `auto_process`): once the
+quick read calls it a statement, it is decided `processed` (`decided_by = sender_rule`) and its
+import is queued with no click, so a bank's monthly e-statement imports by itself. Setting the
+rule only ticks emails already listed; it doesn't process them.
+
 Removing an always-skip rule brings back the emails it skipped (`remove_rule`), not those the user
 skipped by hand.
 """
@@ -26,6 +31,7 @@ from app.google import grouping
 from app.models import DecidedBy, Decision, MailMessage, SenderRule, SenderRuleKind
 
 MAX_SENDER = 320
+STATEMENT = "statement"  # the quick read's kind (`app.google.label.STATEMENT`)
 
 
 class BadSender(Exception):
@@ -111,6 +117,31 @@ def tick_always_processed(
     for row in rows:
         if found.get(_sender(row)) == SenderRuleKind.ALWAYS_PROCESS and _tickable(row, leads):
             row.ticked = True
+
+
+def auto_process(
+    db: Session,
+    user_id: uuid.UUID,
+    rows: Sequence[MailMessage],
+    leads: dict[uuid.UUID, uuid.UUID],
+    now: dt.datetime,
+) -> list[MailMessage]:
+    """Decide `processed` the undecided statement emails of always-process senders among `rows`
+    (labelled already), and return them; the caller queues their import and commits."""
+    found = rules(db, user_id)
+    decided: list[MailMessage] = []
+    for row in rows:
+        if found.get(_sender(row)) != SenderRuleKind.ALWAYS_PROCESS or not _tickable(row, leads):
+            continue
+        if (row.ai_label or {}).get("kind") != STATEMENT:
+            continue
+        row.decision = Decision.PROCESSED
+        row.decided_by = DecidedBy.SENDER_RULE
+        row.decided_at = now
+        row.ticked = True
+        row.body_text = None
+        decided.append(row)
+    return decided
 
 
 def _undecided_from(db: Session, user_id: uuid.UUID, sender: str) -> list[MailMessage]:

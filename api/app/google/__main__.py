@@ -25,6 +25,7 @@ from app.google.oauth import UrllibHttp
 from app.google.review import NotReady, fetch_page, request_next_page, start_session
 from app.google.search import SearchError, presets
 from app.google.service import check_all
+from app.google.tasks import queue_import
 from app.models import ConnectedAccount, MailMessage, MailReviewSession, User
 from app.redis_client import get_redis
 
@@ -81,7 +82,7 @@ def _load(user_id: uuid.UUID, session_id: uuid.UUID) -> None:
     """Fetch the next page, then its quick read, as the two tasks do."""
     page = fetch_page(user_id, session_id, UrllibHttp(), get_redis())
     if page is not None:
-        label_page(user_id, session_id, page)
+        queue_import(user_id, label_page(user_id, session_id, page))  # S-32.2
 
 
 def _search(args: argparse.Namespace) -> int:

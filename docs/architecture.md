@@ -454,6 +454,14 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   commit; an exact repeat of an earlier file is a `duplicate` as for uploads. When Gmail fails,
   the account needs reconnecting or rendering fails, the email is `failed` with `import_error`
   and nothing is stored. The invoice detail shows `source_email`; "view as" never does.)
+- **Statements (S-32.2):** a statement email (the quick read's kind `statement`) also takes its
+  CSV and Excel attachments, which go to the statement pipeline like an uploaded export (§9.3).
+  It is never rendered: one with no statement attached ("log in to view it") is `failed` with
+  "This email has no statement attached." A protected PDF is opened with the saved password for
+  the sender's bank first (§9.2). An always-process sender's statement needs no review: once the
+  quick read labels it, it is decided `processed` (`decided_by = sender_rule`) and its import
+  queued (`app.google.sender_rules.auto_process`), so with the password saved it imports by
+  itself. Its other emails are only ticked.
 - **Sync:** every ~5 minutes, `history.list` runs from the last saved position. If that position
   has expired, a date search from the last sync is used instead. New bill-like emails appear under
   a "New" filter with a notification. Always-process senders skip review.
@@ -490,7 +498,10 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - write-only through the API: never shown again, never logged, never sent to the AI
 - **Unlocking:**
   1. Work out the bank from the email sender, file name or the user's choice. File names match a
-     bank by its full name or a known short name (ENBD, FAB, HDFC; S-24.2).
+     bank by its full name or a known short name (ENBD, FAB, HDFC; S-24.2). A file from Gmail is
+     matched by its sender first (S-32.2): the domain of the address (`estatements@emiratesnbd.com`,
+     `alerts@hdfcbank.net`), else the sender's name, by the same rules; never the part before the
+     `@`.
   2. Try that user's stored passwords for that bank (its accounts' first, then the bank's own),
      then the user's other stored passwords, so a file whose bank can't be told still opens.
   3. If none work, set `password_needed`.

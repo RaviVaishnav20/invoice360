@@ -18,7 +18,9 @@ The default tick (`mail_messages.ticked`) follows the §8.3 table:
 
 Then `app.google.grouping` (S-31.3) sets each email's `group_key` and `markers`, unticks an
 email that matches an invoice the user has (or pays one), and leaves only the best email of each
-order or PNR ticked. An email the user already decided about keeps its tick.
+order or PNR ticked. An email the user already decided about keeps its tick. A statement from an
+always-process sender is then decided `processed` and its import queued (S-32.2,
+`sender_rules.auto_process`): `label_page` returns those emails for the task to queue.
 
 The call is best effort: when it fails the page stays usable without labels (`label_status`
 `failed`), and nothing is ticked. Running it twice on the same page changes nothing: the second
@@ -44,7 +46,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
 from app.db import user_session
-from app.google import grouping, sender_rules
+from app.google import grouping, importing, sender_rules
 from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
 from app.models import (
@@ -286,9 +288,10 @@ def _finish(
     page: int,
     labels: dict[uuid.UUID, dict[str, Any]] | None,
     accounts: Sequence[OwnAccount],
-) -> bool:
-    """Save the labels and ticks (or, with `labels` None, mark the page `failed`). False when the
-    page was finished by another run first."""
+) -> list[uuid.UUID] | None:
+    """Save the labels and ticks (or, with `labels` None, mark the page `failed`). Returns the
+    emails decided `processed` by a sender rule, or None when the page was finished by another
+    run first."""
     with user_session(user_id) as db:
         session = db.get(MailReviewSession, session_id, with_for_update=True)
         if (
@@ -296,7 +299,8 @@ def _finish(
             or session.page_no != page
             or session.label_status != LabelStatus.PENDING
         ):
-            return False
+            return None
+        processed: list[uuid.UUID] = []
         if labels is None:
             session.label_status = LabelStatus.FAILED
             session.failed_label_pages = sorted({*session.failed_label_pages, page})
@@ -308,10 +312,10 @@ def _finish(
             )
             for row in rows:
                 row.ai_label = labels[row.id]
-            _group_and_mark(db, user_id, session_id, page, accounts)
+            processed = _group_and_mark(db, user_id, session_id, page, accounts)
             session.label_status = LabelStatus.DONE
         db.commit()
-    return True
+    return processed
 
 
 def _group_and_mark(
@@ -320,8 +324,9 @@ def _group_and_mark(
     session_id: uuid.UUID,
     page: int,
     accounts: Sequence[OwnAccount],
-) -> None:
-    """Group keys, markers and ticks for every email of the page (S-31.3)."""
+) -> list[uuid.UUID]:
+    """Group keys, markers and ticks for every email of the page (S-31.3); returns the emails a
+    sender rule decided `processed` (S-32.2)."""
     rows = list(
         db.scalars(
             select(MailMessage).where(
@@ -344,6 +349,10 @@ def _group_and_mark(
         if row.decision is None and leads.get(row.id, row.id) != row.id:
             row.ticked = False
     sender_rules.tick_always_processed(db, user_id, rows, leads)  # S-31.5
+    now = dt.datetime.now(dt.UTC)
+    decided = sender_rules.auto_process(db, user_id, rows, leads, now)  # S-32.2
+    importing.mark_queued(decided)
+    return [row.id for row in decided]
 
 
 def mark_failed(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> None:
@@ -351,12 +360,13 @@ def mark_failed(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> None:
     _finish(user_id, session_id, page, None, [])
 
 
-def label_page(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> None:
+def label_page(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> list[uuid.UUID]:
     """Label one saved page and set its default ticks. Never raises for an AI failure: the page is
-    marked `failed` instead. The AI call runs with no database transaction open."""
+    marked `failed` instead. The AI call runs with no database transaction open. Returns the
+    emails a sender rule decided `processed`, whose import the caller queues."""
     work = _prepare(user_id, session_id, page)
     if work is None:
-        return
+        return []
     labels: dict[uuid.UUID, dict[str, Any]] = {}
     if work.emails:
         try:
@@ -379,14 +389,17 @@ def label_page(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> None:
                 type(exc).__name__,
             )
             _finish(user_id, session_id, page, None, work.accounts)
-            return
+            return []
         found = read_answer(prompt, answer, len(work.emails))
         labels = {work.ids[n - 1]: label for n, label in found.items()}
-    if _finish(user_id, session_id, page, labels, work.accounts):
+    processed = _finish(user_id, session_id, page, labels, work.accounts)
+    if processed is not None:
         log.info(
-            "email labels saved: session=%s page=%d labelled=%d of %d",
+            "email labels saved: session=%s page=%d labelled=%d of %d auto_processed=%d",
             session_id,
             page,
             len(labels),
             len(work.emails),
+            len(processed),
         )
+    return processed or []

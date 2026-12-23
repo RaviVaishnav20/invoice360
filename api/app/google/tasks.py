@@ -7,6 +7,8 @@
 - `google.label_page` (S-31.2): the AI quick read and default ticks of a saved page, on the `llm`
   queue. See `app.google.label.label_page`. Once it's done, the page after the one in view loads
   ahead (S-31.5, `app.google.review.keep_ahead`).
+  Statements from always-process senders that it decided `processed` have their import queued
+  (S-32.2, `app.google.sender_rules.auto_process`).
 - `google.import_messages` (S-32.1): turn emails just decided `processed` into documents, on the
   `pipeline` queue. See `app.google.importing`.
 """
@@ -62,11 +64,13 @@ def fetch_page_task(user_id: str, session_id: str) -> None:
 @celery_app.task(name=LABEL_PAGE_TASK)
 def label_page_task(user_id: str, session_id: str, page: int) -> None:
     user, session = uuid.UUID(user_id), uuid.UUID(session_id)
+    processed: list[uuid.UUID] = []
     try:
-        label_page(user, session, page)
+        processed = label_page(user, session, page)
     except Exception:  # the page must not stay `pending`
         log.exception("Gmail quick read failed: session=%s page=%d", session, page)
         mark_failed(user, session, page)
+    queue_import(user, processed)  # always-process statements (S-32.2)
     load_ahead(user, session)
 
 

@@ -6,8 +6,11 @@ spaces or punctuation (`emiratesnbd`), appears in the file name written the same
 of its short names (`ENBD`, `FAB`, `HDFC`) is a whole word of the file name. Short names under
 five letters only match whole words, so `fab` doesn't match `fabric.pdf`.
 
-Only the user's own banks (from their accounts and saved passwords) are candidates. The email
-sender can be another source later (M7).
+An email's sender names its bank too (S-32.2, `bank_from_sender`): the domain of the address
+(`estatements@emiratesnbd.com`, `alerts@hdfcbank.net`), else the sender's name ("FAB e-Statements"),
+read by the same rules. The part before the `@` is not used: it is often generic (`noreply`).
+
+Only the user's own banks (from their accounts and saved passwords) are candidates.
 """
 
 import re
@@ -130,3 +133,19 @@ def bank_in_text(text: str | None, banks: Iterable[str]) -> str | None:
             if m := re.fullmatch(r"([A-Za-z]{4})0[A-Za-z0-9]{6}", part):
                 words.add(m.group(1).lower())
     return _named(words, compact(text), banks)
+
+
+def bank_from_sender(
+    from_email: str | None, from_name: str | None, banks: Iterable[str]
+) -> str | None:
+    """The one of `banks` an email's sender names: by the domain of `from_email`, else by
+    `from_name`; None when neither names one."""
+    banks = list(banks)
+    domain = (from_email or "").rpartition("@")[2]
+    if domain:
+        # Leave out the last label (`com`, `ae`, `net`): `fab.ae` reads as "fab".
+        labels = domain.split(".")
+        found = bank_in_text(" ".join(labels[:-1] if len(labels) > 1 else labels), banks)
+        if found is not None:
+            return found
+    return bank_in_text(from_name, banks)

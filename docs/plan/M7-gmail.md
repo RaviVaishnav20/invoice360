@@ -194,10 +194,10 @@ again does nothing.
 **Story:** As a user, I want monthly e-statements from Gmail unlocked and imported automatically.
 
 **Tasks**
-- [ ] Statement emails go to the statement pipeline.
-- [ ] Encrypted PDFs try the saved passwords for the sender's bank first, then fall back to
+- [x] Statement emails go to the statement pipeline.
+- [x] Encrypted PDFs try the saved passwords for the sender's bank first, then fall back to
   `password_needed`.
-- [ ] An "Always process" bank sender imports each new statement without review.
+- [x] An "Always process" bank sender imports each new statement without review.
 
 **Acceptance criteria:** with the password saved and the sender on Always process, next month's
 statement imports with no action from you.
