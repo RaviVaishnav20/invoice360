@@ -1,16 +1,21 @@
 """Dining, merchants and platforms for the Insights tab (S-23.1, architecture §11-12).
 
-Spend is counted as the Overview counts it (`app.overview.service`): the same invoices, each on its
-spend day, in AED, with display amounts worked out per day. Every read takes a date range (default:
-the last 12 calendar months).
+Spend is counted as the Overview counts it (`app.overview.service`), from the spend ledger
+(S-29.1, `app.ledger`): each purchase (an invoice, or statement-only spend) on its spend day, in
+AED, with display amounts worked out per day. An invoice paid by a linked charge counts what was
+charged: its FX and bank fees are added to it. Every read takes a date range (default: the last 12
+calendar months).
 
-- **Dining** is an invoice that `is_dining` (`app.insights.dining`), counted in full: a restaurant
+- **Dining** is an invoice that `is_dining` (`app.insights.dining`), or a statement row in a
+  category whose purchase type is dining (statement-only spend has no lines), counted in full: a
+  restaurant
   bill's tax, service charge and tip belong to the meal. A **visit** is one with a positive
   amount, so a refund lowers spend but isn't a visit. The **average bill** is spend over visits.
   **Tips and service charges** are a restaurant bill's printed `tip` and `service_charge`, in AED
   at the invoice's own rate. Monthly figures cover each calendar month of the range.
-- **Top merchants**: the 10 known merchants with the most spend, with their visits (invoices with a
-  positive amount), average bill and last visit.
+- **Top merchants**: the 10 merchants with the most spend, with their visits (purchases with a
+  positive amount), average bill and last visit. A statement row's merchant is its name; it joins
+  an invoice merchant of the same name (case aside), as on the Overview.
 - **Platforms**: merchants that name a platform (Amazon, Uber…), grouped by platform and, inside
   it, by the invoice's country, so Amazon AE and Amazon IN sit side by side. A country's original
   amount is given when all its invoices share one currency.
@@ -31,6 +36,8 @@ from sqlalchemy.orm import Session
 
 from app.admin.views import USER_TABLES, Source
 from app.insights.dining import RESTAURANT, is_dining
+from app.ledger import PURCHASES, Kind, charged
+from app.models import Category, PurchaseNature
 from app.overview import service as overview
 from app.overview.service import ZERO, Aggregator, BadRange, Money, add_months, month_start
 
@@ -79,7 +86,7 @@ class Dining:
 
 @dataclass
 class MerchantRow:
-    id: uuid.UUID
+    id: uuid.UUID | None  # None: a name only statement rows give
     name: str
     country: str | None
     platform: str | None
@@ -125,11 +132,43 @@ def date_range(date_from: dt.date | None, date_to: dt.date | None) -> tuple[dt.d
 
 
 def included_rows(agg: Aggregator, start: dt.date, end: dt.date) -> list[Any]:
+    """The invoice lines that count as spend between the dates, at the reference rate."""
     base = agg.base
     return list(
         agg.db.execute(
-            select(base).where(base.c.day >= start, base.c.day <= end).order_by(base.c.day)
+            select(base)
+            .where(base.c.kind == Kind.INVOICE.value, base.c.day >= start, base.c.day <= end)
+            .order_by(base.c.day)
         ).all()
+    )
+
+
+def purchase_rows(agg: Aggregator, start: dt.date, end: dt.date) -> list[Any]:
+    """The purchases (invoices and statement rows) between the dates. An invoice's `aed` is what
+    was charged for it: its FX and bank fees are added."""
+    base = agg.base
+    fees, amount = charged(base)
+    columns = [c for c in base.c if c.name != "aed"]
+    return list(
+        agg.db.execute(
+            select(*columns, amount.label("aed"))
+            .select_from(base.outerjoin(fees, fees.c.invoice_id == base.c.id))
+            .where(base.c.kind.in_(PURCHASES), base.c.day >= start, base.c.day <= end)
+            .order_by(base.c.day)
+        ).all()
+    )
+
+
+def _dining_categories(agg: Aggregator) -> set[uuid.UUID]:
+    """Categories whose purchase type is dining (the admin views hold no statement rows)."""
+    if agg.source.views:
+        return set()
+    return set(
+        agg.db.scalars(
+            select(Category.id).where(
+                Category.default_purchase_nature == PurchaseNature.DINING.value
+            )
+        )
     )
 
 
@@ -161,11 +200,12 @@ def dining(
 ) -> Dining:
     start, end = date_range(date_from, date_to)
     agg = Aggregator(db, user_id, display_currency, (), source)
-    rows = included_rows(agg, start, end)
+    rows = purchase_rows(agg, start, end)
+    dining_categories = _dining_categories(agg)
 
     # Lines decide dining for invoices that aren't a restaurant's.
     li = source.line_items.c
-    unsure = [row.id for row in rows if row.category != RESTAURANT]
+    unsure = [row.id for row in rows if row.id is not None and row.category != RESTAURANT]
     lines: dict[uuid.UUID, list[Any]] = defaultdict(list)
     if unsure:
         for line in db.execute(
@@ -178,7 +218,10 @@ def dining(
     total, tips, service = Tally(), Money(), Money()
     by_month: dict[dt.date, Tally] = defaultdict(Tally)
     for row in rows:
-        if not is_dining(row.category, lines.get(row.id, [])):
+        if row.id is None:  # a statement row
+            if row.category_id not in dining_categories:
+                continue
+        elif not is_dining(row.category, lines.get(row.id, [])):
             continue
         display = agg.display.total(None, None, row.aed, row.day)
         total.add(row.aed, display)
@@ -218,33 +261,51 @@ def merchants(
 ) -> Merchants:
     start, end = date_range(date_from, date_to)
     agg = Aggregator(db, user_id, display_currency, (), source)
-    rows = [row for row in included_rows(agg, start, end) if row.merchant_id is not None]
+    rows = [
+        row
+        for row in purchase_rows(agg, start, end)
+        if row.merchant_id is not None or row.merchant is not None
+    ]
 
     m = source.merchants.c
-    ids = list({row.merchant_id for row in rows})
+    ids = list({row.merchant_id for row in rows if row.merchant_id is not None})
     known = {
         row.id: row
         for row in db.execute(select(m.id, m.name, m.country, m.platform).where(m.id.in_(ids)))
     }
+    by_name: dict[str, list[uuid.UUID]] = defaultdict(list)
+    for merchant in known.values():
+        by_name[merchant.name.casefold()].append(merchant.id)
 
-    by_merchant: dict[uuid.UUID, Tally] = defaultdict(Tally)
-    last_visit: dict[uuid.UUID, dt.date] = {}
+    def key_of(row: Any) -> uuid.UUID | str | None:
+        """The merchant's id, or for a statement row's name the one merchant of that name, else
+        the name itself."""
+        if row.merchant_id is not None:
+            return row.merchant_id if row.merchant_id in known else None
+        same = by_name.get(row.merchant.casefold(), [])
+        return same[0] if len(same) == 1 else row.merchant
+
+    by_merchant: dict[uuid.UUID | str, Tally] = defaultdict(Tally)
+    last_visit: dict[uuid.UUID | str, dt.date] = {}
     platform_names: dict[str, str] = {}
     by_platform: dict[str, dict[str | None, PlatformCountry]] = defaultdict(dict)
     for row in rows:
-        merchant = known.get(row.merchant_id)
-        if merchant is None:
+        key = key_of(row)
+        if key is None:
             continue
         display = agg.display.total(None, None, row.aed, row.day)
-        by_merchant[row.merchant_id].add(row.aed, display)
+        by_merchant[key].add(row.aed, display)
         if row.aed > 0:
-            last_visit[row.merchant_id] = max(last_visit.get(row.merchant_id, row.day), row.day)
-        name = (merchant.platform or "").strip()
-        if not name:
+            last_visit[key] = max(last_visit.get(key, row.day), row.day)
+        named = known.get(key) if isinstance(key, uuid.UUID) else None
+        name = ((named.platform if named else None) or "").strip()
+        if not name or row.id is None:  # platforms: invoices only
             continue
-        key = name.casefold()
-        platform_names.setdefault(key, name)
-        country = by_platform[key].setdefault(row.country, PlatformCountry(row.country, Tally()))
+        platform = name.casefold()
+        platform_names.setdefault(platform, name)
+        country = by_platform[platform].setdefault(
+            row.country, PlatformCountry(row.country, Tally())
+        )
         country.tally.add(row.aed, display)
         country.currencies.add(row.currency)
         country.original += row.grand_total if row.grand_total is not None else ZERO
@@ -253,16 +314,19 @@ def merchants(
         return -item[1].spend.aed, str(item[0])
 
     top = []
-    for merchant_id, tally in sorted(by_merchant.items(), key=largest)[:TOP_MERCHANTS]:
-        merchant = known[merchant_id]
+    for key, tally in sorted(by_merchant.items(), key=largest)[:TOP_MERCHANTS]:
+        if isinstance(key, str):
+            top.append(MerchantRow(None, key, None, None, tally, last_visit.get(key)))
+            continue
+        merchant = known[key]
         top.append(
             MerchantRow(
-                id=merchant_id,
+                id=key,
                 name=merchant.name,
                 country=merchant.country,
                 platform=merchant.platform,
                 tally=tally,
-                last_visit=last_visit.get(merchant_id),
+                last_visit=last_visit.get(key),
             )
         )
 

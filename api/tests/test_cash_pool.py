@@ -1,8 +1,8 @@
 """The cash pool and wallet top-ups (S-27.4, architecture §10.3).
 
-First the pool maths on plain values: a month and currency's cash receipts draw down its
-withdrawals, never below zero, and two currencies (or two months) never share a pool. Then the
-Overview with saved rows: the acceptance criteria (AED 500 withdrawn and a AED 120 cash
+First the pool maths, read from the spend ledger's `cash` lines (S-29.1): a month and currency's
+cash receipts draw down its withdrawals, never below zero, and two currencies (or two months) never
+share a pool. Then the Overview: the acceptance criteria (AED 500 withdrawn and a AED 120 cash
 restaurant receipt give Restaurants 120, Cash (unaccounted) 380, total 500), receipts over the
 pool, cash taken abroad, what never fills the pool, the country filter, another user's cash and
 an admin's "view as". Last, wallet top-ups: spend, unless the wallet is one of the user's
@@ -18,15 +18,15 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.admin.spending import as_app_admin
 from app.admin.views import ADMIN_VIEWS
 from app.db import user_session
+from app.ledger import SPEND_LEDGER
 from app.models import ExcludedReason, Invoice, SpendStatus, Transaction, User
 from app.overview import service
-from app.statements.cash import CashReceipt, Withdrawal, pools, unaccounted
 from app.statements.spend import status_of
 from tests.helpers import make_user, signed_in
 from tests.test_overview import TODAY, add_category, add_invoice
@@ -53,63 +53,77 @@ def ben(db: Session) -> User:
     return make_user(db, email="ben@example.com", name="Ben Thomas")
 
 
-# --- The pool maths ---
+# --- The pool maths, in the spend ledger's `cash` lines (S-29.1) ---
 
 
-def w(amount: str, currency: str = "AED", day: dt.date = DEC, aed: str | None = None) -> Withdrawal:
-    return Withdrawal(day, currency, D(amount), D(aed or amount), "AE")
+def cash_lines(user_id: uuid.UUID) -> list[tuple[dt.date, Decimal]]:
+    """The user's unaccounted cash lines: (day, AED to the fils), by day."""
+    ledger = SPEND_LEDGER.c
+    with user_session(user_id) as db:
+        rows = db.execute(
+            select(ledger.day, ledger.aed).where(ledger.kind == "cash").order_by(ledger.day)
+        ).all()
+    return [(day, aed.quantize(D("0.01"))) for day, aed in rows]
 
 
-def r(amount: str, currency: str = "AED", day: dt.date = DEC) -> CashReceipt:
-    return CashReceipt(day, currency, D(amount))
+def receipt(user_id: uuid.UUID, total: str, currency: str = "AED", day: dt.date = DEC) -> None:
+    aed = None if currency == "AED" else "1.00"
+    invoice = add_invoice(user_id, date=day, total=total, aed=aed, currency=currency)
+    paid_in_cash(user_id, invoice)
 
 
-def test_cash_receipts_draw_down_the_pool() -> None:
-    (pool,) = pools([w("300.00"), w("200.00")], [r("120.00")]).values()
-    assert (pool.month, pool.currency) == (dt.date(2026, 12, 1), "AED")
-    assert (pool.withdrawn, pool.drawn, pool.unaccounted, pool.over) == (
-        D("500.00"),
-        D("120.00"),
-        D("380.00"),
-        D("0"),
-    )
+def test_cash_receipts_draw_down_the_pool(asha: User) -> None:
+    book = Book(asha.id)
+    current = book.account("current", "3301")
+    withdraw(book, current, "300.00")
+    withdraw(book, current, "200.00")
+    receipt(asha.id, "120.00")
+    # 500 withdrawn, 120 drawn: 380 unaccounted, spread 3 to 2.
+    assert sorted(cash_lines(asha.id)) == [(DEC, D("152.00")), (DEC, D("228.00"))]
 
 
-def test_the_pool_never_goes_below_zero() -> None:
-    (pool,) = pools([w("100.00")], [r("90.00"), r("60.00")]).values()
-    assert (pool.drawn, pool.unaccounted, pool.over) == (D("100.00"), D("0.00"), D("50.00"))
-    # Receipts with no withdrawal at all: nothing to draw, all of it is invoice spend.
-    (empty,) = pools([], [r("40.00")]).values()
-    assert (empty.drawn, empty.unaccounted, empty.over) == (D("0"), D("0"), D("40.00"))
+def test_the_pool_never_goes_below_zero(asha: User) -> None:
+    book = Book(asha.id)
+    current = book.account("current", "3301")
+    withdraw(book, current, "100.00")
+    receipt(asha.id, "90.00")
+    receipt(asha.id, "60.00")
+    assert cash_lines(asha.id) == []  # all drawn; the 50 over it is invoice spend
     # A cash refund can't add to the pool.
-    (refund,) = pools([w("100.00")], [r("-30.00")]).values()
-    assert (refund.drawn, refund.unaccounted) == (D("0"), D("100.00"))
+    withdraw(book, current, "100.00", day=NOV)
+    receipt(asha.id, "-30.00", day=NOV)
+    assert cash_lines(asha.id) == [(NOV, D("100.00"))]
 
 
-def test_two_currencies_and_two_months_never_share_a_pool() -> None:
-    withdrawals = [w("500.00"), w("10000.00", "INR", aed="440.00"), w("200.00", day=NOV)]
-    receipts = [r("120.00"), r("2500.00", "INR"), r("300.00", "inr", day=NOV)]
-    found = {
-        (p.month.month, p.currency): (p.unaccounted, p.over)
-        for p in pools(withdrawals, receipts).values()
-    }
-    assert found == {
-        (12, "AED"): (D("380.00"), D("0")),
-        (12, "INR"): (D("7500.00"), D("0")),
-        (11, "AED"): (D("200.00"), D("0")),
-        (11, "INR"): (D("0"), D("300.00")),
-    }
+def test_two_currencies_and_two_months_never_share_a_pool(asha: User) -> None:
+    book = Book(asha.id)
+    current = book.account("current", "3301")
+    withdraw(book, current, "500.00")
+    withdraw(book, current, "440.00", foreign=("10000.00", "INR"))
+    withdraw(book, current, "200.00", day=NOV)
+    receipt(asha.id, "120.00")
+    receipt(asha.id, "2500.00", "INR")
+    receipt(asha.id, "300.00", "INR", day=NOV)  # no INR cash in November: invoice spend
     # In AED, each withdrawal keeps its share: INR 7500 of 10000 is 75% of AED 440.
-    shares = sorted((u.day, u.aed) for u in unaccounted(withdrawals, receipts))
-    assert shares == [(NOV, D("200.00")), (DEC, D("330.00")), (DEC, D("380.00"))]
+    assert sorted(cash_lines(asha.id)) == [
+        (NOV, D("200.00")),
+        (DEC, D("330.00")),
+        (DEC, D("380.00")),
+    ]
 
 
-def test_the_unaccounted_cash_is_spread_over_the_withdrawals() -> None:
-    first, second = w("300.00", day=dt.date(2026, 12, 2)), w("100.00", day=dt.date(2026, 12, 20))
-    no_rate = Withdrawal(DEC, "AED", D("100.00"), None, "AE")  # fills the pool, adds no AED
-    shares = unaccounted([first, second, no_rate], [r("250.00")])
+def test_the_unaccounted_cash_is_spread_over_the_withdrawals(asha: User) -> None:
+    book = Book(asha.id)
+    current = book.account("current", "3301")
+    withdraw(book, current, "300.00", day=dt.date(2026, 12, 2))
+    withdraw(book, current, "100.00", day=dt.date(2026, 12, 20))
+    no_rate = withdraw(book, current, "100.00")  # fills the pool, adds no AED
+    with user_session(asha.id) as db:
+        db.execute(update(Transaction).where(Transaction.id == no_rate).values(amount_aed=None))
+        db.commit()
+    receipt(asha.id, "250.00")
     # 500 withdrawn, 250 drawn: half of each withdrawal is unaccounted.
-    assert [(u.day, u.aed) for u in shares] == [
+    assert cash_lines(asha.id) == [
         (dt.date(2026, 12, 2), D("150.00")),
         (dt.date(2026, 12, 20), D("50.00")),
     ]
@@ -175,7 +189,7 @@ def test_a_cash_receipt_comes_out_of_the_cash_withdrawn(asha: User) -> None:
     ]
     assert body["cards"]["in_range"]["aed"] == "500.00"
     assert body["cards"]["this_month"]["aed"] == "500.00"
-    assert body["cards"]["invoice_count"] == 1
+    assert body["cards"]["purchase_count"] == 1
     assert body["trend"][-1]["amount"]["aed"] == "500.00"
     assert [(c["country"], c["amount"]["aed"]) for c in body["countries"]] == [("AE", "500.00")]
 
@@ -257,7 +271,7 @@ def test_another_users_cash_and_an_admins_view(asha: User, ben: User, db: Sessio
 
     with signed_in(asha.email) as client:
         assert overview(client)["cards"]["in_range"]["aed"] == "520.00"
-    # The admin can't read transactions: their view counts the invoices only (S-29.1 adds cash).
+    # The admin can't read transactions: their view counts the invoices only (S-29.4 adds cash).
     db.commit()
     with as_app_admin(db):
         result = service.overview(

@@ -50,11 +50,14 @@ from app.categorise.nature import is_travel_booking
 from app.db import get_sessionmaker, user_session
 from app.documents.screenshots import FINISHED, user_lock
 from app.insights.dining import is_dining, mostly
+from app.ledger import SPEND_LEDGER, Kind
 from app.models import (
     Category,
     Document,
     Invoice,
     LineItem,
+    PurchaseNature,
+    Transaction,
     Trip,
     TripItem,
     TripItemSource,
@@ -219,10 +222,13 @@ def cluster(anchors: Iterable[Anchor]) -> list[Cluster]:
 
 @dataclass
 class Spend:
-    """One counting invoice, as grouping sees it."""
+    """One counting purchase, as grouping sees it: an invoice, or statement-only spend."""
 
-    invoice: Invoice
+    key: uuid.UUID  # the invoice, or the transaction
     day: dt.date
+    country: str | None
+    currency: str | None
+    invoice: Invoice | None = None  # None: a statement row
     ride: bool = False
     meal: bool = False
     remote: bool = False  # a subscription, utility bill or online order
@@ -236,17 +242,16 @@ class Home:
 
 def is_local(spend: Spend, home: Home, destination_country: str | None) -> bool:
     """Whether `spend`, dated inside a trip, is spend on that trip (see the module docstring)."""
-    invoice = spend.invoice
     if spend.remote:
         return False
     abroad = destination_country is None or destination_country != home.country
     if not abroad:
         return spend.ride or spend.meal
-    if destination_country and invoice.country == destination_country:
+    if destination_country and spend.country == destination_country:
         return True
-    if home.currency and invoice.currency and invoice.currency != home.currency:
+    if home.currency and spend.currency and spend.currency != home.currency:
         return True
-    return (spend.ride or spend.meal) and invoice.country != home.country
+    return (spend.ride or spend.meal) and spend.country != home.country
 
 
 def _top_categories(db: Session) -> dict[uuid.UUID, str]:
@@ -263,7 +268,8 @@ def _top_categories(db: Session) -> dict[uuid.UUID, str]:
 
 
 def load_spend(db: Session, user_id: uuid.UUID) -> list[Spend]:
-    """The user's invoices that count, with their spend day, ride and meal flags."""
+    """The user's invoices that count, with their spend day, ride and meal flags, then their
+    statement-only spend (`load_statement_spend`)."""
     uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
     rows = db.execute(
         select(Invoice, func.coalesce(Invoice.date, uploaded_day))
@@ -305,16 +311,87 @@ def load_spend(db: Session, user_id: uuid.UUID) -> list[Spend]:
                 ),
             )
         )
-        spend.append(Spend(invoice, day, ride=ride, meal=meal, remote=remote))
+        spend.append(
+            Spend(
+                invoice.id,
+                day,
+                invoice.country,
+                invoice.currency,
+                invoice,
+                ride=ride,
+                meal=meal,
+                remote=remote,
+            )
+        )
+    return spend + load_statement_spend(db, user_id, top)
+
+
+def load_statement_spend(db: Session, user_id: uuid.UUID, top: dict[uuid.UUID, str]) -> list[Spend]:
+    """The user's statement-only spend (S-29.1, the spend ledger's `statement` lines that add to
+    spend). Its country is the merchant's as the bank printed it, its currency the foreign one
+    when printed (else the account's). A ride is a row under "Fuel and transport" (a bank row
+    can't tell a fuel station apart), a meal one whose category's purchase type is dining, and a
+    bill paid from anywhere one under "Subscriptions" or "Utilities and telecom"."""
+    ledger = SPEND_LEDGER.c
+    rows = db.execute(
+        select(
+            ledger.txn_id,
+            ledger.day,
+            Transaction.merchant_country,
+            func.coalesce(Transaction.foreign_currency, Transaction.currency),
+            Transaction.category_id,
+        )
+        .join(
+            Transaction,
+            and_(Transaction.id == ledger.txn_id, Transaction.user_id == ledger.user_id),
+        )
+        .where(
+            ledger.user_id == user_id,
+            ledger.kind == Kind.STATEMENT.value,
+            ledger.aed > 0,
+        )
+        .order_by(ledger.day, ledger.created_at, ledger.txn_id)
+    ).all()
+    if not rows:
+        return []
+    dining = set(
+        db.scalars(
+            select(Category.id).where(
+                Category.default_purchase_nature == PurchaseNature.DINING.value
+            )
+        )
+    )
+    spend = []
+    for txn_id, day, country, currency, category_id in rows:
+        group = top.get(category_id) if category_id is not None else None
+        spend.append(
+            Spend(
+                txn_id,
+                day,
+                country,
+                currency,
+                ride=group == RIDES_CATEGORY,
+                meal=category_id in dining,
+                remote=group in REMOTE_LINE_CATEGORIES,
+            )
+        )
     return spend
 
 
 def home_of(db: Session, user_id: uuid.UUID, spend: Sequence[Spend]) -> Home:
     country = db.scalar(select(User.home_country).where(User.id == user_id))
     if not country:
-        counts = Counter(s.invoice.country for s in spend if s.invoice.country)
+        counts = Counter(s.country for s in spend if s.invoice is not None and s.country)
         country = counts.most_common(1)[0][0] if counts else None
     return Home(country, HOME_CURRENCY.get(country or ""))
+
+
+def _held(row: TripItem) -> uuid.UUID:
+    """What a trip item holds: its invoice, or its transaction."""
+    held = row.invoice_id if row.invoice_id is not None else row.txn_id
+    if held is None:  # never: the table's check constraint
+        raise ValueError("a trip item holds neither an invoice nor a transaction")
+    return held
 
 
 @dataclass
@@ -330,20 +407,19 @@ def group_trips(db: Session, user_id: uuid.UUID) -> None:
     caller commits."""
     spend = load_spend(db, user_id)
     home = home_of(db, user_id, spend)
-    by_id = {s.invoice.id: s for s in spend}
+    by_id = {s.key: s for s in spend}
 
     anchors: list[Anchor] = []
     for s in spend:
-        if s.invoice.doc_kind != REFUND and is_travel_booking(s.invoice):
+        if s.invoice is not None and s.invoice.doc_kind != REFUND and is_travel_booking(s.invoice):
             found = anchor_of(s.invoice)
             if found:
                 anchors.append(found)
     anchor_ids = {a.invoice_id for a in anchors}
 
     trips = {t.id: t for t in db.scalars(select(Trip).where(Trip.user_id == user_id))}
-    rows = {
-        r.invoice_id: r for r in db.scalars(select(TripItem).where(TripItem.user_id == user_id))
-    }
+    # Items by what they hold: an invoice or a transaction.
+    rows = {_held(r): r for r in db.scalars(select(TripItem).where(TripItem.user_id == user_id))}
 
     # Each cluster keeps the trip holding most of its anchors; an edited trip may take several.
     targets: dict[uuid.UUID, _Target] = {}
@@ -381,24 +457,24 @@ def group_trips(db: Session, user_id: uuid.UUID) -> None:
                 trip, Window(trip.start_date, trip.end_date), trip.destination_country
             )
 
-    # Where each invoice belongs by the rules: anchors first, then local spend, then refunds.
+    # Where each purchase belongs by the rules: anchors first, then local spend, then refunds.
     wanted: dict[uuid.UUID, tuple[uuid.UUID, TripRole]] = {}
     for target in targets.values():
         for invoice_id, role in target.roles.items():
             wanted[invoice_id] = (target.trip.id, role)
     ordered = sorted(targets.values(), key=lambda t: (t.window.start, str(t.trip.id)))
     for s in spend:
-        if (
-            s.invoice.id in anchor_ids
-            or s.invoice.doc_kind == REFUND
-            or is_travel_booking(s.invoice)
+        if s.invoice is not None and (
+            s.key in anchor_ids or s.invoice.doc_kind == REFUND or is_travel_booking(s.invoice)
         ):
             continue
         for target in ordered:
             if target.window.holds(s.day) and is_local(s, home, target.country):
-                wanted[s.invoice.id] = (target.trip.id, TripRole.LOCAL)
+                wanted[s.key] = (target.trip.id, TripRole.LOCAL)
                 break
     for s in spend:
+        if s.invoice is None:
+            continue
         refunded = s.invoice.linked_invoice_id
         if s.invoice.doc_kind == REFUND and refunded is not None:
             place_of = wanted.get(refunded)
@@ -406,32 +482,34 @@ def group_trips(db: Session, user_id: uuid.UUID) -> None:
             if row is not None and not row.excluded:
                 place_of = (row.trip_id, TripRole(row.role))
             if place_of is not None:
-                wanted[s.invoice.id] = place_of
+                wanted[s.key] = place_of
 
     # Apply: user rows and taken-out rows stay; edited trips lose nothing.
-    for invoice_id, row in list(rows.items()):
+    for key, row in list(rows.items()):
         if row.source == TripItemSource.USER.value or row.excluded:
             continue
         trip = trips.get(row.trip_id)
         if trip is not None and trip.user_edited:
             continue
-        goal = wanted.get(invoice_id)
-        if goal is None or invoice_id not in by_id:
+        goal = wanted.get(key)
+        if goal is None or key not in by_id:
             db.delete(row)
-            del rows[invoice_id]
+            del rows[key]
         elif (row.trip_id, row.role) != (goal[0], goal[1].value):
             row.trip_id, row.role = goal[0], goal[1].value
-    for invoice_id, (trip_id, role) in wanted.items():
-        if invoice_id not in rows:
+    for key, (trip_id, role) in wanted.items():
+        if key not in rows:
+            from_statement = by_id[key].invoice is None
             row = TripItem(
                 user_id=user_id,
                 trip_id=trip_id,
-                invoice_id=invoice_id,
+                invoice_id=None if from_statement else key,
+                txn_id=key if from_statement else None,
                 role=role.value,
                 source=TripItemSource.AUTO.value,
             )
             db.add(row)
-            rows[invoice_id] = row
+            rows[key] = row
     db.flush()
 
     held_trips = set(db.scalars(select(TripItem.trip_id).where(TripItem.user_id == user_id)))

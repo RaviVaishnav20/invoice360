@@ -1,14 +1,15 @@
 """The Overview tab's API (S-14.2).
 
-    GET /overview   spend this month, year to date and in a date range; a 12-month trend; spend by
-                    category (top level, or the sub-categories of `category_id`; the top level
-                    also has "Cash (unaccounted)", S-27.4), by merchant (top
-                    10) and by country; recent invoices; alert counts
+    GET /overview   spend this month, year to date and in a date range, read from the spend
+                    ledger (S-29.1); a 12-month trend; spend by category (top level, or the
+                    sub-categories of `category_id`; the top level also has "Cash
+                    (unaccounted)", S-27.4), by merchant (top 10) and by country; recent
+                    purchases (invoices and statement rows); alert counts
 
 Filters: `date_from` and `date_to` (default: the last 12 calendar months) and `country`
 (repeatable).
 The country filter applies everywhere except the alerts; the date range applies to the range total,
-the breakdowns and the recent invoices, not to the this-month and year-to-date cards. The trend
+the breakdowns and the recent purchases, not to the this-month and year-to-date cards. The trend
 covers the 12 months ending with `date_to`'s month. How spend is counted: `app.overview.service`.
 
 During an admin's "view as" (S-15.2) it shows the viewed user's Overview, read from the admin
@@ -45,7 +46,7 @@ class Cards(BaseModel):
     this_month: Amount
     year_to_date: Amount
     in_range: Amount
-    invoice_count: int
+    purchase_count: int  # invoices and statement rows in the range (S-29.1)
 
 
 class TrendPoint(BaseModel):
@@ -84,8 +85,10 @@ class CountrySlice(BaseModel):
     amount: Amount
 
 
-class RecentInvoice(BaseModel):
-    id: uuid.UUID
+class RecentPurchase(BaseModel):
+    id: uuid.UUID  # the invoice, or the statement row
+    kind: str  # invoice or statement
+    invoice_id: uuid.UUID | None  # the invoice to open; None for a statement row
     date: dt.date
     merchant: str | None
     currency: str | None
@@ -109,7 +112,7 @@ class OverviewOut(BaseModel):
     categories: Categories
     merchants: list[MerchantSlice]
     countries: list[CountrySlice]
-    recent: list[RecentInvoice]
+    recent: list[RecentPurchase]
     alerts: Alerts
 
 
@@ -152,7 +155,7 @@ def get_overview(
             this_month=_amount(result.this_month),
             year_to_date=_amount(result.year_to_date),
             in_range=_amount(result.in_range),
-            invoice_count=result.invoice_count,
+            purchase_count=result.purchase_count,
         ),
         trend=[TrendPoint(month=month, amount=_amount(money)) for month, money in result.trend],
         categories=Categories(
@@ -176,8 +179,10 @@ def get_overview(
             CountrySlice(country=key, amount=_amount(money)) for key, money in result.countries
         ],
         recent=[
-            RecentInvoice(
+            RecentPurchase(
                 id=row["id"],
+                kind=row["kind"],
+                invoice_id=row["invoice_id"],
                 date=row["date"],
                 merchant=row["merchant"],
                 currency=row["currency"],

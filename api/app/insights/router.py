@@ -51,7 +51,7 @@ class DiningOut(TallyOut):
 
 
 class MerchantOut(TallyOut):
-    id: uuid.UUID
+    id: uuid.UUID | None  # None: a merchant only statement rows name (S-29.1)
     name: str
     country: str | None  # tells apart merchants of the same name
     platform: str | None

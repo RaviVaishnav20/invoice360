@@ -128,7 +128,7 @@ def test_an_order_screenshot_counts_until_its_invoice_arrives(
     provisional = invoice(asha.id, shot)
     assert (provisional.counts_in_totals, provisional.linked_invoice_id) == (True, None)
     body = overview(asha_client)
-    assert (body["cards"]["in_range"]["aed"], body["cards"]["invoice_count"]) == ("200.00", 1)
+    assert (body["cards"]["in_range"]["aed"], body["cards"]["purchase_count"]) == ("200.00", 1)
 
     real = photo(asha_client)
 
@@ -141,7 +141,7 @@ def test_an_order_screenshot_counts_until_its_invoice_arrives(
         S.PROCESSED,
     )
     body = overview(asha_client)
-    assert (body["cards"]["in_range"]["aed"], body["cards"]["invoice_count"]) == ("200.00", 1)
+    assert (body["cards"]["in_range"]["aed"], body["cards"]["purchase_count"]) == ("200.00", 1)
     assert body["alerts"]["possible_duplicates"] == 0
 
     detail = asha_client.get(f"/invoices/{replaced.id}").json()

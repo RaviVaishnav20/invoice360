@@ -41,7 +41,7 @@ export function TopMerchantsPanel({ data }: { data: Merchants }) {
             </thead>
             <tbody className="divide-y">
               {rows.map((row) => (
-                <tr key={row.id} data-testid="insights-merchant">
+                <tr key={row.id ?? `name:${row.name}`} data-testid="insights-merchant">
                   <td className="w-full max-w-0 truncate px-1 py-2 font-medium">
                     {merchantName(row, rows)}
                   </td>

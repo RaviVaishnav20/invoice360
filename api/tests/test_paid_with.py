@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from app.assets.reminders import NUDGE_LINK, remind_all
@@ -38,7 +38,7 @@ from app.models import (
     Warranty,
 )
 from app.models.payment_link import LinkStatus
-from tests.helpers import make_user, signed_in
+from tests.helpers import admin_views_reading, make_user, signed_in
 from tests.test_matching import CARD, DEBIT, NOV, bill, links
 from tests.test_matching import tree as tree  # the category tree fixture
 from tests.test_transfers import Book
@@ -312,14 +312,7 @@ def test_no_admin_view_reads_payment_links(owner_engine: Engine) -> None:
     """The admin's payment type comes from the invoice alone (§13): no view reads the links. (The
     accounts, statements and transactions guards live in test_accounts and
     test_statement_extract.)"""
-    with owner_engine.connect() as conn:
-        views = conn.scalars(
-            text(
-                "SELECT DISTINCT view_name FROM information_schema.view_table_usage "
-                "WHERE table_name = 'payment_links'"
-            )
-        ).all()
-    assert views == []
+    assert admin_views_reading(owner_engine, "payment_links") == []
 
 
 # --- The nudge's rules ---

@@ -10,11 +10,11 @@ import datetime as dt
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import Date, and_, cast, func, select
+from sqlalchemy import Date, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.categorise.nature import is_travel_booking
-from app.models import Document, Invoice, Trip, TripItem, TripItemSource, TripRole
+from app.models import Document, Invoice, Transaction, Trip, TripItem, TripItemSource, TripRole
 from app.models.invoice import REFUND
 from app.trips.grouping import Window, anchor_of
 
@@ -59,17 +59,28 @@ def merge(db: Session, trips: Sequence[Trip]) -> Trip:
     return target
 
 
-def _window(db: Session, invoice_ids: Sequence[uuid.UUID]) -> tuple[Window, str | None, str | None]:
+def _window(db: Session, items: Sequence[TripItem]) -> tuple[Window, str | None, str | None]:
     """The dates and destination of a set of items: their bookings' when they have any, else the
-    items' spend days."""
+    items' spend days (a statement row's: its date)."""
     uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
+    invoice_ids = [r.invoice_id for r in items if r.invoice_id is not None]
+    txn_ids = [r.txn_id for r in items if r.txn_id is not None]
     rows = db.execute(
         select(Invoice, func.coalesce(Invoice.date, uploaded_day))
         .join(
             Document, and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id)
         )
-        .where(Invoice.id.in_(list(invoice_ids)))
+        .where(Invoice.id.in_(invoice_ids))
     ).all()
+    txn_days = [
+        day
+        for day in db.scalars(
+            select(func.coalesce(Transaction.txn_date, Transaction.post_date)).where(
+                Transaction.id.in_(txn_ids)
+            )
+        )
+        if day is not None
+    ]
     window: Window | None = None
     city = country = None
     for invoice, _ in rows:
@@ -79,23 +90,24 @@ def _window(db: Session, invoice_ids: Sequence[uuid.UUID]) -> tuple[Window, str 
             if found.city and (city is None or found.role == TripRole.HOTEL):
                 city, country = found.city, found.country
     if window is None:
-        days: list[dt.date] = [day for _, day in rows]
+        days: list[dt.date] = [day for _, day in rows] + txn_days
         window = Window(min(days), max(days))
     return window, city, country
 
 
-def split(db: Session, trip: Trip, invoice_ids: Sequence[uuid.UUID]) -> Trip:
-    """Move the given items of `trip` to a new trip. Both become `user_edited`."""
-    wanted = set(invoice_ids)
+def split(db: Session, trip: Trip, item_ids: Sequence[uuid.UUID]) -> Trip:
+    """Move the given items of `trip` (by their invoice or transaction) to a new trip. Both
+    become `user_edited`."""
+    wanted = set(item_ids)
     rows = _rows(db, trip.id)
-    moving = [r for r in rows if r.invoice_id in wanted and not r.excluded]
-    staying = [r for r in rows if r.invoice_id not in wanted and not r.excluded]
+    moving = [r for r in rows if _holds(r, wanted) and not r.excluded]
+    staying = [r for r in rows if not _holds(r, wanted) and not r.excluded]
     if not moving or len(moving) != len(wanted):
         raise TripEditError("Choose items of this trip to move.")
     if not staying:
         raise TripEditError("Leave at least one item on this trip.")
 
-    window, city, country = _window(db, [r.invoice_id for r in moving])
+    window, city, country = _window(db, moving)
     new = Trip(
         user_id=trip.user_id,
         destination=city or trip.destination,
@@ -110,7 +122,7 @@ def split(db: Session, trip: Trip, invoice_ids: Sequence[uuid.UUID]) -> Trip:
         row.trip_id = new.id
         row.source = TripItemSource.USER.value
 
-    left, left_city, left_country = _window(db, [r.invoice_id for r in staying])
+    left, left_city, left_country = _window(db, staying)
     trip.start_date, trip.end_date = left.start, left.end
     if left_city:
         trip.destination, trip.destination_country = left_city, left_country
@@ -147,10 +159,33 @@ def add_item(db: Session, trip: Trip, invoice: Invoice) -> TripItem:
     return row
 
 
-def remove_item(db: Session, trip: Trip, invoice_id: uuid.UUID) -> bool:
-    """Take the invoice out of `trip`; grouping won't add it back. False if it isn't on it."""
+def add_txn_item(db: Session, trip: Trip, txn: Transaction) -> TripItem:
+    """Put a statement row on `trip` as local spend: moved from another trip, or back after being
+    taken out (S-29.1)."""
+    row = db.scalar(select(TripItem).where(TripItem.txn_id == txn.id))
+    if row is None:
+        row = TripItem(user_id=trip.user_id, txn_id=txn.id)
+        db.add(row)
+    row.trip_id = trip.id
+    row.role = TripRole.LOCAL.value
+    row.source = TripItemSource.USER.value
+    row.excluded = False
+    db.flush()
+    return row
+
+
+def _holds(row: TripItem, ids: set[uuid.UUID]) -> bool:
+    return row.invoice_id in ids or row.txn_id in ids
+
+
+def remove_item(db: Session, trip: Trip, item_id: uuid.UUID) -> bool:
+    """Take the invoice or statement row out of `trip`; grouping won't add it back. False if it
+    isn't on it."""
     row = db.scalar(
-        select(TripItem).where(TripItem.trip_id == trip.id, TripItem.invoice_id == invoice_id)
+        select(TripItem).where(
+            TripItem.trip_id == trip.id,
+            or_(TripItem.invoice_id == item_id, TripItem.txn_id == item_id),
+        )
     )
     if row is None or row.excluded:
         return False

@@ -23,7 +23,7 @@ export type Overview = {
   dateFrom: string;
   dateTo: string;
   displayCurrency: string;
-  cards: { thisMonth: Amount; yearToDate: Amount; inRange: Amount; invoiceCount: number };
+  cards: { thisMonth: Amount; yearToDate: Amount; inRange: Amount; purchaseCount: number };
   trend: { month: string; amount: Amount }[];
   categories: {
     parent: { id: string; name: string } | null;
@@ -38,8 +38,11 @@ export type Overview = {
   };
   merchants: { id: string | null; name: string | null; country: string | null; amount: Amount }[];
   countries: { country: string | null; amount: Amount }[];
+  // Purchases (S-29.1): invoices, and statement rows, which have no invoice to open.
   recent: {
     id: string;
+    kind: "invoice" | "statement";
+    invoiceId: string | null;
     date: string;
     merchant: string | null;
     currency: string | null;
@@ -115,7 +118,7 @@ export function parseOverview(body: unknown): Overview {
       thisMonth: amount(cards.this_month),
       yearToDate: amount(cards.year_to_date),
       inRange: amount(cards.in_range),
-      invoiceCount: num(cards.invoice_count),
+      purchaseCount: num(cards.purchase_count),
     },
     trend: list(b.trend).map((p) => ({
       month: str(obj(p).month) ?? "",
@@ -154,6 +157,8 @@ export function parseOverview(body: unknown): Overview {
       const row = obj(r);
       return {
         id: str(row.id) ?? "",
+        kind: row.kind === "statement" ? "statement" : "invoice",
+        invoiceId: str(row.invoice_id),
         date: str(row.date) ?? "",
         merchant: str(row.merchant),
         currency: str(row.currency),

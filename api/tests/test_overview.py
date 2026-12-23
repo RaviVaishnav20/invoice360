@@ -239,7 +239,7 @@ def test_cards_and_default_range(client: TestClient, sample: dict[str, uuid.UUID
     assert cards["this_month"] == {"aed": "145.00", "display": "145.00"}  # a + e + h
     assert cards["year_to_date"]["aed"] == "389.00"  # a + b + c + e + h
     assert cards["in_range"]["aed"] == "389.00"
-    assert cards["invoice_count"] == 5
+    assert cards["purchase_count"] == 5
 
 
 def test_trend_has_twelve_zero_filled_months(
@@ -304,6 +304,8 @@ def test_merchants_countries_and_recent(client: TestClient, sample: dict[str, uu
     assert recent[0]["date"] == "2026-12-10"
     assert recent[-1] | {"id": None} == {
         "id": None,
+        "kind": "invoice",
+        "invoice_id": str(sample["c"]),
         "date": "2026-06-01",
         "merchant": "BigBasket",
         "currency": "INR",
@@ -347,7 +349,7 @@ def test_filters(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
 
     november = get(client, date_from="2026-11-01", date_to="2026-11-30")
     assert november["cards"]["in_range"]["aed"] == "200.00"
-    assert november["cards"]["invoice_count"] == 1
+    assert november["cards"]["purchase_count"] == 1
     # The fixed-period cards ignore the range.
     assert november["cards"]["year_to_date"]["aed"] == "389.00"
     assert [r["id"] for r in november["recent"]] == [str(sample["b"])]
@@ -384,7 +386,7 @@ def test_isolation(db: Session, asha: User, sample: dict[str, uuid.UUID]) -> Non
     with signed_in("ben@example.com") as ben:
         body = get(ben, date_from="2020-01-01")
     assert body["cards"]["in_range"]["aed"] == "0.00"
-    assert body["cards"]["invoice_count"] == 0
+    assert body["cards"]["purchase_count"] == 0
     assert body["merchants"] == body["countries"] == body["recent"] == []
     assert body["categories"]["items"] == []
     assert body["alerts"] == {"needs_review": 0, "possible_duplicates": 0, "not_converted": 0}
@@ -399,22 +401,33 @@ def test_signed_out() -> None:
 
 DEMO_PASSWORD = "demo password for tests"  # noqa: S105 - test value
 
+# The user's spend ledger lines (S-29.1): `id` is an invoice line's invoice.
 SPEND = """
-    SELECT i.*, coalesce(i.date, (d.created_at AT TIME ZONE 'UTC')::date) AS day
-    FROM invoices i JOIN documents d ON d.id = i.document_id
-    JOIN users u ON u.id = i.user_id
-    WHERE u.email = :email AND d.status IN ('processed', 'needs_review')
-      AND i.grand_total_aed IS NOT NULL
+    SELECT l.kind, CASE WHEN l.kind = 'invoice' THEN l.id END AS id, l.user_id,
+           l.aed AS grand_total_aed, l.day, l.country, l.merchant_id, l.merchant, l.category_id
+    FROM spend_ledger l JOIN users u ON u.id = l.user_id
+    WHERE u.email = :email
 """
 TOTAL_SQL = f"""
-    SELECT coalesce(sum(grand_total_aed), 0), count(*) FROM ({SPEND}) s
+    SELECT coalesce(sum(grand_total_aed), 0),
+           count(*) FILTER (WHERE kind IN ('invoice', 'statement')) FROM ({SPEND}) s
     WHERE day BETWEEN :start AND :end
 """  # noqa: S608 - fixed text
+# A statement row's merchant name joins the one invoice merchant of that name, if there is one.
 MERCHANTS_SQL = f"""
-    SELECT m.name, m.country, sum(s.grand_total_aed) AS aed FROM ({SPEND}) s
-    LEFT JOIN merchants m ON m.id = s.merchant_id
-    WHERE day BETWEEN :start AND :end
-    GROUP BY m.id, m.name ORDER BY aed DESC LIMIT 10
+    WITH s AS (SELECT * FROM ({SPEND}) s WHERE day BETWEEN :start AND :end),
+    named AS (
+        SELECT lower(m.name) AS name, min(m.id::text) AS id FROM merchants m
+        WHERE m.id IN (SELECT merchant_id FROM s) GROUP BY lower(m.name) HAVING count(*) = 1
+    ),
+    keyed AS (
+        SELECT s.*, coalesce(s.merchant_id::text, n.id, 'name:' || s.merchant) AS key
+        FROM s LEFT JOIN named n ON n.name = lower(s.merchant)
+        WHERE s.kind IN ('invoice', 'statement') OR s.merchant_id IS NOT NULL
+    )
+    SELECT coalesce(m.name, min(k.merchant)), m.country, sum(k.grand_total_aed) AS aed
+    FROM keyed k LEFT JOIN merchants m ON m.id::text = k.key
+    GROUP BY k.key, m.name, m.country ORDER BY aed DESC, k.key LIMIT 10
 """  # noqa: S608
 COUNTRIES_SQL = f"""
     SELECT country, sum(grand_total_aed) AS aed FROM ({SPEND}) s
@@ -431,13 +444,14 @@ CATEGORIES_SQL = f"""
                sum(line_total) OVER (PARTITION BY invoice_id) AS lines_total
         FROM line_items WHERE line_total > 0
     )
-    SELECT tree.name, round(sum(CASE WHEN l.invoice_id IS NULL THEN s.grand_total_aed
-                                     ELSE s.grand_total_aed * l.line_total / l.lines_total END), 2)
+    SELECT CASE WHEN s.kind = 'cash' THEN 'Cash (unaccounted)' ELSE tree.name END,
+           round(sum(CASE WHEN l.invoice_id IS NULL THEN s.grand_total_aed
+                          ELSE s.grand_total_aed * l.line_total / l.lines_total END), 2)
     FROM ({SPEND}) s
     LEFT JOIN lines l ON l.invoice_id = s.id
-    LEFT JOIN tree ON tree.id = l.category_id
+    LEFT JOIN tree ON tree.id = coalesce(l.category_id, s.category_id)
     WHERE day BETWEEN :start AND :end
-    GROUP BY tree.name
+    GROUP BY 1
 """  # noqa: S608
 
 
@@ -463,7 +477,7 @@ def test_demo_numbers_match_sql(
         window = {"email": spec.email, "start": dt.date(2026, 1, 1), "end": TODAY}
         total, count = sql(TOTAL_SQL, **window)[0]
         assert Decimal(body["cards"]["in_range"]["aed"]) == total
-        assert body["cards"]["invoice_count"] == count > 100
+        assert body["cards"]["purchase_count"] == count > 100
         month, _ = sql(TOTAL_SQL, **window | {"start": dt.date(2026, 12, 1)})[0]
         assert Decimal(body["cards"]["this_month"]["aed"]) == month
 

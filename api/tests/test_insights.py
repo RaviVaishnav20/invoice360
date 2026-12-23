@@ -437,14 +437,19 @@ def test_view_as_shows_the_same_insights_from_the_views(
 
 # --- Demo data (acceptance) --------------------------------------------------------------------
 
+# Purchases in the spend ledger (S-29.1): an invoice (`id`) with its FX and bank fees added, or a
+# statement row.
 SPEND = """
-    SELECT i.*, coalesce(i.date, (d.created_at AT TIME ZONE 'UTC')::date) AS day,
-           i.extras ->> 'category' AS category
-    FROM invoices i JOIN documents d ON d.id = i.document_id
-    JOIN users u ON u.id = i.user_id
-    WHERE u.email = :email AND d.status IN ('processed', 'needs_review')
-      AND i.counts_in_totals AND i.grand_total_aed IS NOT NULL
-      AND coalesce(i.date, (d.created_at AT TIME ZONE 'UTC')::date) BETWEEN :start AND :end
+    SELECT l.kind, CASE WHEN l.kind = 'invoice' THEN l.id END AS id, l.day, l.country,
+           l.currency, l.amount, l.merchant_id, l.merchant, l.category_id,
+           l.aed + coalesce((SELECT sum(f.aed) FROM spend_ledger f
+                             WHERE f.kind = 'fx_fee' AND f.invoice_id = l.id), 0)
+               AS grand_total_aed,
+           i.extras, i.fx_rate, i.extras ->> 'category' AS category
+    FROM spend_ledger l JOIN users u ON u.id = l.user_id
+    LEFT JOIN invoices i ON i.id = l.id AND l.kind = 'invoice'
+    WHERE u.email = :email AND l.kind IN ('invoice', 'statement')
+      AND l.day BETWEEN :start AND :end
 """
 DINING_SQL = f"""
     WITH lines AS (
@@ -459,6 +464,8 @@ DINING_SQL = f"""
     dining AS (
         SELECT s.* FROM ({SPEND}) s LEFT JOIN lines l ON l.invoice_id = s.id
         WHERE s.category = 'restaurant'
+           OR (s.id IS NULL AND s.category_id IN (
+                   SELECT id FROM categories WHERE default_purchase_nature = 'dining'))
            OR (l.weight > 0 AND 2 * coalesce(l.dining_weight, 0) > l.weight)
            OR (l.weight = 0 AND 2 * l.dining_n > l.n)
     )
@@ -472,18 +479,29 @@ DINING_SQL = f"""
                AS service
     FROM dining GROUP BY GROUPING SETS ((month), ()) ORDER BY month NULLS LAST
 """  # noqa: S608 - fixed text
+# A statement row's merchant name joins the one invoice merchant of that name, if there is one.
 MERCHANTS_SQL = f"""
-    SELECT m.name, sum(s.grand_total_aed) AS spend,
-           count(*) FILTER (WHERE s.grand_total_aed > 0) AS visits,
-           max(s.day) FILTER (WHERE s.grand_total_aed > 0) AS last_visit
-    FROM ({SPEND}) s JOIN merchants m ON m.id = s.merchant_id
-    GROUP BY m.id, m.name ORDER BY spend DESC, m.id::text LIMIT 10
+    WITH s AS ({SPEND}),
+    named AS (
+        SELECT lower(m.name) AS name, min(m.id::text) AS id FROM merchants m
+        WHERE m.id IN (SELECT merchant_id FROM s) GROUP BY lower(m.name) HAVING count(*) = 1
+    ),
+    keyed AS (
+        SELECT s.*, coalesce(s.merchant_id::text, n.id, 'name:' || s.merchant) AS key
+        FROM s LEFT JOIN named n ON n.name = lower(s.merchant)
+        WHERE s.merchant_id IS NOT NULL OR s.merchant IS NOT NULL
+    )
+    SELECT coalesce(m.name, min(k.merchant)) AS name, sum(k.grand_total_aed) AS spend,
+           count(*) FILTER (WHERE k.grand_total_aed > 0) AS visits,
+           max(k.day) FILTER (WHERE k.grand_total_aed > 0) AS last_visit
+    FROM keyed k LEFT JOIN merchants m ON m.id::text = k.key
+    GROUP BY k.key, m.name ORDER BY spend DESC, k.key LIMIT 10
 """  # noqa: S608
 PLATFORMS_SQL = f"""
     SELECT lower(trim(m.platform)) AS platform, s.country, sum(s.grand_total_aed) AS spend,
            count(*) FILTER (WHERE s.grand_total_aed > 0) AS visits
     FROM ({SPEND}) s JOIN merchants m ON m.id = s.merchant_id
-    WHERE trim(m.platform) <> ''
+    WHERE trim(m.platform) <> '' AND s.id IS NOT NULL
     GROUP BY 1, 2
 """  # noqa: S608
 

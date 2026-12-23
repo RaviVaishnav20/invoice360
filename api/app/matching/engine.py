@@ -24,8 +24,10 @@ others).
 
 It runs whenever either side arrives or changes: a document finishing the pipeline
 (`app.pipeline.tasks`), an invoice edited or deleted, and a statement's rows typed again
-(`app.statements.classify.classify_rows`, `app.statements.special.refresh_accounts`). The caller
-commits. Merchant names and descriptions are document content: never log them.
+(`app.statements.classify.classify_rows`, `app.statements.special.refresh_accounts`). Links
+decide which part of a charge is statement-only spend in the spend ledger (S-29.1), so trips are
+grouped again after it. The caller commits. Merchant names and descriptions are document
+content: never log them.
 """
 
 import logging
@@ -284,6 +286,9 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         result.added += 1
     db.flush()
     refresh_payment_types(db, user_id)  # what the admin sees of how it was paid (S-28.3)
+    from app.trips.grouping import group_trips  # it reads the pipeline's documents
+
+    group_trips(db, user_id)  # statement-only spend, which links change, joins trips (S-29.1)
     result.linked = sum(1 for s, _ in wanted.values() if s == LinkStatus.AUTO.value)
     result.suggested = len(wanted) - result.linked
     log.info(

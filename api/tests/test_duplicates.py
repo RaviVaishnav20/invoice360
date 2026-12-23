@@ -115,7 +115,7 @@ def test_the_emailed_pdf_and_a_photo_of_the_same_invoice_count_once(
 
     body = overview(asha_client)
     assert body["cards"]["in_range"]["aed"] == "200.00"
-    assert body["cards"]["invoice_count"] == 1
+    assert body["cards"]["purchase_count"] == 1
     assert body["alerts"]["possible_duplicates"] == 1
 
     detail = asha_client.get(f"/invoices/{invoice_of(asha.id, snap)}").json()

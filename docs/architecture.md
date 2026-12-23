@@ -572,6 +572,39 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 The `spend_ledger` view (later a materialised table) puts these rules into effect. Every dashboard
 reads spend from it.
 
+**How the ledger is built (S-29.1, migration 0062, `app.ledger`):** a `security_invoker` view, so
+row-level security applies, with one row per line of spend and no rounding (readers round after
+summing). Its kinds of line:
+
+- `invoice`: an invoice that counts (document `processed` or `needs_review`, counting in totals,
+  with an AED amount) at the reference rate, on its spend day. Payment proofs with no invoice, cash
+  receipts and refunds (negative) are invoices too. Categories come from its line items.
+- `fx_fee`: "FX and bank fees" of an invoice paid through `auto` or `user` links in another
+  currency: the AED charged less the part of the invoice the links cover at the reference rate. A
+  charge in the invoice's own currency exchanged nothing and counts at the invoice's rate (no fee),
+  whatever day its row was converted on. The fee is dated on the invoice's spend day,
+  under "Bank and transfer fees". It can be negative. A link covers its allocation in the
+  invoice's currency: exactly (same currency, or the bank's printed foreign amount), else through
+  the AED amounts; then links covering all but `MATCH_FX_TOLERANCE`'s default (4%) cover it all.
+- `statement`: a transaction typed spend or refund (`spend_status`, which already leaves out
+  repeats, reversals, instalments and every exclusion above) less what its paying links allocate
+  to invoices. Debits add, credits take away. Category: the transaction's. Country: the merchant's
+  as printed, else the account's.
+- `cash`: unaccounted cash (§10.3), under "Cash".
+- `transfer_cost`: `transfer_pairs.cost_aed`, on the debit's date, under "Bank and transfer fees".
+
+The Overview, Insights (dining, top merchants), Recurring (subscriptions) and Trips read it.
+Purchases are the `invoice` and `statement` lines (the Overview's count and recent list).
+Insights, subscriptions and trips count an invoice at what was charged for it (its fee added).
+Statement-only merchants are their printed names, joined to an invoice merchant of the same name
+when there is exactly one. Subscriptions also find rent, school fees or a gym from statement rows
+(by pattern, or by the "Subscriptions" category); a statement row has no products, so recurring
+products (S-19.2) stay invoice-only. Trip grouping takes statement rows that add to spend
+(`trip_items.txn_id`): local by the printed merchant country or foreign currency, a ride under
+"Fuel and transport", a meal in a dining category, never one under "Subscriptions" or
+"Utilities and telecom". Tax paid stays invoice-only. An admin's "view as" reads invoice lines
+from `admin_spending_invoices` only, until S-29.4 adds statement spend to the admin views.
+
 ### 10.2 Transfers between own accounts
 
 | Signal | Same currency | Cross-currency (e.g., AED → INR) |
@@ -648,10 +681,9 @@ reads spend from it.
   `payment_method = cash` that count in totals, in the same currency, by their spend day.
   Unaccounted = the pool less the receipts, between zero and the pool. In AED it is the month's
   withdrawals in AED × unaccounted ÷ withdrawn, spread over the withdrawals in proportion, so each
-  keeps its day and its account's country. Until the spend ledger (S-29.1) the Overview adds it
-  to the invoices' spend, in every total and trend, as a top-level "Cash (unaccounted)" category
-  and per country. Insights, Recurring, Trips and an admin's "view as" (no access to
-  transactions) don't count it yet.
+  keeps its day and its account's country. The spend ledger's `cash` lines (S-29.1) carry it: the
+  Overview shows it in every total and trend, as a top-level "Cash (unaccounted)" category, and
+  per country. An admin's "view as" (no access to transactions) doesn't count it until S-29.4.
 - **Wallet top-ups (S-27.4):** spend, unless the wallet is one of the user's active accounts (type
   `wallet`): a top-up whose merchant or description names its provider or nickname as whole
   words, or that sits in the wallet's own statement, is excluded as `own_transfer` (its type stays
@@ -961,7 +993,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `recurring_products` | product, purchases (distinct days), avg_gap_days, gap_cv, first/last bought; rewritten nightly |
 | `warranties` | line_item, invoice, kind (standard/extended), start, end, period_months, source (invoice/default/user), provider, serial_no (serial or IMEI), return_by |
 | `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
-| `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice (one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user). Transactions join from M6 (S-22.3) |
+| `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice or transaction (statement-only spend, S-29.1; exactly one, each in one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user) (S-22.3) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |

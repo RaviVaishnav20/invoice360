@@ -254,7 +254,7 @@ def test_users_overview_matches_each_users_overview(
             own = service.overview(session, user.id, "AED", None, None)
         row = rows[str(user.id)]
         assert Decimal(row["spend_this_month_aed"]) == own.this_month.aed
-        assert row["invoice_count"] == own.invoice_count
+        assert row["invoice_count"] == own.purchase_count  # invoices only: no statements
         assert row["needs_review"] == own.needs_review
         assert row["last_upload_at"] is not None
 

@@ -1,10 +1,11 @@
 """Trip totals, worked out on read (S-22.3, architecture §11).
 
-A trip's total is the AED amounts of its items whose invoices count as spend, as the Overview
-counts them: the document is processed or needs review, the invoice counts in totals (of a
-booking's documents, the one that counts) and it has an AED amount. Refunds are negative, so they
-lower it. The split is by each item's role: flights, hotel and local. Items the user took out
-(`excluded`) never count; the user still sees them, to put them back.
+A trip's total is the AED amounts of its items that count as spend, as the Overview counts them
+(the spend ledger, S-29.1): an invoice whose document is processed or needs review, that counts in
+totals (of a booking's documents, the one that counts) and has an AED amount, at what was charged
+for it (its FX and bank fees added); and statement-only spend, as the ledger counts it. Refunds
+are negative, so they lower it. The split is by each item's role: flights, hotel and local. Items
+the user took out (`excluded`) never count; the user still sees them, to put them back.
 
 Display amounts use each invoice's own spend day, like the Overview. During an admin's "view as"
 the same reads use the admin spending views (`source.views`), which hold no taken-out items.
@@ -23,13 +24,15 @@ from sqlalchemy.orm import Session
 from app.admin import views
 from app.admin.views import Source
 from app.fx.convert import DisplayConverter
-from app.models import Document, Invoice, TripRole
+from app.ledger import SPEND_LEDGER, Kind
+from app.models import Document, Invoice, TripItem, TripRole
 from app.overview.service import INCLUDED, Money
 
 
 @dataclass
 class Item:
-    invoice_id: uuid.UUID
+    invoice_id: uuid.UUID | None  # None: statement-only spend
+    txn_id: uuid.UUID | None  # the statement row, for statement-only spend
     role: TripRole
     day: dt.date
     merchant: str | None
@@ -87,6 +90,13 @@ def _item_rows(source: Source, user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
         )
     else:
         uploaded_day = cast(func.timezone("UTC", Document.created_at), Date)
+        ledger = SPEND_LEDGER.c
+        fees = (
+            select(ledger.invoice_id, func.sum(ledger.aed).label("fee"))
+            .where(ledger.user_id == user_id, ledger.kind == Kind.FX_FEE.value)
+            .group_by(ledger.invoice_id)
+            .subquery("fees")
+        )
         query = (
             select(
                 items.trip_id,
@@ -97,12 +107,13 @@ def _item_rows(source: Source, user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
                 Invoice.doc_kind,
                 Invoice.currency,
                 Invoice.grand_total,
-                Invoice.grand_total_aed,
+                (Invoice.grand_total_aed + func.coalesce(fees.c.fee, 0)).label("grand_total_aed"),
                 Invoice.created_at,
                 items.excluded,
             )
             .select_from(source.trip_items)
             .join(Invoice, and_(Invoice.id == items.invoice_id, Invoice.user_id == items.user_id))
+            .outerjoin(fees, fees.c.invoice_id == Invoice.id)
             .join(
                 Document,
                 and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
@@ -110,9 +121,42 @@ def _item_rows(source: Source, user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
             .outerjoin(source.merchants, merchants.id == Invoice.merchant_id)
             .where(Document.status.in_(INCLUDED), Invoice.counts_in_totals.is_(True))
         )
-    return query.where(items.user_id == user_id, items.trip_id.in_(list(trip_ids))).order_by(
-        "day", "created_at", items.invoice_id
+    return query.where(items.user_id == user_id, items.trip_id.in_(list(trip_ids)))
+
+
+def _statement_item_rows(
+    user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
+) -> Select[*tuple[Any, ...]]:
+    """Trip items of statement-only spend, as the spend ledger counts them (S-29.1). None during
+    "view as": the admin views hold no transactions."""
+    items = TripItem.__table__.c
+    ledger = SPEND_LEDGER.c
+    query: Select[*tuple[Any, ...]] = (
+        select(
+            items.trip_id,
+            items.txn_id,
+            items.role,
+            ledger.day,
+            ledger.merchant,
+            literal(None).label("doc_kind"),
+            ledger.currency,
+            ledger.amount.label("grand_total"),
+            ledger.aed.label("grand_total_aed"),
+            ledger.created_at,
+            items.excluded,
+        )
+        .select_from(TripItem.__table__)
+        .join(
+            SPEND_LEDGER,
+            and_(
+                ledger.txn_id == items.txn_id,
+                ledger.user_id == items.user_id,
+                ledger.kind == Kind.STATEMENT.value,
+            ),
+        )
+        .where(items.user_id == user_id, items.trip_id.in_(list(trip_ids)))
     )
+    return query
 
 
 def _load(
@@ -143,7 +187,11 @@ def _load(
     if not trips:
         return [], items
     display = DisplayConverter(db, display_currency, source.fx_rates)
-    for row in db.execute(_item_rows(source, user_id, list(trips))):
+    rows = list(db.execute(_item_rows(source, user_id, list(trips))))
+    if not source.views:
+        rows += db.execute(_statement_item_rows(user_id, list(trips))).all()
+    rows.sort(key=lambda r: (r.day, r.created_at, str(_item_id(r))))
+    for row in rows:
         excluded = bool(getattr(row, "excluded", False))
         money = None
         if row.grand_total_aed is not None:
@@ -154,14 +202,15 @@ def _load(
         role = TripRole(row.role)
         items[row.trip_id].append(
             Item(
-                invoice_id=row.invoice_id,
+                invoice_id=getattr(row, "invoice_id", None),
+                txn_id=getattr(row, "txn_id", None),
                 role=role,
                 day=row.day,
                 merchant=row.merchant,
                 doc_kind=row.doc_kind,
                 currency=row.currency,
                 amount=row.grand_total,
-                money=money,
+                money=money.rounded() if money else None,  # a statement row's share isn't
                 excluded=excluded,
             )
         )
@@ -183,6 +232,11 @@ def _load(
         for name in ("total", "flights", "hotel", "local"):
             setattr(summary, name, getattr(summary, name).rounded())
     return list(trips.values()), items
+
+
+def _item_id(row: Any) -> uuid.UUID:
+    found: uuid.UUID = getattr(row, "invoice_id", None) or row.txn_id
+    return found
 
 
 def trip_list(
