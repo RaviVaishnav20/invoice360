@@ -64,6 +64,8 @@ const FAILURES: Record<string, string> = {
   scope: "Google wasn't connected. Tick the Gmail permission on Google's screen and try again.",
   expired: "That Google sign-in expired. Click Connect Google to try again.",
   wrong_user: "That Google sign-in was started by another session. Click Connect Google again.",
+  gmail_api_off:
+    "Google couldn't be connected: the Gmail API is off in the Google Cloud project. Ask your admin to enable it (docs/setup/google.md, step 1).",
   failed: "Google couldn't be connected. Try again in a moment.",
   not_configured: "Google isn't set up yet. Ask your admin to follow docs/setup/google.md.",
 };

@@ -114,4 +114,5 @@ connected once still counts after it disconnects.
 | Gmail asks to reconnect every week | The app is still in Testing. See section 6. |
 | "Google isn't set up yet" in Settings | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` or `GOOGLE_REDIRECT_URI` is empty. Fill them in (section 5), then `make up-tunnel`. |
 | "That Google sign-in expired" | More than 10 minutes passed on Google's screen, or the page was reloaded after coming back. Click **Connect Google** again. |
+| "The Gmail API is off in the Google Cloud project" (API log: `PERMISSION_DENIED, SERVICE_DISABLED`) | The Gmail API isn't enabled in the project that owns the OAuth client. Do step 1.3 in that project, wait a minute, then connect again. |
 | "Tick the Gmail permission" | The Gmail checkbox was left unticked on Google's screen. Connect again and tick it. |

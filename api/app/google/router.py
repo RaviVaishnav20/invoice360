@@ -39,6 +39,7 @@ from app.auth.sessions import SessionStore
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.google.oauth import (
+    GMAIL_API_DISABLED,
     GMAIL_READONLY,
     GoogleClient,
     GoogleError,
@@ -65,6 +66,7 @@ Result = Literal[
     "scope",  # the user unticked Gmail access
     "expired",  # unknown, used or expired state: start again
     "wrong_user",  # signed out, or signed in as someone other than who started
+    "gmail_api_off",  # the Gmail API isn't enabled in the Google Cloud project
     "failed",  # Google refused the code, or answered something unexpected
     "not_configured",  # GOOGLE_* settings missing
 ]
@@ -220,7 +222,7 @@ def callback(
         email = google.account_email(tokens.access_token)
     except GoogleError as exc:
         log.warning("Google sign-in failed: %s", exc)
-        return _back_to_settings("failed")
+        return _back_to_settings("gmail_api_off" if exc.reasons & GMAIL_API_DISABLED else "failed")
     row = save_connection(
         db, user.id, email=email, refresh_token=tokens.refresh_token, scopes=tokens.scopes
     )

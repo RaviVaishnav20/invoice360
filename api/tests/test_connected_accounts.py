@@ -2,9 +2,14 @@
 (S-30.2, architecture §8.2, §13, §15). Google is never called: `FakeGoogle` answers instead."""
 
 import base64
+import email.message
 import hashlib
+import io
+import json
 import logging
 import re
+import urllib.error
+import urllib.request
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -24,7 +29,9 @@ from app.google.oauth import (
     GMAIL_READONLY,
     PROFILE_URL,
     TOKEN_URL,
+    GoogleError,
     PendingStore,
+    UrllibHttp,
     code_challenge,
     new_code_verifier,
 )
@@ -63,6 +70,7 @@ class FakeGoogle:
         }
         self.forms: list[dict[str, str]] = []
         self.bearers: list[str] = []
+        self.profile_error: GoogleError | None = None
 
     def post_form(self, url: str, form: dict[str, str]) -> dict[str, Any]:
         assert url == TOKEN_URL
@@ -72,6 +80,8 @@ class FakeGoogle:
     def get_json(self, url: str, bearer: str) -> dict[str, Any]:
         assert url == PROFILE_URL
         self.bearers.append(bearer)
+        if self.profile_error is not None:
+            raise self.profile_error
         return {"emailAddress": self.email, "messagesTotal": 10}
 
 
@@ -468,3 +478,82 @@ def test_googles_return_while_viewing_as_a_user_stores_nothing(
     assert result == {"google": "wrong_user"}
     assert google.forms == []
     assert rows_of(admin.id) == [] and rows_of(asha.id) == []
+
+
+# --- Google's error answers ---
+
+# Gmail's answer when the Gmail API is off in the Cloud project (its shape; the text is Google's).
+GMAIL_OFF = {
+    "error": {
+        "code": 403,
+        "message": f"Gmail API has not been used in project 123 before or it is disabled. {ACCESS}",
+        "errors": [{"message": "...", "domain": "usageLimits", "reason": "accessNotConfigured"}],
+        "status": "PERMISSION_DENIED",
+        "details": [
+            {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "SERVICE_DISABLED",
+                "domain": "googleapis.com",
+            }
+        ],
+    }
+}
+
+
+def _answering(monkeypatch: pytest.MonkeyPatch, status: int, body: dict[str, Any]) -> None:
+    def urlopen(request: urllib.request.Request, timeout: float) -> Any:
+        raise urllib.error.HTTPError(
+            request.full_url,
+            status,
+            "error",
+            email.message.Message(),
+            io.BytesIO(json.dumps(body).encode()),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+
+
+def test_gmails_reasons_are_read_but_not_its_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    _answering(monkeypatch, 403, GMAIL_OFF)
+    with pytest.raises(GoogleError) as caught:
+        UrllibHttp().get_json(PROFILE_URL, ACCESS)
+    assert caught.value.reasons == {"SERVICE_DISABLED", "accessNotConfigured"}
+    assert str(caught.value) == (
+        "Google answered HTTP 403: PERMISSION_DENIED, SERVICE_DISABLED, accessNotConfigured"
+    )
+    assert ACCESS not in str(caught.value) and "project 123" not in str(caught.value)
+
+
+def test_oauth_errors_keep_their_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    _answering(monkeypatch, 400, {"error": "invalid_grant", "error_description": "Bad Request"})
+    with pytest.raises(GoogleError, match=r"^Google answered HTTP 400: invalid_grant$") as caught:
+        UrllibHttp().post_form(TOKEN_URL, {"code": "x"})
+    assert caught.value.reasons == frozenset()
+
+
+def test_gmail_api_off_is_explained(
+    google: FakeGoogle, asha: User, asha_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _answering(monkeypatch, 403, GMAIL_OFF)
+    google.profile_error = _raised(lambda: UrllibHttp().get_json(PROFILE_URL, ACCESS))
+    query = start(asha_client)
+    _, result, _ = come_back(asha_client, state=query["state"], code="4/auth-code")
+    assert result == {"google": "gmail_api_off"}
+    assert rows_of(asha.id) == []
+
+
+def test_another_permission_error_is_a_plain_failure(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    google.profile_error = GoogleError("Google answered HTTP 403: PERMISSION_DENIED")
+    query = start(asha_client)
+    _, result, _ = come_back(asha_client, state=query["state"], code="4/auth-code")
+    assert result == {"google": "failed"}
+
+
+def _raised(call: Any) -> GoogleError:
+    try:
+        call()
+    except GoogleError as exc:
+        return exc
+    raise AssertionError("no GoogleError")

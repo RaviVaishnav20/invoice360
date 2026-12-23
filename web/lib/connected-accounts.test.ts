@@ -97,6 +97,7 @@ describe("outcomeOf", () => {
     expect(outcomeOf("?google=expired", [])?.message).toMatch(/expired/);
     expect(outcomeOf("?google=wrong_user", [])?.message).toMatch(/another session/);
     expect(outcomeOf("?google=not_configured", [])?.message).toMatch(/docs\/setup\/google.md/);
+    expect(outcomeOf("?google=gmail_api_off", [])?.message).toMatch(/Gmail API is off/);
     expect(outcomeOf("?google=???", [])).toEqual({
       ok: false,
       message: "Google couldn't be connected. Try again in a moment.",

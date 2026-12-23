@@ -38,9 +38,19 @@ MAX_RESPONSE_BYTES = 64 * 1024
 _STATE_PREFIX = "oauth:google:state:"
 
 
+# Google's reasons for refusing a Gmail call because the Gmail API is off in the Cloud project
+# (`details[].reason`, and the older `errors[].reason`).
+GMAIL_API_DISABLED = frozenset({"SERVICE_DISABLED", "accessNotConfigured"})
+
+
 class GoogleError(Exception):
     """Google refused a request or answered something unexpected. The message is safe to log: it
-    holds Google's error code at most, never a token or a code."""
+    holds Google's error codes at most, never a token, a code or Google's free text. `reasons`
+    are the machine-readable reasons Google gave, like `SERVICE_DISABLED`."""
+
+    def __init__(self, message: str, reasons: frozenset[str] = frozenset()) -> None:
+        super().__init__(message)
+        self.reasons = reasons
 
 
 @dataclass(frozen=True)
@@ -149,7 +159,9 @@ class UrllibHttp:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
                 raw = response.read(MAX_RESPONSE_BYTES)
         except urllib.error.HTTPError as exc:
-            raise GoogleError(f"Google answered HTTP {exc.code}: {_error_code(exc)}") from None
+            code, reasons = _error_codes(exc)
+            detail = ", ".join([code, *sorted(reasons)])
+            raise GoogleError(f"Google answered HTTP {exc.code}: {detail}", reasons) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise GoogleError(f"Google could not be reached: {type(exc).__name__}") from None
         try:
@@ -161,18 +173,36 @@ class UrllibHttp:
         return data
 
 
-def _error_code(exc: urllib.error.HTTPError) -> str:
-    """Google's error code from an error answer (`invalid_grant`), never its other text."""
+def _safe(value: object) -> str | None:
+    """A Google error code if it looks like one (letters, digits, `_`, `.`), else None: free text
+    is never kept, as it could quote what was sent."""
+    if isinstance(value, str) and value.replace("_", "").replace(".", "").isalnum():
+        return value if len(value) <= 64 else None
+    return None
+
+
+def _error_codes(exc: urllib.error.HTTPError) -> tuple[str, frozenset[str]]:
+    """Google's error code from an error answer (`invalid_grant`, `PERMISSION_DENIED`) and the
+    reasons it gives (`SERVICE_DISABLED`), never its other text.
+
+    OAuth errors are `{"error": "invalid_grant"}`. Gmail API errors are
+    `{"error": {"status": "PERMISSION_DENIED", "errors": [{"reason": ...}],
+    "details": [{"reason": ...}]}}`."""
     try:
         data = json.loads(exc.read(MAX_RESPONSE_BYTES))
     except (ValueError, OSError):
-        return "unknown"
+        return "unknown", frozenset()
     error = data.get("error") if isinstance(data, dict) else None
-    if isinstance(error, dict):  # Gmail API errors: {"error": {"status": "PERMISSION_DENIED"}}
+    reasons: set[str] = set()
+    if isinstance(error, dict):
+        for key in ("errors", "details"):
+            items = error.get(key)
+            for item in items if isinstance(items, list) else []:
+                reason = _safe(item.get("reason")) if isinstance(item, dict) else None
+                if reason:
+                    reasons.add(reason)
         error = error.get("status")
-    if isinstance(error, str) and error.replace("_", "").isalnum() and len(error) <= 64:
-        return error
-    return "unknown"
+    return _safe(error) or "unknown", frozenset(reasons)
 
 
 class GoogleClient:
