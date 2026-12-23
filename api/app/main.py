@@ -17,6 +17,7 @@ from app.documents.router import router as documents_router
 from app.documents.share_router import router as share_router
 from app.events.router import router as events_router
 from app.fx.router import router as fx_router
+from app.google.mail_router import router as mail_router
 from app.google.router import hide_callback_query_in_access_log
 from app.google.router import router as google_router
 from app.health import router as health_router
@@ -72,6 +73,7 @@ def create_app() -> FastAPI:
     app.include_router(accounts_router)
     app.include_router(passwords_router)
     app.include_router(google_router)
+    app.include_router(mail_router)
     app.include_router(statements_router)
     app.include_router(payees_router)
     app.include_router(transactions_router)

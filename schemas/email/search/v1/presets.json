@@ -1,0 +1,150 @@
+{
+  "description": "Gmail search presets for the review screen (S-31.1, architecture §8.3, app.google.search). A preset matches an email when any of its terms matches, or when the email comes from one of its sender domains and Gmail hasn't filed it under Promotions. Terms are Gmail search terms, written as Gmail expects them (quotes for phrases). `include` adds the terms and domains of other presets. The date range is added by code. The custom preset is the user's own query.",
+  "presets": {
+    "all_bills": {
+      "label": "All bills",
+      "terms": [
+        "category:purchases",
+        "invoice",
+        "receipt",
+        "\"tax invoice\"",
+        "فاتورة",
+        "\"فاتورة ضريبية\"",
+        "إيصال",
+        "\"order confirmation\"",
+        "\"payment receipt\"",
+        "(has:attachment filename:pdf (invoice OR receipt OR bill))"
+      ],
+      "domains": [],
+      "include": ["travel", "shopping", "payments", "statements"]
+    },
+    "travel": {
+      "label": "Travel",
+      "terms": [
+        "\"e-ticket\"",
+        "itinerary",
+        "\"booking confirmation\"",
+        "\"booking reference\"",
+        "\"hotel reservation\"",
+        "\"car rental\""
+      ],
+      "domains": [
+        "emirates.com",
+        "flydubai.com",
+        "etihad.com",
+        "airarabia.com",
+        "airindia.com",
+        "goindigo.in",
+        "akasaair.com",
+        "booking.com",
+        "agoda.com",
+        "airbnb.com",
+        "expedia.com",
+        "hotels.com",
+        "makemytrip.com",
+        "cleartrip.com",
+        "irctc.co.in",
+        "careem.com",
+        "uber.com"
+      ],
+      "include": []
+    },
+    "shopping": {
+      "label": "Shopping",
+      "terms": [
+        "category:purchases",
+        "\"order confirmation\"",
+        "\"your order\"",
+        "\"tax invoice\"",
+        "فاتورة"
+      ],
+      "domains": [
+        "amazon.ae",
+        "amazon.in",
+        "noon.com",
+        "namshi.com",
+        "carrefouruae.com",
+        "sharafdg.com",
+        "talabat.com",
+        "deliveroo.ae",
+        "flipkart.com",
+        "myntra.com",
+        "swiggy.in",
+        "zomato.com",
+        "bigbasket.com",
+        "apple.com"
+      ],
+      "include": []
+    },
+    "payments": {
+      "label": "Payments",
+      "terms": [
+        "\"payment received\"",
+        "\"payment confirmation\"",
+        "\"payment successful\"",
+        "\"bill payment\"",
+        "\"your bill\"",
+        "\"subscription renewal\"",
+        "\"has been renewed\""
+      ],
+      "domains": [
+        "paypal.com",
+        "du.ae",
+        "etisalat.ae",
+        "eand.com",
+        "dewa.gov.ae",
+        "addc.ae",
+        "aadc.ae",
+        "sewa.gov.ae",
+        "salik.ae",
+        "paytm.com",
+        "phonepe.com",
+        "airtel.in",
+        "jio.com",
+        "netflix.com",
+        "spotify.com"
+      ],
+      "include": []
+    },
+    "statements": {
+      "label": "Statements",
+      "terms": [
+        "\"e-statement\"",
+        "estatement",
+        "\"account statement\"",
+        "\"card statement\"",
+        "\"كشف حساب\"",
+        "(has:attachment filename:pdf statement)"
+      ],
+      "domains": [
+        "emiratesnbd.com",
+        "adcb.com",
+        "bankfab.com",
+        "mashreq.com",
+        "rakbank.ae",
+        "dib.ae",
+        "adib.ae",
+        "cbd.ae",
+        "hsbc.ae",
+        "hdfcbank.net",
+        "hdfcbank.com",
+        "icicibank.com",
+        "sbi.co.in",
+        "axisbank.com",
+        "kotak.com"
+      ],
+      "include": []
+    },
+    "custom": {
+      "label": "Custom search",
+      "terms": [],
+      "domains": [],
+      "include": []
+    }
+  },
+  "date_ranges": {
+    "12m": {"label": "Last 12 months", "months": 12},
+    "3y": {"label": "Last 3 years", "months": 36},
+    "all": {"label": "All time", "months": null}
+  }
+}

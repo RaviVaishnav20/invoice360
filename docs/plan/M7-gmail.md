@@ -81,14 +81,14 @@ the token.
 **Story:** As a user, I want to search my mailbox for bills and go through the results 50 at a time.
 
 **Tasks**
-- [ ] Presets (all bills, travel, shopping, payments, statements, custom) built from
+- [x] Presets (all bills, travel, shopping, payments, statements, custom) built from
   `category:purchases`, keyword and attachment searches (invoice, receipt, tax invoice, فاتورة) and
   known sender domains. Date range: last 12 months, 3 years, or all.
-- [ ] `mail_review_sessions` and `mail_messages` tables, with row-level security.
-- [ ] `messages.list` with 50 results per page; save the page token and Gmail's result estimate.
-- [ ] Fetch the 50 messages: headers, preview text, attachment names and sizes, and whether each
+- [x] `mail_review_sessions` and `mail_messages` tables, with row-level security.
+- [x] `messages.list` with 50 results per page; save the page token and Gmail's result estimate.
+- [x] Fetch the 50 messages: headers, preview text, attachment names and sizes, and whether each
   PDF is encrypted. Bodies are cached only until a decision is made.
-- [ ] Respect Gmail's per-user quota; back off on `userRateLimitExceeded`.
+- [x] Respect Gmail's per-user quota; back off on `userRateLimitExceeded`.
 
 **Acceptance criteria:** searching "All bills, last 12 months" stores page 1 with 50 messages and an
 estimate; page 2 continues where page 1 ended.

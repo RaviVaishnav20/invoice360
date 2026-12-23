@@ -81,6 +81,10 @@ Never change a version that has been used. Add a new version instead. There are 
   a known product without being near-identical: `prompt.md` (system), `user.md` (`{count}`),
   `items.md` (`{items}`: each numbered name with its pack size and its numbered known products,
   wrapped as data) and `schema.json` (per name, a known product's number or 0 for a new product).
+- `email/search/v1/presets.json`: the Gmail search presets of the review screen (S-31.1,
+  `app.google.search`): per preset its label, Gmail search terms, known sender domains (their
+  promotions left out) and the presets it includes; and the date ranges (12 months, 3 years, all).
+  Data, not a prompt: no AI call uses it.
 - `merchants/v1/`: merchant names from bank descriptions (S-26.1, `app.statements.merchants`):
   `prompt.md` (system), `user.md` (`{count}`), `items.md` (`{items}`: each numbered merchant text,
   with the city, country and channel when known, wrapped as data), `schema.json` (per item a name

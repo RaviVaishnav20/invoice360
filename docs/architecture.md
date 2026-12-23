@@ -349,11 +349,19 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 
 1. **Search:** presets for all bills, travel, shopping, payments, statements, or a custom Gmail
    query, plus a date range. Presets use `category:purchases`, keyword and attachment searches
-   (invoice, receipt, tax invoice, فاتورة) and known sender domains.
+   (invoice, receipt, tax invoice, فاتورة) and known sender domains (S-31.1: the presets are data,
+   `schemas/email/search/v1/presets.json`; a known sender's promotions are left out). Date range:
+   last 12 months, 3 years, or all.
 2. **List:** `messages.list` with 50 results per page. The page token is saved in
-   `mail_review_sessions`.
+   `mail_review_sessions`, with Gmail's result estimate. Each page loads in the background
+   (`google.fetch_page`, `pipeline` queue); the session is `loading`, then `ready` or `failed`
+   (a failed page can be asked for again; so can one still `loading` after 10 minutes).
 3. **Fetch:** the 50 messages are fetched with headers, preview text, attachment names and sizes,
-   and whether each PDF is encrypted.
+   and whether each PDF is encrypted (PDFs up to 10 MB are downloaded to check). Each email is one
+   `mail_messages` row per account and Gmail id; its text body (up to 20,000 characters) is kept
+   only until the user decides about it. Calls take their cost from a per-account budget of 6,000
+   units a minute (Redis) and back off on Gmail's rate limits (`Retry-After`, else 1, 2, 4, 8 s,
+   five tries).
 4. **Quick read:** one small-model call per page, text only. For each email it returns:
    - kind and merchant
    - amount and currency
@@ -1072,8 +1080,8 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
-| `mail_review_sessions` | account, query, date range, page_token, page_no, estimate |
-| `mail_messages` | account, gmail_message_id (unique), thread_id, from, subject, date, snippet, attachments meta, ai_label (JSONB), group_key, decision, decided_at, documents |
+| `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1) |
+| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), group_key, decision, decided_at, documents |
 | `sender_rules` | sender or domain, rule (always_process / always_skip) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |
