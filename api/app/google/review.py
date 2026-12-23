@@ -11,6 +11,11 @@
    the page where it was, so asking for it again retries the same page.
 3. `request_next_page` moves a `ready` (or `failed`) session with more pages back to `loading`;
    the caller commits and queues the fetch again.
+4. Loading ahead (S-31.5): once the page in view (`current_page`) is the newest and its quick read
+   is finished, `keep_ahead` asks for the next page, so "Next 50" (`advance`) shows it at once.
+   It waits for the quick read because a page's labels are saved only while it is the newest.
+5. Deciding (S-31.5): `decide` marks emails `processed` or `skipped` (or undoes a skip). A decided
+   email's text is dropped. Sender rules (`app.google.sender_rules`) are applied as a page is saved.
 
 Re-running a page never duplicates emails: a task delivered twice finds the page already done and
 stops. An email the user already decided about keeps its decision and has no body cached again.
@@ -22,14 +27,16 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from typing import Literal
 
 import pymupdf
 import redis
-from sqlalchemy import case, select
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import user_session
+from app.google import sender_rules
 from app.google.gmail import (
     GmailClient,
     GmailRateLimited,
@@ -45,6 +52,8 @@ from app.google.service import NeedsReconnect, access_token, google_client
 from app.models import (
     ConnectedAccount,
     ConnectionStatus,
+    DecidedBy,
+    Decision,
     LabelStatus,
     MailMessage,
     MailReviewSession,
@@ -293,6 +302,9 @@ def fetch_page(
         ):
             return None  # another delivery of this task saved the page first
         _save(db, user_id, work, session_id, messages)
+        sender_rules.apply_to_page(
+            db, user_id, page_messages(db, session, work.page), dt.datetime.now(dt.UTC)
+        )
         session.page_no = work.page
         session.next_page_token = next_token if isinstance(next_token, str) and next_token else None
         session.estimate = estimate if isinstance(estimate, int) else session.estimate
@@ -478,3 +490,115 @@ def read_attachment(work: _AttachmentWork, http: Http, redis_client: redis.Redis
         raise AttachmentRefused("locked", "This PDF is password protected.")
     log.info("Gmail attachment previewed: account=%s bytes=%d", work.account_id, len(data))
     return data
+
+
+# --- Decisions and the page in view (S-31.5) -----------------------------------------------------
+
+Action = Literal["process", "skip", "unskip"]
+
+
+def has_next_page(session: MailReviewSession) -> bool:
+    return session.page_no > 0 and session.next_page_token is not None
+
+
+def keep_ahead(user_id: uuid.UUID, session_id: uuid.UUID) -> bool:
+    """Ask for the page after the one in view when the page in view is the newest, its quick read
+    is finished and there are more. True when the caller should queue the fetch."""
+    with user_session(user_id) as db:
+        session = db.get(MailReviewSession, session_id, with_for_update=True)
+        if (
+            session is None
+            or session.status != ReviewStatus.READY
+            or session.page_no != session.current_page
+            or session.label_status == LabelStatus.PENDING
+            or not has_next_page(session)
+        ):
+            return False
+        request_next_page(db, session, dt.datetime.now(dt.UTC))
+        db.commit()
+    log.info("Gmail page loading ahead: session=%s", session_id)
+    return True
+
+
+def advance(db: Session, session: MailReviewSession) -> None:
+    """Show the next page, already loaded. Raises `NotReady` when it isn't. The caller commits,
+    then calls `keep_ahead`."""
+    if session.current_page >= session.page_no:
+        raise NotReady("The next page isn't loaded yet.")
+    session.current_page += 1
+    db.flush()
+
+
+def reviewed(db: Session, session: MailReviewSession, page: int) -> int:
+    """How many emails pages 1 to `page` of the search hold."""
+    return int(
+        db.scalar(
+            select(func.count())
+            .select_from(MailMessage)
+            .where(
+                MailMessage.user_id == session.user_id,
+                MailMessage.session_id == session.id,
+                MailMessage.page_no <= page,
+            )
+        )
+        or 0
+    )
+
+
+def page_label_status(session: MailReviewSession, page: int) -> str | None:
+    """The quick read of `page`: the session's for its newest page; an older one's is finished."""
+    if page == session.page_no:
+        return session.label_status
+    return LabelStatus.FAILED if page in session.failed_label_pages else LabelStatus.DONE
+
+
+def decide(
+    db: Session, session: MailReviewSession, action: Action, ids: set[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Process or skip emails of `session`, or undo a skip; returns the ids that changed. Raises
+    `NotInSearch` for an id not on the search, and `TickRefused` for an email already decided (or,
+    to undo, one not skipped) and for processing a group member that isn't its lead. Nothing
+    changes when it raises."""
+    if not ids:
+        return []
+    rows = {
+        row.id: row
+        for row in db.scalars(
+            select(MailMessage)
+            .where(
+                MailMessage.user_id == session.user_id,
+                MailMessage.session_id == session.id,
+                MailMessage.id.in_(ids),
+            )
+            .with_for_update()
+        )
+    }
+    if set(rows) != ids:
+        raise NotInSearch("Some of these emails aren't in this search.")
+    now = dt.datetime.now(dt.UTC)
+    if action == "unskip":
+        if any(row.decision != Decision.SKIPPED for row in rows.values()):
+            raise TickRefused("Only a skipped email can be brought back.")
+        for row in rows.values():
+            sender_rules.undo_skip(row)
+        db.flush()
+        return sorted(ids)
+    if any(row.decision is not None for row in rows.values()):
+        raise TickRefused("An email you already decided about can't be changed here.")
+    if action == "process":
+        for page in {row.page_no for row in rows.values() if row.page_no is not None}:
+            group_leads = leads(Member.of(m) for m in page_messages(db, session, page))
+            if any(group_leads.get(i, i) != i for i, r in rows.items() if r.page_no == page):
+                raise TickRefused("Only the first email of a group can be processed.")
+        for row in rows.values():
+            row.decision = Decision.PROCESSED
+            row.decided_by = DecidedBy.USER
+            row.decided_at = now
+            row.ticked = True
+            row.body_text = None
+    else:
+        for row in rows.values():
+            sender_rules.skip(row, now, DecidedBy.USER)
+    db.flush()
+    log.info("Gmail emails decided: session=%s action=%s count=%d", session.id, action, len(ids))
+    return sorted(ids)

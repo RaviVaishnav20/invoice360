@@ -1,18 +1,23 @@
 "use client";
 
-import { ChevronDown, Lock, MoreHorizontal, Paperclip } from "lucide-react";
+import { ChevronDown, Lock, MoreHorizontal, Paperclip, Undo2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
   MARKER_LABELS,
   amountText,
   canTick,
+  decisionLabel,
   detailText,
+  isSkipped,
   initials,
   kindLabel,
   mainAttachment,
@@ -20,13 +25,16 @@ import {
   sentDate,
   type Email,
   type Row,
+  type SenderRuleKind,
 } from "@/lib/mail-review";
 import { cn } from "cn";
 
 /**
  * One line of the review list (S-31.4): who sent it and what about, the quick read's key detail,
  * kind and amount, the attachment (locked when encrypted), and the tick. A group of emails about
- * one order or PNR is one line, led by its best email, with "+N more" to see the rest.
+ * one order or PNR is one line, led by its best email, with "+N more" to see the rest. S-31.5: a
+ * decided row says so, a skipped one (shown only with "Show skipped") can be brought back, and the
+ * menu sets a sender rule.
  */
 export function EmailRow({
   row,
@@ -35,6 +43,8 @@ export function EmailRow({
   onTick,
   onOpen,
   onSelectSender,
+  onRule,
+  onBringBack,
 }: {
   row: Row;
   expanded: boolean;
@@ -42,32 +52,49 @@ export function EmailRow({
   onTick: (ticked: boolean) => void;
   onOpen: (email: Email) => void;
   onSelectSender: () => void;
+  onRule: (rule: SenderRuleKind) => void;
+  onBringBack: () => void;
 }) {
   const { lead, others } = row;
   const sender = senderName(lead);
+  const skipped = isSkipped(row);
   return (
     <li
       className="border-b last:border-b-0"
       data-testid="email-row"
       data-email-id={lead.id}
       data-ticked={lead.ticked || undefined}
+      data-decision={lead.decision ?? undefined}
     >
       <div className="flex items-start gap-1 py-2 pr-1 pl-1 sm:items-center sm:gap-3 sm:pr-2">
-        <label
-          className={cn(
-            "flex size-11 shrink-0 items-center justify-center",
-            canTick(row) ? "cursor-pointer" : "cursor-not-allowed opacity-50",
-          )}
-        >
-          <input
-            type="checkbox"
-            className="size-4 accent-primary"
-            checked={lead.ticked}
-            disabled={!canTick(row)}
-            onChange={(e) => onTick(e.target.checked)}
-            aria-label={`Select ${lead.subject ?? "email"} from ${sender}`}
-          />
-        </label>
+        {skipped ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 shrink-0 text-muted-foreground"
+            onClick={onBringBack}
+            aria-label="Bring back"
+            title="Bring back"
+          >
+            <Undo2 aria-hidden />
+          </Button>
+        ) : (
+          <label
+            className={cn(
+              "flex size-11 shrink-0 items-center justify-center",
+              canTick(row) ? "cursor-pointer" : "cursor-not-allowed opacity-50",
+            )}
+          >
+            <input
+              type="checkbox"
+              className="size-4 accent-primary"
+              checked={lead.ticked}
+              disabled={!canTick(row)}
+              onChange={(e) => onTick(e.target.checked)}
+              aria-label={`Select ${lead.subject ?? "email"} from ${sender}`}
+            />
+          </label>
+        )}
         <span
           aria-hidden
           className="mt-1.5 hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground sm:mt-0 sm:flex"
@@ -77,10 +104,14 @@ export function EmailRow({
         <button
           type="button"
           onClick={() => onOpen(lead)}
-          className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md py-1 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-2"
+          className={cn(
+            "flex min-w-0 flex-1 flex-col gap-0.5 rounded-md py-1 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-2",
+            skipped && "opacity-60",
+          )}
         >
           <EmailSummary email={lead} />
         </button>
+
         <DropdownMenu>
           <DropdownMenuTrigger
             className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -91,6 +122,17 @@ export function EmailRow({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onSelectSender}>Select all from {sender}</DropdownMenuItem>
             <DropdownMenuItem onClick={() => onOpen(lead)}>Preview</DropdownMenuItem>
+            {lead.fromEmail && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => onRule("always_skip")}>
+                  Always skip {sender}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onRule("always_process")}>
+                  Always process {sender}
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -135,6 +177,7 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
   const amount = amountText(email);
   const attachment = mainAttachment(email);
   const detail = detailText(email);
+  const decided = decisionLabel(email);
   return (
     <>
       <span className="flex min-w-0 items-baseline gap-2">
@@ -172,6 +215,14 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
             data-testid="email-kind"
           >
             {kind}
+          </span>
+        )}
+        {decided && (
+          <span
+            className="rounded-full border border-dashed px-2 py-0.5 text-muted-foreground"
+            data-testid="email-decision"
+          >
+            {decided}
           </span>
         )}
         {email.markers.map((m) => (

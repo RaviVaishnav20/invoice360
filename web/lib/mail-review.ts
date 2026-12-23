@@ -1,12 +1,14 @@
 // The Gmail review screen (S-31.4, architecture §8.3): parsing the API's answers, the rows shown
 // (one per email, or one per group of emails about the same order or PNR), the filter chips with
-// their counts, and what "Select all" ticks. Deciding (process, skip) is S-31.5.
+// their counts, and what "Select all" ticks. S-31.5 adds deciding (process, skip, undo), sender
+// rules, skipped emails hidden unless shown, and "Next 50" with the next page loaded ahead.
 
 import { formatMoney } from "./invoices";
 
 export const PRESETS_PATH = "/mail/presets";
 export const SESSIONS_PATH = "/mail/sessions";
 export const LATEST_SESSION_PATH = "/mail/sessions/latest";
+export const SENDER_RULES_PATH = "/mail/sender-rules";
 /** The API takes at most this many tick changes per call. */
 export const MAX_TICK_CHANGES = 100;
 /** How often a loading page, or one whose quick read is pending, is checked again. */
@@ -24,7 +26,10 @@ export type Session = {
   preset: string;
   dateRange: string;
   status: SessionStatus;
+  /** Pages loaded; one more than `currentPage` when the next is loaded ahead. */
   pageNo: number;
+  /** The page the user is looking at. */
+  currentPage: number;
   estimate: number | null;
   hasMore: boolean;
   error: string | null;
@@ -49,6 +54,10 @@ export type Label = {
 };
 
 export type Marker = "already_imported" | "matches_invoice" | "pays_invoice";
+export type Decision = "processed" | "skipped";
+export type DecidedBy = "user" | "sender_rule";
+export type DecisionAction = "process" | "skip" | "unskip";
+export type SenderRuleKind = "always_process" | "always_skip";
 
 export type Email = {
   id: string;
@@ -60,12 +69,21 @@ export type Email = {
   attachments: Attachment[];
   label: Label | null;
   ticked: boolean;
-  decision: string | null;
+  decision: Decision | null;
+  decidedBy: DecidedBy | null;
   groupLeadId: string | null;
   markers: Marker[];
 };
 
-export type Page = { session: Session; page: number; emails: Email[] };
+export type Page = {
+  session: Session;
+  page: number;
+  /** This page's own quick read. */
+  labelStatus: LabelStatus;
+  /** How many emails pages 1 to `page` hold. */
+  reviewed: number;
+  emails: Email[];
+};
 
 export type Body = {
   fromName: string | null;
@@ -116,11 +134,16 @@ export function parseSession(raw: unknown): Session {
     dateRange: str(r.date_range),
     status,
     pageNo: typeof r.page_no === "number" ? r.page_no : 0,
+    currentPage: typeof r.current_page === "number" ? Math.max(1, r.current_page) : 1,
     estimate: typeof r.estimate === "number" ? r.estimate : null,
     hasMore: r.has_more === true,
     error: strOrNull(r.error),
-    labelStatus: label === "pending" || label === "done" || label === "failed" ? label : null,
+    labelStatus: labelStatus(label),
   };
+}
+
+function labelStatus(value: unknown): LabelStatus {
+  return value === "pending" || value === "done" || value === "failed" ? value : null;
 }
 
 function parseLabel(raw: unknown): Label | null {
@@ -162,7 +185,8 @@ export function parseEmail(raw: unknown): Email {
     }),
     label: parseLabel(r.label),
     ticked: r.ticked === true,
-    decision: strOrNull(r.decision),
+    decision: r.decision === "processed" || r.decision === "skipped" ? r.decision : null,
+    decidedBy: r.decided_by === "user" || r.decided_by === "sender_rule" ? r.decided_by : null,
     groupLeadId: strOrNull(r.group_lead_id),
     markers: markers.filter((m): m is Marker => MARKERS.includes(m as Marker)),
   };
@@ -173,6 +197,8 @@ export function parsePage(raw: unknown): Page {
   return {
     session: parseSession(r.session),
     page: typeof r.page === "number" ? r.page : 1,
+    labelStatus: labelStatus(r.label_status),
+    reviewed: typeof r.reviewed === "number" ? r.reviewed : 0,
     emails: Array.isArray(r.messages) ? r.messages.map(parseEmail) : [],
   };
 }
@@ -209,9 +235,38 @@ export function attachmentUrl(emailId: string, index: number): string {
   return `/api/mail/messages/${encodeURIComponent(emailId)}/attachments/${index}`;
 }
 
-/** True while the screen should check the search again: a page or its quick read is on its way. */
-export function stillWorking(session: Session): boolean {
-  return session.status === "loading" || (session.pageNo > 0 && session.labelStatus === "pending");
+export function decisionsPath(id: string): string {
+  return `${sessionPath(id)}/decisions`;
+}
+
+export function advancePath(id: string): string {
+  return `${sessionPath(id)}/advance`;
+}
+
+export function senderRulePath(ruleId: string): string {
+  return `${SENDER_RULES_PATH}/${encodeURIComponent(ruleId)}`;
+}
+
+/**
+ * True while the screen should check the search again: the first page is on its way, the page in
+ * view is still being read, or the user asked for the next page and it isn't loaded yet.
+ */
+export function stillWorking(session: Session, pageLabel: LabelStatus, waiting: boolean): boolean {
+  if (session.pageNo === 0) return session.status === "loading";
+  if (waiting) return session.status !== "failed";
+  return pageLabel === "pending";
+}
+
+/**
+ * What "Next 50" does: show the page loaded ahead, wait for one on its way, ask for it (when
+ * loading ahead failed or didn't happen), or nothing, as there are no more.
+ */
+export function nextStep(session: Session): "advance" | "wait" | "fetch" | "done" {
+  if (session.pageNo > session.currentPage) return "advance";
+  if (session.status === "loading") return "wait";
+  if (!session.hasMore) return "done";
+  if (session.status === "failed") return "fetch";
+  return session.labelStatus === "pending" ? "wait" : "fetch";
 }
 
 // --- rows ---
@@ -291,6 +346,43 @@ export function filterCounts(rows: readonly Row[]): Record<FilterKey, number> {
 }
 
 // --- selection ---
+
+/** True when the row is hidden unless "Show skipped" is on. */
+export function isSkipped(row: Row): boolean {
+  return row.lead.decision === "skipped";
+}
+
+/** The rows on screen: skipped ones only when `showSkipped`. */
+export function visibleRows(rows: readonly Row[], showSkipped: boolean): Row[] {
+  return showSkipped ? [...rows] : rows.filter((r) => !isSkipped(r));
+}
+
+/** The ticked rows not decided yet: what "Process selected" sends (each group's lead). */
+export function toProcess(rows: readonly Row[]): string[] {
+  return rows.filter((r) => canTick(r) && r.lead.ticked).map((r) => r.lead.id);
+}
+
+/** Every email of the page not ticked and not decided, group members too: "Skip the rest". */
+export function toSkip(emails: readonly Email[]): string[] {
+  return emails.filter((e) => e.decision === null && !e.ticked).map((e) => e.id);
+}
+
+/** `emails` as they are after `action` on `ids`. */
+export function applyDecision(
+  emails: readonly Email[],
+  ids: readonly string[],
+  action: DecisionAction,
+  by: DecidedBy = "user",
+): Email[] {
+  const changed = new Set(ids);
+  return emails.map((e) => {
+    if (!changed.has(e.id)) return e;
+    if (action === "unskip") return { ...e, decision: null, decidedBy: null };
+    return action === "process"
+      ? { ...e, decision: "processed", decidedBy: by, ticked: true }
+      : { ...e, decision: "skipped", decidedBy: by, ticked: false };
+  });
+}
 
 /** A row's checkbox can change: its lead isn't decided yet. */
 export function canTick(row: Row): boolean {
@@ -446,9 +538,55 @@ export function sentDate(iso: string | null): string {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** The line above the list: "50 emails · ~1,240 found". */
-export function pageSummary(session: Session, emails: number): string {
-  const found =
-    session.estimate !== null ? ` · ~${session.estimate.toLocaleString("en-US")} found` : "";
-  return `${emails} ${emails === 1 ? "email" : "emails"}${found}`;
+/** The line above the list: "Page 3 · 150 of ~1,240 reviewed". */
+export function pageSummary(session: Session, page: number, reviewed: number): string {
+  const of =
+    session.estimate !== null && session.estimate > reviewed
+      ? ` of ~${session.estimate.toLocaleString("en-US")}`
+      : "";
+  return `Page ${page} · ${reviewed.toLocaleString("en-US")}${of} reviewed`;
+}
+
+/** The chip a decided row shows; none for one already imported (its marker says so). */
+export function decisionLabel(email: Email): string | null {
+  if (email.decision === "skipped") {
+    return email.decidedBy === "sender_rule" ? "Skipped by sender rule" : "Skipped";
+  }
+  if (email.decision === "processed" && !email.markers.includes("already_imported")) {
+    return "Queued";
+  }
+  return null;
+}
+
+/** Ids in batches the API accepts (at most `MAX_TICK_CHANGES` each). */
+export function batches(ids: readonly string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += MAX_TICK_CHANGES)
+    out.push(ids.slice(i, i + MAX_TICK_CHANGES));
+  return out;
+}
+
+export type SenderRule = { id: string; sender: string; rule: SenderRuleKind };
+
+export function parseSenderRuleSet(raw: unknown): { rule: SenderRule; changed: string[] } {
+  const r = obj(raw);
+  const rule = obj(r.rule);
+  return {
+    rule: {
+      id: str(rule.id),
+      sender: str(rule.sender),
+      rule: rule.rule === "always_process" ? "always_process" : "always_skip",
+    },
+    changed: Array.isArray(r.changed) ? r.changed.filter((x) => typeof x === "string") : [],
+  };
+}
+
+export function parseBroughtBack(raw: unknown): string[] {
+  const r = obj(raw);
+  return Array.isArray(r.brought_back) ? r.brought_back.filter((x) => typeof x === "string") : [];
+}
+
+/** "41 emails" / "1 email". */
+export function emailCount(n: number): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "email" : "emails"}`;
 }

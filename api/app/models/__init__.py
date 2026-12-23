@@ -27,7 +27,16 @@ from app.models.document_password import DocumentPassword
 from app.models.fx_rate import FxRate, FxSource
 from app.models.invoice import Correction, Invoice, LineItem, Merchant
 from app.models.llm_call import LLMCall, LLMCallStatus
-from app.models.mail import LabelStatus, MailMessage, MailReviewSession, ReviewStatus
+from app.models.mail import (
+    DecidedBy,
+    Decision,
+    LabelStatus,
+    MailMessage,
+    MailReviewSession,
+    ReviewStatus,
+    SenderRule,
+    SenderRuleKind,
+)
 from app.models.notification import Notification
 from app.models.payee import Payee, PayeeKind
 from app.models.payment_link import LinkStatus, PaymentLink
@@ -95,6 +104,8 @@ __all__ = [
     "Contract",
     "ContractCorrection",
     "Correction",
+    "DecidedBy",
+    "Decision",
     "Direction",
     "Document",
     "DocumentEvent",
@@ -138,6 +149,8 @@ __all__ = [
     "RecurringProduct",
     "ReminderSent",
     "ReviewStatus",
+    "SenderRule",
+    "SenderRuleKind",
     "SourceChannel",
     "SpendStatus",
     "Statement",

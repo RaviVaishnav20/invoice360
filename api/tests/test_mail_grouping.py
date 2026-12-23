@@ -412,7 +412,9 @@ def test_a_decided_email_in_a_group_keeps_its_tick(
         AMAZON_EMAILS[2],
     ]
     rows = label(AMAZON_ANSWER, monkeypatch, asha, emails)
-    assert [r.ticked for r in rows] == [True, False, True]
+    # The decided email isn't read again (S-31.5), so it has no reference and stays out of the
+    # group; the other two are a group of their own, led by the first.
+    assert [r.ticked for r in rows] == [True, True, False]
 
 
 def test_labelling_a_page_again_changes_nothing(

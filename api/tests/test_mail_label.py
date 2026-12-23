@@ -325,7 +325,8 @@ def test_a_decided_email_keeps_its_tick(monkeypatch: pytest.MonkeyPatch, asha: U
     label_page(asha.id, session_id, 1)
     _, rows = labelled(asha.id, session_id)
     assert [r.ticked for r in rows] == [False, True]
-    assert all(r.ai_label is not None for r in rows)
+    # A decided email isn't sent to the quick read again (S-31.5): it keeps the label it had.
+    assert all(r.ai_label is None for r in rows)
 
 
 def test_an_ai_failure_leaves_the_page_without_labels(

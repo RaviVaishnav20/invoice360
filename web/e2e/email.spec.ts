@@ -1,8 +1,8 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-// The Gmail review screen (S-31.4). Gmail is never reached: the API's answers about the search,
-// its page of 50 emails, the preview's text and the attachment are played here. A real search is
-// the manual "Test it" step.
+// The Gmail review screen (S-31.4, S-31.5). Gmail is never reached: the API's answers about the
+// search, its pages of 50 emails, the preview's text, the attachment, decisions, sender rules and
+// "Next 50" are played here. A real search is the manual "Test it" step.
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const USER_EMAIL = "e2e-user@example.com";
 const ADMIN_EMAIL = "e2e-admin@example.com";
@@ -134,6 +134,11 @@ const PROMOS = Array.from({ length: 50 - SPECIAL.length }, (_, i) =>
   message(`promo${i}`, { from: [`Shop ${i}`, `deals@shop${i}.ae`] }),
 );
 const MESSAGES = [...SPECIAL, ...PROMOS].map((m, i) => ({ ...m, page_position: i }));
+const PAGE_2 = Array.from({ length: 50 }, (_, i) => ({
+  ...message(`p2-${i}`, { from: [`Store ${i}`, `hello@store${i}.ae`], subject: `Page two ${i}` }),
+  page_no: 2,
+  page_position: i,
+}));
 
 const SESSION = {
   id: SESSION_ID,
@@ -143,6 +148,7 @@ const SESSION = {
   query: "",
   status: "ready",
   page_no: 1,
+  current_page: 1,
   estimate: 1240,
   has_more: true,
   error: null,
@@ -174,11 +180,30 @@ function pdf(): Buffer {
   return Buffer.from(out, "latin1");
 }
 
-type Played = { ticks: { ticked: string[]; unticked: string[] }[]; attachments: string[] };
+type Played = {
+  ticks: { ticked: string[]; unticked: string[] }[];
+  attachments: string[];
+  decisions: { action: string; ids: string[] }[];
+  rules: { sender: string; rule: string }[];
+  removed: string[];
+  advanced: number;
+  fetched: number;
+};
 
 /** Play the API for the screen; returns what the screen sent. */
-async function playGmail(page: Page): Promise<Played> {
-  const played: Played = { ticks: [], attachments: [] };
+async function playGmail(page: Page, session: Partial<typeof SESSION> = {}): Promise<Played> {
+  const played: Played = {
+    ticks: [],
+    attachments: [],
+    decisions: [],
+    rules: [],
+    removed: [],
+    advanced: 0,
+    fetched: 0,
+  };
+  let state = { ...SESSION, ...session };
+  const pages: Record<number, typeof MESSAGES> = { 1: MESSAGES, 2: PAGE_2 };
+  let ruleChanged: string[] = [];
   await page.route("**/api/connected-accounts", (route) =>
     route.fulfill({
       json: [
@@ -205,15 +230,60 @@ async function playGmail(page: Page): Promise<Played> {
       });
     }
     if (path === "/mail/sessions/latest" || path === `/mail/sessions/${SESSION_ID}`) {
-      return route.fulfill({ json: SESSION });
+      return route.fulfill({ json: state });
     }
-    if (path === `/mail/sessions/${SESSION_ID}/pages/1`) {
-      return route.fulfill({ json: { session: SESSION, page: 1, messages: MESSAGES } });
+    const pageMatch = new RegExp(`^/mail/sessions/${SESSION_ID}/pages/(\\d+)$`).exec(path);
+    if (pageMatch) {
+      const number = Number(pageMatch[1]);
+      return route.fulfill({
+        json: {
+          session: state,
+          page: number,
+          label_status: "done",
+          reviewed: number * 50,
+          messages: pages[number] ?? [],
+        },
+      });
     }
     if (path === `/mail/sessions/${SESSION_ID}/ticks` && request.method() === "PUT") {
       const body = request.postDataJSON() as Played["ticks"][number];
       played.ticks.push(body);
       return route.fulfill({ json: { changed: [...body.ticked, ...body.unticked] } });
+    }
+    if (path === `/mail/sessions/${SESSION_ID}/decisions`) {
+      const body = request.postDataJSON() as Played["decisions"][number];
+      played.decisions.push(body);
+      return route.fulfill({ json: { changed: body.ids } });
+    }
+    if (path === `/mail/sessions/${SESSION_ID}/advance`) {
+      played.advanced += 1;
+      const current = state.current_page + 1;
+      state = { ...state, current_page: current, page_no: current + 1, has_more: true };
+      return route.fulfill({ json: state });
+    }
+    if (path === `/mail/sessions/${SESSION_ID}/next`) {
+      played.fetched += 1;
+      return route.fulfill({ status: 202, json: { ...state, status: "loading" } });
+    }
+    if (path === "/mail/sender-rules" && request.method() === "PUT") {
+      const body = request.postDataJSON() as Played["rules"][number];
+      played.rules.push(body);
+      ruleChanged = MESSAGES.filter(
+        (m) =>
+          m.from_email === body.sender &&
+          m.decision === null &&
+          (body.rule === "always_skip" || !m.ticked),
+      ).map((m) => m.id);
+      return route.fulfill({
+        json: {
+          rule: { id: "rule-1", created_at: "2026-12-23T08:00:00Z", ...body },
+          changed: ruleChanged,
+        },
+      });
+    }
+    if (path === "/mail/sender-rules/rule-1" && request.method() === "DELETE") {
+      played.removed.push("rule-1");
+      return route.fulfill({ json: { brought_back: ruleChanged } });
     }
     const bodyMatch = /^\/mail\/messages\/([^/]+)\/body$/.exec(path);
     if (bodyMatch) {
@@ -239,11 +309,11 @@ async function playGmail(page: Page): Promise<Played> {
   return played;
 }
 
-async function openScreen(page: Page): Promise<Played> {
-  const played = await playGmail(page);
+async function openScreen(page: Page, session: Partial<typeof SESSION> = {}): Promise<Played> {
+  const played = await playGmail(page, session);
   await signIn(page, USER_EMAIL);
   await page.goto("/email");
-  await expect(page.getByTestId("page-summary")).toHaveText("48 emails · ~1,240 found");
+  await expect(page.getByTestId("page-summary")).toHaveText("Page 1 · 50 of ~1,240 reviewed");
   return played;
 }
 
@@ -295,22 +365,23 @@ test("the filter chips count the page's rows and narrow the list", async ({ page
 
 test("select all in a filter ticks its open rows, then clears them", async ({ page }) => {
   const played = await openScreen(page);
-  await expect(page.getByTestId("selected-count")).toHaveText("4 selected");
+  // The processed DEWA bill is ticked but decided: it isn't selected.
+  await expect(page.getByTestId("selected-count")).toHaveText("3 selected");
 
   await chip(page, "Invoices and receipts").click();
   await page.getByRole("button", { name: "Select all in invoices and receipts" }).click();
-  await expect(page.getByTestId("selected-count")).toHaveText("7 selected");
+  await expect(page.getByTestId("selected-count")).toHaveText("6 selected");
   // The ones not yet ticked; the processed DEWA bill is left alone.
   expect(played.ticks).toEqual([{ ticked: ["noon1", "noon2", "noon3"], unticked: [] }]);
   await expect(rows(page).getByRole("checkbox", { checked: true })).toHaveCount(5);
 
   await page.getByRole("button", { name: "Clear all in invoices and receipts" }).click();
-  await expect(page.getByTestId("selected-count")).toHaveText("3 selected");
+  await expect(page.getByTestId("selected-count")).toHaveText("2 selected");
   expect(played.ticks[1]).toEqual({ ticked: [], unticked: ["inv", "noon1", "noon2", "noon3"] });
 
   // One tick at a time.
   await rows(page).filter({ hasText: "45.50" }).getByRole("checkbox").click();
-  await expect(page.getByTestId("selected-count")).toHaveText("4 selected");
+  await expect(page.getByTestId("selected-count")).toHaveText("3 selected");
   expect(played.ticks[2]).toEqual({ ticked: ["noon2"], unticked: [] });
 });
 
@@ -319,7 +390,7 @@ test("select all from a sender ticks every email from that address", async ({ pa
   const noon = rows(page).filter({ hasText: "89.00" });
   await noon.getByRole("button", { name: "More for Noon" }).click();
   await page.getByRole("menuitem", { name: "Select all from Noon" }).click();
-  await expect(page.getByTestId("selected-count")).toHaveText("8 selected");
+  await expect(page.getByTestId("selected-count")).toHaveText("7 selected");
   expect(played.ticks).toEqual([{ ticked: ["noon1", "noon2", "noon3", "otp"], unticked: [] }]);
 });
 
@@ -369,6 +440,110 @@ test("the preview shows the email's text and the attachment's first page", async
   );
   await expect(panel.getByTestId("email-body")).toBeVisible();
   expect(played.attachments).toEqual(["ek"]);
+});
+
+// --- S-31.5: decisions, sender rules and the next page ---
+
+const notice = (page: Page) => page.getByTestId("review-notice");
+
+test("process the selected, skip the rest, then undo", async ({ page }) => {
+  const played = await openScreen(page);
+  await page.getByRole("button", { name: "Process 3 selected" }).click();
+  await expect(notice(page)).toHaveText("3 emails queued for processing.");
+  expect(played.decisions).toEqual([{ action: "process", ids: ["inv", "ek", "stmt"] }]);
+  const order = rows(page).filter({ hasText: "Your Amazon.ae order" });
+  await expect(order.getByTestId("email-decision")).toHaveText("Queued");
+  await expect(order.getByRole("checkbox")).toBeDisabled();
+  await expect(page.getByTestId("selected-count")).toHaveText("0 selected");
+  await expect(page.getByRole("button", { name: "Process 0 selected" })).toBeDisabled();
+
+  // Every open email that isn't ticked, the order's other two emails too.
+  await page.getByRole("button", { name: "Skip the rest" }).click();
+  await expect(notice(page)).toContainText("Skipped 46 emails.");
+  expect(played.decisions[1].action).toBe("skip");
+  expect(played.decisions[1].ids).toHaveLength(46);
+  expect(played.decisions[1].ids).toEqual(expect.arrayContaining(["ship", "pay", "promo0"]));
+  // Only the decided rows are left: the order, the flight, the statement and DEWA.
+  await expect(rows(page)).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Skip the rest" })).toBeDisabled();
+
+  await notice(page).getByRole("button", { name: "Undo" }).click();
+  await expect(rows(page)).toHaveCount(48);
+  await expect(notice(page)).toHaveCount(0);
+  expect(played.decisions[2]).toEqual({ action: "unskip", ids: played.decisions[1].ids });
+});
+
+test("skipped emails are hidden unless shown, and can be brought back", async ({ page }) => {
+  const played = await openScreen(page);
+  await page.getByRole("button", { name: "Skip the rest" }).click();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(chip(page, "All")).toHaveText("All4");
+
+  await page.getByRole("button", { name: "Show skipped (44)" }).click();
+  await expect(rows(page)).toHaveCount(48);
+  const otp = rows(page).filter({ hasText: "Your sign-in code" });
+  await expect(otp.getByTestId("email-decision")).toHaveText("Skipped");
+  await otp.getByRole("button", { name: "Bring back" }).click();
+  expect(played.decisions.at(-1)).toEqual({ action: "unskip", ids: ["otp"] });
+  await expect(otp.getByTestId("email-decision")).toHaveCount(0);
+  await expect(otp.getByRole("checkbox")).toBeEnabled();
+
+  await page.getByRole("button", { name: "Hide skipped" }).click();
+  await expect(rows(page)).toHaveCount(5);
+  await expect(page.getByRole("button", { name: "Show skipped (43)" })).toBeVisible();
+});
+
+test("always skip a sender hides their emails, and undo brings them back", async ({ page }) => {
+  const played = await openScreen(page);
+  const noon = rows(page).filter({ hasText: "89.00" });
+  await noon.getByRole("button", { name: "More for Noon" }).click();
+  await page.getByRole("menuitem", { name: "Always skip Noon" }).click();
+  await expect(notice(page)).toContainText("Emails from orders@noon.com will always be skipped.");
+  expect(played.rules).toEqual([{ sender: "orders@noon.com", rule: "always_skip" }]);
+  await expect(rows(page)).toHaveCount(44);
+  await expect(rows(page).filter({ hasText: "Noon" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Show skipped (4)" }).click();
+  await expect(rows(page).filter({ hasText: "89.00" }).getByTestId("email-decision")).toHaveText(
+    "Skipped by sender rule",
+  );
+  await page.getByRole("button", { name: "Hide skipped" }).click();
+
+  await notice(page).getByRole("button", { name: "Undo" }).click();
+  expect(played.removed).toEqual(["rule-1"]);
+  await expect(rows(page)).toHaveCount(48);
+});
+
+test("always process a sender ticks their emails", async ({ page }) => {
+  const played = await openScreen(page);
+  const noon = rows(page).filter({ hasText: "89.00" });
+  await noon.getByRole("button", { name: "More for Noon" }).click();
+  await page.getByRole("menuitem", { name: "Always process Noon" }).click();
+  await expect(notice(page)).toContainText("Emails from orders@noon.com will always be selected.");
+  expect(played.rules).toEqual([{ sender: "orders@noon.com", rule: "always_process" }]);
+  await expect(page.getByTestId("selected-count")).toHaveText("7 selected");
+
+  await notice(page).getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByTestId("selected-count")).toHaveText("3 selected");
+  expect(played.ticks.at(-1)).toEqual({ ticked: [], unticked: ["noon1", "noon2", "noon3", "otp"] });
+});
+
+test("next 50 shows the page loaded ahead at once", async ({ page }) => {
+  // Page 2 was loaded and read in the background while page 1 was reviewed.
+  const played = await openScreen(page, { page_no: 2 });
+  await page.getByRole("button", { name: "Next 50" }).click();
+  await expect(page.getByTestId("page-summary")).toHaveText("Page 2 · 100 of ~1,240 reviewed");
+  await expect(rows(page)).toHaveCount(50);
+  await expect(rows(page).first()).toContainText("Page two 0");
+  expect(played.advanced).toBe(1);
+  expect(played.fetched).toBe(0); // nothing waited on Gmail
+  await expect(page.getByRole("button", { name: "Loading next 50…" })).toHaveCount(0);
+});
+
+test("the last page says there are no more", async ({ page }) => {
+  await openScreen(page, { has_more: false });
+  await expect(page.getByText("That's every email found.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next 50" })).toHaveCount(0);
 });
 
 test("the screen fits a phone", async ({ page }, info) => {
