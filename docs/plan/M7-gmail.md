@@ -19,17 +19,17 @@ the ones they pick, and new bills keep arriving automatically.
 **Story:** As the admin, I want step-by-step instructions to set up the Google side once.
 
 **Tasks**
-- [ ] `docs/setup/google.md` covering:
+- [x] `docs/setup/google.md` covering:
   1. Create a project and enable the Gmail API.
   2. OAuth consent screen: External, Testing. Add the ~10 users as test users.
-  3. Create a Web OAuth client. Redirect addresses: `http://localhost:8000/oauth/google/callback`
-     and `https://<hostname>/oauth/google/callback`.
+  3. Create a Web OAuth client. One redirect address on the tunnel hostname:
+     `https://<hostname>/api/oauth/google/callback` (no localhost; decided 2026-12-23).
   4. The only scope is `gmail.readonly`.
   5. Copy the client ID and secret into `.env`.
   6. Later: switch to In production without verification (personal use, a few known users).
      Users will click past the "unverified app" warning. Never share the app publicly, because the
      100-user limit counts every account over the project's lifetime.
-- [ ] `.env.example` gets the Google variables.
+- [x] `.env.example` gets the Google variables.
 
 **Acceptance criteria:** the user follows the guide and ends with a working client ID and secret.
 This is a documentation story.
@@ -48,8 +48,8 @@ This is a documentation story.
 - [ ] The connect screen says: "Your admin can see invoices imported from your Gmail, but not your
   emails."
 
-**Acceptance criteria:** connecting from `localhost` on the laptop and from the hostname on the
-phone both work. The token is encrypted in the database.
+**Acceptance criteria:** connecting on the tunnel hostname works from the laptop and from the
+phone (no localhost redirect, see S-30.1). The token is encrypted in the database.
 
 **Automated tests:** state/PKCE validation; token encrypted at rest; isolation.
 
