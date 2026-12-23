@@ -45,6 +45,12 @@ def signed_in(email: str, password: str = PASSWORD) -> TestClient:
     return client
 
 
+# The one admin view that reads accounts, statements, transactions and payment links (S-29.4): the
+# spend ledger's lines, with none of their columns (`tests/test_admin_statement_spend.py` pins its
+# columns).
+ADMIN_LEDGER = ["admin_spending_ledger"]
+
+
 def admin_views_reading(engine: Engine, *tables: str) -> list[str]:
     """The views `app_admin` can read that read any of `tables` (architecture §13). A user's own
     views, like `spend_ledger` (S-29.1), may read them: the admin has no grant on those."""

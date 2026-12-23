@@ -574,7 +574,10 @@ reads spend from it.
 
 **How the ledger is built (S-29.1, migration 0062, `app.ledger`):** a `security_invoker` view, so
 row-level security applies, with one row per line of spend and no rounding (readers round after
-summing). Its kinds of line:
+summing). Being `security_invoker`, it can't serve `app_admin` through another view, so
+`admin_spending_ledger` (S-29.4, §13) is built from its stored definition: a migration that
+replaces `spend_ledger` must rebuild `admin_spending_ledger` the same way (a test checks they
+agree). Its kinds of line:
 
 - `invoice`: an invoice that counts (document `processed` or `needs_review`, counting in totals,
   with an AED amount) at the reference rate, on its spend day. Payment proofs with no invoice, cash
@@ -602,8 +605,8 @@ when there is exactly one. Subscriptions also find rent, school fees or a gym fr
 products (S-19.2) stay invoice-only. Trip grouping takes statement rows that add to spend
 (`trip_items.txn_id`): local by the printed merchant country or foreign currency, a ride under
 "Fuel and transport", a meal in a dining category, never one under "Subscriptions" or
-"Utilities and telecom". Tax paid stays invoice-only. An admin's "view as" reads invoice lines
-from `admin_spending_invoices` only, until S-29.4 adds statement spend to the admin views.
+"Utilities and telecom". Tax paid stays invoice-only. An admin's "view as" reads the same lines
+from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 
 ### 10.2 Transfers between own accounts
 
@@ -683,7 +686,7 @@ from `admin_spending_invoices` only, until S-29.4 adds statement spend to the ad
   withdrawals in AED × unaccounted ÷ withdrawn, spread over the withdrawals in proportion, so each
   keeps its day and its account's country. The spend ledger's `cash` lines (S-29.1) carry it: the
   Overview shows it in every total and trend, as a top-level "Cash (unaccounted)" category, and
-  per country. An admin's "view as" (no access to transactions) doesn't count it until S-29.4.
+  per country. An admin's "view as" counts it too, through `admin_spending_ledger` (S-29.4).
 - **Wallet top-ups (S-27.4):** spend, unless the wallet is one of the user's active accounts (type
   `wallet`): a top-up whose merchant or description names its provider or nickname as whole
   words, or that sits in the wallet's own statement, is excluded as `own_transfer` (its type stays
@@ -933,8 +936,10 @@ from `admin_spending_invoices` only, until S-29.4 adds statement spend to the ad
   - payment *type* only (card, bank, wallet or cash): `admin_spending_invoices.payment_type`
     (migration 0061) is `invoices.paid_by_type`, the account type of the transaction that paid
     the invoice (its oldest paying link; kept by the matching engine, and on an account's type
-    change), else what the printed payment method stands for. No admin view reads accounts,
-    statements or transactions
+    change), else what the printed payment method stands for. Every spend ledger line in
+    `admin_spending_ledger` (S-29.4, migration 0065) carries one too: an invoice's or its FX
+    fee's as above, a statement row's from its account's type, `cash` for unaccounted cash. That
+    view is the only one that reads accounts and transactions, and shows none of their columns
 - **The admin never sees:**
   - balances, credit limits, due dates, income or salary
   - transfers, savings and investments, money sent to others
@@ -951,12 +956,16 @@ from `admin_spending_invoices` only, until S-29.4 adds statement spend to the ad
     `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
     `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
     overview (S-15.1) reads the same views.
-  - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041, 0045, 0061): `admin_spending_invoices` (with the
+  - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041, 0045, 0061, 0065): `admin_spending_invoices` (with the
     service, plan, period and renewal date of subscription bills only),
     `admin_spending_line_items` (with the matched product and pack size), `admin_spending_documents` (id, owner, status and time only) and
     `admin_spending_recurring_products` and `admin_spending_contracts` (provider, service, plan,
     fee and dates of processed contracts; never the account number, notice or early-termination
-    terms, or the document) for spending, and `admin_spending_merchants`,
+    terms, or the document), `admin_spending_ledger` (the spend ledger's lines, §10.1: kind,
+    day, amounts, merchant name, category, country and payment type; a cross-currency own
+    transfer's cost shows as an `fx_fee` with no invoice, so a transfer never shows) and
+    `admin_spending_trips` / `admin_spending_trip_items` (statement items included, never the
+    ones taken out) for spending, and `admin_spending_merchants`,
     `admin_spending_categories`, `admin_spending_products` and `admin_spending_fx_rates` for the
     names and rates a page needs. So a whole view-as read runs as `app_admin`.
   - "View as" belongs to one admin session and is kept in Redis next to it. While it's open, only

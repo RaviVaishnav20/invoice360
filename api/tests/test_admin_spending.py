@@ -38,6 +38,8 @@ VIEWS = (
     # S-22.3: trips and the items in them (not the ones the user took out).
     "admin_spending_trips",
     "admin_spending_trip_items",
+    # S-29.4: spend ledger lines, statement spend and cash included.
+    "admin_spending_ledger",
 )
 BASE_TABLES = (
     "invoices",
@@ -72,6 +74,12 @@ BASE_TABLES = (
     "statement_corrections",
     # S-28.1: which transaction paid an invoice is the user's alone.
     "payment_links",
+    # S-29.4: transfers, payees and the user's rules stay theirs; so does the ledger itself.
+    "transfer_pairs",
+    "transfer_prompts",
+    "payees",
+    "merchant_rules",
+    "spend_ledger",
 )
 # Columns that must never reach the admin (card and file details, document content).
 HIDDEN = {
@@ -94,6 +102,14 @@ HIDDEN = {
     "card_member",
     "encrypted_password",
     "hint",
+    # S-29.4: nothing that names the account, transaction or statement behind a line.
+    "account_id",
+    "txn_id",
+    "statement_id",
+    "balance",
+    "direction",
+    "txn_type",
+    "spend_status",
 }
 
 

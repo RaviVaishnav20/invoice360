@@ -2,7 +2,8 @@
 
 A user's request reads their own tables, limited to their rows by row-level security. An admin's
 "view as" request reads the same data through the `admin_spending_*` views as `app_admin`
-(migrations 0026 and 0027), and that role can't read anything else. `Source` names the relations a
+(migrations 0026 and 0027; statement spend through `admin_spending_ledger`, migration 0065), and
+that role can't read anything else. `Source` names the relations a
 spending read uses, so the Overview, Invoices and Recurring code runs on either.
 
 The views keep their base tables' column names, and add a few: `spend_day`, `document_status`,
@@ -131,6 +132,7 @@ CATEGORIES = Table(
     Column("parent_id", Uuid),
     Column("name", String),
     Column("position", Integer),
+    Column("default_purchase_nature", String),  # S-29.4: is a statement row a meal
 )
 PRODUCTS = Table(  # S-21.1
     "admin_spending_products",
@@ -186,6 +188,25 @@ TRIP_ITEMS = Table(  # S-22.3: items the user took out are left out
     Column("trip_id", Uuid),
     Column("invoice_id", Uuid),
     Column("role", String),
+    Column("line_id", Uuid),  # S-29.4: a statement-only item's ledger line (no invoice)
+)
+LEDGER = Table(  # S-29.4: spend ledger lines, payment type only (never the account)
+    "admin_spending_ledger",
+    _views,
+    Column("kind", String),  # a transfer's cost shows as `fx_fee`, with no invoice
+    Column("id", Uuid),
+    Column("user_id", Uuid),
+    Column("invoice_id", Uuid),
+    Column("day", Date),
+    Column("aed", Numeric),
+    Column("currency", String),
+    Column("amount", Numeric),
+    Column("merchant_id", Uuid),
+    Column("merchant", String),
+    Column("category_id", Uuid),
+    Column("country", String),
+    Column("created_at", DateTime(timezone=True)),
+    Column("payment_type", String),  # card, bank, wallet or cash
 )
 FX_RATES = Table(
     "admin_spending_fx_rates",

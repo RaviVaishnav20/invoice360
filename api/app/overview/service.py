@@ -23,7 +23,8 @@ transactions; statement-only spend; unaccounted cash; and the cost of cross-curr
 
 Every query filters on `user_id` as well as running in the user's session (row-level security).
 For an admin's "view as" (S-15.2) the same queries read the `admin_spending_*` views instead
-(`source=ADMIN_VIEWS`), in a transaction run as `app_admin`: invoice lines only, until S-29.4.
+(`source=ADMIN_VIEWS`), in a transaction run as `app_admin`: the same ledger lines (S-29.4), with
+the payment type only.
 """
 
 import datetime as dt

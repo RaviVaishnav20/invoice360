@@ -38,7 +38,7 @@ from app.models import (
     Warranty,
 )
 from app.models.payment_link import LinkStatus
-from tests.helpers import admin_views_reading, make_user, signed_in
+from tests.helpers import ADMIN_LEDGER, admin_views_reading, make_user, signed_in
 from tests.test_matching import CARD, DEBIT, NOV, bill, links
 from tests.test_matching import tree as tree  # the category tree fixture
 from tests.test_transfers import Book
@@ -309,10 +309,10 @@ def test_the_stored_type_follows_unlinking_and_an_account_type_change(
 
 
 def test_no_admin_view_reads_payment_links(owner_engine: Engine) -> None:
-    """The admin's payment type comes from the invoice alone (§13): no view reads the links. (The
-    accounts, statements and transactions guards live in test_accounts and
-    test_statement_extract.)"""
-    assert admin_views_reading(owner_engine, "payment_links") == []
+    """An invoice's payment type for the admin comes from the invoice alone (§13): only the admin
+    ledger reads the links, to count each dirham once (S-29.4). (The accounts, statements and
+    transactions guards live in test_accounts and test_statement_extract.)"""
+    assert admin_views_reading(owner_engine, "payment_links") == ADMIN_LEDGER
 
 
 # --- The nudge's rules ---

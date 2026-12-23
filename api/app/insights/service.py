@@ -37,7 +37,7 @@ from sqlalchemy.orm import Session
 from app.admin.views import USER_TABLES, Source
 from app.insights.dining import RESTAURANT, is_dining
 from app.ledger import PURCHASES, Kind, charged
-from app.models import Category, PurchaseNature
+from app.models import PurchaseNature
 from app.overview import service as overview
 from app.overview.service import ZERO, Aggregator, BadRange, Money, add_months, month_start
 
@@ -160,13 +160,12 @@ def purchase_rows(agg: Aggregator, start: dt.date, end: dt.date) -> list[Any]:
 
 
 def _dining_categories(agg: Aggregator) -> set[uuid.UUID]:
-    """Categories whose purchase type is dining (the admin views hold no statement rows)."""
-    if agg.source.views:
-        return set()
+    """Categories whose purchase type is dining."""
+    categories = agg.source.categories.c
     return set(
         agg.db.scalars(
-            select(Category.id).where(
-                Category.default_purchase_nature == PurchaseNature.DINING.value
+            select(categories.id).where(
+                categories.default_purchase_nature == PurchaseNature.DINING.value
             )
         )
     )

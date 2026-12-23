@@ -15,7 +15,7 @@ from app.accounts.service import FULL_NUMBER, LAST4_REQUIRED, NOT_LAST4, clean_l
 from app.config import APP_ADMIN_ROLE
 from app.db import get_engine, user_session
 from app.models import Account, AccountType, User, UserRole
-from tests.helpers import admin_can_read, admin_views_reading, make_user, signed_in
+from tests.helpers import ADMIN_LEDGER, admin_can_read, admin_views_reading, make_user, signed_in
 from tests.isolation import assert_isolated
 
 FULL_CARD = "4111 1111 1111 4821"
@@ -115,7 +115,7 @@ def test_app_admin_has_no_access(asha: User) -> None:
 
 
 def test_no_admin_view_shows_accounts(owner_engine: Any) -> None:
-    assert admin_views_reading(owner_engine, "accounts") == []
+    assert admin_views_reading(owner_engine, "accounts") == ADMIN_LEDGER  # payment type only
     assert not admin_can_read(owner_engine, "spend_ledger")  # it reads accounts (S-29.1)
 
 

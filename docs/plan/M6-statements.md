@@ -447,11 +447,11 @@ dashboards straight away.
 never my balances, income or accounts.
 
 **Tasks**
-- [ ] Extend the `admin_spending_*` views with ledger spend lines (including statement-only spend
+- [x] Extend the `admin_spending_*` views with ledger spend lines (including statement-only spend
   and cash), showing the payment *type* only (card / bank / cash).
-- [ ] Hidden from them: balances, income, transfers, savings, sent-to-others, account or card
+- [x] Hidden from them: balances, income, transfers, savings, sent-to-others, account or card
   details, statements.
-- [ ] Tests:
+- [x] Tests:
   - `app_admin` can't read `accounts`, `statements`, `transactions`, `transfer_pairs`,
     `document_passwords` or `payees`
   - view-as hides the Accounts tab and income widgets
