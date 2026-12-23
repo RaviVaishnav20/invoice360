@@ -122,7 +122,7 @@ def test_list_shows_durables_with_the_warranty_that_ends_last(
     assert phone["merchant"] == "Amazon.ae"
     assert Decimal(phone["price_aed"]) == Decimal("3499.00")
     assert phone["status"] == "owned"
-    assert phone["paid_with"] is None
+    assert phone["paid_with"] == []  # no payment linked (S-28.3)
 
     laptop = rows["LENOVO THINKPAD E14"]
     assert laptop["warranty_kind"] == "extended"  # outlasts the default 12 months

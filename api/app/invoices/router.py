@@ -47,6 +47,7 @@ from app.documents.duplicates import NotADuplicate, not_a_duplicate
 from app.fx.convert import DisplayConverter, conversion_date
 from app.invoices.editing import EDITABLE, BadEdit, InvoiceEdit, NotEditable, apply_edit
 from app.invoices.review import NotInReview, approve, reprocess
+from app.matching.paid_with import PaidWith, paid_with
 from app.models import (
     Category,
     Correction,
@@ -187,6 +188,11 @@ class InvoiceDetail(BaseModel):
     # the invoice it paid (S-18.2), which `linked_invoice_id` points at while it is still there.
     counts_in_totals: bool = True
     linked_invoice_id: uuid.UUID | None = None
+    # What paid for it (S-28.3): the accounts of its paying links, oldest first. Its line items
+    # were paid the same way. Empty during "view as", which shows `payment_type` instead.
+    paid_with: list[PaidWith] = []
+    # card, bank, wallet or cash: all the admin may see of a payment (§13). "View as" only.
+    payment_type: str | None = None
 
 
 NOT_FOUND = "Invoice not found."
@@ -555,6 +561,7 @@ def invoice_detail(
         duplicate_of=duplicate_of,
         counts_in_totals=invoice.counts_in_totals,
         linked_invoice_id=invoice.linked_invoice_id,
+        paid_with=paid_with(db, user_id, [invoice.id]).get(invoice.id, []),
     )
 
 
@@ -635,6 +642,7 @@ def spending_detail(
         corrections_count=0,
         counts_in_totals=row.counts_in_totals,
         linked_invoice_id=row.linked_invoice_id,
+        payment_type=row.payment_type,
     )
 
 

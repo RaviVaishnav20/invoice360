@@ -423,7 +423,8 @@ Reminders (`api/app/assets/reminders.py`): every day at 04:00 UTC (08:00 in the 
 runs `assets.send_reminders`. It sends an in-app notification once per item: in the 30 days before
 its warranty (the one that ends last) ends, and in the 2 days before its return window closes.
 Sold or disposed items are skipped. `reminders_sent` records each one, so it is never sent twice;
-a changed date sends a new one. Users turn each kind off under Settings → Notifications. To run
+a changed date sends a new one. The same job sends the missing-invoice nudge (S-28.3, below).
+Users turn each kind off under Settings → Notifications. To run
 it now: `docker compose exec api python -c "from app.assets.reminders import remind_all; print(remind_all())"`.
 
 The Recurring tab (`/recurring`, API `api/app/recurring/`) shows what everyday purchases cost.
@@ -578,6 +579,24 @@ changed afterwards.
   linking it by hand still works. Links you made, accepted or changed are never touched by the
   engine.
 - None of this is open to the admin's "view as".
+
+Run `make migrate` after pulling this.
+
+### "Paid with" and the missing-invoice nudge (S-28.3)
+
+- **Paid with:** the invoice detail (under the total; its line items were paid the same way), the
+  Assets list and an asset's detail show "Paid with Travel card ••4821 on 3 Nov 2026": the account
+  nickname (else bank and type) and last 4 of each paying link (`auto` or `user`), oldest first. A
+  suggestion shows nothing until it is accepted (`api/app/matching/paid_with.py`).
+- **Admin "view as":** the invoice shows only the payment type (Card, Bank, Wallet or Cash), from
+  `admin_spending_invoices.payment_type` (migration 0061): the account type of the transaction
+  that paid (stored on the invoice as `paid_by_type` by the matching engine), else the printed
+  payment method. Never the account, nickname or digits.
+- **Nudge:** the daily reminder job also sends "AED 3,499 at Sharaf DG has no invoice. Upload it
+  so the warranty is tracked?" once per transaction: a spend debit in Electronics or Appliances
+  (or below), worth at least `NUDGE_MIN_AED` (500) in AED, made 7 to 90 days ago, with no invoice
+  linked or suggested (`api/app/matching/nudge.py`). Off under Settings → Notifications →
+  Missing invoices.
 
 Run `make migrate` after pulling this.
 

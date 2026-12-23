@@ -7,7 +7,11 @@ import { callApi } from "@/lib/api";
 import type { CurrentUser } from "@/lib/user";
 import { useHydrated } from "@/lib/use-hydrated";
 
-type Preference = "notify_warranty_expiry" | "notify_return_window" | "notify_contract_end";
+type Preference =
+  | "notify_warranty_expiry"
+  | "notify_return_window"
+  | "notify_contract_end"
+  | "notify_missing_invoice";
 
 const OPTIONS: { key: Preference; label: string; hint: string }[] = [
   {
@@ -25,9 +29,14 @@ const OPTIONS: { key: Preference; label: string; hint: string }[] = [
     label: "Contract end and notice dates",
     hint: "30 days before a contract's minimum term ends, and a week before its notice deadline.",
   },
+  {
+    key: "notify_missing_invoice",
+    label: "Missing invoices",
+    hint: "When an electronics or appliance purchase on a statement has no invoice after a week.",
+  },
 ];
 
-/** Reminder preferences (S-20.3, S-21.4). Each switch saves as soon as it changes. */
+/** Reminder preferences (S-20.3, S-21.4, S-28.3). Each switch saves as soon as it changes. */
 export function NotificationForm({ user }: { user: CurrentUser }) {
   const router = useRouter();
   const hydrated = useHydrated();
@@ -35,6 +44,7 @@ export function NotificationForm({ user }: { user: CurrentUser }) {
     notify_warranty_expiry: user.notifyWarrantyExpiry,
     notify_return_window: user.notifyReturnWindow,
     notify_contract_end: user.notifyContractEnd,
+    notify_missing_invoice: user.notifyMissingInvoice,
   });
   const [pending, setPending] = useState<Preference | null>(null);
   const [error, setError] = useState<string | null>(null);

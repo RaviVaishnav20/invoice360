@@ -14,6 +14,7 @@ import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-bad
 import { InvoiceSummary } from "@/components/invoices/invoice-summary";
 import { InvoiceTrip } from "@/components/insights/invoice-trip";
 import { PaymentLinks } from "@/components/payments/payment-links";
+import { paidWithLabel } from "@/lib/payments";
 import { useViewAs } from "@/components/shell/view-as";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
@@ -156,7 +157,19 @@ export function InvoiceView({
     <div className="flex flex-col gap-4">
       <LinkBanner detail={detail} />
       <InvoiceTrip invoiceId={detail.id} readOnly={false} />
-      <PaymentLinks side="invoice" id={detail.id} />
+      <PaymentLinks
+        side="invoice"
+        id={detail.id}
+        onChanged={() => {
+          // "Paid with" follows the links; the form keeps what is being typed.
+          void callApi<unknown>("GET", `/invoices/${encodeURIComponent(detail.id)}`).then(
+            (result) => {
+              const parsed = result.ok ? parseInvoiceDetail(result.data) : null;
+              if (parsed) setDetail((d) => (d ? { ...d, paidWith: parsed.paidWith } : d));
+            },
+          );
+        }}
+      />
       {detail.status === "duplicate" && (
         <DuplicateBanner
           detail={detail}
@@ -349,6 +362,7 @@ function InvoiceEditor({
   const problems = allProblems(validation);
   const dirty = isDirty(form, saved);
   const merchantTitle = detail.header.merchant ?? "Unknown merchant";
+  const paidWith = paidWithLabel(detail.paidWith);
   const category = typeof detail.extras.category === "string" ? detail.extras.category : null;
   const extras = extrasRows(
     Object.fromEntries(Object.entries(detail.extras).filter(([key]) => key !== "category")),
@@ -442,6 +456,11 @@ function InvoiceEditor({
           <DisplayCurrencyBadge currency={detail.displayCurrency} />
         </span>
       </p>
+      {paidWith && (
+        <p className="-mt-2 text-sm text-muted-foreground" data-testid="invoice-paid-with">
+          Paid with {paidWith}
+        </p>
+      )}
 
       {problems.length > 0 && (
         <div

@@ -30,12 +30,12 @@ from app.matching.manual import (
     payable_invoice,
     payable_txn,
 )
+from app.matching.paid_with import account_name
 from app.matching.score import score
 from app.models import Account, Invoice, Merchant, PaymentLink, Transaction
 from app.models.invoice import REFUND
 from app.models.payment_link import PAYING, LinkStatus
 from app.models.statement import Direction
-from app.statements.accounts import account_label
 
 CANDIDATES = 20
 SCANNED = 200  # rows read before scoring and keeping the best CANDIDATES
@@ -103,14 +103,6 @@ class TxnCandidate(BaseModel):
     score: Decimal | None
 
 
-def _account_name(account: Account | None) -> str | None:
-    if account is None:
-        return None
-    if account.nickname:
-        return f"{account.nickname} ••{account.last4}" if account.last4 else account.nickname
-    return account_label(account)
-
-
 def _invoice_briefs(db: Session, invoices: list[Invoice]) -> dict[uuid.UUID, InvoiceBrief]:
     paid = paid_of(db, invoices)
     names: dict[uuid.UUID, str] = {
@@ -150,7 +142,7 @@ def _txn_briefs(db: Session, txns: list[Transaction]) -> dict[uuid.UUID, TxnBrie
             statement_id=t.statement_id,
             date=t.txn_date or t.post_date,
             description=t.merchant or t.description_raw,
-            account=_account_name(accounts.get(t.account_id)) if t.account_id else None,
+            account=account_name(accounts.get(t.account_id)) if t.account_id else None,
             amount=t.amount,
             currency=t.currency,
             amount_aed=t.amount_aed,

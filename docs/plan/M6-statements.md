@@ -362,9 +362,9 @@ both, with the right allocations.
 no invoice.
 
 **Tasks**
-- [ ] Invoice, line items and Assets show "Paid with <nickname> ••last4 on <date>". The admin view
+- [x] Invoice, line items and Assets show "Paid with <nickname> ••last4 on <date>". The admin view
   shows only the payment type.
-- [ ] Nudge: an electronics or appliance transaction ≥ AED 500 (setting) with no invoice after 7
+- [x] Nudge: an electronics or appliance transaction ≥ AED 500 (setting) with no invoice after 7
   days sends a notification: "AED 3,499 at Sharaf DG has no invoice. Upload it so the warranty is
   tracked?"
 

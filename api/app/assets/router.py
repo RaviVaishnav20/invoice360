@@ -13,7 +13,8 @@ An asset's id is its line item's id. The invoice itself downloads from
 `GET /documents/{document_id}/file`.
 
 None of these answer during an admin's "view as" (403, `app.auth.deps`): admins don't see this tab
-yet (backlog). "Paid with" stays empty until statements are matched (M6).
+yet (backlog). "Paid with" names the accounts whose transactions paid the item's invoice
+(S-28.3, `app.matching.paid_with`); empty until a statement row is linked to it.
 """
 
 import datetime as dt
@@ -26,6 +27,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi import status as http
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.assets import photos as photo_store
 from app.assets import service
@@ -44,6 +46,7 @@ from app.assets.service import (
     warranty_status,
 )
 from app.auth.deps import CurrentUser, UserDB
+from app.matching.paid_with import PaidWith, paid_with
 from app.models import AssetStatus, Warranty
 from app.models.warranty import WarrantyKind
 from app.storage import Storage, get_storage
@@ -93,7 +96,8 @@ class AssetRowOut(BaseModel):
     warranty_kind: WarrantyKind | None
     serial_no: str | None
     return_by: dt.date | None
-    paid_with: str | None = None  # filled by statement matching (M6)
+    # What paid for its invoice (S-28.3), oldest first; empty until a payment is linked.
+    paid_with: list[PaidWith] = []
 
 
 class AssetCounts(BaseModel):
@@ -159,7 +163,7 @@ def _warranty(w: Warranty) -> WarrantyOut:
     )
 
 
-def _row(row: AssetRow, on: dt.date) -> dict[str, object]:
+def _row(row: AssetRow, on: dt.date, paid: list[PaidWith]) -> dict[str, object]:
     extras = row.line.extras or {}
     covering = row.covering
     standard = row.warranty(WarrantyKind.STANDARD)
@@ -185,12 +189,14 @@ def _row(row: AssetRow, on: dt.date) -> dict[str, object]:
         "warranty_kind": WarrantyKind(covering.kind) if covering else None,
         "serial_no": row.serial_no,
         "return_by": standard.return_by if standard else None,
+        "paid_with": paid,
     }
 
 
-def _detail(row: AssetRow) -> AssetDetail:
+def _detail(db: Session, user_id: uuid.UUID, row: AssetRow) -> AssetDetail:
+    paid = paid_with(db, user_id, [row.invoice.id]).get(row.invoice.id, [])
     return AssetDetail(
-        **_row(row, service.today()),
+        **_row(row, service.today(), paid),
         invoice_no=row.invoice.invoice_no,
         qty=row.line.qty,
         document_filename=row.document.original_filename,
@@ -221,8 +227,9 @@ def get_assets(user: CurrentUser, db: UserDB) -> AssetList:
     on = service.today()
     rows = list_assets(db, user.id)
     tally = counts(rows, on)
+    paid = paid_with(db, user.id, {row.invoice.id for row in rows})
     return AssetList(
-        items=[AssetRowOut(**_row(row, on)) for row in rows],
+        items=[AssetRowOut(**_row(row, on, paid.get(row.invoice.id, []))) for row in rows],
         counts=AssetCounts(**{status.value: n for status, n in tally.items()}),
         expiring_days=EXPIRING_DAYS,
     )
@@ -231,7 +238,7 @@ def get_assets(user: CurrentUser, db: UserDB) -> AssetList:
 @router.get("/{line_id}", response_model=AssetDetail, responses={404: {}})
 def get_one(line_id: uuid.UUID, user: CurrentUser, db: UserDB) -> AssetDetail:
     try:
-        return _detail(get_asset(db, user.id, line_id))
+        return _detail(db, user.id, get_asset(db, user.id, line_id))
     except AssetNotFound:
         raise _not_found() from None
 
@@ -267,7 +274,7 @@ def put_warranty(
         db.rollback()
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     db.commit()
-    return _detail(row)
+    return _detail(db, user.id, row)
 
 
 @router.put("/{line_id}/status", response_model=AssetDetail, responses={404: {}})
@@ -279,7 +286,7 @@ def put_status(line_id: uuid.UUID, form: StatusIn, user: CurrentUser, db: UserDB
         db.rollback()
         raise _not_found() from None
     db.commit()
-    return _detail(row)
+    return _detail(db, user.id, row)
 
 
 @router.post(
@@ -304,7 +311,7 @@ def post_photo(
         db.rollback()
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     db.commit()
-    return _detail(row)
+    return _detail(db, user.id, row)
 
 
 @router.get("/{line_id}/photos/{photo_id}", responses={404: {}})

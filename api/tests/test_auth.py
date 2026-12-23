@@ -72,6 +72,7 @@ def test_login_success_sets_cookie_and_me_returns_user(client: TestClient, db: S
         "notify_warranty_expiry": True,
         "notify_return_window": True,
         "notify_contract_end": True,
+        "notify_missing_invoice": True,
         "view_as": None,
     }
 

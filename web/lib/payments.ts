@@ -2,7 +2,7 @@
 // the engine's suggestions and the "Link manually" search. Amounts stay decimal strings.
 
 import { formatDay } from "@/lib/fx-rates";
-import { formatMoney, formatTotal } from "@/lib/invoices";
+import { formatInvoiceDate, formatMoney, formatTotal } from "@/lib/invoices";
 
 export type Side = "invoice" | "txn";
 
@@ -241,3 +241,39 @@ export function amountError(value: string): string | null {
 export const amountBody = (value: string) => ({
   allocated_amount: value.trim().replace(/,/g, ""),
 });
+
+// --- "Paid with" (S-28.3) ---
+
+/** One payment of an invoice: the account that paid and the day it was charged. */
+export type PaidWith = { account: string; on: string | null };
+
+/** The API's `paid_with` list; entries without an account are dropped. */
+export function parsePaidWith(value: unknown): PaidWith[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((v: unknown) => {
+    if (typeof v !== "object" || v === null) return [];
+    const p = v as Record<string, unknown>;
+    if (typeof p.account !== "string" || !p.account) return [];
+    return [{ account: p.account, on: typeof p.on === "string" ? p.on : null }];
+  });
+}
+
+/** "Travel card ••4821 on 3 Nov 2026", payments joined with "and"; null when nothing paid. */
+export function paidWithLabel(paid: PaidWith[]): string | null {
+  const parts = paid.map((p) => (p.on ? `${p.account} on ${formatInvoiceDate(p.on)}` : p.account));
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+const PAYMENT_TYPES: Record<string, string> = {
+  card: "Card",
+  bank: "Bank",
+  wallet: "Wallet",
+  cash: "Cash",
+};
+
+/** The payment type an admin sees during "view as" (S-28.3): Card, Bank, Wallet or Cash. */
+export function paymentTypeLabel(type: string | null): string | null {
+  return (type && PAYMENT_TYPES[type]) ?? null;
+}

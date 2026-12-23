@@ -144,6 +144,11 @@ export function AssetList() {
                     {[row.merchant, formatInvoiceDate(row.date)].filter(Boolean).join(" · ")}
                     {row.warrantyEndsOn && ` · until ${formatInvoiceDate(row.warrantyEndsOn)}`}
                   </span>
+                  {row.paidWith && (
+                    <span className="text-xs text-muted-foreground" data-testid="asset-paid-with">
+                      Paid with {row.paidWith}
+                    </span>
+                  )}
                 </Link>
               </li>
             ))}
@@ -192,7 +197,17 @@ export function AssetList() {
                         <div className="text-xs text-muted-foreground">{brandModel(row)}</div>
                       )}
                     </td>
-                    <td className="px-3 py-2">{row.merchant ?? "Unknown merchant"}</td>
+                    <td className="px-3 py-2">
+                      {row.merchant ?? "Unknown merchant"}
+                      {row.paidWith && (
+                        <div
+                          className="text-xs text-muted-foreground"
+                          data-testid="asset-paid-with"
+                        >
+                          Paid with {row.paidWith}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
                     <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                       {price(row)}

@@ -105,7 +105,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
               {detail.serialNo && <Row label="Serial or IMEI">{detail.serialNo}</Row>}
               <Row label="Paid with">
                 {detail.paidWith ?? (
-                  <span className="text-muted-foreground">Shown once statements are added</span>
+                  <span className="text-muted-foreground">No payment linked yet</span>
                 )}
               </Row>
             </dl>

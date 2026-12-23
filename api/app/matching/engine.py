@@ -42,6 +42,7 @@ from app.config import get_settings
 from app.db import user_session
 from app.documents.payments import merchant_names
 from app.documents.screenshots import FINISHED
+from app.matching.paid_with import refresh_payment_types
 from app.matching.score import InvoiceSide, Rules, TxnSide, score
 from app.models import Account, Document, Invoice, Merchant, PaymentLink, Transaction
 from app.models.invoice import REFUND
@@ -282,6 +283,7 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         )
         result.added += 1
     db.flush()
+    refresh_payment_types(db, user_id)  # what the admin sees of how it was paid (S-28.3)
     result.linked = sum(1 for s, _ in wanted.values() if s == LinkStatus.AUTO.value)
     result.suggested = len(wanted) - result.linked
     log.info(

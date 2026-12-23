@@ -708,8 +708,21 @@ reads spend from it.
   unlinking keeps the pair as `rejected`: it pays nothing and is never suggested again, but can be
   linked by hand. The engine runs after each change and leaves out the invoices and transactions
   of `user` links and every `rejected` pair. Not open during "view as" (§13).
-- **Nudge:** a large electronics or appliance transaction with no invoice prompts the user to
-  upload the invoice so the warranty is tracked. The threshold is a setting, default AED 500.
+- **Paid with (S-28.3, `app.matching.paid_with`):** the invoice detail (once, above its line
+  items, which were all paid the same way), the Assets list and an asset's detail name each paying
+  link's (`auto` and `user`) account, its nickname with the last 4 (else bank, type and last 4),
+  and the transaction's date, oldest first: "Paid with Travel card ••4821 on 3 Nov 2026 and
+  Salary ••1234 on 4 Nov 2026". Suggestions show nothing. During "view as" the invoice shows only
+  the payment type (§13).
+- **Nudge (S-28.3, `app.matching.nudge`):** a large electronics or appliance transaction with no
+  invoice prompts the user to upload the invoice so the warranty is tracked: "AED 3,499 at
+  Sharaf DG has no invoice. Upload it so the warranty is tracked?" (AED first, the original
+  currency next to it). It is a debit counting as spend (not a duplicate, instalment or reversal)
+  whose category is under Electronics or Appliances, worth at least `NUDGE_MIN_AED` (default 500)
+  in AED, made 7 to 90 days ago (so a year of statements uploaded at once doesn't flood the user),
+  with no invoice linked or suggested. The daily reminder job (`assets.send_reminders`) sends it
+  once per transaction (`reminders_sent` key `missing_invoice:<transaction id>`), linking to the
+  upload page; the user turns it off in Settings (`users.notify_missing_invoice`).
 
 ## 11. Analysis
 
@@ -831,7 +844,11 @@ reads spend from it.
   - spend totals, trends, categories and merchants
   - invoices, line items, warranties and trips
   - statement-only spend lines and cash spend
-  - payment *type* only (card, bank or cash)
+  - payment *type* only (card, bank, wallet or cash): `admin_spending_invoices.payment_type`
+    (migration 0061) is `invoices.paid_by_type`, the account type of the transaction that paid
+    the invoice (its oldest paying link; kept by the matching engine, and on an account's type
+    change), else what the printed payment method stands for. No admin view reads accounts,
+    statements or transactions
 - **The admin never sees:**
   - balances, credit limits, due dates, income or salary
   - transfers, savings and investments, money sent to others
@@ -848,7 +865,7 @@ reads spend from it.
     `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
     `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
     overview (S-15.1) reads the same views.
-  - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041): `admin_spending_invoices` (with the
+  - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041, 0045, 0061): `admin_spending_invoices` (with the
     service, plan, period and renewal date of subscription bills only),
     `admin_spending_line_items` (with the matched product and pack size), `admin_spending_documents` (id, owner, status and time only) and
     `admin_spending_recurring_products` and `admin_spending_contracts` (provider, service, plan,
@@ -920,7 +937,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 
 | Table | Purpose / key columns |
 |---|---|
-| `users` | email, password_hash, display_name, role, status, display_currency, home_country |
+| `users` | email, password_hash, display_name, role, status, display_currency, home_country, notification switches (notify_warranty_expiry, notify_return_window, notify_contract_end, notify_missing_invoice) |
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status |
@@ -930,7 +947,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |
 | `llm_calls` | document, stage, provider, model, prompt_version, is_fallback, tokens in/out, latency_ms, cost in USD and AED (6 decimals: a call costs fractions of a cent), status; `user_id` NULL for system calls |
 | `merchants` (G) | name, platform, country, tax_id, aliases |
-| `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_refs (every booking reference and PNR, normalised, S-22.2), date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |
+| `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_refs (every booking reference and PNR, normalised, S-22.2), date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, paid_by_type (card/bank/wallet from the paying link's account, S-28.3), extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |
 | `line_items` | invoice, description_raw, product, qty, unit, unit_price, line_total, tax_rate, tax_amount, hsn_code, category, purchase_nature, brand, model, serial_no, parent_line (extended warranty) |
 | `corrections` | invoice, field_path, old_value, new_value |
 | `invoice_types` (G) | key, family (invoice/statement), display_name, merchant_or_bank, country, category_or_account_type, doc_kind, status, origin |

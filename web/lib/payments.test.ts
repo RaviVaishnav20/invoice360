@@ -8,8 +8,11 @@ import {
   leftLabel,
   linkBody,
   matchLabel,
+  paidWithLabel,
   parseCandidates,
+  parsePaidWith,
   parsePayments,
+  paymentTypeLabel,
   paymentsPath,
   settled,
   txnAmount,
@@ -146,5 +149,42 @@ describe("amounts", () => {
     expect(amountError("1.234")).toBe("Enter an amount like 150 or 150.50.");
     expect(amountError("-5")).toBe("Enter an amount like 150 or 150.50.");
     expect(amountError("abc")).toBe("Enter an amount like 150 or 150.50.");
+  });
+});
+
+describe('"Paid with" (S-28.3)', () => {
+  it("reads the payments, dropping entries without an account", () => {
+    expect(
+      parsePaidWith([
+        { account: "Travel card ••4821", on: "2026-11-03" },
+        { account: "Salary ••1234", on: null },
+        { account: "", on: "2026-11-03" },
+        null,
+      ]),
+    ).toEqual([
+      { account: "Travel card ••4821", on: "2026-11-03" },
+      { account: "Salary ••1234", on: null },
+    ]);
+    expect(parsePaidWith(undefined)).toEqual([]);
+  });
+
+  it("names one, two or three payments", () => {
+    const card = { account: "Travel card ••4821", on: "2026-11-03" };
+    const bank = { account: "Salary ••1234", on: "2026-11-04" };
+    expect(paidWithLabel([])).toBeNull();
+    expect(paidWithLabel([card])).toBe("Travel card ••4821 on 3 Nov 2026");
+    expect(paidWithLabel([card, bank])).toBe(
+      "Travel card ••4821 on 3 Nov 2026 and Salary ••1234 on 4 Nov 2026",
+    );
+    expect(paidWithLabel([card, bank, { account: "Wallet", on: null }])).toBe(
+      "Travel card ••4821 on 3 Nov 2026, Salary ••1234 on 4 Nov 2026 and Wallet",
+    );
+  });
+
+  it("labels the payment type an admin sees", () => {
+    expect(paymentTypeLabel("card")).toBe("Card");
+    expect(paymentTypeLabel("bank")).toBe("Bank");
+    expect(paymentTypeLabel(null)).toBeNull();
+    expect(paymentTypeLabel("other")).toBeNull();
   });
 });
