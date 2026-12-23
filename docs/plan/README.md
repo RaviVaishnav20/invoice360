@@ -198,7 +198,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| S-30.1 | [Google Cloud project setup guide](M7-gmail.md) | E30 | S-16.1 | S | Ready for test |
+| S-30.1 | [Google Cloud project setup guide](M7-gmail.md) | E30 | S-16.1 | S | Done |
 | S-30.2 | [Connect Google](M7-gmail.md) | E30 | S-30.1, S-1.3 | M | To do |
 | S-30.3 | [Token health, reconnect and disconnect](M7-gmail.md) | E30 | S-30.2 | S | To do |
 | S-31.1 | [Search and pages of 50](M7-gmail.md) | E31 | S-30.2 | L | To do |
