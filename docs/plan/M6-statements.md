@@ -345,9 +345,9 @@ wrong links. The report lists any misses.
 several ways.
 
 **Tasks**
-- [ ] Links carry `allocated_amount`, so many-to-many links work. Allocations must add up to the
+- [x] Links carry `allocated_amount`, so many-to-many links work. Allocations must add up to the
   transaction and to the invoice totals.
-- [ ] On the invoice detail and on the transaction detail:
+- [x] On the invoice detail and on the transaction detail:
   - suggestions with Accept / Reject
   - "Link manually" search
   - Unlink

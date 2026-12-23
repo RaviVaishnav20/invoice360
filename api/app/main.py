@@ -20,6 +20,7 @@ from app.fx.router import router as fx_router
 from app.health import router as health_router
 from app.insights.router import router as insights_router
 from app.invoices.router import router as invoices_router
+from app.matching.router import router as payments_router
 from app.notifications.router import router as notifications_router
 from app.overview.router import router as overview_router
 from app.passwords.router import router as passwords_router
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     app.include_router(share_router)
     app.include_router(upload_tokens_router)
     app.include_router(invoices_router)
+    app.include_router(payments_router)
     app.include_router(overview_router)
     app.include_router(recurring_router)
     app.include_router(contracts_router)

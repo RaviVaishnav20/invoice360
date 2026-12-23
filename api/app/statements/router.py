@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, UserDB
 from app.categorise.service import category_labels
+from app.matching.views import payment_states
 from app.models import (
     Account,
     Document,
@@ -124,6 +125,9 @@ class TransactionOut(BaseModel):
     # AED (spend under "Bank and transfer fees").
     transfer_kind: str | None = None
     transfer_cost_aed: Decimal | None = None
+    # Invoices it pays (S-28.2): linked (a link pays from it) or suggested (the engine suggests
+    # an invoice for it). Null otherwise.
+    payment: str | None = None
 
 
 class TransferPromptOut(BaseModel):
@@ -178,6 +182,7 @@ def _transaction_out(
     reversed_ids: set[uuid.UUID],
     labels: dict[uuid.UUID, str],
     transfers: dict[uuid.UUID, TransferPair],
+    payments: dict[uuid.UUID, str],
 ) -> TransactionOut:
     debit = row.direction == Direction.DEBIT.value
     instalment = _instalment(row)
@@ -226,6 +231,7 @@ def _transaction_out(
         excluded_reason=row.excluded_reason,
         transfer_kind=transfers[row.id].kind if row.id in transfers else None,
         transfer_cost_aed=transfers[row.id].cost_aed if row.id in transfers else None,
+        payment=payments.get(row.id),
     )
 
 
@@ -272,6 +278,7 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
             TransferPrompt.user_id == statement.user_id, TransferPrompt.txn_id.in_(ids)
         )
     ).all()
+    payments = payment_states(db, ids)
     order = {r.id: r.row_no for r in rows}
     prompt_accounts = {
         a.id: a
@@ -304,7 +311,7 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         check_status=statement.check_status,
         checks=[CheckOut.model_validate(c) for c in statement.checks],
         pages=[_page_out(p) for p in statement.pages],
-        transactions=[_transaction_out(r, reversed_ids, labels, transfers) for r in rows],
+        transactions=[_transaction_out(r, reversed_ids, labels, transfers, payments) for r in rows],
         transfer_prompts=[
             _prompt_out(p, prompt_accounts.get(p.account_id) if p.account_id else None)
             for p in sorted(prompts, key=lambda p: order[p.txn_id])

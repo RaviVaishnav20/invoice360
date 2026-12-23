@@ -86,7 +86,10 @@ def report(db: Session, user_id: uuid.UUID, month: dt.date | None = None) -> Rep
             Transaction,
             and_(Transaction.id == PaymentLink.txn_id, Transaction.user_id == PaymentLink.user_id),
         )
-        .where(PaymentLink.user_id == user_id)
+        .where(
+            PaymentLink.user_id == user_id,
+            PaymentLink.status.in_((LinkStatus.AUTO.value, LinkStatus.SUGGESTED.value)),
+        )
     ).all()
     by_invoice: dict[uuid.UUID, list[tuple[str, str | None]]] = {}
     for invoice_id, status, reference in links:

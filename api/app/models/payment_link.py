@@ -7,11 +7,17 @@ A user-owned table with row-level security. The admin never sees it: there is no
   bank transaction. Both reference their rows with the user's id, so a link never crosses users;
   deleting either side deletes the link.
 - `allocated_amount`: how much of the transaction paid this invoice, in the transaction's
-  currency. The whole transaction for now; splits come with S-28.2.
-- `score`: the matching score, 0 to 1 (`app.matching.score`).
+  currency. The engine allocates the whole transaction; the user's links split it (S-28.2), so
+  one charge can pay several invoices and one invoice can be paid by several charges. The links
+  that pay (`PAYING`) never add up to more than the transaction, nor to more than the invoice's
+  total (`app.matching.manual`).
+- `score`: the matching score, 0 to 1 (`app.matching.score`); 0 for a pair the engine wouldn't
+  have offered.
 - `status`: `auto` (linked by the engine: high score, unique on both sides) or `suggested`
   (shown to the user to confirm). `app.matching.engine.refresh_links` works both out again from
-  scratch; links of any other status (the user's own, S-28.2) are never touched by it.
+  scratch. The user's own (S-28.2) are never touched by it: `user` (linked by hand, or a
+  suggestion accepted) and `rejected` (a suggestion rejected or a link unlinked; it pays nothing
+  and keeps the engine from offering the pair again).
 """
 
 import datetime as dt
@@ -36,7 +42,12 @@ from app.models.invoice import MONEY, _created_at, _user_fk, _uuid_pk
 class LinkStatus(enum.StrEnum):
     AUTO = "auto"
     SUGGESTED = "suggested"
+    USER = "user"
+    REJECTED = "rejected"
 
+
+# The links that pay an invoice: their allocations count.
+PAYING = (LinkStatus.AUTO.value, LinkStatus.USER.value)
 
 LINK_STATUSES_SQL = ", ".join(f"'{s.value}'" for s in LinkStatus)
 
