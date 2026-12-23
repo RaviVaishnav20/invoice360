@@ -3,7 +3,8 @@
 python -m app.google check
     refresh every connected account's token now, as the hourly job does
 python -m app.google search --email E [--account A] [--preset P] [--range R] [--query Q] [--pages N]
-    search a user's connected Gmail account and load N pages of 50, as the review screen does
+    search a user's connected Gmail account and load N pages of 50, as the review screen does,
+    each with its AI quick read and default ticks (S-31.2; a real AI call)
 python -m app.google next --email E --session S
     load the next page of a search
 
@@ -14,10 +15,12 @@ import argparse
 import datetime as dt
 import logging
 import uuid
+from collections import Counter
 
 from sqlalchemy import func, select
 
 from app.db import get_sessionmaker, user_session
+from app.google.label import label_page
 from app.google.oauth import UrllibHttp
 from app.google.review import NotReady, fetch_page, request_next_page, start_session
 from app.google.search import SearchError, presets
@@ -57,7 +60,20 @@ def _report(user_id: uuid.UUID, session_id: uuid.UUID) -> bool:
             f"{sum(1 for a in pdfs if a['encrypted'])} of {len(pdfs)} PDFs checked are encrypted. "
             f"Gmail's estimate: {session.estimate}. More pages: {session.has_more}."
         )
+        kinds = Counter(str(row.ai_label["kind"]) for row in rows if row.ai_label)
+        listed = ", ".join(f"{kind} {count}" for kind, count in kinds.most_common())
+        print(
+            f"Quick read {session.label_status}: {sum(kinds.values())} labelled "
+            f"({listed or 'none'}), {sum(1 for row in rows if row.ticked)} ticked."
+        )
         return session.has_more
+
+
+def _load(user_id: uuid.UUID, session_id: uuid.UUID) -> None:
+    """Fetch the next page, then its quick read, as the two tasks do."""
+    page = fetch_page(user_id, session_id, UrllibHttp(), get_redis())
+    if page is not None:
+        label_page(user_id, session_id, page)
 
 
 def _search(args: argparse.Namespace) -> int:
@@ -92,7 +108,7 @@ def _search(args: argparse.Namespace) -> int:
                     raise SystemExit("The search is gone.")
                 request_next_page(db, row, dt.datetime.now(dt.UTC))
                 db.commit()
-        fetch_page(user_id, session_id, UrllibHttp(), get_redis())
+        _load(user_id, session_id)
         if not _report(user_id, session_id):
             break
     return 0
@@ -110,7 +126,7 @@ def _next(args: argparse.Namespace) -> int:
         except NotReady as exc:
             raise SystemExit(str(exc)) from None
         db.commit()
-    fetch_page(user_id, session_id, UrllibHttp(), get_redis())
+    _load(user_id, session_id)
     _report(user_id, session_id)
     return 0
 

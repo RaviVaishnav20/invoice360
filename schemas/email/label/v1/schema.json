@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "email_label",
+  "description": "A quick read of each numbered email on one Gmail review page (architecture §8.3 step 4, S-31.2). Text only: sender, subject, preview, attachment names and the start of the body.",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "description": "One entry per email number given, in any order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "integer",
+            "description": "The email's number, as given."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "invoice",
+              "receipt",
+              "flight_booking",
+              "hotel_booking",
+              "car_booking",
+              "subscription_renewal",
+              "refund",
+              "payment_confirmation",
+              "statement",
+              "wallet_topup",
+              "shipping_update",
+              "boarding_pass",
+              "otp",
+              "promotion",
+              "other"
+            ],
+            "description": "What the email is. See the list in the instructions."
+          },
+          "merchant": {
+            "type": ["string", "null"],
+            "maxLength": 100,
+            "description": "The business that sold or billed, e.g. Amazon, Emirates, DEWA. For a statement, the bank. Null if it can't be told."
+          },
+          "amount": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]+\\.[0-9]{2}$",
+            "description": "The total paid, payable or refunded, as a positive number with two decimals, e.g. 199.00. Null if no amount is shown."
+          },
+          "currency": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z]{3}$",
+            "description": "ISO code of the amount's currency, e.g. AED, INR, USD. Null when amount is null or the currency isn't shown."
+          },
+          "key_detail": {
+            "type": ["string", "null"],
+            "maxLength": 80,
+            "description": "One short detail that tells this email apart: the route (DXB-BOM), the main items, the order or booking number, the plan, or the statement month. Null if there is none."
+          },
+          "bank": {
+            "type": ["string", "null"],
+            "maxLength": 100,
+            "description": "For a statement only: the bank or card issuer. Null otherwise."
+          },
+          "last4": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9]{4}$",
+            "description": "For a statement only: the last 4 digits of the account or card, if shown. Never more than 4 digits. Null otherwise."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "A short sentence-case phrase saying why it is this kind, e.g. 'Tax invoice PDF attached'."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["high", "medium", "low"],
+            "description": "How sure the kind is: high when the email says so plainly, low when guessed from little text."
+          }
+        },
+        "required": [
+          "item",
+          "kind",
+          "merchant",
+          "amount",
+          "currency",
+          "key_detail",
+          "bank",
+          "last4",
+          "reason",
+          "confidence"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}

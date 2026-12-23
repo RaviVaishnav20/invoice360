@@ -430,6 +430,18 @@ def fake_txn_type(
     return router
 
 
+def fake_email_label(
+    monkeypatch: pytest.MonkeyPatch, answer: Answer | list[Answer] | None = None
+) -> FakeRouter:
+    """Make the Gmail quick read (email_label, S-31.2) answer with a dict or an error. By default
+    it answers nothing (the page is labelled with no labels, and nothing is ticked)."""
+    from app.google import label
+
+    router = FakeRouter({"items": []} if answer is None else answer)
+    monkeypatch.setattr(label, "get_provider", lambda stage: router)
+    return router
+
+
 COLUMNS_FIXTURES = STATEMENT_FIXTURES / "columns"
 
 

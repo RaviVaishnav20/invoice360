@@ -367,6 +367,14 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    - amount and currency
    - one key detail (route, items, order number)
    - a short reason and a confidence
+
+   (S-31.2: `google.label_page` on the `llm` queue, prompt `schemas/email/label/v1/`. Each email
+   is sent as sender, subject, date, attachment names, preview and the first 1,000 characters of
+   its body. The labels go to `mail_messages.ai_label` and the default tick to `ticked`; the
+   session's `label_status` is `pending`, `done` or `failed`. A failed read leaves the page usable,
+   with no labels and nothing ticked. A statement counts as from a registered account when the
+   bank matches one of the user's active accounts and, if the email shows them, the last 4 digits
+   match too.)
 5. **Markers:**
    - already imported
    - matches an existing invoice

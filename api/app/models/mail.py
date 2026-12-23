@@ -11,8 +11,10 @@ User-owned tables with row-level security. The admin never sees them: there is n
   subject, date, preview text and attachments (name, type, size, PDF encrypted or not). Unique per
   account and Gmail id, so listing it again updates the row; it then belongs to the latest session
   and page that listed it (`page_position` keeps Gmail's order). `body_text` is the email's text,
-  kept only until the user decides about the email (S-31.5 clears it). `ai_label`, `group_key`,
-  `decision` and `decided_at` are filled by later stories (S-31.2 to S-31.5).
+  kept only until the user decides about the email (S-31.5 clears it). `ai_label` is the AI quick
+  read and `ticked` the default tick from it (S-31.2, `app.google.label`); the session's
+  `label_status` says whether the quick read of its latest page is `pending`, `done` or `failed`.
+  `group_key`, `decision` and `decided_at` are filled by later stories (S-31.3 to S-31.5).
 
 Disconnecting the account deletes its sessions and emails (cascade).
 """
@@ -23,6 +25,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKeyConstraint,
@@ -48,6 +51,12 @@ class ReviewStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class LabelStatus(enum.StrEnum):
+    PENDING = "pending"
+    DONE = "done"
+    FAILED = "failed"
+
+
 def _updated_at() -> Mapped[dt.datetime]:
     return mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -56,6 +65,7 @@ class MailReviewSession(Base):
     __tablename__ = "mail_review_sessions"
     __table_args__ = (
         CheckConstraint(_in("status", ReviewStatus), name="status"),
+        CheckConstraint(_in("label_status", LabelStatus), name="label_status"),
         CheckConstraint("page_no >= 0", name="page_no"),
         ForeignKeyConstraint(
             ["connected_account_id", "user_id"],
@@ -78,6 +88,7 @@ class MailReviewSession(Base):
     estimate: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), default=ReviewStatus.LOADING)
     error: Mapped[str | None] = mapped_column(Text)
+    label_status: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = _updated_at()
 
@@ -132,6 +143,7 @@ class MailMessage(Base):
     )
     body_text: Mapped[str | None] = mapped_column(Text)
     ai_label: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    ticked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     group_key: Mapped[str | None] = mapped_column(String(128))
     decision: Mapped[str | None] = mapped_column(String(32))
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

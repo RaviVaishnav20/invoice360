@@ -85,6 +85,11 @@ Never change a version that has been used. Add a new version instead. There are 
   `app.google.search`): per preset its label, Gmail search terms, known sender domains (their
   promotions left out) and the presets it includes; and the date ranges (12 months, 3 years, all).
   Data, not a prompt: no AI call uses it.
+- `email/label/v1/`: the Gmail quick read (S-31.2, `app.google.label`), one `email_label` call per
+  review page: `prompt.md` (system), `user.md` (code fills in `{count}` and `{emails}`),
+  `email.md` (one email's record: sender, subject, date, attachments, preview, the first 1,000
+  characters of the body) and `schema.json` (per email: kind, merchant, amount and currency, one
+  key detail, bank and last 4 for a statement, a reason and a confidence).
 - `merchants/v1/`: merchant names from bank descriptions (S-26.1, `app.statements.merchants`):
   `prompt.md` (system), `user.md` (`{count}`), `items.md` (`{items}`: each numbered merchant text,
   with the city, country and channel when known, wrapped as data), `schema.json` (per item a name

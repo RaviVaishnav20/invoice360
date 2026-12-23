@@ -66,6 +66,7 @@ class SessionOut(BaseModel):
     estimate: int | None
     has_more: bool
     error: str | None
+    label_status: Literal["pending", "done", "failed"] | None
     created_at: dt.datetime
 
     @classmethod
@@ -81,6 +82,7 @@ class SessionOut(BaseModel):
             estimate=row.estimate,
             has_more=row.has_more,
             error=row.error,
+            label_status=row.label_status,
             created_at=row.created_at,
         )
 
@@ -90,6 +92,18 @@ class AttachmentOut(BaseModel):
     mime_type: str
     size: int
     encrypted: bool | None
+
+
+class LabelOut(BaseModel):
+    """The AI quick read of one email (S-31.2). `amount` is a decimal string."""
+
+    kind: str
+    merchant: str | None
+    amount: str | None
+    currency: str | None
+    key_detail: str | None
+    reason: str
+    confidence: Literal["high", "medium", "low"]
 
 
 class MessageOut(BaseModel):
@@ -104,6 +118,8 @@ class MessageOut(BaseModel):
     attachments: list[AttachmentOut]
     page_no: int | None
     page_position: int | None
+    label: LabelOut | None
+    ticked: bool
     decision: str | None
 
     @classmethod
@@ -121,6 +137,8 @@ class MessageOut(BaseModel):
             attachments=[AttachmentOut.model_validate(a) for a in attachments],
             page_no=row.page_no,
             page_position=row.page_position,
+            label=LabelOut.model_validate(row.ai_label) if row.ai_label else None,
+            ticked=row.ticked,
             decision=row.decision,
         )
 
