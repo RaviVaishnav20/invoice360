@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Landmark } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ChevronDown, Landmark } from "lucide-react";
 import { cn } from "cn";
 
+import { AccountDetail, DueCard } from "@/components/accounts/account-detail";
 import { buttonVariants } from "@/components/ui/button";
 import {
   ACCOUNTS_PATH,
@@ -14,7 +16,14 @@ import {
   typeLabel,
   type Account,
 } from "@/lib/accounts";
+import {
+  SUMMARY_PATH,
+  parseSummaries,
+  todayIso,
+  type AccountSummary,
+} from "@/lib/accounts-summary";
 import { callApi } from "@/lib/api";
+import { formatInvoiceDate, formatMoney } from "@/lib/invoices";
 import {
   COVERAGE_PATH,
   STATUS_LABELS,
@@ -81,14 +90,94 @@ function CoverageStrip({ coverage }: { coverage: AccountCoverage | undefined }) 
   );
 }
 
+/** One account or card: its headline figures and card due, and its details when opened. */
+function AccountCard({
+  account,
+  summary,
+  coverage,
+  open,
+  onToggle,
+  today,
+}: {
+  account: Account;
+  summary: AccountSummary | undefined;
+  coverage: AccountCoverage | undefined;
+  open: boolean;
+  onToggle: () => void;
+  today: string;
+}) {
+  const detailId = `account-${account.id}-detail`;
+  return (
+    <li
+      id={account.id}
+      className="flex scroll-mt-20 flex-col gap-3 rounded-xl border p-4"
+      data-testid="account"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="truncate font-medium">{accountName(account)}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            {account.bank} · {typeLabel(account.type)}
+          </p>
+          <p className="text-sm tabular-nums">{accountDetail(account)}</p>
+        </div>
+        {summary && (
+          <dl className="grid grid-cols-2 gap-x-6 text-right text-sm" data-testid="account-spend">
+            <dt className="text-xs text-muted-foreground">This month</dt>
+            <dt className="text-xs text-muted-foreground">Last 12 months</dt>
+            <dd className="font-medium tabular-nums">{formatMoney(summary.thisMonthAed, "AED")}</dd>
+            <dd className="font-medium tabular-nums">{formatMoney(summary.spendAed, "AED")}</dd>
+          </dl>
+        )}
+      </div>
+      {summary?.cardDue && <DueCard due={summary.cardDue} today={today} />}
+      {summary ? (
+        <>
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-controls={detailId}
+            className="flex items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground"
+          >
+            {open ? "Hide details" : "Show details"}
+            <ChevronDown
+              className={cn("size-4 transition-transform", open && "rotate-180")}
+              aria-hidden
+            />
+          </button>
+          {open && (
+            <div id={detailId}>
+              <AccountDetail
+                summary={summary}
+                currency={account.currency}
+                isCreditCard={account.type === "credit_card"}
+                coverage={<CoverageStrip coverage={coverage} />}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <CoverageStrip coverage={coverage} />
+      )}
+    </li>
+  );
+}
+
 /**
- * The Accounts and statements tab (S-24.1). It lists the user's active accounts and cards, each
- * with the months its statements cover and the gaps (S-25.5); statements, balances and
- * transactions join it later in M6 (S-29.2). Never shown during "view as".
+ * The Accounts and statements tab (S-24.1, S-29.2). Each active account or card shows its spend
+ * this month and in the last 12 months and, for a card, the latest statement's payment due. Its
+ * details: balance trend (not for credit cards), income and spend per month, fees and interest,
+ * money moved between the user's own accounts, and the months its statements cover with the gaps
+ * (S-25.5). `/accounts?account=<id>` (the due-date reminder's link) opens that account. Never
+ * shown during "view as".
  */
 export function AccountsTab() {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [coverage, setCoverage] = useState<Map<string, AccountCoverage>>(new Map());
+  const [summaries, setSummaries] = useState<Map<string, AccountSummary>>(new Map());
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -96,13 +185,19 @@ export function AccountsTab() {
     void Promise.all([
       callApi<unknown>("GET", ACCOUNTS_PATH),
       callApi<unknown>("GET", COVERAGE_PATH),
-    ]).then(([result, covered]) => {
+      callApi<unknown>("GET", SUMMARY_PATH),
+    ]).then(([result, covered, summed]) => {
       if (!live) return;
       if (!result.ok) return setError(result.message);
       setAccounts(parseAccounts(result.data).filter((a) => a.status === "active"));
-      // Coverage is extra: without it the accounts still show.
+      // Coverage and figures are extra: without them the accounts still show.
       if (covered.ok) {
         setCoverage(new Map(parseCoverage(covered.data).map((c) => [c.accountId, c])));
+      }
+      if (summed.ok) {
+        const parsed = parseSummaries(summed.data);
+        setSummaries(new Map(parsed.accounts.map((a) => [a.accountId, a])));
+        setRange({ from: parsed.dateFrom, to: parsed.dateTo });
       }
     });
     return () => {
@@ -110,8 +205,31 @@ export function AccountsTab() {
     };
   }, []);
 
+  // `?account=<id>` (the due-date reminder's link) opens that account and brings it into view,
+  // also when the tab is already open. Opened while rendering, when the link changes.
+  const target = useSearchParams().get("account");
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  if (target && target !== openedFor) {
+    setOpenedFor(target);
+    setOpen((now) => new Set(now).add(target));
+  }
+  useEffect(() => {
+    if (accounts && target) document.getElementById(target)?.scrollIntoView({ block: "start" });
+  }, [accounts, target]);
+
+  function toggle(id: string) {
+    setOpen((now) => {
+      const next = new Set(now);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  const today = todayIso();
+
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
+    <div className="flex max-w-4xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Accounts and statements</h1>
         <Link
@@ -141,25 +259,27 @@ export function AccountsTab() {
           </p>
         </div>
       ) : (
-        <ul aria-label="Accounts" className="grid gap-3 sm:grid-cols-2">
-          {accounts.map((a) => (
-            <li key={a.id} className="flex flex-col gap-3 rounded-xl border p-4">
-              <div className="flex flex-col gap-1">
-                <p className="truncate font-medium">{accountName(a)}</p>
-                <p className="truncate text-sm text-muted-foreground">
-                  {a.bank} · {typeLabel(a.type)}
-                </p>
-                <p className="text-sm tabular-nums">{accountDetail(a)}</p>
-              </div>
-              <CoverageStrip coverage={coverage.get(a.id)} />
-            </li>
-          ))}
-        </ul>
+        <>
+          {range && (
+            <p className="text-sm text-muted-foreground" data-testid="accounts-range">
+              Figures for {formatInvoiceDate(range.from)} – {formatInvoiceDate(range.to)}, in AED
+            </p>
+          )}
+          <ul aria-label="Accounts" className="flex flex-col gap-3">
+            {accounts.map((a) => (
+              <AccountCard
+                key={a.id}
+                account={a}
+                summary={summaries.get(a.id)}
+                coverage={coverage.get(a.id)}
+                open={open.has(a.id)}
+                onToggle={() => toggle(a.id)}
+                today={today}
+              />
+            ))}
+          </ul>
+        </>
       )}
-
-      <p className="text-sm text-muted-foreground">
-        Balances and transactions will show here soon.
-      </p>
     </div>
   );
 }

@@ -29,6 +29,7 @@ from app.config import get_settings
 from app.db import get_sessionmaker, user_session
 from app.models import (
     Account,
+    AccountType,
     AuditLog,
     Document,
     DocumentPassword,
@@ -68,6 +69,13 @@ E2E_INVOICES: tuple[tuple[dt.date, str, Decimal, DocumentStatus, str], ...] = (
 )
 
 # The invoice the editing test fixes: subtotal 100 + tax 5 printed as a total of 150.
+# The Accounts tab's statements (S-29.2): a card whose payment is due in `E2E_DUE_IN_DAYS` days
+# and a current account with a printed balance. Re-made on every run (deleting a statement's
+# document deletes the statement and its rows).
+E2E_STATEMENT_FILENAME = "e2e-seed-statement.pdf"
+E2E_CARD = ("E2E Card", "9090")
+E2E_CURRENT = ("E2E Current", "9191")
+E2E_DUE_IN_DAYS = 10
 E2E_REVIEW_MERCHANT = "E2E Review Shop"
 E2E_REVIEW_INVOICE = "E2E-R1"
 
@@ -134,6 +142,12 @@ def seed_e2e(db: Session, password: str) -> list[User]:
             # Accounts, cards and saved passwords the settings tests added (S-24.1, S-24.2). A
             # statement an earlier run uploaded is kept, no longer naming its account.
             scoped.execute(delete(DocumentPassword).where(DocumentPassword.user_id == user.id))
+            scoped.execute(
+                delete(Document).where(
+                    Document.user_id == user.id,
+                    Document.original_filename == E2E_STATEMENT_FILENAME,
+                )
+            )
             for table in (Transaction, Statement, Document):
                 scoped.execute(
                     update(table)
@@ -145,12 +159,101 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
+                _seed_e2e_statements(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
                 _delete_e2e_seed(scoped, user.id)
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
             scoped.commit()
     return users
+
+
+def _seed_e2e_statements(db: Session, user_id: uuid.UUID) -> None:
+    """A card statement printing a payment due date, and a current account's statement with a
+    salary and its balance. Rows only: the documents have no file."""
+    today = dt.datetime.now(dt.UTC).date()
+    start, end = today - dt.timedelta(days=45), today - dt.timedelta(days=15)
+    for (nickname, last4), account_type, statement_type in (
+        (E2E_CARD, AccountType.CREDIT_CARD, "credit_card"),
+        (E2E_CURRENT, AccountType.CURRENT, "bank_account"),
+    ):
+        account = Account(
+            user_id=user_id,
+            bank="Emirates NBD",
+            country="AE",
+            type=account_type.value,
+            last4=last4,
+            currency="AED",
+            nickname=nickname,
+        )
+        document = Document(
+            user_id=user_id,
+            source_channel="upload",
+            original_filename=E2E_STATEMENT_FILENAME,
+            mime="application/pdf",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:statement:{last4}".encode()).hexdigest(),
+            status=DocumentStatus.PROCESSED,
+            doc_kind="card_statement"
+            if account_type == AccountType.CREDIT_CARD
+            else "bank_statement",
+            page_count=1,
+        )
+        db.add_all([account, document])
+        db.flush()
+        statement = Statement(
+            user_id=user_id,
+            document_id=document.id,
+            account_id=account.id,
+            account_type=statement_type,
+            currency="AED",
+            period_start=start,
+            period_end=end,
+            page_count=1,
+        )
+        if account_type == AccountType.CREDIT_CARD:
+            statement.statement_date = end
+            statement.due_date = today + dt.timedelta(days=E2E_DUE_IN_DAYS)
+            statement.total_due = Decimal("1250.00")
+            statement.minimum_due = Decimal("100.00")
+            statement.credit_limit = Decimal("20000.00")
+            row = dict(
+                amount=Decimal("1250.00"),
+                direction="debit",
+                txn_type="purchase",
+                spend_status="spend",
+                description_raw="E2E ELECTRONICS DUBAI AE",
+                merchant="E2E Electronics",
+            )
+        else:
+            statement.opening_balance = Decimal("5000.00")
+            statement.closing_balance = Decimal("13000.00")
+            row = dict(
+                amount=Decimal("8000.00"),
+                direction="credit",
+                txn_type="salary",
+                spend_status="income",
+                description_raw="SALARY CREDIT",
+                balance_after=Decimal("13000.00"),
+            )
+        db.add(statement)
+        db.flush()
+        db.add(
+            Transaction(
+                user_id=user_id,
+                statement_id=statement.id,
+                account_id=account.id,
+                row_no=1,
+                page_no=1,
+                amount_page_no=1,
+                txn_date=start + dt.timedelta(days=5),
+                currency="AED",
+                fx_rate=Decimal(1),
+                amount_aed=row["amount"],
+                txn_type_source="rule",
+                **row,
+            )
+        )
 
 
 def _e2e_merchant(db: Session, name: str) -> Merchant:

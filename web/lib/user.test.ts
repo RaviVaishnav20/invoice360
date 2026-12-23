@@ -25,6 +25,7 @@ describe("parseUser", () => {
       notifyReturnWindow: true,
       notifyContractEnd: true,
       notifyMissingInvoice: true,
+      notifyCardDue: true,
       viewAs: null,
     });
   });
@@ -38,6 +39,8 @@ describe("parseUser", () => {
     expect(parseUser(body)?.notifyContractEnd).toBe(true);
     expect(parseUser({ ...body, notify_missing_invoice: false })?.notifyMissingInvoice).toBe(false);
     expect(parseUser(body)?.notifyMissingInvoice).toBe(true);
+    expect(parseUser({ ...body, notify_card_due: false })?.notifyCardDue).toBe(false);
+    expect(parseUser(body)?.notifyCardDue).toBe(true);
   });
 
   it("reads the user an admin is viewing as", () => {

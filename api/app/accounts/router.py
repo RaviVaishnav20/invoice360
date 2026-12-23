@@ -4,6 +4,9 @@
     POST   /accounts          add one
     PUT    /accounts/{id}     edit one; archive and restore set `status`
     GET    /accounts/coverage month by month, which months each account's statements cover
+    GET    /accounts/summary  per account: spend, income vs spend, balances, card due, fees, money
+                              moved between own accounts (S-29.2, `app.accounts.summary`)
+    GET    /accounts/paid-from the Overview's "Paid from": spend by the account or card that paid
 
 The user's own data only: none of these answers while an admin views as a user (§13), and the
 admin has no other way to read accounts.
@@ -11,11 +14,14 @@ admin has no other way to read accounts.
 
 import uuid
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi import status as http
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.accounts import summary
 from app.accounts.service import (
     AccountError,
     AccountFields,
@@ -25,7 +31,9 @@ from app.accounts.service import (
     update_account,
 )
 from app.auth.deps import CurrentUser, UserDB
+from app.fx.convert import FILS
 from app.models import AccountStatus, AccountType
+from app.overview import service as overview_service
 from app.profile import DisplayCurrency, HomeCountry
 from app.statements.coverage import MonthStatus, coverage
 
@@ -170,3 +178,198 @@ def edit_account(
     except AccountError as exc:
         raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
     return AccountOut.model_validate(account)
+
+
+BAD_RANGE = "The start date must be on or before the end date."
+
+
+def _range(date_from: date | None, date_to: date | None) -> tuple[date, date]:
+    """The range asked for; by default the last 12 calendar months, as the Overview."""
+    default_from, default_to = overview_service.default_range(overview_service.today())
+    start, end = date_from or default_from, date_to or default_to
+    if start > end:
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, BAD_RANGE)
+    return start, end
+
+
+class Amount(BaseModel):
+    aed: Decimal
+    display: Decimal | None  # in the user's display currency; None when there's no rate
+
+
+class PaidFromSliceOut(BaseModel):
+    # An account's id, or "cash" (invoices paid in cash) or "unlinked" (not linked to an account)
+    key: str
+    name: str
+    account_type: AccountType | None
+    amount: Amount
+
+
+class PaidFromOut(BaseModel):
+    date_from: date
+    date_to: date
+    display_currency: str
+    items: list[PaidFromSliceOut]
+
+
+@router.get("/accounts/paid-from", response_model=PaidFromOut, responses={400: {}})
+def get_paid_from(
+    user: CurrentUser,
+    db: UserDB,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    country: Annotated[list[str] | None, Query()] = None,
+) -> PaidFromOut:
+    """Spend in the range by who paid it; adds up to the Overview's spend for the same filters."""
+    start, end = _range(date_from, date_to)
+    items = summary.paid_from(db, user.id, user.display_currency, start, end, country or ())
+    return PaidFromOut(
+        date_from=start,
+        date_to=end,
+        display_currency=user.display_currency,
+        items=[
+            PaidFromSliceOut(
+                key=str(s.key),
+                name=s.name,
+                account_type=AccountType(s.account_type) if s.account_type else None,
+                amount=Amount(aed=s.money.aed, display=s.money.display),
+            )
+            for s in items
+        ],
+    )
+
+
+class MonthFiguresOut(BaseModel):
+    month: str  # YYYY-MM
+    spend_aed: Decimal
+    income_aed: Decimal
+
+
+class BalanceOut(BaseModel):
+    month: str  # YYYY-MM
+    on: date  # the day the balance was printed for
+    balance: Decimal  # in the account's currency
+    balance_aed: Decimal | None
+
+
+class CardDueOut(BaseModel):
+    statement_id: uuid.UUID
+    statement_date: date | None
+    due_date: date
+    currency: str
+    total_due: Decimal | None
+    total_due_aed: Decimal | None
+    minimum_due: Decimal | None
+    minimum_due_aed: Decimal | None
+    credit_limit: Decimal | None
+    paid: Decimal  # card payments since the statement date, in the card's currency
+    is_paid: bool
+
+
+class FeesOut(BaseModel):
+    bank_aed: Decimal
+    interest_aed: Decimal
+    fx_aed: Decimal
+
+
+class MovedOut(BaseModel):
+    account_id: uuid.UUID
+    name: str
+    sent_aed: Decimal
+    received_aed: Decimal
+    count: int
+    cost_aed: Decimal
+
+
+class AccountSummaryOut(BaseModel):
+    account_id: uuid.UUID
+    spend_aed: Decimal  # in the range
+    this_month_aed: Decimal
+    months: list[MonthFiguresOut]
+    balances: list[BalanceOut]  # accounts that aren't credit cards; months with a balance only
+    card_due: CardDueOut | None
+    fees: FeesOut
+    moved: list[MovedOut]
+
+
+class AccountSummariesOut(BaseModel):
+    date_from: date
+    date_to: date
+    accounts: list[AccountSummaryOut]
+
+
+def _fils(amount: Decimal) -> Decimal:
+    return amount.quantize(FILS, rounding=ROUND_HALF_UP)
+
+
+def _fils_or_none(amount: Decimal | None) -> Decimal | None:
+    return None if amount is None else _fils(amount)
+
+
+@router.get("/accounts/summary", response_model=AccountSummariesOut, responses={400: {}})
+def get_summary(
+    user: CurrentUser,
+    db: UserDB,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> AccountSummariesOut:
+    """Each active account's figures in the range (S-29.2)."""
+    start, end = _range(date_from, date_to)
+    found = summary.account_summaries(db, user.id, start, end, overview_service.today())
+    out = []
+    for s in found:
+        due = s.card_due
+        out.append(
+            AccountSummaryOut(
+                account_id=s.account.id,
+                spend_aed=_fils(s.spend),
+                this_month_aed=_fils(s.this_month),
+                months=[
+                    MonthFiguresOut(
+                        month=_month(m.month), spend_aed=_fils(m.spend), income_aed=_fils(m.income)
+                    )
+                    for m in s.months
+                ],
+                balances=[
+                    BalanceOut(
+                        month=_month(b.month),
+                        on=b.on,
+                        balance=b.balance,
+                        balance_aed=_fils_or_none(b.balance_aed),
+                    )
+                    for b in s.balances
+                ],
+                card_due=None
+                if due is None
+                else CardDueOut(
+                    statement_id=due.statement_id,
+                    statement_date=due.statement_date,
+                    due_date=due.due_date,
+                    currency=due.currency,
+                    total_due=due.total_due,
+                    total_due_aed=due.aed(db, due.total_due),
+                    minimum_due=due.minimum_due,
+                    minimum_due_aed=due.aed(db, due.minimum_due),
+                    credit_limit=due.credit_limit,
+                    paid=due.paid,
+                    is_paid=due.is_paid,
+                ),
+                fees=FeesOut(
+                    bank_aed=_fils(s.fees.bank),
+                    interest_aed=_fils(s.fees.interest),
+                    fx_aed=_fils(s.fees.fx),
+                ),
+                moved=[
+                    MovedOut(
+                        account_id=m.account_id,
+                        name=m.name,
+                        sent_aed=_fils(m.sent),
+                        received_aed=_fils(m.received),
+                        count=m.count,
+                        cost_aed=_fils(m.cost),
+                    )
+                    for m in s.moved
+                ],
+            )
+        )
+    return AccountSummariesOut(date_from=start, date_to=end, accounts=out)

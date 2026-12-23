@@ -1,5 +1,6 @@
 """`python -m app.cli create-admin` (S-2.1)."""
 
+import datetime as dt
 from decimal import Decimal
 
 import pytest
@@ -165,8 +166,41 @@ def test_seed_e2e_removes_accounts(db: Session, monkeypatch: pytest.MonkeyPatch)
         )
         scoped.commit()
     assert cli.main(["seed-e2e"]) == 0
+    with user_session(user.id) as scoped:  # only the seeded ones (S-29.2) are there again
+        assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
+
+
+SEEDED_ACCOUNTS = ["E2E Card", "E2E Current"]
+
+
+def seeded_accounts(db: Session) -> list[str]:
+    from app.models import Account
+
+    return sorted(a.nickname or "" for a in db.scalars(select(Account)))
+
+
+def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Accounts tab's e2e statements (S-29.2): made again on every run, never added up."""
+    from app.db import user_session
+    from app.models import Statement, Transaction
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    assert cli.main(["seed-e2e"]) == 0
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
     with user_session(user.id) as scoped:
-        assert scoped.scalars(select(Account)).all() == []
+        assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
+        statements = scoped.scalars(select(Statement)).all()
+        assert len(statements) == 2
+        [card] = [s for s in statements if s.account_type == "credit_card"]
+        today = dt.datetime.now(dt.UTC).date()
+        assert card.due_date == today + dt.timedelta(days=cli.E2E_DUE_IN_DAYS)
+        assert len(scoped.scalars(select(Transaction)).all()) == 2
+    admin = db.scalars(select(User).where(User.email == "e2e-admin@example.com")).one()
+    with user_session(admin.id) as scoped:
+        assert seeded_accounts(scoped) == []
 
 
 def test_seed_e2e_removes_accounts_a_statement_was_matched_to(
@@ -211,11 +245,13 @@ def test_seed_e2e_removes_accounts_a_statement_was_matched_to(
         scoped.commit()
     assert cli.main(["seed-e2e"]) == 0
     with user_session(user.id) as scoped:
-        assert scoped.scalars(select(Account)).all() == []
+        assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
+        assert account.id not in {a.id for a in scoped.scalars(select(Account))}
         kept = scoped.get(Document, document.id)
         assert kept is not None and kept.account_id is None
-        assert [s.account_id for s in scoped.scalars(select(Statement))] == [None]
-        assert [t.account_id for t in scoped.scalars(select(Transaction))] == [None]
+        assert scoped.get_one(Statement, statement.id).account_id is None
+        found = scoped.scalars(select(Transaction).where(Transaction.statement_id == statement.id))
+        assert [t.account_id for t in found] == [None]
 
 
 def test_seed_e2e_removes_saved_passwords(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:

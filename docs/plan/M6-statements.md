@@ -412,7 +412,7 @@ figure (included in the report).
 and fees.
 
 **Tasks**
-- [ ] For each account or card:
+- [x] For each account or card:
   - spend
   - balance trend (bank accounts)
   - income vs spend
@@ -420,7 +420,7 @@ and fees.
   - fees, interest and FX fees paid
   - statement coverage and gaps
   - money moved between own accounts
-- [ ] Overview gets "Paid from": a breakdown by account or card (user only).
+- [x] Overview gets "Paid from": a breakdown by account or card (user only).
 
 **Acceptance criteria:** demo statements give correct per-account figures, and a due-date reminder
 fires.

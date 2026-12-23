@@ -12,7 +12,14 @@
     card's amount (matched by the AED amounts);
   - an invoice seeded with a wrong total (`app.demo`) charged its real total, so it shows as a
     miss;
-  - statement-only spend (rent, fuel without a receipt) and the "payment received" credit.
+  - statement-only spend (rent, fuel without a receipt), the bank's fee and interest charged, and
+    the "payment received" credit;
+  - the card fields a bank prints (S-29.2): statement date (the month's last day), payment due
+    date (`DUE_AFTER_DAYS` later), previous balance (the payment received), total due, minimum
+    due (5%, at least `MINIMUM_DUE_FLOOR`) and credit limit;
+- a current account, "Demo Current ••1111" (S-29.2), and its statement for the same month, with
+  a running balance: the salary, a cash withdrawal, the card bill payment (paired with the card's
+  "payment received" in `transfer_pairs`, as S-27.1 would) and a monthly fee.
 
 Rows get the category the classifier would give them (S-26.2): a charge its invoice's (the
 top-level category of most of its lines), statement-only spend the one named in `EXTRAS`, so the
@@ -48,6 +55,7 @@ from app.models import (
     LineItem,
     Statement,
     Transaction,
+    TransferPair,
 )
 from app.models.statement import (
     Channel,
@@ -55,6 +63,7 @@ from app.models.statement import (
     ExcludedReason,
     MerchantSource,
     SpendStatus,
+    TransferKind,
     TxnType,
     TxnTypeSource,
 )
@@ -62,6 +71,12 @@ from app.storage import Storage
 
 DEMO_CARD_LAST4 = "4242"
 DEMO_STATEMENT_FILENAME = "demo-card-statement.pdf"
+DEMO_BANK_LAST4 = "1111"
+DEMO_BANK_STATEMENT_FILENAME = "demo-bank-statement.pdf"
+DUE_AFTER_DAYS = 25  # the card's payment is due this many days after the statement date
+MINIMUM_DUE_RATE = Decimal("0.05")
+MINIMUM_DUE_FLOOR = {"AED": Decimal("100.00"), "INR": Decimal("1000.00")}
+CREDIT_LIMIT = {"AED": Decimal("30000.00"), "INR": Decimal("300000.00")}
 CARD_MARKUP = Decimal("1.02")  # the card's FX markup on a charge in another currency
 MAX_LAG_DAYS = 3
 
@@ -111,7 +126,7 @@ class Extra:
     category: str | None = None  # a top-level category's name
 
 
-HOME, FUEL = "Home", "Fuel and transport"
+HOME, FUEL, FEES = "Home", "Fuel and transport", "Bank and transfer fees"
 EXTRAS: dict[str, tuple[Extra, ...]] = {
     "AE": (
         Extra(
@@ -130,6 +145,8 @@ EXTRAS: dict[str, tuple[Extra, ...]] = {
             TxnType.PURCHASE,
             category=FUEL,
         ),
+        Extra(20, "ANNUAL FEE", None, Decimal("52.50"), TxnType.FEE, category=FEES),
+        Extra(28, "FINANCE CHARGES", None, Decimal("37.85"), TxnType.INTEREST, category=FEES),
         Extra(
             25,
             "PAYMENT RECEIVED - THANK YOU",
@@ -156,6 +173,8 @@ EXTRAS: dict[str, tuple[Extra, ...]] = {
             TxnType.PURCHASE,
             category=FUEL,
         ),
+        Extra(20, "ANNUAL FEE", None, Decimal("590.00"), TxnType.FEE, category=FEES),
+        Extra(28, "FINANCE CHARGES", None, Decimal("412.30"), TxnType.INTEREST, category=FEES),
         Extra(
             26,
             "PAYMENT RECEIVED BBPS",
@@ -166,6 +185,85 @@ EXTRAS: dict[str, tuple[Extra, ...]] = {
         ),
     ),
 }
+
+
+# The current account's month: (opening balance, rows). The card payment is paired with the card's
+# "payment received" credit of the same amount.
+CASH = "Cash"
+BANK_EXTRAS: dict[str, tuple[Decimal, tuple[Extra, ...]]] = {
+    "AE": (
+        Decimal("12000.00"),
+        (
+            Extra(
+                1,
+                "SALARY CREDIT DEMO TRADING LLC",
+                None,
+                Decimal("22000.00"),
+                TxnType.SALARY,
+                Direction.CREDIT,
+            ),
+            Extra(
+                6,
+                "ATM WDL MALL OF THE EMIRATES DUBAI AE",
+                None,
+                Decimal("500.00"),
+                TxnType.CASH_WITHDRAWAL,
+                category=CASH,
+            ),
+            Extra(
+                25,
+                "CREDIT CARD PAYMENT DEMO VISA 4242",
+                None,
+                Decimal("4000.00"),
+                TxnType.CARD_PAYMENT,
+            ),
+            Extra(28, "MONTHLY ACCOUNT FEE", None, Decimal("26.25"), TxnType.FEE, category=FEES),
+        ),
+    ),
+    "IN": (
+        Decimal("85000.00"),
+        (
+            Extra(
+                1,
+                "NEFT CR SALARY DEMO TECHNOLOGIES PVT LTD",
+                None,
+                Decimal("180000.00"),
+                TxnType.SALARY,
+                Direction.CREDIT,
+            ),
+            Extra(
+                6,
+                "ATM WDL HDFC ATM PUNE IN",
+                None,
+                Decimal("5000.00"),
+                TxnType.CASH_WITHDRAWAL,
+                category=CASH,
+            ),
+            Extra(
+                26,
+                "BBPS CREDIT CARD PAYMENT DEMO VISA 4242",
+                None,
+                Decimal("40000.00"),
+                TxnType.CARD_PAYMENT,
+            ),
+            Extra(
+                28,
+                "ACCOUNT MAINTENANCE CHARGES",
+                None,
+                Decimal("295.00"),
+                TxnType.FEE,
+                category=FEES,
+            ),
+        ),
+    ),
+}
+
+
+def minimum_due(total: Decimal, currency: str) -> Decimal:
+    """5% of the total due, at least the floor, never more than the total."""
+    if total <= 0:
+        return Decimal("0.00")
+    return min(total, max(_money(total * MINIMUM_DUE_RATE), MINIMUM_DUE_FLOOR[currency]))
 
 
 def last_full_month(today: dt.date) -> tuple[dt.date, dt.date]:
@@ -300,10 +398,7 @@ def seed_card_statement(
         row.txn_type = extra.txn_type.value
         if extra.category:
             row.category_id = next((i for i, n in tops.items() if n == extra.category), None)
-        if extra.txn_type == TxnType.CARD_PAYMENT:
-            row.spend_status = SpendStatus.EXCLUDED.value
-            row.excluded_reason = ExcludedReason.CARD_PAYMENT.value
-            row.merchant_source = MerchantSource.NONE.value
+        _set_status(row, extra.txn_type)
         rows.append(row)
 
     rows.sort(key=lambda r: (r.txn_date or start, r.description_raw or ""))
@@ -320,12 +415,146 @@ def seed_card_statement(
     statement.total_credits = sum(
         (r.amount for r in rows if r.direction == Direction.CREDIT.value), Decimal(0)
     )
-    statement.purchases = statement.total_debits
+    fees = (TxnType.FEE.value, TxnType.INTEREST.value)
+    statement.fees_and_interest = sum((r.amount for r in rows if r.txn_type in fees), Decimal(0))
+    statement.purchases = statement.total_debits - statement.fees_and_interest
     statement.payments = statement.total_credits
-    key = original_key(user_id, document.id, "pdf")
-    stored = storage.save(key, io.BytesIO(_pdf(rows, "Demo Visa ••4242", start, end)))
+    payment = next(r for r in rows if r.txn_type == TxnType.CARD_PAYMENT.value)
+    statement.previous_balance = payment.amount
+    statement.total_due = (
+        statement.previous_balance + statement.total_debits - statement.total_credits
+    )
+    statement.minimum_due = minimum_due(statement.total_due, currency)
+    statement.credit_limit = CREDIT_LIMIT[currency]
+    statement.due_date = end + dt.timedelta(days=DUE_AFTER_DAYS)
+    _store_pdf(storage, document, rows, "Demo Visa ••4242", start, end)
+    bank_rows = _seed_bank_statement(db, user_id, home, start, end, home_rate, payment, storage)
+    return len(rows) + bank_rows
+
+
+def _set_status(row: Transaction, txn_type: TxnType) -> None:
+    """The spend status the rules give a demo row's type (§10.1)."""
+    if txn_type == TxnType.CARD_PAYMENT:
+        row.spend_status = SpendStatus.EXCLUDED.value
+        row.excluded_reason = ExcludedReason.CARD_PAYMENT.value
+        row.merchant_source = MerchantSource.NONE.value
+        row.category_id = None
+    elif txn_type == TxnType.SALARY:
+        row.spend_status = SpendStatus.INCOME.value
+        row.merchant_source = MerchantSource.NONE.value
+        row.category_id = None
+    elif txn_type == TxnType.CASH_WITHDRAWAL:
+        row.channel = Channel.ATM.value
+        row.merchant_source = MerchantSource.RULE.value
+    elif txn_type in (TxnType.FEE, TxnType.INTEREST):
+        row.merchant_source = MerchantSource.NONE.value
+
+
+def _store_pdf(
+    storage: Storage,
+    document: Document,
+    rows: list[Transaction],
+    title: str,
+    start: dt.date,
+    end: dt.date,
+) -> None:
+    key = original_key(document.user_id, document.id, "pdf")
+    stored = storage.save(key, io.BytesIO(_pdf(rows, title, start, end)))
     document.original_key = key
     document.size_bytes = stored.size
+
+
+def _seed_bank_statement(
+    db: Session,
+    user_id: uuid.UUID,
+    home: str,
+    start: dt.date,
+    end: dt.date,
+    home_rate: Decimal,
+    card_payment: Transaction,
+    storage: Storage,
+) -> int:
+    """The demo current account and its month, its card payment paired with the card's credit.
+    Returns the number of rows."""
+    currency = HOME_CURRENCY[home]
+    opening, extras = BANK_EXTRAS[home]
+    account = Account(
+        user_id=user_id,
+        bank="Demo Bank",
+        country=home,
+        type=AccountType.CURRENT.value,
+        last4=DEMO_BANK_LAST4,
+        currency=currency,
+        nickname="Demo Current",
+    )
+    document = Document(
+        user_id=user_id,
+        source_channel="upload",
+        original_filename=DEMO_BANK_STATEMENT_FILENAME,
+        mime="application/pdf",
+        size_bytes=0,
+        sha256=hashlib.sha256(f"demo-bank-statement:{user_id}:{start}".encode()).hexdigest(),
+        status=DocumentStatus.PROCESSED,
+        doc_kind="bank_statement",
+        page_count=1,
+        created_at=dt.datetime.combine(end, dt.time(12, 5), tzinfo=dt.UTC),
+    )
+    db.add_all([account, document])
+    db.flush()
+    statement = Statement(
+        user_id=user_id,
+        document_id=document.id,
+        account_id=account.id,
+        account_type="bank_account",
+        currency=currency,
+        period_start=start,
+        period_end=end,
+        opening_balance=opening,
+        page_count=1,
+    )
+    db.add(statement)
+    db.flush()
+    tops = _top_categories(db)
+    rows: list[Transaction] = []
+    for extra in extras:
+        day = start + dt.timedelta(days=extra.day - 1)
+        row = _row(user_id, statement, account, day, extra.description, extra.merchant)
+        row.amount = extra.amount
+        row.direction = extra.direction.value
+        row.txn_type = extra.txn_type.value
+        if extra.category:
+            row.category_id = next((i for i, n in tops.items() if n == extra.category), None)
+        _set_status(row, extra.txn_type)
+        rows.append(row)
+    balance = opening
+    for row_no, row in enumerate(sorted(rows, key=lambda r: r.txn_date or start), start=1):
+        row.row_no = row_no
+        row.currency = currency
+        row.fx_rate = home_rate
+        row.amount_aed = _money(row.amount * home_rate)
+        balance += row.amount if row.direction == Direction.CREDIT.value else -row.amount
+        row.balance_after = balance
+    db.add_all(rows)
+    db.flush()
+    statement.total_debits = sum(
+        (r.amount for r in rows if r.direction == Direction.DEBIT.value), Decimal(0)
+    )
+    statement.total_credits = sum(
+        (r.amount for r in rows if r.direction == Direction.CREDIT.value), Decimal(0)
+    )
+    statement.closing_balance = balance
+    debit = next(r for r in rows if r.txn_type == TxnType.CARD_PAYMENT.value)
+    for side in (debit, card_payment):
+        side.txn_type_source = TxnTypeSource.PAIR.value
+    db.add(
+        TransferPair(
+            user_id=user_id,
+            debit_txn_id=debit.id,
+            credit_txn_id=card_payment.id,
+            kind=TransferKind.CARD_PAYMENT.value,
+        )
+    )
+    _store_pdf(storage, document, rows, "Demo Current ••1111", start, end)
     return len(rows)
 
 

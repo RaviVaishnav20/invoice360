@@ -864,6 +864,34 @@ from `admin_spending_invoices` only, until S-29.4 adds statement spend to the ad
 | Admin | Users, stats, view as user, audit log, AI cost | Admin only |
 | Settings | Profile, display currency, accounts and cards, passwords, payees, warranty defaults, notifications | Own only |
 
+**Accounts and statements (S-29.2, `app.accounts.summary`, `GET /accounts/summary`):**
+
+- **Who paid:** every spend-ledger line is given to who paid it:
+  - statement, cash and transfer-cost lines go to their transaction's account
+  - an invoice and its FX fee are split over its paying links' accounts, in proportion to what
+    each charge paid
+  - what the links don't cover goes to "Cash" (`payment_method = cash`), else to "Not linked to
+    an account"
+  - The Overview's "Paid from" (`GET /accounts/paid-from`, same filters) is this split, so it
+    adds up to the Overview's spend. An account's spend is its slice.
+- **Per active account, in a date range** (the last 12 months by default):
+  - spend, and spend and income per month (income: credits with `spend_status` income)
+  - the balance trend, for accounts that aren't credit cards: each month's last printed balance
+    (a row's `balance_after` in printed order, or a statement's closing balance on its last
+    day); months with nothing printed are left out
+  - bank fees: fee rows, less a purchase's FX fee row
+  - interest charged
+  - FX fees: printed `fx_fee` on purchases, plus the ledger's `fx_fee` lines the account paid
+  - money moved to and from the user's other accounts (`transfer_pairs`), with its cost
+  - for a credit card, the latest statement's due date, total and minimum due and credit limit;
+    it is paid when card payment credits since the statement date reach the total due
+- **Card due reminder** (`app.accounts.reminders`, in the daily job):
+  - sent from 3 days before the due date until that day, unless the card is paid
+  - once per statement and due date (`reminders_sent` key `card_due:<statement id>:<due date>`)
+  - it links to `/accounts?account=<id>`, which opens that card
+  - the user turns it off with `users.notify_card_due`
+- **Admin:** none of these answers during "view as" (§13).
+
 ## 13. Users, roles and admin visibility
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.
@@ -969,7 +997,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 
 | Table | Purpose / key columns |
 |---|---|
-| `users` | email, password_hash, display_name, role, status, display_currency, home_country, notification switches (notify_warranty_expiry, notify_return_window, notify_contract_end, notify_missing_invoice) |
+| `users` | email, password_hash, display_name, role, status, display_currency, home_country, notification switches (notify_warranty_expiry, notify_return_window, notify_contract_end, notify_missing_invoice, notify_card_due) |
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status |

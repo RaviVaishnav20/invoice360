@@ -73,6 +73,7 @@ def test_login_success_sets_cookie_and_me_returns_user(client: TestClient, db: S
         "notify_return_window": True,
         "notify_contract_end": True,
         "notify_missing_invoice": True,
+        "notify_card_due": True,
         "view_as": None,
     }
 

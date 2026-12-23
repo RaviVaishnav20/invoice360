@@ -65,6 +65,8 @@ class User(Base):
     notify_missing_invoice: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true()
     )
+    # The reminder 3 days before a credit card's payment is due (S-29.2).
+    notify_card_due: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Made by `make seed-demo` (S-14.1); `make clear-demo` deletes these users and all their data.
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

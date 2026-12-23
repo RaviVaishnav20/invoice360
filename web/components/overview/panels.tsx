@@ -38,13 +38,18 @@ export function Panel({
   title,
   children,
   testId,
+  className,
 }: {
   title: ReactNode;
   children: ReactNode;
   testId?: string;
+  className?: string;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-xl border p-4" data-testid={testId}>
+    <section
+      className={cn("flex flex-col gap-3 rounded-xl border p-4", className)}
+      data-testid={testId}
+    >
       <h2 className="text-sm font-medium">{title}</h2>
       {children}
     </section>
