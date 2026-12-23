@@ -18,6 +18,8 @@ User-owned tables with row-level security. The admin never sees them: there is n
   `matches_invoice`, `pays_invoice`) come with the quick read (S-31.3, `app.google.grouping`).
   `decision` (`processed` or `skipped`), `decided_at` and `decided_by` (`user`, or `sender_rule`
   for an email an "Always skip" rule skipped) come from the review screen's actions (S-31.5).
+  `import_status` (`queued`, `done`, `failed`), `imported_at` and `import_error` follow a
+  processed email's import into documents (S-32.1, `app.google.importing`).
   `current_page` is the page of the search the user is looking at; `page_no` can be one ahead,
   loaded in the background, and `failed_label_pages` lists the pages whose quick read failed
   (S-31.5).
@@ -72,6 +74,14 @@ class DecidedBy(enum.StrEnum):
 class SenderRuleKind(enum.StrEnum):
     ALWAYS_PROCESS = "always_process"
     ALWAYS_SKIP = "always_skip"
+
+
+class ImportStatus(enum.StrEnum):
+    """Turning a processed email into documents (S-32.1, `app.google.importing`)."""
+
+    QUEUED = "queued"
+    DONE = "done"
+    FAILED = "failed"
 
 
 class LabelStatus(enum.StrEnum):
@@ -134,6 +144,9 @@ class MailMessage(Base):
     __table_args__ = (
         CheckConstraint(f"decision IS NULL OR {_in('decision', Decision)}", name="decision"),
         CheckConstraint(f"decided_by IS NULL OR {_in('decided_by', DecidedBy)}", name="decided_by"),
+        CheckConstraint(
+            f"import_status IS NULL OR {_in('import_status', ImportStatus)}", name="import_status"
+        ),
         ForeignKeyConstraint(
             ["connected_account_id", "user_id"],
             ["connected_accounts.id", "connected_accounts.user_id"],
@@ -152,6 +165,7 @@ class MailMessage(Base):
             "gmail_message_id",
             name="uq_mail_messages_user_id_connected_account_id_gmail_message_id",
         ),
+        UniqueConstraint("id", "user_id", name="uq_mail_messages_id_user_id"),
         Index("ix_mail_messages_session_id_page_no", "session_id", "page_no", "page_position"),
     )
 
@@ -182,6 +196,10 @@ class MailMessage(Base):
     decision: Mapped[str | None] = mapped_column(String(32))
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     decided_by: Mapped[str | None] = mapped_column(String(16))
+    # S-32.1: a processed email's import into documents, and a short reason when it failed.
+    import_status: Mapped[str | None] = mapped_column(String(16))
+    imported_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    import_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = _updated_at()
 

@@ -7,16 +7,20 @@
 - `google.label_page` (S-31.2): the AI quick read and default ticks of a saved page, on the `llm`
   queue. See `app.google.label.label_page`. Once it's done, the page after the one in view loads
   ahead (S-31.5, `app.google.review.keep_ahead`).
+- `google.import_messages` (S-32.1): turn emails just decided `processed` into documents, on the
+  `pipeline` queue. See `app.google.importing`.
 """
 
 import logging
 import uuid
 
+from app.google import importing
 from app.google.label import label_page, mark_failed
 from app.google.oauth import Http, UrllibHttp
 from app.google.review import fetch_page, keep_ahead
 from app.google.service import check_all
 from app.redis_client import get_redis
+from app.storage import get_storage
 from app.worker import celery_app
 
 log = logging.getLogger(__name__)
@@ -27,9 +31,14 @@ FETCH_PAGE_QUEUE = "pipeline"
 FETCH_PAGE_TASK = "google.fetch_page"
 LABEL_PAGE_QUEUE = "llm"
 LABEL_PAGE_TASK = "google.label_page"
+IMPORT_QUEUE = "pipeline"
+IMPORT_TASK = "google.import_messages"
 # Load the page after the one in view in the background (S-31.5). Tests about one page's fetch turn
 # it off, as eager tasks would otherwise load page 2 with every search.
 LOAD_AHEAD = True
+# Import processed emails (S-32.1). Tests about the review screen alone turn it off, as eager tasks
+# would otherwise download, store and run every processed email through the pipeline.
+IMPORT_PROCESSED = True
 
 
 def make_http() -> Http:
@@ -93,3 +102,30 @@ def queue_label_page(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> No
     except Exception as exc:  # noqa: BLE001 - the page is already saved
         log.error("could not queue Gmail quick read of %s (%s)", session_id, type(exc).__name__)
         mark_failed(user_id, session_id, page)
+
+
+@celery_app.task(name=IMPORT_TASK)
+def import_messages_task(user_id: str, message_ids: list[str]) -> None:
+    importing.import_messages(
+        uuid.UUID(user_id),
+        [uuid.UUID(m) for m in message_ids],
+        make_http(),
+        get_redis(),
+        get_storage(),
+    )
+
+
+def queue_import(user_id: uuid.UUID, message_ids: list[uuid.UUID]) -> None:
+    """Queue the import of emails just decided `processed`; if it can't be queued they are marked
+    `failed`, with a reason to show."""
+    if not message_ids or not IMPORT_PROCESSED:
+        return
+    try:
+        import_messages_task.apply_async(
+            args=(str(user_id), [str(m) for m in message_ids]), queue=IMPORT_QUEUE
+        )
+    except Exception as exc:  # noqa: BLE001 - the decisions are already saved
+        log.error(
+            "could not queue Gmail import of %d emails (%s)", len(message_ids), type(exc).__name__
+        )
+        importing.mark_failed(user_id, message_ids, importing.QUEUE_FAILED)

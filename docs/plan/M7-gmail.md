@@ -174,14 +174,14 @@ hidden on later pages; the next page appears instantly.
 **Story:** As a user, I want the emails I ticked turned into invoices like any other upload.
 
 **Tasks**
-- [ ] For each selected message:
+- [x] For each selected message:
   - each PDF or image attachment → a document with `source_channel = gmail`, linked to
     `mail_messages`, and with `connected_account_id` set (disconnect deletes or keeps these, S-30.3)
   - no attachment → render the HTML with headless Chromium (JavaScript off, remote content
-    blocked) to an image plus text → a document
-- [ ] One batch per review page.
-- [ ] `gmail_message_id` is unique, so a message is processed once.
-- [ ] The invoice detail shows its source email (sender, subject, date).
+    blocked) to an image plus text → a document (printed to a PDF, which holds both)
+- [x] One batch per review page.
+- [x] `gmail_message_id` is unique, so a message is processed once.
+- [x] The invoice detail shows its source email (sender, subject, date).
 
 **Acceptance criteria:** processing 7 selected emails creates the right documents, and processing
 again does nothing.

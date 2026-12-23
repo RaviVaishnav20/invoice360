@@ -60,6 +60,11 @@ class SourceChannel(StrEnum):
     UPLOAD = "upload"
     SHARE = "share"  # Android share target (S-16.4)
     SHORTCUT = "shortcut"  # iOS Shortcut with an upload token (S-16.4)
+    GMAIL = "gmail"  # an email the user chose to process on the review screen (S-32.1)
+
+
+# `documents.mail_part` of an email rendered to a PDF, as opposed to one of its attachments.
+MAIL_BODY_PART = -1
 
 
 def _in(column: str, values: type[StrEnum]) -> str:
@@ -81,13 +86,29 @@ def _created_at() -> Mapped[datetime]:
 
 
 class Batch(Base):
-    """One upload request (later: one Gmail import). Counts by status are computed from its
-    documents, not stored, so they can't drift."""
+    """One upload request, or one page of a Gmail review (S-32.1: `mail_session_id` and
+    `mail_page`). Counts by status are computed from its documents, not stored, so they can't
+    drift."""
 
     __tablename__ = "batches"
     __table_args__ = (
         UniqueConstraint("id", "user_id", name="uq_batches_id_user_id"),
         Index("ix_batches_user_id_created_at", "user_id", "created_at"),
+        ForeignKeyConstraint(
+            ["mail_session_id", "user_id"],
+            ["mail_review_sessions.id", "mail_review_sessions.user_id"],
+            name="fk_batches_mail_session_id_mail_review_sessions",
+            ondelete="SET NULL (mail_session_id)",
+        ),
+        # One batch per page of a Gmail review (S-32.1).
+        Index(
+            "uq_batches_user_id_mail_session_id_mail_page",
+            "user_id",
+            "mail_session_id",
+            "mail_page",
+            unique=True,
+            postgresql_where=text("mail_session_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -97,6 +118,8 @@ class Batch(Base):
     skipped: Mapped[list[dict[str, str]]] = mapped_column(
         JSONB, server_default=text("'[]'::jsonb"), default=list
     )
+    mail_session_id: Mapped[uuid.UUID | None] = mapped_column()
+    mail_page: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -148,6 +171,21 @@ class Document(Base):
             ondelete="SET NULL (connected_account_id)",
         ),
         Index("ix_documents_connected_account_id", "connected_account_id"),
+        # The email it was imported from (S-32.1): one document per part of an email, ever.
+        ForeignKeyConstraint(
+            ["mail_message_id", "user_id"],
+            ["mail_messages.id", "mail_messages.user_id"],
+            name="fk_documents_mail_message_id_mail_messages",
+            ondelete="SET NULL (mail_message_id)",
+        ),
+        Index(
+            "uq_documents_user_id_mail_message_id_mail_part",
+            "user_id",
+            "mail_message_id",
+            "mail_part",
+            unique=True,
+            postgresql_where=text("mail_message_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -193,6 +231,13 @@ class Document(Base):
     # The account a bank or card statement is for (S-25.1): matched, or added from the statement.
     account_id: Mapped[uuid.UUID | None] = mapped_column()
     connected_account_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The email it was imported from and which part of it (S-32.1): the attachment's index, or
+    # `MAIL_BODY_PART` for the email itself rendered to a PDF. Unlinked when the account is
+    # disconnected and its documents kept; `source_email` then still names the email.
+    mail_message_id: Mapped[uuid.UUID | None] = mapped_column()
+    mail_part: Mapped[int | None] = mapped_column(SmallInteger)
+    # {from_name, from_email, subject, sent_at} of that email. Never shown to the admin.
+    source_email: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

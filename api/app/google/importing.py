@@ -1,0 +1,281 @@
+"""Turning processed Gmail emails into documents (S-32.1, architecture §8.4).
+
+"Process selected" on the review screen decides emails `processed` and queues their import
+(`google.import_messages`, `pipeline` queue). For each email:
+
+1. Under a row lock, an email that isn't `processed`, or is already imported (`import_status =
+   done`), is left alone; otherwise an access token is taken and the lock released, so no
+   transaction is open while Gmail is read.
+2. The message is read from Gmail again (its text was dropped when it was decided). Each PDF or
+   image attachment, told by its bytes, becomes a document; images the email's HTML shows by
+   Content-ID (logos) don't count. An email with none is rendered to a PDF with headless Chromium
+   (`app.google.render`, nothing remote fetched) and that becomes its document.
+3. Under the row lock again, the documents are stored (`app.documents.service.
+   store_mail_documents`: `source_channel = gmail`, linked to the email and its connected account,
+   one batch per review page, at most once per part) and the email is marked `done`, in one
+   commit. A second delivery of the same work finds it `done` and adds nothing.
+
+When Gmail can't be read, the account needs reconnecting or rendering fails, the email is marked
+`failed` with a short reason, and nothing is stored. Nothing here logs a sender, subject or body.
+"""
+
+import datetime as dt
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+import redis
+
+from app.db import user_session
+from app.documents.filetypes import sniff
+from app.documents.service import (
+    MAX_FILE_BYTES,
+    MailPart,
+    MailSource,
+    clean_filename,
+    store_mail_documents,
+)
+from app.google import review
+from app.google.gmail import (
+    Attachment,
+    GmailClient,
+    GmailRateLimited,
+    Message,
+    QuotaBudget,
+    parse_message,
+)
+from app.google.oauth import GoogleError, Http
+from app.google.render import EmailContent, RenderError, render_email
+from app.google.service import NeedsReconnect, access_token, google_client
+from app.models import (
+    MAIL_BODY_PART,
+    ConnectedAccount,
+    ConnectionStatus,
+    Decision,
+    ImportStatus,
+    MailMessage,
+)
+from app.storage import Storage
+
+log = logging.getLogger(__name__)
+
+# Gmail's answer for a 25 MB file: base64 grows it by a third, plus the JSON around it.
+MAX_ATTACHMENT_JSON_BYTES = MAX_FILE_BYTES * 4 // 3 + 64 * 1024
+# The email's own images put into its rendering, at most.
+MAX_BODY_IMAGES = 10
+RENDERED_NAME = "email.pdf"
+
+GONE = "This email is no longer in Gmail."
+RENDER_FAILED = "This email couldn't be turned into a document."
+QUEUE_FAILED = "This email couldn't be queued for import. Try again."
+
+# Attachment types worth downloading; the bytes decide in the end.
+_CANDIDATE_MIMES = ("application/pdf", "application/octet-stream", "image/")
+_CANDIDATE_EXTS = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif")
+
+
+@dataclass(frozen=True)
+class _Work:
+    message_id: uuid.UUID
+    account_id: uuid.UUID
+    gmail_message_id: str
+    session_id: uuid.UUID | None
+    page: int | None
+    source_email: dict[str, Any] = field(repr=False)
+    token: str = field(repr=False)  # never shown, even in a traceback
+
+
+def mark_queued(rows: list[MailMessage]) -> None:
+    """Emails just decided `processed`: their import is queued (the caller commits)."""
+    for row in rows:
+        row.import_status = ImportStatus.QUEUED
+        row.import_error = None
+
+
+def mark_failed(user_id: uuid.UUID, message_ids: list[uuid.UUID], reason: str) -> None:
+    """Emails whose import failed, unless already imported."""
+    with user_session(user_id) as db:
+        for message_id in message_ids:
+            row = db.get(MailMessage, message_id, with_for_update=True)
+            if row is not None and row.import_status != ImportStatus.DONE:
+                row.import_status = ImportStatus.FAILED
+                row.import_error = reason
+        db.commit()
+
+
+def _source_email(row: MailMessage) -> dict[str, Any]:
+    return {
+        "from_name": row.from_name,
+        "from_email": row.from_email,
+        "subject": row.subject,
+        "sent_at": row.sent_at.isoformat() if row.sent_at else None,
+    }
+
+
+def _prepare(user_id: uuid.UUID, message_id: uuid.UUID, http: Http) -> _Work | None:
+    """The work to import one email, or None when there is none: it isn't processed, it's already
+    imported, or it can't be read now (then it's marked `failed`)."""
+    with user_session(user_id) as db:
+        row = db.get(MailMessage, message_id, with_for_update=True)
+        if row is None or row.decision != Decision.PROCESSED:
+            return None
+        if row.import_status == ImportStatus.DONE:
+            return None
+        account = db.get(ConnectedAccount, row.connected_account_id)
+        google = google_client(http)
+        problem: str | None = None
+        token = ""
+        if account is None or account.status == ConnectionStatus.NEEDS_RECONNECT:
+            problem = review.RECONNECT
+        elif google is None:
+            problem = review.NOT_CONFIGURED
+        else:
+            try:
+                token = access_token(db, account, google)
+            except NeedsReconnect:  # the account is marked and its user notified
+                problem = review.RECONNECT
+            except GoogleError as exc:
+                log.warning("Gmail import: token refresh failed: message=%s: %s", message_id, exc)
+                problem = review.GMAIL_FAILED
+        if problem is not None or account is None:
+            row.import_status = ImportStatus.FAILED
+            row.import_error = problem
+            db.commit()
+            return None
+        work = _Work(
+            message_id=row.id,
+            account_id=account.id,
+            gmail_message_id=row.gmail_message_id,
+            session_id=row.session_id,
+            page=row.page_no,
+            source_email=_source_email(row),
+            token=token,
+        )
+        db.commit()
+        return work
+
+
+def _is_candidate(attachment: Attachment) -> bool:
+    if attachment.is_body_image:
+        return False
+    mime = attachment.mime_type.lower()
+    name = attachment.filename.lower()
+    return mime.startswith(_CANDIDATE_MIMES) or name.endswith(_CANDIDATE_EXTS)
+
+
+def _data(gmail: GmailClient, message: Message, attachment: Attachment) -> bytes | None:
+    if attachment.data is not None:
+        return attachment.data
+    if attachment.attachment_id is None:
+        return None
+    return gmail.get_attachment(
+        message.gmail_message_id, attachment.attachment_id, MAX_ATTACHMENT_JSON_BYTES
+    )
+
+
+def _attachment_parts(gmail: GmailClient, message: Message) -> list[MailPart]:
+    """Each PDF or image attachment, by its bytes, numbered as the review lists them."""
+    parts: list[MailPart] = []
+    for index, attachment in enumerate(message.attachments):
+        if not _is_candidate(attachment) or attachment.size > MAX_FILE_BYTES:
+            continue
+        data = _data(gmail, message, attachment)
+        if data is None or len(data) > MAX_FILE_BYTES or sniff(data[:32]) is None:
+            continue
+        name = clean_filename(attachment.filename or f"attachment-{index + 1}")
+        parts.append(MailPart(name, data, index))
+    return parts
+
+
+def _rendered_part(gmail: GmailClient, message: Message, work: _Work) -> MailPart:
+    images: dict[str, bytes] = {}
+    for image in message.body_images[:MAX_BODY_IMAGES]:
+        if image.content_id is None or image.size > review.MAX_PDF_CHECK_BYTES:
+            continue
+        data = _data(gmail, message, image)
+        if data is not None:
+            images[image.content_id] = data
+    sent_at = work.source_email.get("sent_at")
+    content = EmailContent(
+        html=message.body_html,
+        plain=message.body_plain,
+        from_name=message.from_name,
+        from_email=message.from_email,
+        subject=message.subject,
+        sent_at=dt.datetime.fromisoformat(sent_at) if sent_at else message.sent_at,
+        images=images,
+    )
+    return MailPart(RENDERED_NAME, render_email(content), MAIL_BODY_PART)
+
+
+def _read_parts(work: _Work, http: Http, redis_client: redis.Redis) -> list[MailPart]:
+    budget = QuotaBudget(redis_client, work.account_id, sleep=review._sleep, clock=review._clock)
+    gmail = GmailClient(http, work.token, budget, sleep=review._sleep)
+    message = parse_message(gmail.get_message(work.gmail_message_id))
+    parts = _attachment_parts(gmail, message)
+    return parts or [_rendered_part(gmail, message, work)]
+
+
+def import_message(
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+    http: Http,
+    redis_client: redis.Redis,
+    storage: Storage,
+) -> int:
+    """Import one processed email; returns how many documents it stored now (0 when it was
+    already imported, isn't processed, or failed)."""
+    work = _prepare(user_id, message_id, http)
+    if work is None:
+        return 0
+    try:
+        parts = _read_parts(work, http, redis_client)
+    except GoogleError as exc:
+        if isinstance(exc, GmailRateLimited):
+            reason = review.RATE_LIMITED
+        else:
+            reason = GONE if exc.status == 404 else review.GMAIL_FAILED
+        log.warning("Gmail import failed: message=%s: %s", message_id, exc)
+        mark_failed(user_id, [message_id], reason)
+        return 0
+    except RenderError:
+        mark_failed(user_id, [message_id], RENDER_FAILED)
+        return 0
+
+    with user_session(user_id) as db:
+        row = db.get(MailMessage, message_id, with_for_update=True)
+        if row is None or row.decision != Decision.PROCESSED:
+            return 0
+        if row.import_status == ImportStatus.DONE:  # another delivery finished first
+            return 0
+        row.import_status = ImportStatus.DONE
+        row.imported_at = dt.datetime.now(dt.UTC)
+        row.import_error = None
+        source = MailSource(
+            connected_account_id=work.account_id,
+            mail_message_id=work.message_id,
+            session_id=work.session_id,
+            page=work.page,
+            source_email=work.source_email,
+        )
+        results = store_mail_documents(db, storage, user_id, source, parts)  # commits
+    stored = sum(1 for r in results if r.document_id is not None)
+    log.info("Gmail email imported: message=%s documents=%d", message_id, stored)
+    return stored
+
+
+def import_messages(
+    user_id: uuid.UUID,
+    message_ids: list[uuid.UUID],
+    http: Http,
+    redis_client: redis.Redis,
+    storage: Storage,
+) -> None:
+    """Import each email in turn; one that fails doesn't stop the others."""
+    for message_id in message_ids:
+        try:
+            import_message(user_id, message_id, http, redis_client, storage)
+        except Exception:
+            log.exception("Gmail import failed: message=%s", message_id)
+            mark_failed(user_id, [message_id], review.FAILED)

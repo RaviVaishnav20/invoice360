@@ -104,6 +104,10 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   reconnecting", a banner appears on every page, and the user gets one notification. Disconnect
   (Settings → Connected accounts) revokes the access at Google, deletes the token, and keeps or
   deletes the documents imported from that account.
+  "Process selected" on the Email tab turns each chosen email into documents in the background:
+  its PDF and image attachments, or, for an email without one, the email itself printed to a PDF
+  by headless Chromium (installed in the API image, nothing remote loaded). One batch per review
+  page appears on the Upload tab, and each invoice shows the email it came from.
 - **AI models per stage:** each stage picks a provider (`claude` or `gpt`) and a model class
   (`small`, `mid`, `strong`), for example `LLM_EXTRACT_PROVIDER=claude` and
   `LLM_EXTRACT_MODEL_CLASS=mid`. The class maps to a Foundry deployment name such as

@@ -10,6 +10,9 @@ since (`RERUN_ON_REUPLOAD`: unclear image, failed): that document runs through t
 from the start, with the same ID, and the repeat's files are dropped. The result names it as
 `stored`.
 
+`store_mail_documents` stores the parts of a processed Gmail email the same way (S-32.1): each
+one a `gmail` document linked to its email, in one batch per review page, at most once per part.
+
 `combine=True` makes one document from several images, each file becoming a page.
 
 A ZIP is unpacked into the same batch, each entry checked like a single upload; a ZIP that is
@@ -22,13 +25,14 @@ are deleted again, so no stored file is left without its row.
 """
 
 import hashlib
+import io
 import logging
 import re
 import uuid
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import IO, BinaryIO, Literal, cast
+from typing import IO, Any, BinaryIO, Literal, cast
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -146,18 +150,20 @@ class _Upload:
         user_id: uuid.UUID,
         batch_id: uuid.UUID | None,
         channel: SourceChannel,
+        batch_fields: dict[str, Any] | None = None,
     ) -> None:
         self.db = db
         self.storage = storage
         self.user_id = user_id
         self.batch_id = batch_id
         self.channel = channel
+        self.batch_fields = batch_fields or {}  # set on the batch this upload creates
         self.written: list[str] = []  # document prefixes to delete if the commit fails
 
     def batch(self) -> uuid.UUID:
         """The batch for this upload, created with its first document."""
         if self.batch_id is None:
-            batch = Batch(user_id=self.user_id, source_channel=self.channel)
+            batch = Batch(user_id=self.user_id, source_channel=self.channel, **self.batch_fields)
             self.db.add(batch)
             self.db.flush()
             self.batch_id = batch.id
@@ -198,6 +204,7 @@ class _Upload:
         sha256: str,
         key: str | None,
         pages: Sequence[tuple[str, str]],  # (file key, mime) in page order
+        extra: dict[str, Any] | None = None,  # more document columns (a Gmail part's source)
     ) -> FileResult:
         found = self.find_original(sha256)
         if found is not None and found.status in RERUN_ON_REUPLOAD:
@@ -217,6 +224,7 @@ class _Upload:
             page_count=len(pages),
             status=status,
             duplicate_of=original,
+            **(extra or {}),
         )
         self.db.add(document)
         self.db.flush()  # a later file in this request may be a duplicate of this one
@@ -251,7 +259,7 @@ class _Upload:
         log.info("document %s: uploaded again after stopping; running it again", document.id)
         return FileResult(filename=filename, status="stored", document_id=document.id)
 
-    def single(self, incoming: IncomingFile) -> FileResult:
+    def single(self, incoming: IncomingFile, extra: dict[str, Any] | None = None) -> FileResult:
         filename = clean_filename(incoming.filename)
         file_type = check_type(incoming)
         if file_type is None:
@@ -278,6 +286,7 @@ class _Upload:
             sha256=stored.sha256,
             key=key,
             pages=pages,
+            extra=extra,
         )
 
     def file(self, incoming: IncomingFile) -> list[FileResult]:
@@ -409,12 +418,7 @@ def upload_documents(
         if exists is None:
             raise BatchNotFound("Batch not found.")
 
-    # One upload at a time per user, so two requests carrying the same file can't both become
-    # the original. Released at commit or rollback.
-    db.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"documents:{user_id}"},
-    )
+    _lock_user_documents(db, user_id)
     upload = _Upload(db, storage, user_id, batch_id, channel)
     try:
         if combine and len(files) > 1:
@@ -446,6 +450,105 @@ def upload_documents(
     for document_id in queued:
         start_pipeline(user_id, document_id)
     return UploadResult(batch_id=upload.batch_id, results=results)
+
+
+@dataclass
+class MailPart:
+    """One part of an email to store as a document (S-32.1): an attachment, or the email itself
+    rendered to a PDF (`part` is then `MAIL_BODY_PART`)."""
+
+    filename: str
+    data: bytes = field(repr=False)
+    part: int
+
+
+@dataclass
+class MailSource:
+    """Where a Gmail import's documents come from, and the review page whose batch they join."""
+
+    connected_account_id: uuid.UUID
+    mail_message_id: uuid.UUID
+    session_id: uuid.UUID | None
+    page: int | None
+    source_email: dict[str, Any] = field(repr=False)
+
+
+def _lock_user_documents(db: Session, user_id: uuid.UUID) -> None:
+    """One upload at a time per user, so two requests carrying the same file can't both become
+    the original. Released at commit or rollback."""
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"documents:{user_id}"},
+    )
+
+
+def store_mail_documents(
+    db: Session,
+    storage: Storage,
+    user_id: uuid.UUID,
+    source: MailSource,
+    parts: Sequence[MailPart],
+) -> list[FileResult]:
+    """Store the parts of one email as `gmail` documents and commit, together with whatever the
+    caller changed in `db`. A part already stored for this email is left alone, so running it
+    again adds nothing. The documents join their review page's batch, made with the first of them.
+    Returns one result per part stored now."""
+    _lock_user_documents(db, user_id)
+    batch_id: uuid.UUID | None = None
+    if source.session_id is not None:
+        batch_id = db.scalar(
+            select(Batch.id).where(
+                Batch.user_id == user_id,
+                Batch.mail_session_id == source.session_id,
+                Batch.mail_page == source.page,
+            )
+        )
+    upload = _Upload(
+        db,
+        storage,
+        user_id,
+        batch_id,
+        SourceChannel.GMAIL,
+        batch_fields={"mail_session_id": source.session_id, "mail_page": source.page}
+        if source.session_id is not None
+        else None,
+    )
+    stored_parts = set(
+        db.scalars(
+            select(Document.mail_part).where(
+                Document.user_id == user_id, Document.mail_message_id == source.mail_message_id
+            )
+        )
+    )
+    extra = {
+        "connected_account_id": source.connected_account_id,
+        "mail_message_id": source.mail_message_id,
+        "source_email": source.source_email,
+    }
+    try:
+        results = [
+            upload.single(
+                IncomingFile(part.filename, io.BytesIO(part.data)),
+                {**extra, "mail_part": part.part},
+            )
+            for part in parts
+            if part.part not in stored_parts
+        ]
+        upload.note_skipped(results)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        for prefix in upload.written:
+            try:
+                storage.delete_prefix(prefix)
+            except Exception:  # keep the original error; an orphan file is only wasted space
+                log.exception("could not delete files of a failed Gmail import")
+        raise
+    for document_id in dict.fromkeys(
+        r.document_id for r in results if r.status == "stored" and r.document_id is not None
+    ):
+        start_pipeline(user_id, document_id)
+    return results
 
 
 def delete_document(db: Session, storage: Storage, document: Document) -> None:

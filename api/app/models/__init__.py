@@ -13,6 +13,7 @@ from app.models.category import (
 from app.models.connected_account import ConnectedAccount, ConnectedProvider, ConnectionStatus
 from app.models.contract import Contract, ContractCorrection
 from app.models.document import (
+    MAIL_BODY_PART,
     Batch,
     Document,
     DocumentEvent,
@@ -30,6 +31,7 @@ from app.models.llm_call import LLMCall, LLMCallStatus
 from app.models.mail import (
     DecidedBy,
     Decision,
+    ImportStatus,
     LabelStatus,
     MailMessage,
     MailReviewSession,
@@ -85,6 +87,7 @@ from app.models.warranty import Warranty, WarrantyKind, WarrantySource
 
 __all__ = [
     "CARD_TYPES",
+    "MAIL_BODY_PART",
     "Account",
     "AccountStatus",
     "AccountType",
@@ -115,6 +118,7 @@ __all__ = [
     "ExcludedReason",
     "FxRate",
     "FxSource",
+    "ImportStatus",
     "Invoice",
     "InvoiceType",
     "InvoiceTypeAlias",

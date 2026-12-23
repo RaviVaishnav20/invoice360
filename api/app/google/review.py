@@ -36,7 +36,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.google import sender_rules
+from app.google import importing, sender_rules
 from app.google.gmail import (
     GmailClient,
     GmailRateLimited,
@@ -596,6 +596,7 @@ def decide(
             row.decided_at = now
             row.ticked = True
             row.body_text = None
+        importing.mark_queued(list(rows.values()))
     else:
         for row in rows.values():
             sender_rules.skip(row, now, DecidedBy.USER)
