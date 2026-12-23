@@ -186,7 +186,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-27.2 | [Cross-currency transfers and exchange houses](M6-statements.md) | E27 | S-27.1, S-12.1 | L | Done |
 | S-27.3 | [Probable own transfers, the add-account prompt and payees](M6-statements.md) | E27 | S-27.1 | M | Done |
 | S-27.4 | [Cash pool and wallet top-ups](M6-statements.md) | E27 | S-26.2, S-7.3 | M | Done |
-| S-28.1 | [Matching engine](M6-statements.md) | E28 | S-26.2, S-12.2 | L | Ready for test |
+| S-28.1 | [Matching engine](M6-statements.md) | E28 | S-26.2, S-12.2 | L | Done |
 | S-28.2 | [Split payments and manual linking](M6-statements.md) | E28 | S-28.1 | M | To do |
 | S-28.3 | ["Paid with" and the missing-invoice nudge](M6-statements.md) | E28 | S-28.2, S-20.2 | S | To do |
 | S-29.1 | [Spend ledger](M6-statements.md) | E29 | S-27.4, S-28.1, S-25.6 | L | To do |
