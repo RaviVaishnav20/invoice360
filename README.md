@@ -92,6 +92,10 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   session cookie `Secure`. Phone setup: [docs/setup/phone.md](docs/setup/phone.md).
 - **Optional for now:** Azure Foundry endpoints and keys, and Google OAuth. They become required in
   the stories that use them.
+- **Google OAuth** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`) lets users
+  import bills from Gmail with the `gmail.readonly` permission. Google sign-in runs only on the
+  Cloudflare Tunnel hostname, so the redirect is `https://<hostname>/api/oauth/google/callback`.
+  One-time setup: [docs/setup/google.md](docs/setup/google.md).
 - **AI models per stage:** each stage picks a provider (`claude` or `gpt`) and a model class
   (`small`, `mid`, `strong`), for example `LLM_EXTRACT_PROVIDER=claude` and
   `LLM_EXTRACT_MODEL_CLASS=mid`. The class maps to a Foundry deployment name such as
