@@ -3,7 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   allTicked,
   amountText,
+  applyDecision,
   applyTicks,
+  batches,
+  decisionLabel,
+  emailCount,
+  nextStep,
+  parseBroughtBack,
+  parseSenderRuleSet,
+  toProcess,
+  toSkip,
+  visibleRows,
   attachmentUrl,
   detailText,
   filterCounts,
@@ -48,6 +58,7 @@ function email(id: string, fields: Partial<Email> & { kind?: string } = {}): Ema
       : null,
     ticked: false,
     decision: null,
+    decidedBy: null,
     groupLeadId: null,
     markers: [],
     ...rest,
@@ -123,10 +134,48 @@ describe("parsing", () => {
 
   it("knows when to check again", () => {
     const base = parseSession({ status: "ready", page_no: 1, label_status: "done" });
-    expect(stillWorking(base)).toBe(false);
-    expect(stillWorking({ ...base, status: "loading" })).toBe(true);
-    expect(stillWorking({ ...base, labelStatus: "pending" })).toBe(true);
-    expect(stillWorking({ ...base, status: "failed", pageNo: 0, labelStatus: null })).toBe(false);
+    expect(stillWorking(base, "done", false)).toBe(false);
+    // The first page on its way, or failed.
+    expect(stillWorking({ ...base, pageNo: 0, status: "loading" }, null, false)).toBe(true);
+    expect(
+      stillWorking({ ...base, status: "failed", pageNo: 0, labelStatus: null }, null, false),
+    ).toBe(false);
+    // The page in view still being read; the next page loading ahead alone isn't watched.
+    expect(stillWorking(base, "pending", false)).toBe(true);
+    expect(stillWorking({ ...base, status: "loading" }, "done", false)).toBe(false);
+    // "Next 50" asked, until the next page arrives or fails.
+    expect(stillWorking({ ...base, status: "loading" }, "done", true)).toBe(true);
+    expect(stillWorking({ ...base, status: "failed" }, "done", true)).toBe(false);
+  });
+
+  it("reads the page in view and the page's own quick read", () => {
+    const session = parseSession({ status: "loading", page_no: 3, current_page: 2 });
+    expect(session).toMatchObject({ pageNo: 3, currentPage: 2 });
+    expect(parseSession({}).currentPage).toBe(1);
+    const page = parsePage({ session: {}, page: 2, label_status: "failed", reviewed: 100 });
+    expect(page).toMatchObject({ page: 2, labelStatus: "failed", reviewed: 100 });
+    expect(parseEmail({ decision: "skipped", decided_by: "sender_rule" })).toMatchObject({
+      decision: "skipped",
+      decidedBy: "sender_rule",
+    });
+    expect(parseEmail({ decision: "maybe", decided_by: "robot" })).toMatchObject({
+      decision: null,
+      decidedBy: null,
+    });
+  });
+
+  it("reads sender rule answers", () => {
+    expect(
+      parseSenderRuleSet({
+        rule: { id: "r1", sender: "orders@noon.com", rule: "always_process" },
+        changed: ["a", 3, "b"],
+      }),
+    ).toEqual({
+      rule: { id: "r1", sender: "orders@noon.com", rule: "always_process" },
+      changed: ["a", "b"],
+    });
+    expect(parseBroughtBack({ brought_back: ["a"] })).toEqual(["a"]);
+    expect(parseBroughtBack(null)).toEqual([]);
   });
 });
 
@@ -267,9 +316,93 @@ describe("what a row shows", () => {
     expect(attachmentUrl("m 1", 0)).toBe("/api/mail/messages/m%201/attachments/0");
   });
 
-  it("sums up the page", () => {
-    const session = parseSession({ status: "ready", page_no: 1, estimate: 1240 });
-    expect(pageSummary(session, 50)).toBe("50 emails · ~1,240 found");
-    expect(pageSummary({ ...session, estimate: null }, 1)).toBe("1 email");
+  it("sums up the progress", () => {
+    const session = parseSession({ status: "ready", page_no: 3, estimate: 1240 });
+    expect(pageSummary(session, 3, 150)).toBe("Page 3 · 150 of ~1,240 reviewed");
+    expect(pageSummary({ ...session, estimate: null }, 1, 50)).toBe("Page 1 · 50 reviewed");
+    // Gmail's estimate is below what was read: no "of".
+    expect(pageSummary({ ...session, estimate: 100 }, 3, 120)).toBe("Page 3 · 120 reviewed");
+    expect(emailCount(1)).toBe("1 email");
+    expect(emailCount(1240)).toBe("1,240 emails");
+  });
+});
+
+describe("decisions", () => {
+  const emails = [
+    email("inv", { kind: "invoice", ticked: true, groupLeadId: "inv" }),
+    email("ship", { kind: "shipping_update", groupLeadId: "inv" }),
+    email("promo", { kind: "promotion" }),
+    email("done", { kind: "invoice", ticked: true, decision: "processed", decidedBy: "user" }),
+    email("gone", { kind: "otp", decision: "skipped", decidedBy: "user" }),
+  ];
+
+  it("processes the ticked leads and skips everything else open, group members too", () => {
+    expect(toProcess(rowsOf(emails))).toEqual(["inv"]);
+    expect(toSkip(emails)).toEqual(["ship", "promo"]);
+  });
+
+  it("hides skipped rows unless they're shown", () => {
+    const rows = rowsOf(emails);
+    expect(visibleRows(rows, false).map((r) => r.lead.id)).toEqual(["inv", "promo", "done"]);
+    expect(visibleRows(rows, true)).toHaveLength(4);
+  });
+
+  it("applies a decision and its undo", () => {
+    const skipped = applyDecision(emails, ["promo"], "skip", "sender_rule");
+    expect(skipped[2]).toMatchObject({
+      decision: "skipped",
+      decidedBy: "sender_rule",
+      ticked: false,
+    });
+    const processed = applyDecision(emails, ["inv"], "process");
+    expect(processed[0]).toMatchObject({ decision: "processed", decidedBy: "user", ticked: true });
+    const back = applyDecision(skipped, ["promo"], "unskip");
+    expect(back[2]).toMatchObject({ decision: null, decidedBy: null, ticked: false });
+    expect(back[1]).toBe(emails[1]); // untouched
+  });
+
+  it("labels a decided row", () => {
+    expect(decisionLabel(emails[3])).toBe("Queued");
+    expect(decisionLabel({ ...emails[3], markers: ["already_imported"] })).toBeNull();
+    expect(decisionLabel(emails[4])).toBe("Skipped");
+    expect(decisionLabel({ ...emails[4], decidedBy: "sender_rule" })).toBe(
+      "Skipped by sender rule",
+    );
+    expect(decisionLabel(emails[0])).toBeNull();
+  });
+
+  it("splits ids into calls the API accepts", () => {
+    const ids = Array.from({ length: 230 }, (_, i) => `e${i}`);
+    expect(batches(ids).map((b) => b.length)).toEqual([100, 100, 30]);
+    expect(batches([])).toEqual([]);
+  });
+});
+
+describe("next 50", () => {
+  const base = parseSession({
+    status: "ready",
+    page_no: 1,
+    current_page: 1,
+    has_more: true,
+    label_status: "done",
+  });
+
+  it("shows a page loaded ahead at once", () => {
+    expect(nextStep({ ...base, pageNo: 2 })).toBe("advance");
+    expect(nextStep({ ...base, pageNo: 2, status: "loading" })).toBe("advance");
+  });
+
+  it("waits for a page on its way, or for the page in view to be read", () => {
+    expect(nextStep({ ...base, status: "loading" })).toBe("wait");
+    expect(nextStep({ ...base, labelStatus: "pending" })).toBe("wait");
+  });
+
+  it("asks for the page when loading ahead failed or didn't start", () => {
+    expect(nextStep({ ...base, status: "failed" })).toBe("fetch");
+    expect(nextStep(base)).toBe("fetch");
+  });
+
+  it("stops after the last page", () => {
+    expect(nextStep({ ...base, hasMore: false })).toBe("done");
   });
 });

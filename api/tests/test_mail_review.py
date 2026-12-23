@@ -186,9 +186,18 @@ def gmail(monkeypatch: pytest.MonkeyPatch, clock: FakeTime) -> Iterator[FakeGmai
     fake = FakeGmail()
     monkeypatch.setattr(tasks, "make_http", lambda: fake)
     monkeypatch.setattr(mail_router, "today", lambda: TODAY)
+    # One page per search, as these tests expect; `load_ahead` turns S-31.5's loading ahead on.
+    monkeypatch.setattr(tasks, "LOAD_AHEAD", False)
     yield fake
     monkeypatch.undo()
     get_settings.cache_clear()
+
+
+@pytest.fixture
+def load_ahead(gmail: FakeGmail, monkeypatch: pytest.MonkeyPatch) -> FakeGmail:
+    """The next page loads in the background once the page in view is read (S-31.5)."""
+    monkeypatch.setattr(tasks, "LOAD_AHEAD", True)
+    return gmail
 
 
 @pytest.fixture

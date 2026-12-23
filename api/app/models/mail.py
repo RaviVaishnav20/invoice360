@@ -16,7 +16,13 @@ User-owned tables with row-level security. The admin never sees them: there is n
   `label_status` says whether the quick read of its latest page is `pending`, `done` or `failed`.
   `group_key` (the order number or PNR, cleaned) and `markers` (`already_imported`,
   `matches_invoice`, `pays_invoice`) come with the quick read (S-31.3, `app.google.grouping`).
-  `decision` and `decided_at` are filled by S-31.5.
+  `decision` (`processed` or `skipped`), `decided_at` and `decided_by` (`user`, or `sender_rule`
+  for an email an "Always skip" rule skipped) come from the review screen's actions (S-31.5).
+  `current_page` is the page of the search the user is looking at; `page_no` can be one ahead,
+  loaded in the background, and `failed_label_pages` lists the pages whose quick read failed
+  (S-31.5).
+- `sender_rules` (S-31.5): a sender the user always skips or always processes, by address (lower
+  case). Its rule is applied as each page is saved, and right away to undecided emails when set.
 
 Disconnecting the account deletes its sessions and emails (cascade).
 """
@@ -53,6 +59,21 @@ class ReviewStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class Decision(enum.StrEnum):
+    PROCESSED = "processed"
+    SKIPPED = "skipped"
+
+
+class DecidedBy(enum.StrEnum):
+    USER = "user"
+    SENDER_RULE = "sender_rule"
+
+
+class SenderRuleKind(enum.StrEnum):
+    ALWAYS_PROCESS = "always_process"
+    ALWAYS_SKIP = "always_skip"
+
+
 class LabelStatus(enum.StrEnum):
     PENDING = "pending"
     DONE = "done"
@@ -69,6 +90,7 @@ class MailReviewSession(Base):
         CheckConstraint(_in("status", ReviewStatus), name="status"),
         CheckConstraint(_in("label_status", LabelStatus), name="label_status"),
         CheckConstraint("page_no >= 0", name="page_no"),
+        CheckConstraint("current_page >= 1", name="current_page"),
         ForeignKeyConstraint(
             ["connected_account_id", "user_id"],
             ["connected_accounts.id", "connected_accounts.user_id"],
@@ -86,11 +108,16 @@ class MailReviewSession(Base):
     date_range: Mapped[str] = mapped_column(String(16))
     query: Mapped[str] = mapped_column(Text)
     page_no: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    current_page: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     next_page_token: Mapped[str | None] = mapped_column(Text)
     estimate: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), default=ReviewStatus.LOADING)
     error: Mapped[str | None] = mapped_column(Text)
     label_status: Mapped[str | None] = mapped_column(String(16))
+    # Pages whose quick read failed, so an older page in view still says so (S-31.5).
+    failed_label_pages: Mapped[list[int]] = mapped_column(
+        ARRAY(Integer), default=list, server_default=text("'{}'")
+    )
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = _updated_at()
 
@@ -105,6 +132,8 @@ class MailReviewSession(Base):
 class MailMessage(Base):
     __tablename__ = "mail_messages"
     __table_args__ = (
+        CheckConstraint(f"decision IS NULL OR {_in('decision', Decision)}", name="decision"),
+        CheckConstraint(f"decided_by IS NULL OR {_in('decided_by', DecidedBy)}", name="decided_by"),
         ForeignKeyConstraint(
             ["connected_account_id", "user_id"],
             ["connected_accounts.id", "connected_accounts.user_id"],
@@ -152,8 +181,28 @@ class MailMessage(Base):
     )
     decision: Mapped[str | None] = mapped_column(String(32))
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = _updated_at()
 
     def __repr__(self) -> str:  # never shows the sender, subject or body
         return f"MailMessage(id={self.id!s}, gmail_message_id={self.gmail_message_id})"
+
+
+class SenderRule(Base):
+    __tablename__ = "sender_rules"
+    __table_args__ = (
+        CheckConstraint(_in("rule", SenderRuleKind), name="rule"),
+        CheckConstraint("sender = lower(sender)", name="sender_lower"),
+        UniqueConstraint("user_id", "sender", name="uq_sender_rules_user_id_sender"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    sender: Mapped[str] = mapped_column(String(320))
+    rule: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+    def __repr__(self) -> str:  # never shows the sender
+        return f"SenderRule(id={self.id!s}, rule={self.rule})"

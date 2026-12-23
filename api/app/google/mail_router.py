@@ -12,6 +12,11 @@
     GET  /mail/messages/{id}/body           an email's text, for the preview (S-31.4)
     GET  /mail/messages/{id}/attachments/{n}  a PDF or image attachment, read from Gmail when the
                                             preview opens and never stored (S-31.4)
+    POST /mail/sessions/{id}/decisions      process or skip emails, or undo a skip (S-31.5)
+    POST /mail/sessions/{id}/advance        show the next page, loaded ahead (S-31.5)
+    GET  /mail/sender-rules                 the senders always skipped or processed (S-31.5)
+    PUT  /mail/sender-rules                 always skip or always process a sender (S-31.5)
+    DELETE /mail/sender-rules/{id}          remove a rule; an "Always skip" brings its emails back
 
 The user's own data only: none of these answers while an admin views as a user (§13). No answer
 carries a token, and only the preview's own calls carry an email's text or attachment.
@@ -25,22 +30,28 @@ import redis
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from fastapi import status as http
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from app.auth.deps import CurrentUser, UserDB
-from app.google import tasks
+from app.google import sender_rules, tasks
 from app.google.grouping import MARKERS, Member, leads
 from app.google.oauth import GoogleError
 from app.google.review import (
     MAX_TICK_CHANGES,
+    Action,
     AttachmentRefused,
     NotInSearch,
     NotReady,
     TickRefused,
+    advance,
+    decide,
     latest_session,
+    page_label_status,
     page_messages,
     prepare_attachment,
     read_attachment,
     request_next_page,
+    reviewed,
     set_ticks,
     sniff,
     start_session,
@@ -48,7 +59,13 @@ from app.google.review import (
 from app.google.search import MAX_CUSTOM_QUERY, SearchError, presets
 from app.google.service import get_connection
 from app.google.tasks import queue_fetch_page
-from app.models import ConnectionStatus, MailMessage, MailReviewSession
+from app.models import (
+    ConnectionStatus,
+    MailMessage,
+    MailReviewSession,
+    SenderRule,
+    SenderRuleKind,
+)
 from app.redis_client import get_redis
 
 router = APIRouter(prefix="/mail", tags=["mail"], responses={401: {}})
@@ -89,6 +106,7 @@ class SessionOut(BaseModel):
     query: str
     status: Literal["loading", "ready", "failed"]
     page_no: int
+    current_page: int  # the page the user is looking at; `page_no` can be one ahead (S-31.5)
     estimate: int | None
     has_more: bool
     error: str | None
@@ -105,6 +123,7 @@ class SessionOut(BaseModel):
             query=row.query,
             status=row.status,
             page_no=row.page_no,
+            current_page=row.current_page,
             estimate=row.estimate,
             has_more=row.has_more,
             error=row.error,
@@ -147,7 +166,8 @@ class MessageOut(BaseModel):
     page_position: int | None
     label: LabelOut | None
     ticked: bool
-    decision: str | None
+    decision: Literal["processed", "skipped"] | None
+    decided_by: Literal["user", "sender_rule"] | None
     # S-31.3: emails with the same order number or PNR on this page are one row, shown as their
     # lead (the best email); `group_lead_id` is None for an email in no such group.
     group_key: str | None
@@ -172,6 +192,7 @@ class MessageOut(BaseModel):
             label=LabelOut.model_validate(row.ai_label) if row.ai_label else None,
             ticked=row.ticked,
             decision=row.decision,
+            decided_by=row.decided_by,
             group_key=row.group_key,
             group_lead_id=group_lead_id,
             markers=[m for m in row.markers or [] if m in MARKERS],
@@ -181,6 +202,10 @@ class MessageOut(BaseModel):
 class PageOut(BaseModel):
     session: SessionOut
     page: int
+    # The page's own quick read (the session's `label_status` is its newest page's) (S-31.5).
+    label_status: Literal["pending", "done", "failed"] | None
+    # How many emails pages 1 to `page` hold, for "Page 3 · 150 of ~1,240 reviewed" (S-31.5).
+    reviewed: int
     messages: list[MessageOut]
 
 
@@ -275,6 +300,8 @@ def get_page(
     return PageOut(
         session=SessionOut.of(row),
         page=page,
+        label_status=page_label_status(row, page),
+        reviewed=reviewed(db, row, page),
         messages=[MessageOut.of(m, group_leads.get(m.id)) for m in messages],
     )
 
@@ -397,3 +424,111 @@ def get_attachment(
             "Content-Security-Policy": "default-src 'none'; sandbox",
         },
     )
+
+
+# --- Decisions, the next page and sender rules (S-31.5) ---
+
+
+class DecisionsIn(BaseModel):
+    action: Action
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_TICK_CHANGES)
+
+
+class DecisionsOut(BaseModel):
+    changed: list[uuid.UUID]
+
+
+class SenderRuleIn(BaseModel):
+    sender: str = Field(max_length=sender_rules.MAX_SENDER)
+    rule: SenderRuleKind
+
+
+class SenderRuleOut(BaseModel):
+    id: uuid.UUID
+    sender: str
+    rule: SenderRuleKind
+    created_at: dt.datetime
+
+    @classmethod
+    def of(cls, row: SenderRule) -> "SenderRuleOut":
+        return cls(
+            id=row.id,
+            sender=row.sender,
+            rule=SenderRuleKind(row.rule),
+            created_at=row.created_at,
+        )
+
+
+class SenderRuleSetOut(BaseModel):
+    rule: SenderRuleOut
+    changed: list[uuid.UUID]  # the undecided emails it skipped or ticked right away
+
+
+class SenderRuleRemovedOut(BaseModel):
+    brought_back: list[uuid.UUID]  # the emails an "Always skip" had skipped
+
+
+@router.post(
+    "/sessions/{session_id}/decisions",
+    response_model=DecisionsOut,
+    responses={404: {}, 409: {}, 422: {}},
+)
+def post_decisions(
+    session_id: uuid.UUID, body: DecisionsIn, user: CurrentUser, db: UserDB
+) -> DecisionsOut:
+    row = _session(db, user.id, session_id)
+    try:
+        changed = decide(db, row, body.action, set(body.ids))
+    except NotInSearch as exc:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, str(exc)) from None
+    except TickRefused as exc:
+        raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
+    db.commit()
+    return DecisionsOut(changed=changed)
+
+
+@router.post(
+    "/sessions/{session_id}/advance",
+    response_model=SessionOut,
+    responses={404: {}, 409: {}},
+)
+def post_advance(session_id: uuid.UUID, user: CurrentUser, db: UserDB) -> SessionOut:
+    row = _session(db, user.id, session_id)
+    try:
+        advance(db, row)
+    except NotReady as exc:
+        raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
+    db.commit()
+    tasks.load_ahead(user.id, row.id)
+    db.refresh(row)
+    return SessionOut.of(row)
+
+
+@router.get("/sender-rules", response_model=list[SenderRuleOut])
+def get_sender_rules(user: CurrentUser, db: UserDB) -> list[SenderRuleOut]:
+    found = db.scalars(
+        select(SenderRule).where(SenderRule.user_id == user.id).order_by(SenderRule.sender)
+    )
+    return [SenderRuleOut.of(r) for r in found]
+
+
+@router.put("/sender-rules", response_model=SenderRuleSetOut, responses={422: {}})
+def put_sender_rule(body: SenderRuleIn, user: CurrentUser, db: UserDB) -> SenderRuleSetOut:
+    try:
+        sender = sender_rules.clean_sender(body.sender)
+    except sender_rules.BadSender as exc:
+        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    rule, changed = sender_rules.set_rule(db, user.id, sender, body.rule, dt.datetime.now(dt.UTC))
+    db.commit()
+    db.refresh(rule)
+    return SenderRuleSetOut(rule=SenderRuleOut.of(rule), changed=changed)
+
+
+@router.delete("/sender-rules/{rule_id}", response_model=SenderRuleRemovedOut, responses={404: {}})
+def delete_sender_rule(rule_id: uuid.UUID, user: CurrentUser, db: UserDB) -> SenderRuleRemovedOut:
+    rule = db.get(SenderRule, rule_id)
+    if rule is None or rule.user_id != user.id:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, "This rule doesn't exist.")
+    brought_back = sender_rules.remove_rule(db, rule)
+    db.commit()
+    return SenderRuleRemovedOut(brought_back=brought_back)

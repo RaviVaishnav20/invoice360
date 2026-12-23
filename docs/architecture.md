@@ -413,6 +413,22 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    - Next 50, with the next page loaded in the background
    - Skipped emails stay hidden unless "Show skipped" is on
 
+   (S-31.5: `POST /mail/sessions/{id}/decisions` processes (a group's lead only), skips, or brings
+   back a skipped email (`unskip`); a processed email can't be undone. Deciding sets `decision`
+   (`processed` or `skipped`), `decided_by` and `decided_at`, and drops the email's text; a decided
+   email keeps its decision when a later search lists it again, and isn't sent to the quick read
+   again. "Skip the rest" skips every undecided, unticked email of the page, group members too.
+   `sender_rules` hold one rule per sender address (lower case): an always-skip sender's undecided
+   emails are skipped (`decided_by = sender_rule`) right away and as each later page is saved; an
+   always-process sender's are ticked, but not a group member or an email the user already has.
+   Removing an always-skip rule brings back only the emails it skipped. Rules match an address, not
+   a domain. The session keeps `current_page`, the page in view: once it is the newest page and its
+   quick read is finished, the next page is loaded and read in the background (`keep_ahead`, after
+   `google.label_page`), so `POST /mail/sessions/{id}/advance` shows it at once. The page API gives
+   each page's own quick-read status and `reviewed`, the emails on pages 1 to N, for
+   "Page 3 · 150 of ~1,240 reviewed". "Process selected" only records the decision; S-32.1 turns
+   processed emails into documents.)
+
 ### 8.4 Processing and sync
 
 - **Processing a selected email:**
@@ -1108,9 +1124,9 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
-| `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1) |
-| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision, decided_at, documents |
-| `sender_rules` | sender or domain, rule (always_process / always_skip) |
+| `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1), current_page, failed_label_pages (S-31.5) |
+| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), documents |
+| `sender_rules` | sender address (lower case, unique per user), rule (always_process / always_skip) (S-31.5) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |
 | `contract_corrections` | contract, field, old, new (S-21.4) |

@@ -5,7 +5,8 @@
 - `google.fetch_page` (S-31.1): fetch the next page of a Gmail review session, on the `pipeline`
   queue. See `app.google.review.fetch_page`. A saved page queues its quick read.
 - `google.label_page` (S-31.2): the AI quick read and default ticks of a saved page, on the `llm`
-  queue. See `app.google.label.label_page`.
+  queue. See `app.google.label.label_page`. Once it's done, the page after the one in view loads
+  ahead (S-31.5, `app.google.review.keep_ahead`).
 """
 
 import logging
@@ -13,7 +14,7 @@ import uuid
 
 from app.google.label import label_page, mark_failed
 from app.google.oauth import Http, UrllibHttp
-from app.google.review import fetch_page
+from app.google.review import fetch_page, keep_ahead
 from app.google.service import check_all
 from app.redis_client import get_redis
 from app.worker import celery_app
@@ -26,6 +27,9 @@ FETCH_PAGE_QUEUE = "pipeline"
 FETCH_PAGE_TASK = "google.fetch_page"
 LABEL_PAGE_QUEUE = "llm"
 LABEL_PAGE_TASK = "google.label_page"
+# Load the page after the one in view in the background (S-31.5). Tests about one page's fetch turn
+# it off, as eager tasks would otherwise load page 2 with every search.
+LOAD_AHEAD = True
 
 
 def make_http() -> Http:
@@ -54,6 +58,18 @@ def label_page_task(user_id: str, session_id: str, page: int) -> None:
     except Exception:  # the page must not stay `pending`
         log.exception("Gmail quick read failed: session=%s page=%d", session, page)
         mark_failed(user, session, page)
+    load_ahead(user, session)
+
+
+def load_ahead(user_id: uuid.UUID, session_id: uuid.UUID) -> None:
+    """Load the page after the one in view in the background, when it's time (S-31.5)."""
+    if not LOAD_AHEAD:
+        return
+    try:
+        if keep_ahead(user_id, session_id):
+            queue_fetch_page(user_id, session_id)
+    except Exception:
+        log.exception("Gmail page couldn't load ahead: session=%s", session_id)
 
 
 def queue_fetch_page(user_id: uuid.UUID, session_id: uuid.UUID) -> bool:

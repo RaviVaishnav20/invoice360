@@ -155,11 +155,11 @@ labelled correctly, and the default ticks follow the table.
 **Story:** As a user, I want my choices remembered, so each page is quicker than the last.
 
 **Tasks**
-- [ ] Actions: Process selected, Skip the rest, Always skip sender, Always process sender (saved in
+- [x] Actions: Process selected, Skip the rest, Always skip sender, Always process sender (saved in
   `sender_rules`, with row-level security).
-- [ ] Skipped emails are hidden, with a "Show skipped" toggle and undo.
-- [ ] "Next 50", with the next page loaded in the background.
-- [ ] Progress: "Page 3 · 150 of ~1,240 reviewed".
+- [x] Skipped emails are hidden, with a "Show skipped" toggle and undo.
+- [x] "Next 50", with the next page loaded in the background.
+- [x] Progress: "Page 3 · 150 of ~1,240 reviewed".
 
 **Acceptance criteria:** skipped emails don't come back; an "Always skip" sender is unticked and
 hidden on later pages; the next page appears instantly.

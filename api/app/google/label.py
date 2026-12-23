@@ -44,7 +44,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
 from app.db import user_session
-from app.google import grouping
+from app.google import grouping, sender_rules
 from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
 from app.models import (
@@ -262,6 +262,9 @@ def _prepare(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> _Work | No
                     MailMessage.user_id == user_id,
                     MailMessage.session_id == session_id,
                     MailMessage.page_no == page,
+                    # A decided email (skipped by hand or by a sender rule, or processed before)
+                    # keeps the label it has and isn't sent again (S-31.5).
+                    MailMessage.decision.is_(None),
                 )
                 .order_by(MailMessage.page_position)
             )
@@ -296,6 +299,7 @@ def _finish(
             return False
         if labels is None:
             session.label_status = LabelStatus.FAILED
+            session.failed_label_pages = sorted({*session.failed_label_pages, page})
         else:
             rows = db.scalars(
                 select(MailMessage).where(
@@ -339,6 +343,7 @@ def _group_and_mark(
     for row in rows:
         if row.decision is None and leads.get(row.id, row.id) != row.id:
             row.ticked = False
+    sender_rules.tick_always_processed(db, user_id, rows, leads)  # S-31.5
 
 
 def mark_failed(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> None:
