@@ -38,6 +38,7 @@ from app.google.gmail import (
     Sleep,
     parse_message,
 )
+from app.google.grouping import Member, leads
 from app.google.oauth import GoogleError, Http
 from app.google.search import build_query
 from app.google.service import NeedsReconnect, access_token, google_client
@@ -321,3 +322,159 @@ def page_messages(db: Session, session: MailReviewSession, page: int) -> list[Ma
             .order_by(MailMessage.page_position)
         )
     )
+
+
+# --- The review screen (S-31.4) ------------------------------------------------------------------
+
+MAX_TICK_CHANGES = 100
+# What the preview shows: page 1 of a PDF, or an image. The type is read from the bytes, not
+# from the email, so nothing else (HTML, SVG, scripts) is ever served back to the browser.
+_MAGIC: tuple[tuple[bytes, str], ...] = (
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"GIF87a", "image/gif"),
+    (b"GIF89a", "image/gif"),
+)
+
+
+class TickRefused(Exception):
+    """A tick change the screen may not make: a group member that isn't the lead, or an email
+    already decided about."""
+
+
+class NotInSearch(Exception):
+    """An email id that isn't on this search."""
+
+
+def latest_session(db: Session, user_id: uuid.UUID) -> MailReviewSession | None:
+    return db.scalar(
+        select(MailReviewSession)
+        .where(MailReviewSession.user_id == user_id)
+        .order_by(MailReviewSession.created_at.desc(), MailReviewSession.id.desc())
+        .limit(1)
+    )
+
+
+def set_ticks(
+    db: Session,
+    session: MailReviewSession,
+    ticked: set[uuid.UUID],
+    unticked: set[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Tick and untick emails of `session`; returns the ids whose tick changed. Raises
+    `NotInSearch` for an id not on the search and `TickRefused` for a decided email or for ticking
+    a group member that isn't its group's lead. Nothing changes when it raises."""
+    if ticked & unticked:
+        raise TickRefused("An email can't be ticked and unticked at once.")
+    wanted = ticked | unticked
+    if not wanted:
+        return []
+    rows = {
+        row.id: row
+        for row in db.scalars(
+            select(MailMessage)
+            .where(
+                MailMessage.user_id == session.user_id,
+                MailMessage.session_id == session.id,
+                MailMessage.id.in_(wanted),
+            )
+            .with_for_update()
+        )
+    }
+    if set(rows) != wanted:
+        raise NotInSearch("Some of these emails aren't in this search.")
+    if any(row.decision is not None for row in rows.values()):
+        raise TickRefused("An email you already decided about can't be changed here.")
+    pages = {rows[i].page_no for i in ticked}
+    for page in pages:
+        if page is None:
+            continue
+        group_leads = leads(Member.of(m) for m in page_messages(db, session, page))
+        if any(group_leads.get(i, i) != i for i in ticked if rows[i].page_no == page):
+            raise TickRefused("Only the first email of a group can be ticked.")
+    changed = [i for i in sorted(wanted) if rows[i].ticked != (i in ticked)]
+    for i in changed:
+        rows[i].ticked = i in ticked
+    db.flush()
+    return changed
+
+
+class AttachmentRefused(Exception):
+    """An attachment the preview can't show. `reason` is `missing`, `type`, `locked`, `size` or
+    `reconnect`."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def sniff(data: bytes) -> str | None:
+    """The media type of a PDF or image, read from its first bytes; None for anything else."""
+    if b"%PDF-" in data[:1024]:  # readers allow a little junk before the header
+        return "application/pdf"
+    for magic, mime in _MAGIC:
+        if data.startswith(magic):
+            return mime
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+@dataclass(frozen=True)
+class _AttachmentWork:
+    account_id: uuid.UUID
+    gmail_message_id: str
+    attachment_id: str | None
+    index: int
+    token: str = field(repr=False)
+
+
+def prepare_attachment(
+    db: Session, message: MailMessage, index: int, http: Http
+) -> _AttachmentWork:
+    """Check that attachment `index` of `message` may be previewed and get a token to read it.
+    Raises `AttachmentRefused`. The caller commits (a refused token marks the account), then
+    calls `read_attachment` with no transaction open."""
+    attachments = message.attachments or []
+    if index < 0 or index >= len(attachments):
+        raise AttachmentRefused("missing", "This attachment doesn't exist.")
+    meta = attachments[index]
+    if meta.get("encrypted"):
+        raise AttachmentRefused("locked", "This PDF is password protected.")
+    if int(meta.get("size") or 0) > MAX_PDF_CHECK_BYTES:
+        raise AttachmentRefused("size", "This attachment is too large to preview.")
+    account = db.get(ConnectedAccount, message.connected_account_id)
+    google = google_client(http)
+    if account is None or account.status == ConnectionStatus.NEEDS_RECONNECT:
+        raise AttachmentRefused("reconnect", RECONNECT)
+    if google is None:
+        raise AttachmentRefused("reconnect", NOT_CONFIGURED)
+    try:
+        token = access_token(db, account, google)
+    except NeedsReconnect:
+        raise AttachmentRefused("reconnect", RECONNECT) from None
+    return _AttachmentWork(
+        account.id, message.gmail_message_id, meta.get("attachment_id"), index, token
+    )
+
+
+def read_attachment(work: _AttachmentWork, http: Http, redis_client: redis.Redis) -> bytes:
+    """The attachment's bytes from Gmail (an inline one comes with its message). Raises
+    `AttachmentRefused` for a type the preview doesn't show, `GoogleError` when Gmail fails."""
+    budget = QuotaBudget(redis_client, work.account_id, sleep=_sleep, clock=_clock)
+    gmail = GmailClient(http, work.token, budget, sleep=_sleep)
+    if work.attachment_id is not None:
+        data: bytes | None = gmail.get_attachment(work.gmail_message_id, work.attachment_id)
+    else:
+        parsed = parse_message(gmail.get_message(work.gmail_message_id)).attachments
+        data = parsed[work.index].data if work.index < len(parsed) else None
+    if data is None:
+        raise AttachmentRefused("missing", "This attachment doesn't exist.")
+    if len(data) > MAX_PDF_CHECK_BYTES:
+        raise AttachmentRefused("size", "This attachment is too large to preview.")
+    if sniff(data) is None:
+        raise AttachmentRefused("type", "Only PDFs and images can be previewed.")
+    if sniff(data) == "application/pdf" and _encrypted(data):
+        raise AttachmentRefused("locked", "This PDF is password protected.")
+    log.info("Gmail attachment previewed: account=%s bytes=%d", work.account_id, len(data))
+    return data

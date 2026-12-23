@@ -401,6 +401,13 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 | Statement from a registered account | Ticked (goes to the statement pipeline) |
 | Wallet top-up, shipping update, boarding pass, OTP, promotion | Unticked |
 
+   (S-31.4: the Email tab, hidden while an admin views as a user. It reopens the newest search
+   (`GET /mail/sessions/latest`), and each tick is saved as it changes
+   (`PUT /mail/sessions/{id}/ticks`, at most 100 per call). Only a group's lead can be ticked, and
+   a decided email can't change. The preview reads the email's stored text, shown as plain text,
+   and fetches page 1 of a PDF or an image attachment from Gmail only when it opens
+   (`GET /mail/messages/{id}/attachments/{n}`). It is never stored. The type is checked from the
+   bytes, the 10 MB cap applies, and encrypted PDFs are refused.)
 7. **Actions:**
    - Process selected / Skip the rest / Always skip sender / Always process sender
    - Next 50, with the next page loaded in the background

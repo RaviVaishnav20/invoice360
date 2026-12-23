@@ -11,6 +11,7 @@ describe("tabsFor", () => {
       "Invoices",
       "Scan",
       "Upload",
+      "Email",
       "Assets",
       "Recurring",
       "Insights",
@@ -65,6 +66,7 @@ describe("allowedWhileViewing", () => {
   it.each([
     "/scan",
     "/upload",
+    "/email",
     "/settings",
     "/admin",
     "/categories",

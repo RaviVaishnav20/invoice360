@@ -1,0 +1,454 @@
+// The Gmail review screen (S-31.4, architecture §8.3): parsing the API's answers, the rows shown
+// (one per email, or one per group of emails about the same order or PNR), the filter chips with
+// their counts, and what "Select all" ticks. Deciding (process, skip) is S-31.5.
+
+import { formatMoney } from "./invoices";
+
+export const PRESETS_PATH = "/mail/presets";
+export const SESSIONS_PATH = "/mail/sessions";
+export const LATEST_SESSION_PATH = "/mail/sessions/latest";
+/** The API takes at most this many tick changes per call. */
+export const MAX_TICK_CHANGES = 100;
+/** How often a loading page, or one whose quick read is pending, is checked again. */
+export const POLL_MS = 2000;
+
+export type Choice = { key: string; label: string };
+export type Presets = { presets: Choice[]; dateRanges: Choice[] };
+
+export type SessionStatus = "loading" | "ready" | "failed";
+export type LabelStatus = "pending" | "done" | "failed" | null;
+
+export type Session = {
+  id: string;
+  accountId: string;
+  preset: string;
+  dateRange: string;
+  status: SessionStatus;
+  pageNo: number;
+  estimate: number | null;
+  hasMore: boolean;
+  error: string | null;
+  labelStatus: LabelStatus;
+};
+
+export type Attachment = {
+  filename: string;
+  mimeType: string;
+  size: number;
+  encrypted: boolean | null;
+};
+
+export type Label = {
+  kind: string;
+  merchant: string | null;
+  amount: string | null;
+  currency: string | null;
+  keyDetail: string | null;
+  reason: string;
+  confidence: "high" | "medium" | "low";
+};
+
+export type Marker = "already_imported" | "matches_invoice" | "pays_invoice";
+
+export type Email = {
+  id: string;
+  fromName: string | null;
+  fromEmail: string | null;
+  subject: string | null;
+  sentAt: string | null;
+  snippet: string | null;
+  attachments: Attachment[];
+  label: Label | null;
+  ticked: boolean;
+  decision: string | null;
+  groupLeadId: string | null;
+  markers: Marker[];
+};
+
+export type Page = { session: Session; page: number; emails: Email[] };
+
+export type Body = {
+  fromName: string | null;
+  fromEmail: string | null;
+  subject: string | null;
+  sentAt: string | null;
+  bodyText: string | null;
+};
+
+// --- parsing ---
+
+type Raw = Record<string, unknown>;
+
+function obj(value: unknown): Raw {
+  return value !== null && typeof value === "object" ? (value as Raw) : {};
+}
+
+function str(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function strOrNull(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
+function choices(value: unknown): Choice[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((c) => {
+    const key = str(obj(c).key);
+    const label = str(obj(c).label);
+    return key && label ? [{ key, label }] : [];
+  });
+}
+
+export function parsePresets(raw: unknown): Presets {
+  const r = obj(raw);
+  return { presets: choices(r.presets), dateRanges: choices(r.date_ranges) };
+}
+
+export function parseSession(raw: unknown): Session {
+  const r = obj(raw);
+  const status = r.status === "ready" || r.status === "failed" ? r.status : "loading";
+  const label = r.label_status;
+  return {
+    id: str(r.id),
+    accountId: str(r.account_id),
+    preset: str(r.preset),
+    dateRange: str(r.date_range),
+    status,
+    pageNo: typeof r.page_no === "number" ? r.page_no : 0,
+    estimate: typeof r.estimate === "number" ? r.estimate : null,
+    hasMore: r.has_more === true,
+    error: strOrNull(r.error),
+    labelStatus: label === "pending" || label === "done" || label === "failed" ? label : null,
+  };
+}
+
+function parseLabel(raw: unknown): Label | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const r = obj(raw);
+  const confidence = r.confidence === "high" || r.confidence === "medium" ? r.confidence : "low";
+  return {
+    kind: str(r.kind) || "other",
+    merchant: strOrNull(r.merchant),
+    amount: strOrNull(r.amount),
+    currency: strOrNull(r.currency),
+    keyDetail: strOrNull(r.key_detail),
+    reason: str(r.reason),
+    confidence,
+  };
+}
+
+const MARKERS: readonly Marker[] = ["already_imported", "matches_invoice", "pays_invoice"];
+
+export function parseEmail(raw: unknown): Email {
+  const r = obj(raw);
+  const attachments = Array.isArray(r.attachments) ? r.attachments : [];
+  const markers = Array.isArray(r.markers) ? r.markers : [];
+  return {
+    id: str(r.id),
+    fromName: strOrNull(r.from_name),
+    fromEmail: strOrNull(r.from_email),
+    subject: strOrNull(r.subject),
+    sentAt: strOrNull(r.sent_at),
+    snippet: strOrNull(r.snippet),
+    attachments: attachments.map((a) => {
+      const x = obj(a);
+      return {
+        filename: str(x.filename),
+        mimeType: str(x.mime_type),
+        size: typeof x.size === "number" ? x.size : 0,
+        encrypted: typeof x.encrypted === "boolean" ? x.encrypted : null,
+      };
+    }),
+    label: parseLabel(r.label),
+    ticked: r.ticked === true,
+    decision: strOrNull(r.decision),
+    groupLeadId: strOrNull(r.group_lead_id),
+    markers: markers.filter((m): m is Marker => MARKERS.includes(m as Marker)),
+  };
+}
+
+export function parsePage(raw: unknown): Page {
+  const r = obj(raw);
+  return {
+    session: parseSession(r.session),
+    page: typeof r.page === "number" ? r.page : 1,
+    emails: Array.isArray(r.messages) ? r.messages.map(parseEmail) : [],
+  };
+}
+
+export function parseBody(raw: unknown): Body {
+  const r = obj(raw);
+  return {
+    fromName: strOrNull(r.from_name),
+    fromEmail: strOrNull(r.from_email),
+    subject: strOrNull(r.subject),
+    sentAt: strOrNull(r.sent_at),
+    bodyText: strOrNull(r.body_text),
+  };
+}
+
+export function sessionPath(id: string): string {
+  return `${SESSIONS_PATH}/${encodeURIComponent(id)}`;
+}
+
+export function pagePath(id: string, page: number): string {
+  return `${sessionPath(id)}/pages/${page}`;
+}
+
+export function ticksPath(id: string): string {
+  return `${sessionPath(id)}/ticks`;
+}
+
+export function bodyPath(emailId: string): string {
+  return `/mail/messages/${encodeURIComponent(emailId)}/body`;
+}
+
+/** Where the preview reads attachment `index` from (through the /api pass-through). */
+export function attachmentUrl(emailId: string, index: number): string {
+  return `/api/mail/messages/${encodeURIComponent(emailId)}/attachments/${index}`;
+}
+
+/** True while the screen should check the search again: a page or its quick read is on its way. */
+export function stillWorking(session: Session): boolean {
+  return session.status === "loading" || (session.pageNo > 0 && session.labelStatus === "pending");
+}
+
+// --- rows ---
+
+/** One line of the list: an email, or a group's lead with the group's other emails. */
+export type Row = { lead: Email; others: Email[] };
+
+/** The page's rows, in Gmail's order of each group's first email. */
+export function rowsOf(emails: readonly Email[]): Row[] {
+  const byId = new Map(emails.map((e) => [e.id, e]));
+  const rows: Row[] = [];
+  const groups = new Map<string, Row>();
+  const leadIds = new Set(emails.flatMap((e) => (e.groupLeadId ? [e.groupLeadId] : [])));
+  for (const email of emails) {
+    const leadId =
+      email.groupLeadId && byId.has(email.groupLeadId)
+        ? email.groupLeadId
+        : leadIds.has(email.id)
+          ? email.id
+          : null;
+    if (!leadId) {
+      rows.push({ lead: email, others: [] });
+      continue;
+    }
+    let row = groups.get(leadId);
+    if (!row) {
+      row = { lead: byId.get(leadId)!, others: [] };
+      groups.set(leadId, row);
+      rows.push(row);
+    }
+    if (email.id !== leadId) row.others.push(email);
+  }
+  return rows;
+}
+
+// --- filters ---
+
+export type FilterKey =
+  "all" | "bills" | "travel" | "payments" | "statements" | "orders" | "not_bills" | "new";
+
+export const FILTERS: readonly { key: FilterKey; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "bills", label: "Invoices and receipts" },
+  { key: "travel", label: "Travel" },
+  { key: "payments", label: "Payments" },
+  { key: "statements", label: "Statements" },
+  { key: "orders", label: "Order updates" },
+  { key: "not_bills", label: "Not bills" },
+  { key: "new", label: "New" },
+];
+
+const KINDS: Record<Exclude<FilterKey, "all" | "new">, readonly string[]> = {
+  bills: ["invoice", "receipt", "subscription_renewal", "refund"],
+  travel: ["flight_booking", "hotel_booking", "car_booking", "boarding_pass"],
+  payments: ["payment_confirmation", "wallet_topup"],
+  statements: ["statement"],
+  orders: ["shipping_update"],
+  not_bills: ["otp", "promotion", "other"],
+};
+
+/** True when `row` is shown under `filter`. A row is the kind of its lead email. */
+export function inFilter(row: Row, filter: FilterKey): boolean {
+  if (filter === "all") return true;
+  if (filter === "new") return row.lead.markers.length === 0 && row.lead.decision === null;
+  const kind = row.lead.label?.kind;
+  return kind !== undefined && KINDS[filter].includes(kind);
+}
+
+export function filterRows(rows: readonly Row[], filter: FilterKey): Row[] {
+  return rows.filter((r) => inFilter(r, filter));
+}
+
+export function filterCounts(rows: readonly Row[]): Record<FilterKey, number> {
+  const counts = Object.fromEntries(FILTERS.map((f) => [f.key, 0])) as Record<FilterKey, number>;
+  for (const row of rows) for (const f of FILTERS) if (inFilter(row, f.key)) counts[f.key] += 1;
+  return counts;
+}
+
+// --- selection ---
+
+/** A row's checkbox can change: its lead isn't decided yet. */
+export function canTick(row: Row): boolean {
+  return row.lead.decision === null;
+}
+
+export type TickChange = { ticked: string[]; unticked: string[] };
+
+/**
+ * The changes that make every changeable row of `rows` ticked (or, when all already are, unticked).
+ * Only leads are changed: the API refuses a group's other emails.
+ */
+export function toggleAll(rows: readonly Row[]): TickChange {
+  const open = rows.filter(canTick);
+  const allTicked = open.length > 0 && open.every((r) => r.lead.ticked);
+  const ids = open.filter((r) => r.lead.ticked === allTicked).map((r) => r.lead.id);
+  return allTicked ? { ticked: [], unticked: ids } : { ticked: ids, unticked: [] };
+}
+
+/** True when every changeable row of `rows` is ticked (and there is one). */
+export function allTicked(rows: readonly Row[]): boolean {
+  const open = rows.filter(canTick);
+  return open.length > 0 && open.every((r) => r.lead.ticked);
+}
+
+/** The sender a row is grouped by for "Select all from": the address, lower case. */
+export function senderOf(email: Email): string {
+  return (email.fromEmail ?? "").toLowerCase();
+}
+
+export function fromSender(rows: readonly Row[], sender: string): Row[] {
+  return rows.filter((r) => senderOf(r.lead) === sender);
+}
+
+/** The changes that tick every changeable row from `sender`. */
+export function selectAllFrom(rows: readonly Row[], sender: string): TickChange {
+  const ids = fromSender(rows, sender)
+    .filter((r) => canTick(r) && !r.lead.ticked)
+    .map((r) => r.lead.id);
+  return { ticked: ids, unticked: [] };
+}
+
+/** `emails` with `change` applied, as the screen shows it before the API answers. */
+export function applyTicks(emails: readonly Email[], change: TickChange): Email[] {
+  const on = new Set(change.ticked);
+  const off = new Set(change.unticked);
+  return emails.map((e) =>
+    on.has(e.id) ? { ...e, ticked: true } : off.has(e.id) ? { ...e, ticked: false } : e,
+  );
+}
+
+/** `change` split into calls the API accepts (at most `MAX_TICK_CHANGES` ids each). */
+export function tickBatches(change: TickChange): TickChange[] {
+  const all = [
+    ...change.ticked.map((id) => ({ id, on: true })),
+    ...change.unticked.map((id) => ({ id, on: false })),
+  ];
+  const batches: TickChange[] = [];
+  for (let i = 0; i < all.length; i += MAX_TICK_CHANGES) {
+    const chunk = all.slice(i, i + MAX_TICK_CHANGES);
+    batches.push({
+      ticked: chunk.filter((c) => c.on).map((c) => c.id),
+      unticked: chunk.filter((c) => !c.on).map((c) => c.id),
+    });
+  }
+  return batches;
+}
+
+// --- what a row shows ---
+
+/** The sender's name, else their address. */
+export function senderName(email: Email): string {
+  return email.fromName ?? email.fromEmail ?? "Unknown sender";
+}
+
+/** Up to two letters for the sender's avatar: "Emirates Airline" → "EA", "noon" → "NO". */
+export function initials(email: Email): string {
+  const name = (email.fromName ?? email.fromEmail?.split("@")[0] ?? "").trim();
+  const words = name.split(/[\s._-]+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  if (words.length === 0) return "?";
+  const letters =
+    words.length === 1
+      ? Array.from(words[0]).slice(0, 2).join("")
+      : Array.from(words[0])[0] + Array.from(words[1])[0];
+  return letters.toUpperCase();
+}
+
+const KIND_LABELS: Record<string, string> = {
+  invoice: "Invoice",
+  receipt: "Receipt",
+  flight_booking: "Flight",
+  hotel_booking: "Hotel",
+  car_booking: "Car rental",
+  subscription_renewal: "Subscription",
+  refund: "Refund",
+  payment_confirmation: "Payment",
+  statement: "Statement",
+  wallet_topup: "Wallet top-up",
+  shipping_update: "Shipping",
+  boarding_pass: "Boarding pass",
+  otp: "OTP",
+  promotion: "Promotion",
+  other: "Other",
+};
+
+/** The kind chip's text; null before the quick read. */
+export function kindLabel(email: Email): string | null {
+  const kind = email.label?.kind;
+  if (!kind) return null;
+  return KIND_LABELS[kind] ?? "Other";
+}
+
+export const MARKER_LABELS: Record<Marker, string> = {
+  already_imported: "Already imported",
+  matches_invoice: "Matches an invoice",
+  pays_invoice: "Pays an invoice",
+};
+
+/** The amount as the email states it ("AED 1,234.50"), or null when it has none. */
+export function amountText(email: Email): string | null {
+  const amount = email.label?.amount ?? null;
+  if (amount === null) return null;
+  return formatMoney(amount, email.label?.currency ?? null);
+}
+
+/** The second line: the quick read's key detail, else Gmail's preview text. */
+export function detailText(email: Email): string {
+  return email.label?.keyDetail ?? email.snippet ?? "";
+}
+
+/** The attachment the row shows: the first PDF, else the first one. */
+export function mainAttachment(email: Email): { attachment: Attachment; index: number } | null {
+  const pdf = email.attachments.findIndex((a) => a.mimeType === "application/pdf");
+  const index = pdf >= 0 ? pdf : email.attachments.length > 0 ? 0 : -1;
+  return index >= 0 ? { attachment: email.attachments[index], index } : null;
+}
+
+const PREVIEWABLE = /^(application\/pdf|image\/(png|jpeg|gif|webp))$/;
+
+/** What the preview can do with an attachment: draw it, say it's locked, or not show it. */
+export function previewKind(attachment: Attachment): "pdf" | "image" | "locked" | "none" {
+  if (attachment.encrypted) return "locked";
+  if (!PREVIEWABLE.test(attachment.mimeType)) return "none";
+  if (attachment.size > 10 * 1024 * 1024) return "none";
+  return attachment.mimeType === "application/pdf" ? "pdf" : "image";
+}
+
+/** "2 Nov 2026", or "" when there's no date. */
+export function sentDate(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** The line above the list: "50 emails · ~1,240 found". */
+export function pageSummary(session: Session, emails: number): string {
+  const found =
+    session.estimate !== null ? ` · ~${session.estimate.toLocaleString("en-US")} found` : "";
+  return `${emails} ${emails === 1 ? "email" : "emails"}${found}`;
+}
