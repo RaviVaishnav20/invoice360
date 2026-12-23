@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 import { AccountsSettings } from "@/components/settings/accounts";
+import { ConnectedAccountsSettings } from "@/components/settings/connected-accounts";
 import { NotificationForm } from "@/components/settings/notification-form";
 import { PasswordForm } from "@/components/settings/password-form";
 import { PasswordsSettings } from "@/components/settings/passwords";
@@ -78,6 +79,16 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent>
           <PasswordsSettings />
+        </CardContent>
+      </Card>
+      <Card id="connected-accounts" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>
+            <h2>Connected accounts</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ConnectedAccountsSettings />
         </CardContent>
       </Card>
       <Card>

@@ -282,7 +282,7 @@ class Settings(BaseSettings):
     # AED per USD for AI costs (the AED is pegged at 3.6725).
     usd_aed_rate: Decimal = Field(default=Decimal("3.6725"), gt=0)
 
-    # --- Google OAuth (placeholders until the Gmail stories) ---
+    # --- Google OAuth (S-30.2; all three are needed to connect Gmail, docs/setup/google.md) ---
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     google_redirect_uri: AnyHttpUrl | None = None

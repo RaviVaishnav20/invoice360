@@ -10,6 +10,7 @@ from app.models.category import (
     PurchaseNature,
     UserCategoryOverride,
 )
+from app.models.connected_account import ConnectedAccount, ConnectedProvider, ConnectionStatus
 from app.models.contract import Contract, ContractCorrection
 from app.models.document import (
     Batch,
@@ -87,6 +88,9 @@ __all__ = [
     "Category",
     "CategorySource",
     "Channel",
+    "ConnectedAccount",
+    "ConnectedProvider",
+    "ConnectionStatus",
     "Contract",
     "ContractCorrection",
     "Correction",

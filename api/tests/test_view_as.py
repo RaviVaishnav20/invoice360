@@ -58,8 +58,13 @@ ALLOWED = {
 # Need no session at all.
 PUBLIC = {("GET", "/health"), ("POST", "/auth/login"), ("POST", "/auth/logout")}
 # Answer for themselves (S-16.4): the share target redirects instead of returning 403 (tested
-# below), and the Shortcut upload uses a token, not the session.
-OWN_ANSWER = {("POST", "/share"), ("POST", "/upload-token/documents")}
+# below), and the Shortcut upload uses a token, not the session. Google's return to the app
+# (S-30.2) redirects to Settings too, storing nothing (tests/test_connected_accounts.py).
+OWN_ANSWER = {
+    ("POST", "/share"),
+    ("POST", "/upload-token/documents"),
+    ("GET", "/oauth/google/callback"),
+}
 
 
 @pytest.fixture(autouse=True)

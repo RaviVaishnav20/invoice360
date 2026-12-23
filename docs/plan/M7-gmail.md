@@ -40,12 +40,12 @@ This is a documentation story.
 **Story:** As a user, I want to connect my Gmail in a couple of clicks.
 
 **Tasks**
-- [ ] `connected_accounts` table, with row-level security.
-- [ ] OAuth web flow with `state` + PKCE and offline access.
-- [ ] The callback stores the refresh token encrypted, plus the account email.
-- [ ] More than one Gmail account per user.
-- [ ] Settings → Connected accounts: Connect Google, account list with status and last sync.
-- [ ] The connect screen says: "Your admin can see invoices imported from your Gmail, but not your
+- [x] `connected_accounts` table, with row-level security.
+- [x] OAuth web flow with `state` + PKCE and offline access.
+- [x] The callback stores the refresh token encrypted, plus the account email.
+- [x] More than one Gmail account per user.
+- [x] Settings → Connected accounts: Connect Google, account list with status and last sync.
+- [x] The connect screen says: "Your admin can see invoices imported from your Gmail, but not your
   emails."
 
 **Acceptance criteria:** connecting on the tunnel hostname works from the laptop and from the

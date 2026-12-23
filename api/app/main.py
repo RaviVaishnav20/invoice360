@@ -17,6 +17,8 @@ from app.documents.router import router as documents_router
 from app.documents.share_router import router as share_router
 from app.events.router import router as events_router
 from app.fx.router import router as fx_router
+from app.google.router import hide_callback_query_in_access_log
+from app.google.router import router as google_router
 from app.health import router as health_router
 from app.insights.router import router as insights_router
 from app.invoices.router import router as invoices_router
@@ -46,6 +48,7 @@ def create_app() -> FastAPI:
     get_settings()  # Fail fast, naming any missing or invalid variable.
     app = FastAPI(title="Invoice 360 API", version="0.1.0")
     app.add_exception_handler(RequestValidationError, validation_error)
+    hide_callback_query_in_access_log()
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(admin_router)
@@ -68,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(events_router)
     app.include_router(accounts_router)
     app.include_router(passwords_router)
+    app.include_router(google_router)
     app.include_router(statements_router)
     app.include_router(payees_router)
     app.include_router(transactions_router)
