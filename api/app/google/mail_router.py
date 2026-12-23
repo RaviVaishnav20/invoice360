@@ -5,7 +5,8 @@
                                             first page loads in the background
     GET  /mail/sessions/{id}                the search: status, pages loaded, estimate, more or not
     POST /mail/sessions/{id}/next           load the next page, or the failed one again (202)
-    GET  /mail/sessions/{id}/pages/{page}   the page's emails, in Gmail's order
+    GET  /mail/sessions/{id}/pages/{page}   the page's emails, in Gmail's order, with their quick
+                                            read, tick, group (S-31.3) and markers
 
 The user's own data only: none of these answers while an admin views as a user (§13). No answer
 carries an email's body or a token.
@@ -20,6 +21,7 @@ from fastapi import status as http
 from pydantic import BaseModel, Field
 
 from app.auth.deps import CurrentUser, UserDB
+from app.google.grouping import MARKERS, Member, leads
 from app.google.review import NotReady, page_messages, request_next_page, start_session
 from app.google.search import MAX_CUSTOM_QUERY, SearchError, presets
 from app.google.service import get_connection
@@ -102,6 +104,7 @@ class LabelOut(BaseModel):
     amount: str | None
     currency: str | None
     key_detail: str | None
+    reference: str | None = None  # v2 (S-31.3); absent from a v1 label
     reason: str
     confidence: Literal["high", "medium", "low"]
 
@@ -121,9 +124,14 @@ class MessageOut(BaseModel):
     label: LabelOut | None
     ticked: bool
     decision: str | None
+    # S-31.3: emails with the same order number or PNR on this page are one row, shown as their
+    # lead (the best email); `group_lead_id` is None for an email in no such group.
+    group_key: str | None
+    group_lead_id: uuid.UUID | None
+    markers: list[Literal["already_imported", "matches_invoice", "pays_invoice"]]
 
     @classmethod
-    def of(cls, row: MailMessage) -> "MessageOut":
+    def of(cls, row: MailMessage, group_lead_id: uuid.UUID | None = None) -> "MessageOut":
         attachments: list[dict[str, Any]] = row.attachments or []
         return cls(
             id=row.id,
@@ -140,6 +148,9 @@ class MessageOut(BaseModel):
             label=LabelOut.model_validate(row.ai_label) if row.ai_label else None,
             ticked=row.ticked,
             decision=row.decision,
+            group_key=row.group_key,
+            group_lead_id=group_lead_id,
+            markers=[m for m in row.markers or [] if m in MARKERS],
         )
 
 
@@ -227,8 +238,10 @@ def get_page(
     row = _session(db, user.id, session_id)
     if page > row.page_no:
         raise HTTPException(http.HTTP_404_NOT_FOUND, "This page hasn't been loaded.")
+    messages = page_messages(db, row, page)
+    group_leads = leads(Member.of(m) for m in messages)
     return PageOut(
         session=SessionOut.of(row),
         page=page,
-        messages=[MessageOut.of(m) for m in page_messages(db, row, page)],
+        messages=[MessageOut.of(m, group_leads.get(m.id)) for m in messages],
     )

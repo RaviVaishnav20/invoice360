@@ -66,6 +66,14 @@ def _report(user_id: uuid.UUID, session_id: uuid.UUID) -> bool:
             f"Quick read {session.label_status}: {sum(kinds.values())} labelled "
             f"({listed or 'none'}), {sum(1 for row in rows if row.ticked)} ticked."
         )
+        groups = Counter(row.group_key for row in rows if row.group_key)
+        grouped = [count for count in groups.values() if count > 1]
+        marked = Counter(marker for row in rows for marker in row.markers)
+        print(
+            f"Groups: {len(grouped)} ({sum(grouped)} emails). Markers: "
+            + (", ".join(f"{m} {c}" for m, c in sorted(marked.items())) or "none")
+            + "."
+        )
         return session.has_more
 
 

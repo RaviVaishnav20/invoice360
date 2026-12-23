@@ -90,6 +90,9 @@ Never change a version that has been used. Add a new version instead. There are 
   `email.md` (one email's record: sender, subject, date, attachments, preview, the first 1,000
   characters of the body) and `schema.json` (per email: kind, merchant, amount and currency, one
   key detail, bank and last 4 for a statement, a reason and a confidence).
+- `email/label/v2/`: the same quick read plus `reference` per email, the order number, booking
+  reference or PNR it is about, which groups a page's emails into one row (S-31.3,
+  `app.google.grouping`). The live version; v1 is kept unchanged.
 - `merchants/v1/`: merchant names from bank descriptions (S-26.1, `app.statements.merchants`):
   `prompt.md` (system), `user.md` (`{count}`), `items.md` (`{items}`: each numbered merchant text,
   with the city, country and channel when known, wrapped as data), `schema.json` (per item a name

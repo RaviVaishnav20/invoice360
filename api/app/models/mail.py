@@ -14,7 +14,9 @@ User-owned tables with row-level security. The admin never sees them: there is n
   kept only until the user decides about the email (S-31.5 clears it). `ai_label` is the AI quick
   read and `ticked` the default tick from it (S-31.2, `app.google.label`); the session's
   `label_status` says whether the quick read of its latest page is `pending`, `done` or `failed`.
-  `group_key`, `decision` and `decided_at` are filled by later stories (S-31.3 to S-31.5).
+  `group_key` (the order number or PNR, cleaned) and `markers` (`already_imported`,
+  `matches_invoice`, `pays_invoice`) come with the quick read (S-31.3, `app.google.grouping`).
+  `decision` and `decided_at` are filled by S-31.5.
 
 Disconnecting the account deletes its sessions and emails (cascade).
 """
@@ -37,7 +39,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -145,6 +147,9 @@ class MailMessage(Base):
     ai_label: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     ticked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     group_key: Mapped[str | None] = mapped_column(String(128))
+    markers: Mapped[list[str]] = mapped_column(
+        ARRAY(String(32)), default=list, server_default=text("'{}'")
+    )
     decision: Mapped[str | None] = mapped_column(String(32))
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _created_at()
