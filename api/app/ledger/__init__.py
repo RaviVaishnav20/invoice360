@@ -2,8 +2,9 @@
 
 The rules live in the `spend_ledger` view (migration 0062): one row per line of spend, of a
 `Kind`. Every dashboard reads spend through `lines`, which gives the same columns from the
-user's ledger or, for an admin's "view as", from the `admin_spending_invoices` view: invoice
-lines only, until S-29.4 adds statement spend to the admin views.
+user's ledger or, for an admin's "view as", from the `admin_spending_ledger` view (S-29.4): the
+same lines, but a transfer's cost is an `fx_fee` with no invoice, so the admin never sees that a
+transfer exists.
 
 Columns of `lines`:
 
@@ -40,8 +41,6 @@ from sqlalchemy import (
     and_,
     case,
     func,
-    literal,
-    null,
     select,
 )
 
@@ -152,32 +151,36 @@ def _from_ledger(user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
 
 
 def _from_view(user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
-    """Invoice lines from `admin_spending_invoices`, which has the spend day already."""
+    """The lines from `admin_spending_ledger` (S-29.4), with an invoice line's fields from
+    `admin_spending_invoices`. The view shows a transfer's cost as an `fx_fee` with no invoice."""
+    ledger = views.LEDGER.c
     v = views.INVOICES.c
-    return select(
-        literal(Kind.INVOICE.value).label("kind"),
-        v.id.label("line_id"),
-        v.id,
-        v.id.label("invoice_id"),
-        null().cast(Uuid).label("txn_id"),
-        v.merchant_id,
-        null().cast(String).label("merchant"),
-        v.country,
-        v.currency,
-        v.grand_total,
-        v.grand_total_aed.label("aed"),
-        v.spend_day.label("day"),
-        v.created_at,
-        null().cast(Uuid).label("category_id"),
-        v.fx_rate,
-        v.category,
-        v.restaurant_tip.label("tip"),
-        v.restaurant_service_charge.label("service_charge"),
-        v.tax_total,
-        *(v[f"gst_{name}"] for name in GST_PARTS),
-    ).where(
-        v.user_id == user_id,
-        v.document_status.in_(INCLUDED),
-        v.counts_in_totals.is_(True),
-        v.grand_total_aed.is_not(None),
+    is_invoice = ledger.kind == Kind.INVOICE.value
+    from_txn = ledger.kind.in_((Kind.STATEMENT.value, Kind.CASH.value))
+    return (
+        select(
+            ledger.kind,
+            ledger.id.label("line_id"),
+            case((is_invoice, ledger.id)).label("id"),
+            ledger.invoice_id,
+            case((from_txn, ledger.id)).label("txn_id"),
+            ledger.merchant_id,
+            ledger.merchant,
+            ledger.country,
+            ledger.currency,
+            ledger.amount.label("grand_total"),
+            ledger.aed,
+            ledger.day,
+            ledger.created_at,
+            ledger.category_id,
+            v.fx_rate,
+            v.category,
+            v.restaurant_tip.label("tip"),
+            v.restaurant_service_charge.label("service_charge"),
+            v.tax_total,
+            *(v[f"gst_{name}"] for name in GST_PARTS),
+        )
+        .select_from(views.LEDGER)
+        .outerjoin(views.INVOICES, and_(is_invoice, v.id == ledger.id, v.user_id == ledger.user_id))
+        .where(ledger.user_id == user_id)
     )

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Date, Select, and_, cast, func, literal, select
+from sqlalchemy import ColumnElement, Date, Select, and_, cast, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.admin import views
@@ -70,6 +70,17 @@ def _item_rows(source: Source, user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
     merchants = source.merchants.c
     if source.views:
         v = views.INVOICES.c
+        seen = views.LEDGER.c
+        view_fees = (
+            select(seen.invoice_id, func.sum(seen.aed).label("fee"))
+            .where(
+                seen.user_id == user_id,
+                seen.kind == Kind.FX_FEE.value,
+                seen.invoice_id.is_not(None),
+            )
+            .group_by(seen.invoice_id)
+            .subquery("fees")
+        )
         query = (
             select(
                 items.trip_id,
@@ -80,11 +91,12 @@ def _item_rows(source: Source, user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
                 v.doc_kind,
                 v.currency,
                 v.grand_total,
-                v.grand_total_aed,
+                (v.grand_total_aed + func.coalesce(view_fees.c.fee, 0)).label("grand_total_aed"),
                 v.created_at,
             )
             .select_from(source.trip_items)
             .join(views.INVOICES, and_(v.id == items.invoice_id, v.user_id == items.user_id))
+            .outerjoin(view_fees, view_fees.c.invoice_id == v.id)
             .outerjoin(source.merchants, merchants.id == v.merchant_id)
             .where(v.document_status.in_(INCLUDED), v.counts_in_totals.is_(True))
         )
@@ -125,16 +137,23 @@ def _item_rows(source: Source, user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
 
 
 def _statement_item_rows(
-    user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
+    source: Source, user_id: uuid.UUID, trip_ids: Sequence[uuid.UUID]
 ) -> Select[*tuple[Any, ...]]:
-    """Trip items of statement-only spend, as the spend ledger counts them (S-29.1). None during
-    "view as": the admin views hold no transactions."""
-    items = TripItem.__table__.c
-    ledger = SPEND_LEDGER.c
+    """Trip items of statement-only spend, as the spend ledger counts them (S-29.1). During
+    "view as" from the admin views (S-29.4), which hold no taken-out items."""
+    excluded: ColumnElement[bool]
+    if source.views:
+        items = source.trip_items.c
+        ledger = views.LEDGER.c
+        relation, key, excluded = views.LEDGER, items.line_id, literal(False)
+    else:
+        items = TripItem.__table__.c
+        ledger = SPEND_LEDGER.c
+        relation, key, excluded = SPEND_LEDGER, items.txn_id, items.excluded
     query: Select[*tuple[Any, ...]] = (
         select(
             items.trip_id,
-            items.txn_id,
+            key.label("txn_id"),
             items.role,
             ledger.day,
             ledger.merchant,
@@ -143,13 +162,13 @@ def _statement_item_rows(
             ledger.amount.label("grand_total"),
             ledger.aed.label("grand_total_aed"),
             ledger.created_at,
-            items.excluded,
+            excluded.label("excluded"),
         )
-        .select_from(TripItem.__table__)
+        .select_from(source.trip_items)
         .join(
-            SPEND_LEDGER,
+            relation,
             and_(
-                ledger.txn_id == items.txn_id,
+                ledger.id == key,
                 ledger.user_id == items.user_id,
                 ledger.kind == Kind.STATEMENT.value,
             ),
@@ -188,8 +207,7 @@ def _load(
         return [], items
     display = DisplayConverter(db, display_currency, source.fx_rates)
     rows = list(db.execute(_item_rows(source, user_id, list(trips))))
-    if not source.views:
-        rows += db.execute(_statement_item_rows(user_id, list(trips))).all()
+    rows += db.execute(_statement_item_rows(source, user_id, list(trips))).all()
     rows.sort(key=lambda r: (r.day, r.created_at, str(_item_id(r))))
     for row in rows:
         excluded = bool(getattr(row, "excluded", False))

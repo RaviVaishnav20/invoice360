@@ -118,9 +118,16 @@ test("the admin's view-as has no accounts tab and can't open it", async ({ page 
   // S-29.2: no "Paid from", and no figures through the API.
   await expect(page.getByTestId("categories")).toBeVisible();
   await expect(page.getByTestId("paid-from")).toHaveCount(0);
-  for (const path of ["/api/accounts/summary", "/api/accounts/paid-from"]) {
+  for (const path of [
+    "/api/accounts/summary",
+    "/api/accounts/paid-from",
+    "/api/transactions",
+    "/api/payees",
+  ]) {
     expect((await page.request.get(path)).status()).toBe(403);
   }
+  // S-29.4: but the card's statement-only spend counts, as the user sees it.
+  await expect(page.getByTestId("recent")).toContainText("E2E Electronics");
   await page.goto("/accounts");
   await expect(page).toHaveURL(/\/overview$/);
 

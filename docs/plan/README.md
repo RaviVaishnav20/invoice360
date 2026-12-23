@@ -192,7 +192,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-29.1 | [Spend ledger](M6-statements.md) | E29 | S-27.4, S-28.1, S-25.6 | L | Done |
 | S-29.2 | [Accounts and statements tab](M6-statements.md) | E29 | S-29.1, S-25.5 | L | Done |
 | S-29.3 | [Transactions list](M6-statements.md) | E29 | S-29.1 | M | Done |
-| S-29.4 | [Admin spending view: statement spend included, everything else blocked](M6-statements.md) | E29 | S-29.1, S-15.2 | M | To do |
+| S-29.4 | [Admin spending view: statement spend included, everything else blocked](M6-statements.md) | E29 | S-29.1, S-15.2 | M | Ready for test |
 
 ### M7
 

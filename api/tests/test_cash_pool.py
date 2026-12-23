@@ -271,14 +271,14 @@ def test_another_users_cash_and_an_admins_view(asha: User, ben: User, db: Sessio
 
     with signed_in(asha.email) as client:
         assert overview(client)["cards"]["in_range"]["aed"] == "520.00"
-    # The admin can't read transactions: their view counts the invoices only (S-29.4 adds cash).
+    # The admin's view counts the cash too (S-29.4), and not Ben's.
     db.commit()
     with as_app_admin(db):
         result = service.overview(
             db, asha.id, "AED", DEC, dt.date(2026, 12, 31), source=ADMIN_VIEWS
         )
-    assert result.in_range.aed == D("20.00")
-    assert [is_cash for *_, is_cash in result.categories] == [False]
+    assert result.in_range.aed == D("520.00")
+    assert sorted(is_cash for *_, is_cash in result.categories) == [False, True]
 
 
 # --- Wallet top-ups ---
