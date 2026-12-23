@@ -13,6 +13,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { InvoiceSummary } from "@/components/invoices/invoice-summary";
 import { InvoiceTrip } from "@/components/insights/invoice-trip";
+import { PaymentLinks } from "@/components/payments/payment-links";
 import { useViewAs } from "@/components/shell/view-as";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
@@ -155,6 +156,7 @@ export function InvoiceView({
     <div className="flex flex-col gap-4">
       <LinkBanner detail={detail} />
       <InvoiceTrip invoiceId={detail.id} readOnly={false} />
+      <PaymentLinks side="invoice" id={detail.id} />
       {detail.status === "duplicate" && (
         <DuplicateBanner
           detail={detail}

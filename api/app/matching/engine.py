@@ -18,8 +18,9 @@
 
 Only `auto` and `suggested` rows are the engine's: it compares what it works out with what is
 stored and changes only the difference, so running it again on the same data changes nothing.
-A link of any other status (the user's own, S-28.2) is kept, and its invoice and transaction are
-left out.
+The user's own rows (S-28.2) are kept: the invoice and the transaction of a `user` link are left
+out, and a `rejected` pair is never offered again (its invoice and transaction can still match
+others).
 
 It runs whenever either side arrives or changes: a document finishing the pipeline
 (`app.pipeline.tasks`), an invoice edited or deleted, and a statement's rows typed again
@@ -116,22 +117,22 @@ def invoices_of(db: Session, user_id: uuid.UUID) -> list[InvoiceSide]:
         )
         .order_by(Invoice.date, Invoice.id)
     ).all()
-    out: list[InvoiceSide] = []
-    for invoice, merchant in rows:
-        if invoice.date is None or invoice.currency is None or invoice.grand_total is None:
-            continue  # the query left these out; this tells the type checker
-        out.append(
-            InvoiceSide(
-                id=invoice.id,
-                date=invoice.date,
-                currency=invoice.currency,
-                total=invoice.grand_total,
-                total_aed=_in_aed(invoice.grand_total_aed, invoice.grand_total, invoice.currency),
-                card_last4=invoice.card_last4,
-                names=frozenset(merchant_names(merchant)) if merchant else frozenset(),
-            )
-        )
-    return out
+    return [side for invoice, merchant in rows if (side := invoice_side(invoice, merchant))]
+
+
+def invoice_side(invoice: Invoice, merchant: Merchant | None) -> InvoiceSide | None:
+    """What the score needs of an invoice; None without a date, a currency or a total."""
+    if invoice.date is None or invoice.currency is None or invoice.grand_total is None:
+        return None
+    return InvoiceSide(
+        id=invoice.id,
+        date=invoice.date,
+        currency=invoice.currency,
+        total=invoice.grand_total,
+        total_aed=_in_aed(invoice.grand_total_aed, invoice.grand_total, invoice.currency),
+        card_last4=invoice.card_last4,
+        names=frozenset(merchant_names(merchant)) if merchant else frozenset(),
+    )
 
 
 def transactions_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
@@ -159,24 +160,24 @@ def transactions_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
         )
         .order_by(Transaction.txn_date, Transaction.id)
     ).all()
-    out: list[TxnSide] = []
-    for txn, last4 in rows:
-        texts = {_normalised(txn.merchant), _normalised(txn.description_raw)} - {""}
-        out.append(
-            TxnSide(
-                id=txn.id,
-                txn_date=txn.txn_date,
-                post_date=txn.post_date,
-                currency=txn.currency,
-                amount=txn.amount,
-                amount_aed=_in_aed(txn.amount_aed, txn.amount, txn.currency),
-                foreign_amount=txn.foreign_amount,
-                foreign_currency=txn.foreign_currency,
-                account_last4=last4,
-                texts=frozenset(texts),
-            )
-        )
-    return out
+    return [txn_side(txn, last4) for txn, last4 in rows]
+
+
+def txn_side(txn: Transaction, account_last4: str | None) -> TxnSide:
+    """What the score needs of a transaction."""
+    texts = {_normalised(txn.merchant), _normalised(txn.description_raw)} - {""}
+    return TxnSide(
+        id=txn.id,
+        txn_date=txn.txn_date,
+        post_date=txn.post_date,
+        currency=txn.currency,
+        amount=txn.amount,
+        amount_aed=_in_aed(txn.amount_aed, txn.amount, txn.currency),
+        foreign_amount=txn.foreign_amount,
+        foreign_currency=txn.foreign_currency,
+        account_last4=account_last4,
+        texts=frozenset(texts),
+    )
 
 
 def work_out(
@@ -188,6 +189,7 @@ def work_out(
     suggest_score: Decimal,
     taken_invoices: frozenset[uuid.UUID] = frozenset(),
     taken_txns: frozenset[uuid.UUID] = frozenset(),
+    rejected: frozenset[tuple[uuid.UUID, uuid.UUID]] = frozenset(),
 ) -> dict[tuple[uuid.UUID, uuid.UUID], tuple[str, Decimal]]:
     """The links to store: (invoice id, transaction id) → (status, score). Pure."""
     # Transactions by each of their dates, so an invoice looks only at its window.
@@ -206,11 +208,12 @@ def work_out(
         lo, hi = bisect_left(days, start), bisect_right(days, start + rules.max_days)
         for _, i in by_day[lo:hi]:
             txn = txns[i]
-            if txn.id in taken_txns or (invoice.id, txn.id) in scored:
+            pair = (invoice.id, txn.id)
+            if txn.id in taken_txns or pair in scored or pair in rejected:
                 continue
             value = score(invoice, txn, rules)
             if value is not None and value >= suggest_score:
-                scored[(invoice.id, txn.id)] = value
+                scored[pair] = value
     high = [pair for pair, value in scored.items() if value >= auto_score]
     per_invoice = Counter(inv for inv, _ in high)
     per_txn = Counter(txn for _, txn in high)
@@ -232,7 +235,12 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
     lock(db, user_id)
     settings = get_settings()
     stored = db.scalars(select(PaymentLink).where(PaymentLink.user_id == user_id)).all()
-    kept = [link for link in stored if link.status not in ENGINE_STATUSES]
+    kept = [link for link in stored if link.status == LinkStatus.USER.value]
+    rejected = frozenset(
+        (link.invoice_id, link.txn_id)
+        for link in stored
+        if link.status == LinkStatus.REJECTED.value
+    )
     txns = transactions_of(db, user_id)
     wanted = work_out(
         invoices_of(db, user_id),
@@ -242,6 +250,7 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         suggest_score=settings.match_suggest_score,
         taken_invoices=frozenset(link.invoice_id for link in kept),
         taken_txns=frozenset(link.txn_id for link in kept),
+        rejected=rejected,
     )
     amounts = {t.id: t.amount for t in txns}
     result = Result(pairs=wanted)

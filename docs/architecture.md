@@ -695,6 +695,19 @@ reads spend from it.
   saved, edited or deleted, an account changed); only the engine's own rows change, so running it
   again changes nothing. The demo seeds a card statement for the last full month
   (`app.demo_statements`); `make match-report` shows how its card-paid invoices matched.
+- **By hand (S-28.2, `app.matching.manual`):** on the invoice detail ("Paid with") and under a
+  statement's debit row, the user accepts or rejects suggestions, links by hand (a search of the
+  other side: near the item's date without text, else any date by merchant, description, invoice
+  or order number, or amount) and unlinks. A link's `allocated_amount` is in the transaction's
+  currency; the paying links (`auto` and `user`) of a transaction add up to at most its amount,
+  and those of an invoice to at most its total (turned into the invoice's currency: exactly in the
+  same currency or by the bank's printed foreign amount, else through the AED amounts within
+  `MATCH_FX_TOLERANCE`; unchecked when a rate is missing). A new link takes what is left on the
+  smaller side (within the FX tolerance the whole charge). The user's links are `user`: linking by
+  hand also makes the engine's `auto` links of either side `user`, so they stay. Rejecting or
+  unlinking keeps the pair as `rejected`: it pays nothing and is never suggested again, but can be
+  linked by hand. The engine runs after each change and leaves out the invoices and transactions
+  of `user` links and every `rejected` pair. Not open during "view as" (§13).
 - **Nudge:** a large electronics or appliance transaction with no invoice prompts the user to
   upload the invoice so the warranty is tracked. The threshold is a setting, default AED 500.
 
@@ -938,7 +951,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2) |
 | `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.2: what a cross-currency move cost) |
 | `transfer_prompts` | txn (unique), bank and last4 as the description names them, account (the user's account with them), status (open / added) (S-27.3) |
-| `payment_links` | invoice, transaction (unique pair), allocated_amount (in the transaction's currency), score (0–1), status (auto / suggested; S-28.2 adds the user's own) (S-28.1) |
+| `payment_links` | invoice, transaction (unique pair), allocated_amount (in the transaction's currency), score (0–1), status (auto / suggested / user / rejected) (S-28.1, S-28.2) |
 | `payees` | name, pattern (normalised words, or a UPI VPA; unique per user), kind (own/family/friend/merchant), counts_as_spend (S-27.3) |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |

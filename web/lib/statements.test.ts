@@ -15,6 +15,7 @@ import {
   promptQuestion,
   rowForm,
   rowFormError,
+  rowDay,
   rowTags,
   statementHref,
   toHeaderBody,
@@ -74,6 +75,7 @@ const body = {
       excluded_reason: null,
       transfer_kind: "cross_currency",
       transfer_cost_aed: "0.00",
+      payment: "nonsense",
     },
     {
       id: "t2",
@@ -255,6 +257,15 @@ describe("forms", () => {
   });
 });
 
+describe("rowDay", () => {
+  const at = (date: string | null) => ({ ...statement().rows[0], date });
+  it("leaves the year out when every row is in one year", () => {
+    expect(rowDay("2026-11-14", [at("2026-11-14"), at("2026-11-30"), at(null)])).toBe("14 Nov");
+    expect(rowDay("2026-12-30", [at("2026-12-30"), at("2027-01-02")])).toBe("30 Dec 2026");
+    expect(rowDay(null, [at("2026-11-14")])).toBe("");
+  });
+});
+
 describe("statementHref", () => {
   it("links a finished statement only", () => {
     expect(statementHref("s 1", "needs_review")).toBe("/statements/s%201");
@@ -288,6 +299,17 @@ describe("rowTags", () => {
     expect(labels({ ...base, foreignAmount: "12.00", foreignCurrency: "EUR" })).toEqual([
       "EUR 12.00",
     ]);
+  });
+
+  it("says when a payment has an invoice linked or suggested", () => {
+    const base = { duplicate: false, txnType: null };
+    expect(plain.payment).toBeNull(); // an unknown value reads as none
+    expect(labels({ ...base, payment: "linked" })).toEqual(["Invoice linked"]);
+    expect(labels({ ...base, payment: "suggested" })).toEqual(["Invoice suggested"]);
+    expect(
+      parseStatement({ ...body, transactions: [{ ...body.transactions[0], payment: "linked" }] })
+        ?.rows[0].payment,
+    ).toBe("linked");
   });
 
   it("shows what a transfer across currencies cost, and nothing when it cost nothing", () => {

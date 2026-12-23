@@ -1,6 +1,7 @@
 // A bank or card statement on its review screen (S-25.3): its printed totals, the balance checks
 // and every row, with the forms to fix a misread value. Each save runs the checks again.
 
+import { formatDay } from "@/lib/fx-rates";
 import { formatMoney } from "@/lib/invoices";
 
 export type RowCheck = "ok" | "failed" | "none";
@@ -50,6 +51,8 @@ export type StatementRow = {
    * the move cost in AED: spend under "Bank and transfer fees". */
   transferKind: TransferKind | null;
   transferCostAed: string | null;
+  /** Invoices it pays (S-28.2): linked to one or more, or the engine suggests one. */
+  payment: "linked" | "suggested" | null;
 };
 
 export type TransferKind = "own_transfer" | "card_payment" | "cross_currency" | "exchange_house";
@@ -211,6 +214,7 @@ function parseRow(value: unknown): StatementRow | null {
         ? (r.transfer_kind as TransferKind)
         : null,
     transferCostAed: text(r.transfer_cost_aed),
+    payment: r.payment === "linked" || r.payment === "suggested" ? r.payment : null,
   };
 }
 
@@ -311,6 +315,15 @@ export function rowTags(row: StatementRow): RowTag[] {
         row.transferKind === "exchange_house"
           ? "Lost to the exchange house's rate and charges: counted under Bank and transfer fees"
           : "Lost to the exchange rate and charges: counted under Bank and transfer fees",
+    });
+  }
+  if (row.payment === "linked") {
+    tags.push({ key: "payment", label: "Invoice linked", title: "Pays an invoice you have" });
+  } else if (row.payment === "suggested") {
+    tags.push({
+      key: "payment",
+      label: "Invoice suggested",
+      title: "An invoice may match this payment: open its payments to check",
     });
   }
   if (row.foreignAmount && row.foreignCurrency) {
@@ -510,4 +523,13 @@ export function statementHref(statementId: string | null, status: string): strin
   return statementId && (status === "processed" || status === "needs_review")
     ? `/statements/${encodeURIComponent(statementId)}`
     : null;
+}
+
+/** A row's date for the rows table: "14 Nov" when every row is in one year (the header shows it),
+ * else "14 Nov 2026". */
+export function rowDay(date: string | null, rows: StatementRow[]): string {
+  if (!date) return "";
+  const years = new Set(rows.flatMap((r) => (r.date ? [r.date.slice(0, 4)] : [])));
+  const full = formatDay(date);
+  return years.size === 1 ? full.replace(/ \d{4}$/, "") : full;
 }

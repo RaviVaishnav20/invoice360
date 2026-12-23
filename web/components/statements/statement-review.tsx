@@ -3,13 +3,14 @@
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Check, ChevronLeft, Loader2, Pencil, X } from "lucide-react";
+import { Check, ChevronLeft, Link2, Loader2, Pencil, X } from "lucide-react";
 import { cn } from "cn";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useViewAs } from "@/components/shell/view-as";
+import { PaymentLinks } from "@/components/payments/payment-links";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
 import { formatDay } from "@/lib/fx-rates";
@@ -29,6 +30,7 @@ import {
   promptQuestion,
   rowForm,
   rowFormError,
+  rowDay,
   rowTags,
   toHeaderBody,
   toRowBody,
@@ -96,6 +98,13 @@ function StatementView({ statementId }: { statementId: string }) {
     };
   }, [statementId, viewingAs]);
 
+  // After a payment link changes (S-28.2), so the rows' "Invoice linked" tags follow.
+  const reload = async () => {
+    const result = await callApi<unknown>("GET", `/statements/${encodeURIComponent(statementId)}`);
+    const parsed = result.ok ? parseStatement(result.data) : null;
+    if (parsed) setStatement(parsed);
+  };
+
   if (viewingAs) {
     return <p className="text-sm text-muted-foreground">A statement is private to its owner.</p>;
   }
@@ -133,6 +142,7 @@ function StatementView({ statementId }: { statementId: string }) {
         <Rows
           statement={statement}
           onSaved={setStatement}
+          onReload={() => void reload()}
           onShowPage={(page) => setJumpTo({ page, at: Date.now() })}
         />
       </div>
@@ -407,21 +417,27 @@ function TransferPrompts({
 function Rows({
   statement,
   onSaved,
+  onReload,
   onShowPage,
 }: {
   statement: Statement;
   onSaved: (s: Statement) => void;
+  onReload: () => void;
   onShowPage: (page: number) => void;
 }) {
   const failedCount = statement.rows.filter((r) => r.check === "failed").length;
   const [onlyFailed, setOnlyFailed] = useState(failedCount > 0);
   const [editing, setEditing] = useState<string | null>(null);
+  const [paying, setPaying] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const rows =
     onlyFailed && failedCount > 0
       ? statement.rows.filter((r) => r.check === "failed" || r.id === editing)
       : statement.rows;
   const currency = statement.currency;
+  // A card statement prints no running balance: leave the empty column out.
+  const balances = statement.rows.some((r) => r.balance !== null || r.expectedBalance !== null);
+  const columns = balances ? 7 : 6;
 
   const choose = (row: StatementRow) => {
     setSelected(row.id);
@@ -447,7 +463,7 @@ function Rows({
           </label>
         )}
       </div>
-      <div className="overflow-x-auto">
+      <div className="@container overflow-x-auto">
         <table className="w-full text-sm" data-testid="statement-rows">
           <thead className="border-b text-left text-xs text-muted-foreground">
             <tr>
@@ -456,9 +472,9 @@ function Rows({
               <th className="px-2 py-2 font-medium">Description</th>
               <th className="px-2 py-2 text-right font-medium">Debit</th>
               <th className="px-2 py-2 text-right font-medium">Credit</th>
-              <th className="px-2 py-2 text-right font-medium">Balance</th>
+              {balances && <th className="px-2 py-2 text-right font-medium">Balance</th>}
               <th className="px-2 py-2 pr-4">
-                <span className="sr-only">Edit</span>
+                <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
@@ -484,7 +500,7 @@ function Rows({
                       {row.rowNo}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2">
-                      {row.date ? formatDay(row.date) : ""}
+                      {rowDay(row.date, statement.rows)}
                     </td>
                     <td className="max-w-64 px-2 py-2">
                       {row.merchant && (
@@ -523,49 +539,82 @@ function Rows({
                     <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
                       {row.credit ? formatMoney(row.credit, null) : ""}
                     </td>
-                    <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
-                      {row.balance ? formatMoney(row.balance, null) : ""}
-                      {failed && row.expectedBalance && (
-                        <span
-                          className="block text-xs text-destructive"
-                          data-testid="expected-balance"
+                    {balances && (
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+                        {row.balance ? formatMoney(row.balance, null) : ""}
+                        {failed && row.expectedBalance && (
+                          <span
+                            className="block text-xs text-destructive"
+                            data-testid="expected-balance"
+                          >
+                            Expected {formatMoney(row.expectedBalance, null)}
+                          </span>
+                        )}
+                      </td>
+                    )}
+                    <td className="px-2 py-1 pr-3">
+                      <div className="flex flex-col items-end gap-1">
+                        {row.debit && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className={cn("size-7", row.payment && "text-primary")}
+                            aria-label={`Invoices paid by row ${row.rowNo}`}
+                            aria-expanded={paying === row.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              choose(row);
+                              setPaying(paying === row.id ? null : row.id);
+                            }}
+                          >
+                            <Link2 className="size-3.5" aria-hidden />
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={`Edit row ${row.rowNo}`}
+                          disabled={!statement.editable}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            choose(row);
+                            setEditing(editing === row.id ? null : row.id);
+                          }}
                         >
-                          Expected {formatMoney(row.expectedBalance, null)}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2 py-1 pr-4 text-right">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7"
-                        aria-label={`Edit row ${row.rowNo}`}
-                        disabled={!statement.editable}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          choose(row);
-                          setEditing(editing === row.id ? null : row.id);
-                        }}
-                      >
-                        <Pencil className="size-3.5" aria-hidden />
-                      </Button>
+                          <Pencil className="size-3.5" aria-hidden />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
+                  {paying === row.id && (
+                    <tr className="border-b bg-muted/30">
+                      <td colSpan={columns} className="p-0">
+                        {/* As wide as the visible part of the table, however wide it scrolls. */}
+                        <div className="sticky left-0 w-[100cqw] px-4 py-3">
+                          <PaymentLinks side="txn" id={row.id} onChanged={onReload} />
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                   {editing === row.id && (
                     <tr className="border-b bg-muted/30">
-                      <td colSpan={7} className="px-4 py-3">
-                        <RowEditor
-                          key={`${row.id}:${row.debit}:${row.credit}:${row.balance}`}
-                          statementId={statement.id}
-                          row={row}
-                          currency={currency}
-                          onCancel={() => setEditing(null)}
-                          onSaved={(next) => {
-                            setEditing(null);
-                            onSaved(next);
-                          }}
-                        />
+                      <td colSpan={columns} className="p-0">
+                        <div className="sticky left-0 w-[100cqw] px-4 py-3">
+                          <RowEditor
+                            key={`${row.id}:${row.debit}:${row.credit}:${row.balance}`}
+                            statementId={statement.id}
+                            row={row}
+                            currency={currency}
+                            onCancel={() => setEditing(null)}
+                            onSaved={(next) => {
+                              setEditing(null);
+                              onSaved(next);
+                            }}
+                          />
+                        </div>
                       </td>
                     </tr>
                   )}

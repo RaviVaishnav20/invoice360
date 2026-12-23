@@ -559,6 +559,28 @@ Run `make migrate` after pulling this, and `make seed-demo` again: each demo use
 card (Demo Visa ••4242) with a statement for the last full month. Then `make match-report` shows
 how that month's card-paid invoices matched, and lists the ones not linked.
 
+### Split payments and manual linking (S-28.2)
+
+A link now carries how much of the transaction went to the invoice (`allocated_amount`, in the
+transaction's currency), so one charge can pay several invoices and one invoice can be paid by
+several charges. The links of a transaction never add up to more than it, and those of an
+invoice never to more than its total (across currencies by the AED amounts, within
+`MATCH_FX_TOLERANCE`). A new link takes what is left on the smaller side; the amount can be
+changed afterwards.
+
+- **Invoice detail:** a "Paid with" panel lists the payments linked to it, with the engine's
+  suggestions (Accept / Reject), "Link manually" (a search of your transactions by merchant,
+  description or amount) and Unlink.
+- **Statement review:** the link icon on a debit row opens the same panel for that transaction;
+  rows show "Invoice linked" or "Invoice suggested". A card statement no longer shows the empty
+  Balance column, and row dates leave out the year when every row is in one year.
+- Rejecting a suggestion or unlinking keeps the pair as `rejected`, so it is never suggested again;
+  linking it by hand still works. Links you made, accepted or changed are never touched by the
+  engine.
+- None of this is open to the admin's "view as".
+
+Run `make migrate` after pulling this.
+
 ## Services
 
 | Service | Port | Notes |
