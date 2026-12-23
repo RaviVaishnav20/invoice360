@@ -119,10 +119,10 @@ group-trips: migrate ## Group every user's trips again, as the nightly job does
 google-check: migrate ## Check every connected Gmail account's token now, as the hourly job does
 	$(API_RUN) python -m app.google check
 
-gmail-search: migrate ## Search a user's Gmail for bills, 50 a page (real Gmail calls): make gmail-search EMAIL=… [PRESET=all_bills] [RANGE=12m] [PAGES=1] [QUERY=…]
+gmail-search: migrate ## Search a user's Gmail for bills, 50 a page, with the AI quick read (real Gmail and AI calls): make gmail-search EMAIL=… [PRESET=all_bills] [RANGE=12m] [PAGES=1] [QUERY=…]
 	$(API_RUN) python -m app.google search --email "$(EMAIL)" --preset "$(or $(PRESET),all_bills)" --range "$(or $(RANGE),12m)" --pages "$(or $(PAGES),1)" $(if $(QUERY),--query "$(QUERY)")
 
-gmail-next: migrate ## Load the next page of a Gmail search (real Gmail calls): make gmail-next EMAIL=… SESSION=…
+gmail-next: migrate ## Load the next page of a Gmail search, with the AI quick read (real Gmail and AI calls): make gmail-next EMAIL=… SESSION=…
 	$(API_RUN) python -m app.google next --email "$(EMAIL)" --session "$(SESSION)"
 
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app

@@ -458,3 +458,26 @@ def test_another_user_cant_label_the_page(
     label_page(ben.id, session_id, 1)
     assert router.requests == []
     assert labelled(asha.id, session_id)[0] == LabelStatus.PENDING
+
+
+def test_the_search_command_reads_each_page_and_prints_counts_only(
+    monkeypatch: pytest.MonkeyPatch,
+    gmail: FakeGmail,
+    asha: User,
+    account: uuid.UUID,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from app.google import __main__ as google_cli
+
+    answer = {
+        "items": [
+            {**RECORDED["answer"]["items"][3], "item": 1},  # an invoice: ticked
+            {**RECORDED["answer"]["items"][4], "item": 2},  # a shipping update: not ticked
+        ]
+    }
+    fake_email_label(monkeypatch, answer)
+    monkeypatch.setattr(google_cli, "UrllibHttp", lambda: gmail)
+    assert google_cli.main(["search", "--email", asha.email, "--pages", "2"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("Quick read done: 2 labelled (invoice 1, shipping_update 1), 1 ticked.") == 2
+    assert "Your invoice" not in out and "Shop" not in out
