@@ -1,5 +1,7 @@
 // Invoice detail and editing (S-8.2): parsing `GET /invoices/{id}`, the form, and its problems.
 
+import { parsePaidWith, type PaidWith } from "@/lib/payments";
+
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 const record = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -105,6 +107,10 @@ export type InvoiceDetail = {
    * the invoice it paid (S-18.2), which `linkedInvoiceId` points at while it is still there. */
   countsInTotals: boolean;
   linkedInvoiceId: string | null;
+  /** What paid for it (S-28.3), oldest first; its line items were paid the same way. */
+  paidWith: PaidWith[];
+  /** card, bank, wallet or cash: all an admin sees of a payment, during "view as" only. */
+  paymentType: string | null;
 };
 
 function parseValidation(value: unknown): Validation | null {
@@ -170,6 +176,8 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     duplicateOf: text(b.duplicate_of),
     countsInTotals: b.counts_in_totals !== false,
     linkedInvoiceId: text(b.linked_invoice_id),
+    paidWith: parsePaidWith(b.paid_with),
+    paymentType: text(b.payment_type),
   };
 }
 

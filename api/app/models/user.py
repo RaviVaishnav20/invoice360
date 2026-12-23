@@ -61,6 +61,10 @@ class User(Base):
     # Contract reminders (S-21.4): 30 days before a minimum term ends, and before the notice
     # deadline of a contract that renews on its own.
     notify_contract_end: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # The nudge about a large electronics or appliance charge with no invoice (S-28.3).
+    notify_missing_invoice: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true()
+    )
     # Made by `make seed-demo` (S-14.1); `make clear-demo` deletes these users and all their data.
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

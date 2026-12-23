@@ -83,6 +83,8 @@ INVOICES = Table(
     Column("gst_sgst", String),
     Column("gst_igst", String),
     Column("gst_cess", String),
+    # card, bank, wallet or cash (S-28.3, migration 0061): never the account or its digits.
+    Column("payment_type", String),
 )
 LINE_ITEMS = Table(
     "admin_spending_line_items",

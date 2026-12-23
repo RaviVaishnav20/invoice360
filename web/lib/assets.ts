@@ -1,6 +1,7 @@
 // The Assets and warranties tab (S-20.2): parsing the API's answers, status chips, filters and
 // the warranty form.
 
+import { paidWithLabel, parsePaidWith } from "@/lib/payments";
 import type { ChipTone } from "@/lib/upload";
 
 export type WarrantyStatus = "active" | "expiring" | "expired" | "none";
@@ -29,6 +30,7 @@ export type AssetRow = {
   warrantyKind: WarrantyKind | null;
   serialNo: string | null;
   returnBy: string | null;
+  /** "Travel card ••4821 on 3 Nov 2026" (S-28.3); null until a payment is linked. */
   paidWith: string | null;
 };
 
@@ -99,7 +101,7 @@ function parseRow(v: unknown): AssetRow {
     warrantyKind: r.warranty_kind ? oneOf(r.warranty_kind, KINDS, "standard") : null,
     serialNo: str(r.serial_no),
     returnBy: str(r.return_by),
-    paidWith: str(r.paid_with),
+    paidWith: paidWithLabel(parsePaidWith(r.paid_with)),
   };
 }
 

@@ -90,6 +90,18 @@ describe("parseInvoiceDetail", () => {
     expect(detail?.duplicateOf).toBeNull();
     expect(detail?.countsInTotals).toBe(true);
     expect(detail?.linkedInvoiceId).toBeNull();
+    expect(detail?.paidWith).toEqual([]);
+    expect(detail?.paymentType).toBeNull();
+  });
+
+  it("reads what paid for it, and the payment type shown during view-as (S-28.3)", () => {
+    const detail = parseInvoiceDetail({
+      ...BODY,
+      paid_with: [{ account: "Travel card ••4821", on: "2026-11-03" }],
+      payment_type: "card",
+    });
+    expect(detail?.paidWith).toEqual([{ account: "Travel card ••4821", on: "2026-11-03" }]);
+    expect(detail?.paymentType).toBe("card");
   });
 
   it("reads the invoice that replaced an order screenshot", () => {

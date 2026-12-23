@@ -110,6 +110,7 @@ class Invoice(Base):
         CheckConstraint("country ~ '^[A-Z]{2}$'", name="country"),
         CheckConstraint("card_last4 ~ '^[0-9]{4}$'", name="card_last4"),
         CheckConstraint("review_status IN ('unreviewed', 'reviewed')", name="review_status"),
+        CheckConstraint("paid_by_type IN ('card', 'bank', 'wallet')", name="paid_by_type"),
         Index("ix_invoices_user_id_date", "user_id", "date"),
         Index("ix_invoices_merchant_id", "merchant_id"),
         Index("ix_invoices_type_version_id", "type_version_id"),
@@ -151,6 +152,10 @@ class Invoice(Base):
     grand_total_aed: Mapped[Decimal | None] = mapped_column(MONEY)
     payment_method: Mapped[str | None] = mapped_column(String(32))
     card_last4: Mapped[str | None] = mapped_column(String(4))
+    # The type of the account whose transaction paid it (S-28.3): card, bank or wallet, from its
+    # oldest paying link; null when none. Kept by `app.matching.paid_with.refresh_payment_types`,
+    # so the admin's view shows how it was paid without reading accounts or transactions (§13).
+    paid_by_type: Mapped[str | None] = mapped_column(String(8))
     # Category fields and type extras: {"category": …, "category_fields": {…}, "type_fields": {…}}.
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     # The extraction answer this invoice was saved from. Document content: never log it.

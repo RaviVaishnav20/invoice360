@@ -24,6 +24,7 @@ describe("parseUser", () => {
       notifyWarrantyExpiry: true,
       notifyReturnWindow: true,
       notifyContractEnd: true,
+      notifyMissingInvoice: true,
       viewAs: null,
     });
   });
@@ -35,6 +36,8 @@ describe("parseUser", () => {
     expect(parseUser(body)).toMatchObject({ notifyWarrantyExpiry: true, notifyReturnWindow: true });
     expect(parseUser({ ...body, notify_contract_end: false })?.notifyContractEnd).toBe(false);
     expect(parseUser(body)?.notifyContractEnd).toBe(true);
+    expect(parseUser({ ...body, notify_missing_invoice: false })?.notifyMissingInvoice).toBe(false);
+    expect(parseUser(body)?.notifyMissingInvoice).toBe(true);
   });
 
   it("reads the user an admin is viewing as", () => {

@@ -97,7 +97,9 @@ def get_account(db: Session, user_id: uuid.UUID, account_id: uuid.UUID) -> Accou
     return db.scalar(select(Account).where(Account.id == account_id, Account.user_id == user_id))
 
 
-def _commit(db: Session, account: Account, *, wallets_changed: bool) -> Account:
+def _commit(
+    db: Session, account: Account, *, wallets_changed: bool, type_changed: bool = False
+) -> Account:
     try:
         db.flush()
     except IntegrityError as exc:
@@ -107,6 +109,10 @@ def _commit(db: Session, account: Account, *, wallets_changed: bool) -> Account:
         raise
     if wallets_changed:
         spend.refresh_wallet_topups(db, account.user_id)
+    if type_changed:  # how its invoices were paid, as the admin sees it (S-28.3)
+        from app.matching.paid_with import refresh_payment_types  # it imports this module
+
+        refresh_payment_types(db, account.user_id)
     db.commit()
     db.refresh(account)
     return account
@@ -138,7 +144,8 @@ def update_account(
     """Replace the account's fields and status, and commit."""
     fields = _checked(fields)
     wallets_changed = AccountType.WALLET in (fields.type, account.type)
-    if fields.type != account.type:
+    type_changed = fields.type != account.type
+    if type_changed:
         # Statements will be read with a type made for the old kind of account (S-25.1).
         account.type_key = None
     account.bank = fields.bank
@@ -149,4 +156,4 @@ def update_account(
     account.nickname = fields.nickname
     account.card_member = fields.card_member
     account.status = status.value
-    return _commit(db, account, wallets_changed=wallets_changed)
+    return _commit(db, account, wallets_changed=wallets_changed, type_changed=type_changed)

@@ -67,6 +67,13 @@ describe("parsing", () => {
     expect(list.expiringDays).toBe(60);
   });
 
+  it("reads what paid for the item (S-28.3)", () => {
+    const [item] = parseAssetList({
+      items: [{ ...ROW, paid_with: [{ account: "Travel card ••4821", on: "2026-11-03" }] }],
+    }).items;
+    expect(item.paidWith).toBe("Travel card ••4821 on 3 Nov 2026");
+  });
+
   it("falls back on unknown values", () => {
     const [item] = parseAssetList({
       items: [{ ...ROW, status: "lost", warranty_status: "??", warranty_kind: null }],

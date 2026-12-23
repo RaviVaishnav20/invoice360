@@ -256,6 +256,9 @@ class Settings(BaseSettings):
     match_fx_tolerance: Decimal = Field(default=Decimal("0.04"), ge=0, lt=1)
     match_auto_score: Decimal = Field(default=Decimal("0.9"), gt=0, le=1)
     match_suggest_score: Decimal = Field(default=Decimal("0.6"), gt=0, le=1)
+    # The missing-invoice nudge (S-28.3): an Electronics or Appliances charge of at least this
+    # many AED with no invoice a week after it was made.
+    nudge_min_aed: Decimal = Field(default=Decimal("500"), ge=0)
 
     # --- Purchase type (S-13.3, architecture §11) ---
     # An Electronics or Appliances item is durable from this value in AED up; cheaper is consumable.

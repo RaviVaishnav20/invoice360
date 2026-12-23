@@ -17,6 +17,8 @@ export type CurrentUser = {
   notifyWarrantyExpiry: boolean;
   notifyReturnWindow: boolean;
   notifyContractEnd: boolean;
+  /** S-28.3: a large electronics or appliance charge with no invoice a week later. */
+  notifyMissingInvoice: boolean;
   /** Set while an admin views another user's spending (S-15.2). */
   viewAs: ViewedUser | null;
 };
@@ -41,6 +43,7 @@ export function parseUser(body: unknown): CurrentUser | null {
     notifyWarrantyExpiry: b.notify_warranty_expiry !== false,
     notifyReturnWindow: b.notify_return_window !== false,
     notifyContractEnd: b.notify_contract_end !== false,
+    notifyMissingInvoice: b.notify_missing_invoice !== false,
     viewAs: parseViewedUser(b.view_as),
   };
 }

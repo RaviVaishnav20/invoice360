@@ -2,8 +2,10 @@ import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-bad
 import { StatusChip } from "@/components/upload/status-chip";
 import { FIELD_LABELS, type InvoiceDetail as Detail } from "@/lib/invoice-detail";
 import { formatInvoiceDate, formatRate, formatTotal } from "@/lib/invoices";
+import { paymentTypeLabel } from "@/lib/payments";
 
-/** The header fields an admin sees while viewing as a user: spending only, no card digits. */
+/** The header fields an admin sees while viewing as a user: spending only, no card digits. How
+ * it was paid is the payment type alone (S-28.3), never the account. */
 const FIELDS = [
   "invoice_no",
   "order_no",
@@ -15,7 +17,6 @@ const FIELDS = [
   "discount",
   "shipping",
   "grand_total",
-  "payment_method",
 ] as const;
 
 /** Line columns shown read-only (no HSN code, which the admin spending views leave out). */
@@ -80,6 +81,12 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
             </dd>
           </div>
         ))}
+        <div className="flex justify-between gap-3 border-b py-1">
+          <dt className="text-muted-foreground">Paid with</dt>
+          <dd className="text-right" data-testid="invoice-payment-type">
+            {paymentTypeLabel(detail.paymentType) ?? "—"}
+          </dd>
+        </div>
       </dl>
 
       <section aria-labelledby="summary-lines-title" className="flex flex-col gap-2">

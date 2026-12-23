@@ -12,11 +12,16 @@ And over the user's processed contracts (S-21.4):
 - **contract_notice**: from `NOTICE_DAYS` days before the last day to give notice (the end of the
   term minus the notice period), until that day; only for a contract that renews on its own.
 
+And over the user's card and bank transactions (S-28.3, `app.matching.nudge`):
+
+- **missing_invoice**: a large electronics or appliance charge with no invoice a week later, once
+  per transaction.
+
 A reminder is sent on any day in its window, not only on the first, so a missed run or an invoice
 uploaded late still gets one. `reminders_sent` makes it exactly one: its key names the invoice, the
 line number (or the contract) and the date, so a changed date gets a new reminder. The user turns
 each kind off in Settings (`users.notify_warranty_expiry`, `users.notify_return_window`,
-`users.notify_contract_end` for both contract kinds).
+`users.notify_contract_end` for both contract kinds, `users.notify_missing_invoice`).
 
 Each user runs in their own session and transaction, scoped to them.
 """
@@ -34,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.assets.service import AssetRow, list_assets, today
 from app.contracts.terms import notice_by
 from app.db import get_sessionmaker, user_session
+from app.matching import nudge
 from app.models import Contract, Document, DocumentStatus, ReminderSent, User, UserStatus
 from app.models.asset import AssetStatus
 from app.notifications.service import notify
@@ -45,6 +51,7 @@ RETURN_DAYS = 2
 CONTRACT_DAYS = 30
 NOTICE_DAYS = 7
 NOTIFICATION_TYPE = "reminder"
+NUDGE_LINK = "/upload"
 MAX_ITEM_LENGTH = 120
 
 
@@ -82,6 +89,7 @@ class Preferences:
     warranty: bool = True
     returns: bool = True
     contracts: bool = True
+    missing_invoice: bool = True
 
 
 @dataclass
@@ -223,6 +231,13 @@ def remind_user(db: Session, user_id: uuid.UUID, prefs: Preferences, day: dt.dat
                 type=NOTIFICATION_TYPE,
             )
             sent += 1
+    if prefs.missing_invoice:
+        for missing in nudge.missing_invoices(db, user_id, day):
+            if not _claim(db, user_id, missing.key, day):
+                continue
+            title, body = nudge.message(missing)
+            notify(db, user_id, title, body=body, link=NUDGE_LINK, type=NOTIFICATION_TYPE)
+            sent += 1
     return sent
 
 
@@ -236,14 +251,16 @@ def remind_all(day: dt.date | None = None) -> RunResult:
                 User.notify_warranty_expiry,
                 User.notify_return_window,
                 User.notify_contract_end,
+                User.notify_missing_invoice,
             )
             .where(User.status == UserStatus.ACTIVE)
             .order_by(User.created_at)
         ).all()
     out = RunResult(users=len(users))
-    for user_id, warranty, returns, contracts in users:
+    for user_id, warranty, returns, contracts, missing in users:
+        prefs = Preferences(warranty, returns, contracts, missing)
         with user_session(user_id) as db:
-            out.sent += remind_user(db, user_id, Preferences(warranty, returns, contracts), day)
+            out.sent += remind_user(db, user_id, prefs, day)
             db.commit()
     log.info("reminders: %d user(s), %d sent", out.users, out.sent)
     return out
