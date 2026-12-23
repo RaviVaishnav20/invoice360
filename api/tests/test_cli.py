@@ -197,7 +197,7 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
         [card] = [s for s in statements if s.account_type == "credit_card"]
         today = dt.datetime.now(dt.UTC).date()
         assert card.due_date == today + dt.timedelta(days=cli.E2E_DUE_IN_DAYS)
-        assert len(scoped.scalars(select(Transaction)).all()) == 2
+        assert len(scoped.scalars(select(Transaction)).all()) == 2 + len(cli.E2E_TRANSFERS)
     admin = db.scalars(select(User).where(User.email == "e2e-admin@example.com")).one()
     with user_session(admin.id) as scoped:
         assert seeded_accounts(scoped) == []

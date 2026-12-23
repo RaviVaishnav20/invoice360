@@ -21,7 +21,8 @@ User-owned tables with row-level security. The admin never sees them: there is n
   or mall, city and country, a UPI payee's VPA and the bank's reference for the payment.
   What it is (S-26.2, `app.statements.classify`): `txn_type`, how it was found
   (`txn_type_source`), the spending category, and the first `spend_status` (§10.1), with
-  `excluded_reason` when it is left out of spend.
+  `excluded_reason` when it is left out of spend. `category_source` is `user` when the user
+  picked the category (S-29.3): classifying again keeps it.
 - `merchant_aliases` (global, no `user_id`): a normalised merchant text from a description → the
   merchant's name and location, from earlier AI answers for any user (S-26.1). Every session
   reads it; only an unscoped (system) session writes it.
@@ -35,6 +36,9 @@ User-owned tables with row-level security. The admin never sees them: there is n
   side yet (S-27.3, `app.statements.probable`): the other account's bank and last 4 as read from
   the description, whether the user added that account, and the account. While it exists the row
   is left out of spend (`probable_own_transfer`).
+- `merchant_rules`: the user's "Always treat this merchant as…" (S-29.3,
+  `app.statements.reclassify`): a merchant's normalised name → the type and/or category of the
+  user's rows of that merchant, read before the shared rules and caches.
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
 
@@ -276,6 +280,7 @@ class Transaction(Base):
             name="excluded_reason_set",
         ),
         CheckConstraint(f"merchant_source IN ({MERCHANT_SOURCES_SQL})", name="merchant_source"),
+        CheckConstraint("category_source IN ('user')", name="category_source"),
         CheckConstraint("merchant_country ~ '^[A-Z]{2}$'", name="merchant_country"),
         CheckConstraint("foreign_currency ~ '^[A-Z]{3}$'", name="foreign_currency"),
         CheckConstraint(
@@ -362,12 +367,47 @@ class Transaction(Base):
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("categories.id", ondelete="SET NULL")
     )
+    # `user` when the user picked the category (S-29.3): kept when the row is classified again.
+    category_source: Mapped[str | None] = mapped_column(String(8))
     # How it counts (`SpendStatus`, §10.1), and why it is left out (`ExcludedReason`). Worked out
     # again whenever the type or the account's links change (`app.statements.spend`). Null while
     # the type is unknown (unless it is a duplicate or a reversal).
     spend_status: Mapped[str | None] = mapped_column(String(8))
     excluded_reason: Mapped[str | None] = mapped_column(String(24))
     created_at: Mapped[dt.datetime] = _created_at()
+
+
+# The types a user may give a row, or a merchant rule: every type but `instalment`, which only
+# the instalment finder (S-25.6) gives.
+USER_TYPES = tuple(t.value for t in TxnType if t is not TxnType.INSTALMENT)
+USER_TYPES_SQL = ", ".join(f"'{t}'" for t in USER_TYPES)
+
+
+class MerchantRule(Base):
+    """A user's "Always treat this merchant as…" (S-29.3): their rows whose merchant's normalised
+    name is `pattern` get `txn_type` and/or `category_id`. Row-level security: each user sees only
+    their own. Names and patterns are personal data: never log them."""
+
+    __tablename__ = "merchant_rules"
+    __table_args__ = (
+        UniqueConstraint("user_id", "pattern", name="uq_merchant_rules_user_id_pattern"),
+        CheckConstraint("pattern <> ''", name="pattern"),
+        CheckConstraint(f"txn_type IN ({USER_TYPES_SQL})", name="txn_type"),
+        CheckConstraint("txn_type IS NOT NULL OR category_id IS NOT NULL", name="something"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    pattern: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255))
+    txn_type: Mapped[str | None] = mapped_column(String(20))
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class MerchantAlias(Base):

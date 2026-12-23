@@ -16,6 +16,11 @@ Each statement transaction, after its merchant is named (S-26.1), gets three thi
    keywords in the name), then the global cache (`merchant_categories`), then the same AI call
    ("Other" when it can't tell), whose answers are cached, so each merchant is asked about once.
    Income, transfers, card payments and investments have no category.
+   **The user's own choices come first (S-29.3):** a type the user gave the row ("Not mine", or
+   the transaction screen) is kept, and so is a category they picked (`category_source` `user`).
+   Then the user's merchant rules ("Always treat this merchant as…", `merchant_rules`, by the
+   merchant's normalised name) give the type and/or category before the shared rules, the cache
+   and the AI; a type from a rule counts as the user's (`txn_type_source` `user`).
 3. **Spend status**, from the type (`app.statements.spend`).
 4. **Transfer pairs** (S-27.1, `app.statements.transfers`): the user's own transfers and card bill
    payments, found again now that the types changed. A row a pair typed keeps that type here, and
@@ -37,7 +42,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -47,6 +52,7 @@ from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
 from app.models import (
     MerchantCategory,
+    MerchantRule,
     MerchantSource,
     Statement,
     Transaction,
@@ -86,6 +92,8 @@ KNOWN_MERCHANT = frozenset(
     {MerchantSource.RULE.value, MerchantSource.ALIAS.value, MerchantSource.AI.value}
 )
 INSTALMENT = TxnType.INSTALMENT.value
+USER = TxnTypeSource.USER.value
+USER_CATEGORY = "user"  # `transactions.category_source`: the user picked it
 DEBIT = Direction.DEBIT.value
 
 
@@ -246,6 +254,13 @@ def type_category(kind: str, direction: str) -> tuple[str, ...] | None:
     return None
 
 
+def has_category(kind: str | None, direction: str) -> bool:
+    """A row of this type is given a category (it may add to spend)."""
+    return kind in MERCHANT_TYPES or (
+        kind is not None and type_category(kind, direction) is not None
+    )
+
+
 def merchant_pattern(facts: Facts) -> str:
     """The cache key for a row's merchant: its normalised name ("" when it names none)."""
     return normalise(facts.merchant or "")
@@ -377,6 +392,17 @@ class Result:
     asked: int = 0  # distinct items sent to the model
 
 
+def lock_transactions(db: Session, user_id: uuid.UUID) -> None:
+    """One change to the user's transaction types at a time (S-29.3). Classifying and pairing
+    rewrite many of the user's rows, so two at once (a reclassify on the phone and another on the
+    laptop, or the worker's run) would wait on each other's rows and deadlock. Released at commit
+    or rollback; taking it again in the same transaction is free."""
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"transactions:{user_id}"},
+    )
+
+
 def needs_work(row: Transaction) -> bool:
     """The row has no type, no status, or a merchant's type without a category."""
     return (
@@ -401,7 +427,7 @@ def forget_type(row: Transaction) -> None:
     S-25.6's."""
     if row.txn_type_source in (TxnTypeSource.AI.value, TxnTypeSource.PAIR.value):
         row.txn_type, row.txn_type_source = None, None
-    if row.txn_type != INSTALMENT:
+    if row.txn_type != INSTALMENT and row.category_source != USER_CATEGORY:
         row.category_id = None
 
 
@@ -427,6 +453,7 @@ def classify_rows(
     result = Result()
     if not rows:
         return result
+    lock_transactions(db, user_id)
     prompt = load_prompt(get_settings().schemas_path)
     tree = load_tree(db)
     by_path = tree.by_path()
@@ -436,16 +463,32 @@ def classify_rows(
 
     account_types = _account_types(db, rows)
     facts = {row.id: facts_of(row, account_types.get(row.statement_id)) for row in rows}
+    patterns = {row.id: merchant_pattern(facts[row.id]) for row in rows}
+    wanted = {p for p in patterns.values() if p}
+    own_rules: dict[str, MerchantRule] = {}
+    if wanted:
+        own_rules = {
+            rule.pattern: rule
+            for rule in db.scalars(
+                select(MerchantRule).where(
+                    MerchantRule.user_id == user_id, MerchantRule.pattern.in_(wanted)
+                )
+            )
+        }
 
-    # 1. Types: an instalment stays one, then the rules, then an earlier AI answer.
+    # 1. Types: an instalment stays one; then the user's say (on the row, then their merchant
+    # rule); then a pair; then the rules, then an earlier AI answer.
     types: dict[uuid.UUID, tuple[str, str] | None] = {}
     for row in rows:
+        own = own_rules.get(patterns[row.id])
         if row.txn_type == INSTALMENT:
             types[row.id] = (INSTALMENT, TxnTypeSource.RULE.value)
+        elif row.txn_type is not None and row.txn_type_source == USER:
+            types[row.id] = (row.txn_type, USER)  # the user said so
+        elif own is not None and own.txn_type is not None:
+            types[row.id] = (own.txn_type, USER)  # "Always treat this merchant as…"
         elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.PAIR.value:
             types[row.id] = (row.txn_type, TxnTypeSource.PAIR.value)  # its pair settles it
-        elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.USER.value:
-            types[row.id] = (row.txn_type, TxnTypeSource.USER.value)  # the user said so
         elif (hit := type_by_rule(facts[row.id], prompt.types)) is not None:
             types[row.id] = (hit.value, TxnTypeSource.RULE.value)
         elif row.txn_type is not None and row.txn_type_source == TxnTypeSource.AI.value:
@@ -453,10 +496,17 @@ def classify_rows(
         else:
             types[row.id] = None
 
-    # 2. Merchant categories: the rules, then the cache, then an earlier answer on the row.
-    patterns = {row.id: merchant_pattern(facts[row.id]) for row in rows}
+    # 2. The user's category: picked on the row, then their merchant rule.
+    chosen: dict[uuid.UUID, uuid.UUID] = {}
+    for row in rows:
+        own = own_rules.get(patterns[row.id])
+        if row.category_source == USER_CATEGORY and row.category_id is not None:
+            chosen[row.id] = row.category_id
+        elif own is not None and own.category_id is not None:
+            chosen[row.id] = own.category_id
+
+    # 3. Merchant categories: the rules, then the cache, then an earlier answer on the row.
     cached: dict[str, uuid.UUID] = {}
-    wanted = {p for p in patterns.values() if p}
     if wanted:
         cached = dict(
             db.execute(
@@ -468,12 +518,13 @@ def classify_rows(
     merchant_category: dict[uuid.UUID, uuid.UUID | None] = {}
     for row in rows:
         merchant_category[row.id] = (
-            category(category_by_rule(facts[row.id].merchant, prompt.categories))
+            chosen.get(row.id)
+            or category(category_by_rule(facts[row.id].merchant, prompt.categories))
             or cached.get(patterns[row.id])
             or (row.category_id if row.txn_type in MERCHANT_TYPES else None)
         )
 
-    # 3. The AI: rows without a type, or of a merchant's type without a category.
+    # 4. The AI: rows without a type, or of a merchant's type without a category.
     lines: dict[uuid.UUID, str] = {}
     for row in rows:
         known = types[row.id]
@@ -493,17 +544,22 @@ def classify_rows(
         if known is None and answer is not None and answer.type is not None:
             known = (answer.type.value, TxnTypeSource.AI.value)
         row.txn_type, row.txn_type_source = known if known is not None else (None, None)
-        if row.txn_type is None:
-            row.category_id = None
+        if row.txn_type is None or not has_category(row.txn_type, row.direction):
+            row.category_id, row.category_source = None, None
+        elif row.category_source == USER_CATEGORY and row.category_id is not None:
+            pass  # the user picked it
+        elif row.id in chosen:
+            row.category_id = chosen[row.id]
         elif row.txn_type in MERCHANT_TYPES:
             found = merchant_category[row.id]
             if found is None and answer is not None:
                 found = answer.category_id or other
                 if found is not None and patterns[row.id]:
                     learnt.setdefault(patterns[row.id], found)
-            row.category_id = found
+            row.category_id, row.category_source = found, None
         else:
             row.category_id = category(type_category(row.txn_type, row.direction))
+            row.category_source = None
         source = row.txn_type_source or "unknown"
         result.by_source[source] = result.by_source.get(source, 0) + 1
     remember(learnt)

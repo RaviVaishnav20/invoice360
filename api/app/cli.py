@@ -18,6 +18,7 @@ import os
 import sys
 import uuid
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
@@ -76,6 +77,9 @@ E2E_STATEMENT_FILENAME = "e2e-seed-statement.pdf"
 E2E_CARD = ("E2E Card", "9090")
 E2E_CURRENT = ("E2E Current", "9191")
 E2E_DUE_IN_DAYS = 10
+# The transactions test (S-29.3): an own transfer out of the current account per Playwright project,
+# so the desktop and phone runs each reclassify their own.
+E2E_TRANSFERS = ("E2E TRANSFER DESKTOP", "E2E TRANSFER PHONE")
 E2E_REVIEW_MERCHANT = "E2E Review Shop"
 E2E_REVIEW_INVOICE = "E2E-R1"
 
@@ -170,7 +174,8 @@ def seed_e2e(db: Session, password: str) -> list[User]:
 
 def _seed_e2e_statements(db: Session, user_id: uuid.UUID) -> None:
     """A card statement printing a payment due date, and a current account's statement with a
-    salary and its balance. Rows only: the documents have no file."""
+    salary, its balance and an own transfer per e2e project (S-29.3). Rows only: the documents
+    have no file."""
     today = dt.datetime.now(dt.UTC).date()
     start, end = today - dt.timedelta(days=45), today - dt.timedelta(days=15)
     for (nickname, last4), account_type, statement_type in (
@@ -236,24 +241,38 @@ def _seed_e2e_statements(db: Session, user_id: uuid.UUID) -> None:
                 description_raw="SALARY CREDIT",
                 balance_after=Decimal("13000.00"),
             )
+        rows: list[dict[str, Any]] = [row]
+        if account_type != AccountType.CREDIT_CARD:
+            rows += [
+                dict(
+                    amount=Decimal("600.00"),
+                    direction="debit",
+                    txn_type="own_transfer",
+                    spend_status="excluded",
+                    excluded_reason="own_transfer",
+                    description_raw=description,
+                )
+                for description in E2E_TRANSFERS
+            ]
         db.add(statement)
         db.flush()
-        db.add(
-            Transaction(
-                user_id=user_id,
-                statement_id=statement.id,
-                account_id=account.id,
-                row_no=1,
-                page_no=1,
-                amount_page_no=1,
-                txn_date=start + dt.timedelta(days=5),
-                currency="AED",
-                fx_rate=Decimal(1),
-                amount_aed=row["amount"],
-                txn_type_source="rule",
-                **row,
+        for row_no, values in enumerate(rows, start=1):
+            db.add(
+                Transaction(
+                    user_id=user_id,
+                    statement_id=statement.id,
+                    account_id=account.id,
+                    row_no=row_no,
+                    page_no=1,
+                    amount_page_no=1,
+                    txn_date=start + dt.timedelta(days=5),
+                    currency="AED",
+                    fx_rate=Decimal(1),
+                    amount_aed=values["amount"],
+                    txn_type_source="rule",
+                    **values,
+                )
             )
-        )
 
 
 def _e2e_merchant(db: Session, name: str) -> Merchant:

@@ -33,6 +33,7 @@ import {
   type AccountCoverage,
   type CoverageMonth,
 } from "@/lib/coverage";
+import { TRANSACTIONS_HREF } from "@/lib/transactions";
 
 /** How many of the latest months the strip shows; the gaps list names every gap. */
 const STRIP_MONTHS = 12;
@@ -232,12 +233,20 @@ export function AccountsTab() {
     <div className="flex max-w-4xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Accounts and statements</h1>
-        <Link
-          href="/settings#accounts"
-          className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-        >
-          Manage accounts
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href={TRANSACTIONS_HREF}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          >
+            Transactions
+          </Link>
+          <Link
+            href="/settings#accounts"
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          >
+            Manage accounts
+          </Link>
+        </div>
       </div>
 
       {error ? (

@@ -274,6 +274,7 @@ def not_mine(db: Session, user_id: uuid.UUID, prompt: TransferPrompt) -> Transac
     by_path = load_tree(db).by_path()
     row.txn_type, row.txn_type_source = TO_OTHER, USER
     row.category_id = by_path.get(tuple(p.casefold() for p in TO_OTHERS))
+    row.category_source = None
     db.delete(prompt)
     db.flush()
     payee_from_row(db, user_id, row)
