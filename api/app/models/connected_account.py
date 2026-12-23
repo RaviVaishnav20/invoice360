@@ -8,14 +8,17 @@ A user-owned table with row-level security. The admin never sees it: there is no
 - `encrypted_refresh_token` is a Fernet token made with `APP_ENCRYPTION_KEY` (`app.crypto`). It is
   decrypted only in memory, to call Google, and never returned by the API, logged or sent to an AI.
 - `status` is `connected`, or `needs_reconnect` once Google refuses the token (S-30.3).
-- `last_sync_at` is when Gmail was last read for this account (M7 sync stories).
+- `last_sync_at` is when Gmail was last read for this account (M7 sync stories). Reconnecting keeps
+  it, so sync continues from where it was.
+- Documents imported from the account point to it (`documents.connected_account_id`). Deleting the
+  row (disconnect, S-30.3) unlinks the documents that are kept.
 """
 
 import datetime as dt
 import enum
 import uuid
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, Index, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -41,6 +44,7 @@ class ConnectedAccount(Base):
     __table_args__ = (
         CheckConstraint(_in("status", ConnectionStatus), name="status"),
         CheckConstraint(_in("provider", ConnectedProvider), name="provider"),
+        UniqueConstraint("id", "user_id", name="uq_connected_accounts_id_user_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()

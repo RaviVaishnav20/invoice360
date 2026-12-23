@@ -62,9 +62,9 @@ you@gmail.com".
 **Story:** As a user, I want to know when Gmail needs reconnecting, and to disconnect cleanly.
 
 **Tasks**
-- [ ] On `invalid_grant` (e.g. the 7-day expiry in Testing mode): status `needs_reconnect`, a
+- [x] On `invalid_grant` (e.g. the 7-day expiry in Testing mode): status `needs_reconnect`, a
   banner, and one notification. Reconnecting continues from the saved sync position.
-- [ ] Disconnect:
+- [x] Disconnect:
   - revoke the token at Google and delete it
   - the user chooses to keep or delete imported documents
 
@@ -175,7 +175,7 @@ hidden on later pages; the next page appears instantly.
 **Tasks**
 - [ ] For each selected message:
   - each PDF or image attachment → a document with `source_channel = gmail`, linked to
-    `mail_messages`
+    `mail_messages`, and with `connected_account_id` set (disconnect deletes or keeps these, S-30.3)
   - no attachment → render the HTML with headless Chromium (JavaScript off, remote content
     blocked) to an image plus text → a document
 - [ ] One batch per review page.

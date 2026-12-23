@@ -2,11 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   ADMIN_NOTE,
+  disconnectPath,
+  disconnectedMessage,
   lastSyncLabel,
+  needingReconnect,
   outcomeOf,
   parseConnectedAccount,
   parseConnectedAccounts,
   parseStartUrl,
+  reconnectBannerText,
+  reconnectPath,
   statusLabel,
   type ConnectedAccount,
 } from "./connected-accounts";
@@ -102,5 +107,42 @@ describe("outcomeOf", () => {
       ok: false,
       message: "Google couldn't be connected. Try again in a moment.",
     });
+  });
+});
+
+describe("reconnecting and disconnecting (S-30.3)", () => {
+  const broken = {
+    ...gmail,
+    id: "c2",
+    email: "work@gmail.com",
+    status: "needs_reconnect" as const,
+  };
+
+  it("names the one account that needs reconnecting", () => {
+    expect(reconnectBannerText([gmail])).toBeNull();
+    expect(reconnectBannerText([])).toBeNull();
+    expect(reconnectBannerText([gmail, broken])).toBe("Gmail needs reconnecting: work@gmail.com");
+    expect(needingReconnect([gmail, broken])).toEqual([broken]);
+  });
+
+  it("counts several accounts that need reconnecting", () => {
+    expect(reconnectBannerText([broken, { ...broken, id: "c3" }])).toBe(
+      "2 Gmail accounts need reconnecting",
+    );
+  });
+
+  it("builds the reconnect and disconnect calls", () => {
+    expect(reconnectPath("c 1")).toBe("/oauth/google/start?account=c%201");
+    expect(disconnectPath("c1", "keep")).toBe("/connected-accounts/c1?documents=keep");
+    expect(disconnectPath("c1", "delete")).toBe("/connected-accounts/c1?documents=delete");
+  });
+
+  it("says what disconnect did with the documents", () => {
+    expect(disconnectedMessage("a@gmail.com", "keep")).toBe(
+      "Disconnected a@gmail.com. Imported documents were kept.",
+    );
+    expect(disconnectedMessage("a@gmail.com", "delete")).toBe(
+      "Disconnected a@gmail.com and deleted its imported documents.",
+    );
   });
 });

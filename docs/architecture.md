@@ -339,8 +339,11 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 - **Sign-in:** OAuth web flow with state + PKCE. The refresh token is stored encrypted in
   `connected_accounts`. A user can connect more than one Gmail account.
 - **Expired access** (`invalid_grant`) → status `needs_reconnect`, a banner and a notification.
+- **Token check:** every hour each connected account's refresh token is used once, so an expired
+  token is noticed before a sync needs it.
 - **Disconnect:** access is revoked at Google, the token is deleted, and the user chooses whether
-  to keep or delete imported data.
+  to keep or delete imported data. If Google can't be reached, nothing changes and the user tries
+  again; a token Google already dropped counts as revoked.
 
 ### 8.3 Review screen: 50 at a time
 
@@ -1036,7 +1039,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1) |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1), connected_account_id (the Gmail account it was imported from; disconnect deletes these or keeps them unlinked, S-30.3) |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |

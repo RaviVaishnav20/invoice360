@@ -71,6 +71,7 @@ so the session cookie belongs to the web app's address.
 | `make classify-transactions` | Types and categorises statement transactions saved before types existed (or left without one), and sets their spend status. Names missing merchants first, and pairs own transfers (also across currencies and through exchange houses) and card bill payments last, flagging transfers to own accounts not in the app yet. Makes real AI calls for rows the rules and the caches don't know; `NO_AI=1` skips them |
 | `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
 | `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
+| `make google-check` | Checks every connected Gmail account's token now, as the hourly job does. An account Google no longer accepts becomes "Needs reconnecting" and its user gets one notification |
 | `make match-transactions` | Links every user's invoices to the card or bank transactions that paid them again (`EMAIL=` for one user). This also runs on its own when a document finishes, an invoice is edited or a statement's rows change. No AI. See [Matching invoices and transactions](#matching-invoices-and-transactions-s-281) |
 | `make match-report` | For each user (`EMAIL=` for one), lists the card-paid invoices of their latest statement's month: how many were linked, suggested or missed, and the ones not linked. On demo data it also counts wrong links |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
@@ -96,6 +97,11 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   import bills from Gmail with the `gmail.readonly` permission. Google sign-in runs only on the
   Cloudflare Tunnel hostname, so the redirect is `https://<hostname>/api/oauth/google/callback`.
   One-time setup: [docs/setup/google.md](docs/setup/google.md).
+  Every hour each connected account's token is checked. When Google refuses it (`invalid_grant`,
+  for example 7 days after approval while the app is in Testing mode) the account shows "Needs
+  reconnecting", a banner appears on every page, and the user gets one notification. Disconnect
+  (Settings → Connected accounts) revokes the access at Google, deletes the token, and keeps or
+  deletes the documents imported from that account.
 - **AI models per stage:** each stage picks a provider (`claude` or `gpt`) and a model class
   (`small`, `mid`, `strong`), for example `LLM_EXTRACT_PROVIDER=claude` and
   `LLM_EXTRACT_MODEL_CLASS=mid`. The class maps to a Foundry deployment name such as
