@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from "react";
 
 import { ChangePasswordRequired } from "@/components/settings/change-password-required";
 import { BottomNav } from "@/components/shell/bottom-nav";
+import { GmailReconnectBanner } from "@/components/shell/gmail-reconnect-banner";
 import { NotificationBell, NotificationsProvider } from "@/components/shell/notifications";
 import { SessionWatch } from "@/components/shell/session-watch";
 import { Sidebar } from "@/components/shell/sidebar";
@@ -11,7 +12,8 @@ import { requireUser } from "@/lib/auth";
 
 /**
  * Every signed-in page: sidebar on desktop, header and bottom bar on phones. While an admin views
- * as a user (S-15.2): a banner, the spending tabs only, and no notifications.
+ * as a user (S-15.2): a banner, the spending tabs only, and no notifications. Otherwise a banner
+ * while a Gmail account needs reconnecting (S-30.3).
  */
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
@@ -31,6 +33,7 @@ async function Shell({ children }: { children: ReactNode }) {
           <Sidebar user={user} />
           <div className="flex min-w-0 flex-1 flex-col">
             {user.viewAs && <ViewAsBanner viewAs={user.viewAs} />}
+            {!viewing && !user.mustChangePassword && <GmailReconnectBanner />}
             <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background px-4 py-2 md:hidden">
               <span className="text-base font-semibold">Invoice 360</span>
               <div className="flex items-center gap-1">

@@ -19,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -115,6 +115,9 @@ detect-recurring: migrate ## Find the products each user buys regularly now, as 
 
 group-trips: migrate ## Group every user's trips again, as the nightly job does
 	$(API_RUN) python -m app.trips group
+
+google-check: migrate ## Check every connected Gmail account's token now, as the hourly job does
+	$(API_RUN) python -m app.google check
 
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
 

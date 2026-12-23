@@ -11,6 +11,9 @@
    `GoogleClient.account_email` reads the Gmail address with the short-lived access token. Only
    the refresh token is kept, encrypted.
 
+Later, `GoogleClient.refresh_access_token` turns the stored refresh token into a short-lived access
+token, and `GoogleClient.revoke` withdraws the access at Google when the user disconnects (S-30.3).
+
 Tokens, codes and verifiers are never logged. Errors from Google carry only Google's error code.
 """
 
@@ -29,6 +32,7 @@ import redis
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 - an address, not a secret
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 GMAIL_READONLY = "https://www.googleapis.com/auth/gmail.readonly"
 
@@ -42,15 +46,25 @@ _STATE_PREFIX = "oauth:google:state:"
 # (`details[].reason`, and the older `errors[].reason`).
 GMAIL_API_DISABLED = frozenset({"SERVICE_DISABLED", "accessNotConfigured"})
 
+# Google's error code when a refresh token no longer works: revoked by the user, expired (7 days in
+# Testing mode, architecture §8.1), or the password changed. Only reconnecting helps.
+INVALID_GRANT = "invalid_grant"
+# The revoke endpoint's code for a token that is already revoked or expired.
+INVALID_TOKEN = "invalid_token"  # noqa: S105 - an error code, not a secret
+
 
 class GoogleError(Exception):
     """Google refused a request or answered something unexpected. The message is safe to log: it
-    holds Google's error codes at most, never a token, a code or Google's free text. `reasons`
-    are the machine-readable reasons Google gave, like `SERVICE_DISABLED`."""
+    holds Google's error codes at most, never a token, a code or Google's free text. `code` is
+    Google's error code when it answered with one (`invalid_grant`, `PERMISSION_DENIED`), and
+    `reasons` are the machine-readable reasons Google gave, like `SERVICE_DISABLED`."""
 
-    def __init__(self, message: str, reasons: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self, message: str, reasons: frozenset[str] = frozenset(), code: str | None = None
+    ) -> None:
         super().__init__(message)
         self.reasons = reasons
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -85,21 +99,23 @@ def code_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-def authorization_url(*, client_id: str, redirect_uri: str, state: str, verifier: str) -> str:
-    query = urllib.parse.urlencode(
-        {
-            "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
-            "scope": GMAIL_READONLY,
-            "access_type": "offline",
-            "prompt": "consent select_account",
-            "state": state,
-            "code_challenge": code_challenge(verifier),
-            "code_challenge_method": "S256",
-        }
-    )
-    return f"{AUTH_URL}?{query}"
+def authorization_url(
+    *, client_id: str, redirect_uri: str, state: str, verifier: str, login_hint: str | None = None
+) -> str:
+    """Google's sign-in address. `login_hint` (an address) picks that account on Google's screen,
+    for reconnecting it."""
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": GMAIL_READONLY,
+        "access_type": "offline",
+        "prompt": "consent select_account",
+        "state": state,
+        "code_challenge": code_challenge(verifier),
+        "code_challenge_method": "S256",
+    } | ({"login_hint": login_hint} if login_hint else {})
+    return f"{AUTH_URL}?{urllib.parse.urlencode(params)}"
 
 
 class PendingStore:
@@ -161,9 +177,15 @@ class UrllibHttp:
         except urllib.error.HTTPError as exc:
             code, reasons = _error_codes(exc)
             detail = ", ".join([code, *sorted(reasons)])
-            raise GoogleError(f"Google answered HTTP {exc.code}: {detail}", reasons) from None
+            raise GoogleError(
+                f"Google answered HTTP {exc.code}: {detail}",
+                reasons,
+                code=None if code == "unknown" else code,
+            ) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise GoogleError(f"Google could not be reached: {type(exc).__name__}") from None
+        if not raw.strip():  # the revoke endpoint answers 200 with no body
+            return {}
         try:
             data = json.loads(raw)
         except ValueError:
@@ -237,6 +259,29 @@ class GoogleClient:
             refresh_token=refresh if isinstance(refresh, str) and refresh else None,
             scopes=frozenset(scope.split()) if isinstance(scope, str) else frozenset(),
         )
+
+    def refresh_access_token(self, refresh_token: str) -> str:
+        """A fresh access token (valid about an hour) from the stored refresh token. Raises
+        `GoogleError` with `code == INVALID_GRANT` when the refresh token no longer works."""
+        data = self._http.post_form(
+            TOKEN_URL,
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "client_id": self._client_id,
+                "client_secret": self._client_secret,
+            },
+        )
+        access = data.get("access_token")
+        if not isinstance(access, str) or not access:
+            raise GoogleError("Google's token answer has no access token")
+        return access
+
+    def revoke(self, refresh_token: str) -> None:
+        """Withdraw the app's access to the account at Google. Revoking the refresh token ends
+        every access token made from it too. Raises `GoogleError` with `code == INVALID_TOKEN`
+        when it was already revoked or expired."""
+        self._http.post_form(REVOKE_URL, {"token": refresh_token})
 
     def account_email(self, access_token: str) -> str:
         """The Gmail address of the access token, from Gmail's profile (`gmail.readonly`)."""

@@ -139,6 +139,15 @@ class Document(Base):
         Index("ix_documents_batch_id_seq", "batch_id", "seq"),
         Index("ix_documents_merged_into", "merged_into"),
         Index("ix_documents_account_id", "account_id"),
+        # The Gmail account it was imported from (S-30.3, filled from S-32.1). Disconnecting
+        # deletes these documents or keeps them, unlinked.
+        ForeignKeyConstraint(
+            ["connected_account_id", "user_id"],
+            ["connected_accounts.id", "connected_accounts.user_id"],
+            name="fk_documents_connected_account_id_connected_accounts",
+            ondelete="SET NULL (connected_account_id)",
+        ),
+        Index("ix_documents_connected_account_id", "connected_account_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -183,6 +192,7 @@ class Document(Base):
     password_attempts: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     # The account a bank or card statement is for (S-25.1): matched, or added from the statement.
     account_id: Mapped[uuid.UUID | None] = mapped_column()
+    connected_account_id: Mapped[uuid.UUID | None] = mapped_column()
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

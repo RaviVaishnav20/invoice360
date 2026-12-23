@@ -1,8 +1,12 @@
 """Connecting Google accounts (S-30.2, architecture §8.2, docs/setup/google.md).
 
-    POST /oauth/google/start      a Google sign-in address for the signed-in user ({"url": ...})
-    GET  /oauth/google/callback   Google sends the browser back here; redirects to Settings
-    GET  /connected-accounts      the user's connected accounts: address, status, last sync
+    POST   /oauth/google/start      a Google sign-in address for the signed-in user ({"url": ...});
+                                    `?account=<id>` reconnects that account (S-30.3)
+    GET    /oauth/google/callback   Google sends the browser back here; redirects to Settings
+    GET    /connected-accounts      the user's connected accounts: address, status, last sync
+    DELETE /connected-accounts/{id}?documents=keep|delete
+                                    disconnect: revoke at Google, delete the token, and keep or
+                                    delete the documents imported from it (S-30.3)
 
 The callback finishes only for the signed-in user who started the sign-in: the `state` is tied to
 them, can be used once and expires after ten minutes, and the PKCE verifier never leaves the
@@ -36,21 +40,27 @@ from app.auth.deps import (
     get_view_as_store,
 )
 from app.auth.sessions import SessionStore
-from app.config import Settings, get_settings
 from app.db import get_db
 from app.google.oauth import (
     GMAIL_API_DISABLED,
     GMAIL_READONLY,
-    GoogleClient,
     GoogleError,
     Http,
     PendingStore,
     UrllibHttp,
     authorization_url,
 )
-from app.google.service import list_connections, save_connection
+from app.google.service import (
+    configured,
+    disconnect,
+    get_connection,
+    google_client,
+    list_connections,
+    save_connection,
+)
 from app.models import ConnectedAccount, User
 from app.redis_client import get_redis
+from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +69,8 @@ router = APIRouter(tags=["google"], responses={401: {}})
 CALLBACK_PATH = "/oauth/google/callback"
 
 NOT_CONFIGURED = "Google isn't set up yet. Ask your admin to follow docs/setup/google.md."
+NOT_FOUND = "This account isn't connected."
+REVOKE_FAILED = "Google couldn't be reached to remove access. Nothing was changed. Try again."
 
 Result = Literal[
     "connected",  # done
@@ -129,36 +141,64 @@ def get_google_http() -> Http:
     return UrllibHttp()
 
 
-def _configured(settings: Settings) -> tuple[str, str, str] | None:
-    """Client id, secret and redirect address, when all three are set."""
-    if not (settings.google_client_id and settings.google_client_secret):
-        return None
-    if settings.google_redirect_uri is None:
-        return None
-    return (
-        settings.google_client_id,
-        settings.google_client_secret.get_secret_value(),
-        str(settings.google_redirect_uri),
-    )
-
-
 @router.get("/connected-accounts", response_model=list[ConnectedAccountOut])
 def get_connected_accounts(user: CurrentUser, db: UserDB) -> list[ConnectedAccountOut]:
     return [ConnectedAccountOut.of(row) for row in list_connections(db, user.id)]
 
 
-@router.post("/oauth/google/start", response_model=StartOut, responses={503: {}})
-def start(
-    user: CurrentUser, pending: Annotated[PendingStore, Depends(get_pending_store)]
-) -> StartOut:
-    configured = _configured(get_settings())
-    if configured is None:
+@router.delete(
+    "/connected-accounts/{account_id}",
+    status_code=http.HTTP_204_NO_CONTENT,
+    responses={404: {}, 502: {}, 503: {}},
+)
+def remove_connected_account(
+    account_id: uuid.UUID,
+    documents: Literal["keep", "delete"],
+    user: CurrentUser,
+    db: UserDB,
+    storage: Annotated[Storage, Depends(get_storage)],
+    google_http: Annotated[Http, Depends(get_google_http)],
+) -> None:
+    """Disconnect: revoke the access at Google, delete the token, and keep or delete the
+    documents imported from the account. If Google can't confirm the revoke, nothing changes."""
+    account = get_connection(db, user.id, account_id)
+    if account is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
+    google = google_client(google_http)
+    if google is None:
         raise HTTPException(http.HTTP_503_SERVICE_UNAVAILABLE, NOT_CONFIGURED)
-    client_id, _secret, redirect_uri = configured
+    try:
+        disconnect(db, storage, account, google, delete_documents=documents == "delete")
+    except GoogleError as exc:
+        log.warning("Google disconnect failed: connected_account=%s: %s", account_id, exc)
+        raise HTTPException(http.HTTP_502_BAD_GATEWAY, REVOKE_FAILED) from None
+
+
+@router.post("/oauth/google/start", response_model=StartOut, responses={404: {}, 503: {}})
+def start(
+    user: CurrentUser,
+    db: UserDB,
+    pending: Annotated[PendingStore, Depends(get_pending_store)],
+    account: uuid.UUID | None = None,
+) -> StartOut:
+    found = configured()
+    if found is None:
+        raise HTTPException(http.HTTP_503_SERVICE_UNAVAILABLE, NOT_CONFIGURED)
+    client_id, _secret, redirect_uri = found
+    login_hint = None
+    if account is not None:  # reconnecting: Google's screen picks that address
+        row = get_connection(db, user.id, account)
+        if row is None:
+            raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
+        login_hint = row.email
     state, verifier = pending.begin(user.id)
     return StartOut(
         url=authorization_url(
-            client_id=client_id, redirect_uri=redirect_uri, state=state, verifier=verifier
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            state=state,
+            verifier=verifier,
+            login_hint=login_hint,
         )
     )
 
@@ -206,13 +246,9 @@ def callback(
         return _back_to_settings("denied" if error == "access_denied" else "failed")
     if not code:
         return _back_to_settings("failed")
-    configured = _configured(get_settings())
-    if configured is None:
+    google = google_client(google_http)
+    if google is None:
         return _back_to_settings("not_configured")
-    client_id, secret, redirect_uri = configured
-    google = GoogleClient(
-        google_http, client_id=client_id, client_secret=secret, redirect_uri=redirect_uri
-    )
     try:
         tokens = google.exchange_code(code, pending.code_verifier)
         if GMAIL_READONLY not in tokens.scopes:

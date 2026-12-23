@@ -1,5 +1,6 @@
 // Connected Google accounts (S-30.2): parsing the API's answers and the messages shown after
-// Google sends the browser back to /settings?google=<result>&account=<id>.
+// Google sends the browser back to /settings?google=<result>&account=<id>. Reconnecting,
+// disconnecting and the "needs reconnecting" banner (S-30.3).
 
 import { timeAgo } from "./notifications";
 
@@ -16,6 +17,39 @@ export type ConnectedAccount = {
 
 export const CONNECTED_ACCOUNTS_PATH = "/connected-accounts";
 export const GOOGLE_START_PATH = "/oauth/google/start";
+/** Settings → Connected accounts, where Reconnect and Disconnect are. */
+export const SETTINGS_SECTION = "/settings#connected-accounts";
+/** Sent on `window` when accounts change here (disconnect), so the banner reloads. */
+export const CHANGED_EVENT = "connected-accounts-changed";
+
+export type DocumentsChoice = "keep" | "delete";
+
+/** The start call that reconnects `id`: Google's screen picks that address. */
+export function reconnectPath(id: string): string {
+  return `${GOOGLE_START_PATH}?account=${encodeURIComponent(id)}`;
+}
+
+export function disconnectPath(id: string, documents: DocumentsChoice): string {
+  return `${CONNECTED_ACCOUNTS_PATH}/${encodeURIComponent(id)}?documents=${documents}`;
+}
+
+export function needingReconnect(accounts: readonly ConnectedAccount[]): ConnectedAccount[] {
+  return accounts.filter((a) => a.status === "needs_reconnect");
+}
+
+/** The banner's text, or null when every account works. */
+export function reconnectBannerText(accounts: readonly ConnectedAccount[]): string | null {
+  const broken = needingReconnect(accounts);
+  if (broken.length === 0) return null;
+  if (broken.length === 1) return `Gmail needs reconnecting: ${broken[0].email}`;
+  return `${broken.length} Gmail accounts need reconnecting`;
+}
+
+export function disconnectedMessage(email: string, documents: DocumentsChoice): string {
+  return documents === "delete"
+    ? `Disconnected ${email} and deleted its imported documents.`
+    : `Disconnected ${email}. Imported documents were kept.`;
+}
 
 export const ADMIN_NOTE =
   "Your admin can see invoices imported from your Gmail, but not your emails.";

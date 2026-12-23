@@ -1,12 +1,15 @@
 """Connecting Google accounts: state and PKCE, the token encrypted at rest, isolation and the admin
-(S-30.2, architecture §8.2, §13, §15). Google is never called: `FakeGoogle` answers instead."""
+(S-30.2); token health, reconnect and disconnect (S-30.3). Architecture §8.2, §13, §15. Google is
+never called: `FakeGoogle` answers instead."""
 
 import base64
+import datetime as dt
 import email.message
 import hashlib
 import io
 import json
 import logging
+import os
 import re
 import urllib.error
 import urllib.request
@@ -18,16 +21,18 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.config import APP_ADMIN_ROLE, get_settings
 from app.crypto import decrypt, encrypt
 from app.db import get_engine, user_session
+from app.documents.service import IncomingFile, upload_documents
 from app.google.oauth import (
     AUTH_URL,
     GMAIL_READONLY,
     PROFILE_URL,
+    REVOKE_URL,
     TOKEN_URL,
     GoogleError,
     PendingStore,
@@ -38,13 +43,18 @@ from app.google.oauth import (
 from app.google.router import (
     CALLBACK_PATH,
     NOT_CONFIGURED,
+    REVOKE_FAILED,
     HideCallbackQuery,
     get_google_http,
     hide_callback_query_in_access_log,
 )
+from app.google.service import check_all
+from app.google.tasks import TASK_NAME
 from app.main import app
-from app.models import ConnectedAccount, User, UserRole
+from app.models import ConnectedAccount, Document, Notification, User, UserRole
 from app.redis_client import get_redis
+from app.storage import get_storage
+from app.worker import celery_app
 from tests.helpers import make_user, signed_in
 from tests.isolation import assert_isolated
 
@@ -68,12 +78,26 @@ class FakeGoogle:
             "token_type": "Bearer",
             "expires_in": 3599,
         }
-        self.forms: list[dict[str, str]] = []
+        self.forms: list[dict[str, str]] = []  # sign-ins: authorization codes exchanged
+        self.refreshes: list[dict[str, str]] = []  # refresh tokens used
+        self.revoked: list[str] = []
         self.bearers: list[str] = []
         self.profile_error: GoogleError | None = None
+        self.refresh_error: GoogleError | None = None
+        self.revoke_error: GoogleError | None = None
 
     def post_form(self, url: str, form: dict[str, str]) -> dict[str, Any]:
+        if url == REVOKE_URL:
+            if self.revoke_error is not None:
+                raise self.revoke_error
+            self.revoked.append(form["token"])
+            return {}
         assert url == TOKEN_URL
+        if form["grant_type"] == "refresh_token":
+            self.refreshes.append(form)
+            if self.refresh_error is not None:
+                raise self.refresh_error
+            return {"access_token": ACCESS, "expires_in": 3599, "token_type": "Bearer"}
         self.forms.append(form)
         return self.token_answer
 
@@ -557,3 +581,290 @@ def _raised(call: Any) -> GoogleError:
     except GoogleError as exc:
         return exc
     raise AssertionError("no GoogleError")
+
+
+# --- Token health (S-30.3) ---
+
+INVALID_GRANT_ERROR = GoogleError("Google answered HTTP 400: invalid_grant", code="invalid_grant")
+UNREACHABLE = GoogleError("Google could not be reached: URLError")
+
+
+def notifications_of(user_id: uuid.UUID) -> list[Notification]:
+    with user_session(user_id) as db:
+        return list(db.scalars(select(Notification).where(Notification.user_id == user_id)))
+
+
+def test_a_working_token_changes_nothing(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    connect(asha_client)
+    out = check_all(google)
+    assert (out.checked, out.needs_reconnect, out.failed) == (1, 0, 0)
+    [form] = google.refreshes
+    assert form["refresh_token"] == REFRESH
+    assert form["client_id"] == CLIENT_ID and form["client_secret"] == CLIENT_SECRET
+    assert [row.status for row in rows_of(asha.id)] == ["connected"]
+    assert notifications_of(asha.id) == []
+
+
+def test_invalid_grant_needs_reconnect_with_one_notification(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    connect(asha_client)
+    google.refresh_error = INVALID_GRANT_ERROR
+    assert check_all(google).needs_reconnect == 1
+    [row] = rows_of(asha.id)
+    assert row.status == "needs_reconnect"
+    [note] = notifications_of(asha.id)
+    assert note.type == "gmail_reconnect"
+    assert note.title == "Reconnect Gmail"
+    assert note.body is not None and "asha.gmail@gmail.com" in note.body
+    assert note.link == "/settings#connected-accounts"
+    assert REFRESH not in (note.body or "")
+    # The next hours skip it: no second refresh, no second notification.
+    assert check_all(google).checked == 0
+    assert len(google.refreshes) == 1
+    assert len(notifications_of(asha.id)) == 1
+    item = asha_client.get("/connected-accounts").json()[0]
+    assert item["status"] == "needs_reconnect"
+
+
+def test_invalid_grant_from_googles_real_answer(
+    google: FakeGoogle, asha: User, asha_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect(asha_client)
+    _answering(monkeypatch, 400, {"error": "invalid_grant", "error_description": "Token expired"})
+    google.refresh_error = _raised(lambda: UrllibHttp().post_form(TOKEN_URL, {}))
+    assert google.refresh_error.code == "invalid_grant"
+    check_all(google)
+    assert [row.status for row in rows_of(asha.id)] == ["needs_reconnect"]
+
+
+def test_google_unreachable_is_not_a_reconnect(
+    google: FakeGoogle, asha: User, asha_client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    connect(asha_client)
+    google.refresh_error = UNREACHABLE
+    out = check_all(google)
+    assert (out.checked, out.needs_reconnect, out.failed) == (1, 0, 1)
+    assert [row.status for row in rows_of(asha.id)] == ["connected"]
+    assert notifications_of(asha.id) == []
+    assert REFRESH not in caplog.text and ACCESS not in caplog.text
+
+
+def test_one_users_refused_token_does_not_touch_another(
+    google: FakeGoogle, asha: User, ben: User, asha_client: TestClient, ben_client: TestClient
+) -> None:
+    connect(asha_client)
+    google.email = "ben@gmail.com"
+    google.token_answer["refresh_token"] = "1//refresh-ben"  # noqa: S105 - a test value
+
+    connect(ben_client)
+
+    def post_form(url: str, form: dict[str, str]) -> dict[str, Any]:
+        if form.get("refresh_token") == REFRESH:
+            raise INVALID_GRANT_ERROR
+        return FakeGoogle.post_form(google, url, form)
+
+    google.post_form = post_form  # type: ignore[method-assign]
+    assert check_all(google).needs_reconnect == 1
+    assert [row.status for row in rows_of(asha.id)] == ["needs_reconnect"]
+    assert [row.status for row in rows_of(ben.id)] == ["connected"]
+    assert notifications_of(ben.id) == []
+
+
+def test_the_check_is_skipped_without_google_settings(
+    monkeypatch: pytest.MonkeyPatch, asha: User
+) -> None:
+    with user_session(asha.id) as db:
+        _make_row(db, asha.id)
+        db.commit()
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    get_settings.cache_clear()
+    try:
+        assert check_all(FakeGoogle()).checked == 0
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+
+
+def test_the_check_runs_hourly_on_the_maintenance_queue() -> None:
+    entry = celery_app.conf.beat_schedule["check-google-tokens"]
+    assert entry["task"] == TASK_NAME == "google.check_tokens"
+    assert entry["options"] == {"queue": "maintenance"}
+    assert entry["schedule"].minute == {37} and len(entry["schedule"].hour) == 24
+    assert TASK_NAME in celery_app.tasks
+
+
+# --- Reconnecting (S-30.3) ---
+
+
+def test_reconnect_preselects_the_account_and_keeps_the_sync_position(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    first = connect(asha_client)
+    synced = dt.datetime(2026, 12, 20, 8, 0, tzinfo=dt.UTC)
+    with user_session(asha.id) as db:
+        db.execute(text("UPDATE connected_accounts SET last_sync_at = :at"), {"at": synced})
+        db.commit()
+    google.refresh_error = INVALID_GRANT_ERROR
+    check_all(google)
+
+    response = asha_client.post("/oauth/google/start", params={"account": first["account"]})
+    assert response.status_code == 200, response.text
+    query = parse_qs(urlsplit(response.json()["url"]).query)
+    assert query["login_hint"] == ["asha.gmail@gmail.com"]
+    google.token_answer["refresh_token"] = "1//refresh-again"  # noqa: S105 - a test value
+    _, result, _ = come_back(asha_client, state=query["state"][0], code="4/auth-code")
+    assert result == {"google": "connected", "account": first["account"]}
+
+    [row] = rows_of(asha.id)
+    assert row.status == "connected"
+    assert row.last_sync_at == synced
+    assert decrypt(row.encrypted_refresh_token) == "1//refresh-again"
+    google.refresh_error = None
+    assert check_all(google).checked == 1
+
+
+def test_a_plain_start_has_no_login_hint(google: FakeGoogle, asha_client: TestClient) -> None:
+    assert "login_hint" not in start(asha_client)
+
+
+def test_reconnecting_another_users_account_is_refused(
+    google: FakeGoogle, asha_client: TestClient, ben_client: TestClient
+) -> None:
+    result = connect(asha_client)
+    response = ben_client.post("/oauth/google/start", params={"account": result["account"]})
+    assert response.status_code == 404
+
+
+# --- Disconnecting (S-30.3) ---
+
+
+def gmail_document(user_id: uuid.UUID, account_id: str | None) -> uuid.UUID:
+    """An uploaded document marked as imported from the Gmail account (S-32.1 will do this)."""
+    with user_session(user_id) as db:
+        incoming = IncomingFile("bill.jpg", io.BytesIO(JPEG + os.urandom(64)))
+        out = upload_documents(db, get_storage(), user_id, [incoming])
+        document_id = out.results[0].document_id
+        assert document_id is not None
+        db.execute(
+            text("UPDATE documents SET connected_account_id = :a WHERE id = :d"),
+            {"a": account_id, "d": document_id},
+        )
+        db.commit()
+        return document_id
+
+
+def documents_of(user_id: uuid.UUID) -> dict[uuid.UUID, uuid.UUID | None]:
+    with user_session(user_id) as db:
+        rows = db.execute(select(Document.id, Document.connected_account_id))
+        return {document_id: account_id for document_id, account_id in rows}
+
+
+JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00"
+
+
+def test_disconnect_revokes_and_deletes_the_token_keeping_documents(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    imported = gmail_document(asha.id, account)
+    uploaded = gmail_document(asha.id, None)
+    response = asha_client.delete(f"/connected-accounts/{account}", params={"documents": "keep"})
+    assert response.status_code == 204, response.text
+    assert google.revoked == [REFRESH]
+    assert rows_of(asha.id) == []
+    assert documents_of(asha.id) == {imported: None, uploaded: None}
+    assert asha_client.get(f"/documents/{imported}").status_code == 200
+
+
+def test_disconnect_can_delete_the_imported_documents(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    google.email = "asha.work@gmail.com"
+    other = connect(asha_client)["account"]
+    imported = gmail_document(asha.id, account)
+    from_other = gmail_document(asha.id, other)
+    uploaded = gmail_document(asha.id, None)
+    response = asha_client.delete(f"/connected-accounts/{account}", params={"documents": "delete"})
+    assert response.status_code == 204, response.text
+    assert documents_of(asha.id) == {from_other: uuid.UUID(other), uploaded: None}
+    assert asha_client.get(f"/documents/{imported}").status_code == 404
+    assert [str(row.id) for row in rows_of(asha.id)] == [other]
+
+
+def test_disconnect_needs_a_documents_choice(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    assert asha_client.delete(f"/connected-accounts/{account}").status_code == 422
+    bad = asha_client.delete(f"/connected-accounts/{account}", params={"documents": "maybe"})
+    assert bad.status_code == 422
+    assert google.revoked == [] and len(rows_of(asha.id)) == 1
+
+
+def test_a_token_google_already_dropped_still_disconnects(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    google.revoke_error = GoogleError(
+        "Google answered HTTP 400: invalid_token", code="invalid_token"
+    )
+    response = asha_client.delete(f"/connected-accounts/{account}", params={"documents": "keep"})
+    assert response.status_code == 204
+    assert rows_of(asha.id) == []
+
+
+def test_google_unreachable_on_disconnect_changes_nothing(
+    google: FakeGoogle, asha: User, asha_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    imported = gmail_document(asha.id, account)
+    google.revoke_error = UNREACHABLE
+    response = asha_client.delete(f"/connected-accounts/{account}", params={"documents": "delete"})
+    assert response.status_code == 502
+    assert response.json() == {"detail": REVOKE_FAILED}
+    assert len(rows_of(asha.id)) == 1
+    assert imported in documents_of(asha.id)
+
+
+def test_disconnecting_another_users_account_is_refused(
+    google: FakeGoogle, asha: User, asha_client: TestClient, ben_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    response = ben_client.delete(f"/connected-accounts/{account}", params={"documents": "delete"})
+    assert response.status_code == 404
+    assert google.revoked == [] and len(rows_of(asha.id)) == 1
+
+
+def test_a_document_cannot_point_to_another_users_account(
+    google: FakeGoogle, asha: User, ben: User, asha_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    with pytest.raises(IntegrityError):
+        gmail_document(ben.id, account)
+
+
+def test_an_admin_viewing_as_the_user_cannot_disconnect(
+    google: FakeGoogle, asha: User, asha_client: TestClient, admin_client: TestClient
+) -> None:
+    account = connect(asha_client)["account"]
+    started = admin_client.post("/admin/view-as", json={"user_id": str(asha.id)})
+    assert started.status_code == 200, started.text
+    response = admin_client.delete(f"/connected-accounts/{account}", params={"documents": "keep"})
+    assert response.status_code == 403
+    assert google.revoked == []
+
+
+def test_revoke_tolerates_googles_empty_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Empty(io.BytesIO):
+        def __enter__(self) -> "Empty":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: Empty(b""))
+    assert UrllibHttp().post_form(REVOKE_URL, {"token": "x"}) == {}
