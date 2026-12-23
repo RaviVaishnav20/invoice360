@@ -1,0 +1,383 @@
+"""The transactions list and how the user fixes what a transaction is (S-29.3, architecture §10.1,
+§12).
+
+- `list_transactions`: the user's statement transactions, newest first, filtered by account, date,
+  category, spend status, match status and a search text (merchant or description, or an exact
+  amount).
+- `match_status`: how a row counts against invoices. In this order: `excluded` (left out of
+  spend), `linked` (pays an invoice: an `auto` or `user` link), `suggested` (the engine suggests
+  an invoice), `statement_only` (spend or a refund no invoice explains). Income and rows not typed
+  yet have none.
+- `reclassify`: the user gives a row a type (its spend status follows, §10.1) and, for a row that
+  may add to spend, a category. Both are the user's from then on (`txn_type_source` and
+  `category_source` `user`): classifying again keeps them, and the row never pairs. The row's
+  spend status, the user's transfer pairs and so the ledger are worked out again at once.
+- `treat_merchant_as`: "Always treat this merchant as…". Creates or updates the user's merchant
+  rule (`merchant_rules`) and gives it to every one of their rows of that merchant now; rows
+  classified later read it too (`app.statements.classify`).
+- `treat_payee_as`: the same for money sent to someone: creates or updates the payee the row was
+  sent to (`payees`), with its kind and whether it counts as spend.
+
+Read and written in the user's row-level-security scope; never during an admin's "view as" (§13).
+Merchants, descriptions, VPAs and payee names are personal data: never log them.
+"""
+
+import datetime as dt
+import enum
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from sqlalchemy import ColumnElement, Select, case, exists, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.categorise.service import load_tree
+from app.models import (
+    Account,
+    MerchantRule,
+    Payee,
+    PayeeKind,
+    PaymentLink,
+    SpendStatus,
+    Transaction,
+    TransferPair,
+    TxnType,
+)
+from app.models.payment_link import PAYING, LinkStatus
+from app.models.statement import USER_TYPES, Statement, TxnTypeSource
+from app.statements.classify import (
+    USER_CATEGORY,
+    classify_rows,
+    facts_of,
+    has_category,
+    lock_transactions,
+    merchant_pattern,
+)
+from app.statements.payees import (
+    NAME_MAX,
+    PayeeError,
+    PayeeFields,
+    create_payee,
+    list_payees,
+    pattern_of,
+    payee_of,
+    update_payee,
+)
+
+USER = TxnTypeSource.USER.value
+SENT_TO_OTHERS = TxnType.SENT_TO_OTHERS.value
+
+NOT_FOUND = "Transaction not found."
+BAD_TYPE = "Pick what this transaction is."
+BAD_CATEGORY = "Category not found."
+NO_CATEGORY = "This kind of transaction has no category."
+NO_MERCHANT = "This transaction names no merchant to make a rule for."
+NOTHING = "Pick a type or a category for the rule."
+NOT_SENT = "Mark it as sent to others first."
+NO_PAYEE = "This transaction names nobody to make a payee for."
+
+
+class Match(enum.StrEnum):
+    LINKED = "linked"
+    SUGGESTED = "suggested"
+    STATEMENT_ONLY = "statement_only"
+    EXCLUDED = "excluded"
+
+
+class ReclassifyError(Exception):
+    """A request the user can fix; the message is safe to show."""
+
+
+class NotFound(Exception):
+    pass
+
+
+# --- the list ----------------------------------------------------------------------------------
+
+
+def _day() -> ColumnElement[Any]:
+    return func.coalesce(Transaction.txn_date, Transaction.post_date)
+
+
+def _has_link(statuses: Sequence[str]) -> ColumnElement[bool]:
+    return exists().where(PaymentLink.txn_id == Transaction.id, PaymentLink.status.in_(statuses))
+
+
+def match_column() -> ColumnElement[Any]:
+    """SQL for `match_status` (see the module)."""
+    return case(
+        (Transaction.spend_status == SpendStatus.EXCLUDED.value, Match.EXCLUDED.value),
+        (_has_link(PAYING), Match.LINKED.value),
+        (_has_link((LinkStatus.SUGGESTED.value,)), Match.SUGGESTED.value),
+        (
+            Transaction.spend_status.in_((SpendStatus.SPEND.value, SpendStatus.REFUND.value)),
+            Match.STATEMENT_ONLY.value,
+        ),
+        else_=None,
+    )
+
+
+def _like(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _amount(text: str) -> Decimal | None:
+    try:
+        value = Decimal(text.replace(",", ""))
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() and value > 0 else None
+
+
+@dataclass(frozen=True)
+class Filters:
+    account_id: uuid.UUID | None = None
+    date_from: dt.date | None = None
+    date_to: dt.date | None = None
+    category_id: uuid.UUID | None = None
+    spend_status: SpendStatus | None = None
+    match: Match | None = None
+    q: str | None = None
+
+
+def _filtered(
+    user_id: uuid.UUID, filters: Filters, match: ColumnElement[Any]
+) -> Select[Transaction, Any]:
+    query = select(Transaction, match.label("match")).where(Transaction.user_id == user_id)
+    day = _day()
+    if filters.account_id is not None:
+        query = query.where(Transaction.account_id == filters.account_id)
+    if filters.date_from is not None:
+        query = query.where(day >= filters.date_from)
+    if filters.date_to is not None:
+        query = query.where(day <= filters.date_to)
+    if filters.category_id is not None:
+        query = query.where(Transaction.category_id == filters.category_id)
+    if filters.spend_status is not None:
+        query = query.where(Transaction.spend_status == filters.spend_status.value)
+    if filters.match is not None:
+        query = query.where(match == filters.match.value)
+    text = (filters.q or "").strip()
+    if text:
+        found: list[ColumnElement[bool]] = [
+            Transaction.merchant.ilike(_like(text), escape="\\"),
+            Transaction.description_raw.ilike(_like(text), escape="\\"),
+        ]
+        if (amount := _amount(text)) is not None:
+            found += [Transaction.amount == amount, Transaction.amount_aed == amount]
+        query = query.where(or_(*found))
+    return query
+
+
+def list_transactions(
+    db: Session, user_id: uuid.UUID, filters: Filters, *, limit: int, offset: int
+) -> tuple[list[tuple[Transaction, str | None]], int]:
+    """A page of the user's transactions, newest first, with each one's match status, and how
+    many there are in all."""
+    query = _filtered(user_id, filters, match_column())
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.execute(
+        query.order_by(
+            _day().desc().nulls_last(),
+            Transaction.statement_id,
+            Transaction.row_no.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [(row, match) for row, match in rows], total
+
+
+def accounts_of(db: Session, rows: Sequence[Transaction]) -> dict[uuid.UUID, Account]:
+    ids = {row.account_id for row in rows if row.account_id}
+    return {a.id: a for a in db.scalars(select(Account).where(Account.id.in_(ids)))}
+
+
+# --- one transaction ---------------------------------------------------------------------------
+
+
+def get_row(db: Session, user_id: uuid.UUID, txn_id: uuid.UUID) -> Transaction:
+    row = db.scalar(
+        select(Transaction).where(Transaction.id == txn_id, Transaction.user_id == user_id)
+    )
+    if row is None:
+        raise NotFound(NOT_FOUND)
+    return row
+
+
+def match_of(db: Session, row: Transaction) -> str | None:
+    value = db.scalar(select(match_column()).where(Transaction.id == row.id))
+    return str(value) if value is not None else None
+
+
+@dataclass(frozen=True)
+class Pair:
+    pair: TransferPair
+    other: Transaction
+
+
+def pair_of(db: Session, row: Transaction) -> Pair | None:
+    """The transfer pair the row is a side of, with its other side."""
+    pair = db.scalar(
+        select(TransferPair).where(
+            or_(TransferPair.debit_txn_id == row.id, TransferPair.credit_txn_id == row.id)
+        )
+    )
+    if pair is None:
+        return None
+    other_id = pair.credit_txn_id if pair.debit_txn_id == row.id else pair.debit_txn_id
+    return Pair(pair=pair, other=db.get_one(Transaction, other_id))
+
+
+def account_type_of(db: Session, row: Transaction) -> str | None:
+    return db.scalar(select(Statement.account_type).where(Statement.id == row.statement_id))
+
+
+def pattern_for(db: Session, row: Transaction) -> str:
+    """The row's merchant as a rule finds it ("" when the row names none)."""
+    return merchant_pattern(facts_of(row, account_type_of(db, row)))
+
+
+def rule_of(db: Session, user_id: uuid.UUID, row: Transaction) -> MerchantRule | None:
+    pattern = pattern_for(db, row)
+    if not pattern:
+        return None
+    return db.scalar(
+        select(MerchantRule).where(MerchantRule.user_id == user_id, MerchantRule.pattern == pattern)
+    )
+
+
+def payee_for(db: Session, user_id: uuid.UUID, row: Transaction) -> Payee | None:
+    return payee_of(row, list_payees(db, user_id))
+
+
+# --- fixing it ---------------------------------------------------------------------------------
+
+
+def _checked(db: Session, txn_type: str | None, category_id: uuid.UUID | None) -> None:
+    if txn_type is not None and txn_type not in USER_TYPES:
+        raise ReclassifyError(BAD_TYPE)
+    if category_id is not None and load_tree(db).label_of(category_id) is None:
+        raise ReclassifyError(BAD_CATEGORY)
+
+
+def _settle(db: Session, user_id: uuid.UUID, rows: Sequence[Transaction]) -> None:
+    """Work out the rows' categories, spend status and the user's transfer pairs again. A row
+    that leaves a pair is typed again by the rules (never the AI here)."""
+    db.flush()
+    classify_rows(db, user_id, rows, use_ai=False)
+
+
+def reclassify(
+    db: Session,
+    user_id: uuid.UUID,
+    row: Transaction,
+    txn_type: str,
+    category_id: uuid.UUID | None,
+) -> Transaction:
+    """Give `row` the user's type and, when it may add to spend, category (None: the one it has,
+    or what the rules give it). Commits."""
+    lock_transactions(db, user_id)  # before the row changes: see `lock_transactions`
+    _checked(db, txn_type, category_id)
+    if category_id is not None and not has_category(txn_type, row.direction):
+        raise ReclassifyError(NO_CATEGORY)
+    row.txn_type, row.txn_type_source = txn_type, USER
+    if category_id is not None:
+        row.category_id, row.category_source = category_id, USER_CATEGORY
+    _settle(db, user_id, [row])
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def treat_merchant_as(
+    db: Session,
+    user_id: uuid.UUID,
+    row: Transaction,
+    txn_type: str | None,
+    category_id: uuid.UUID | None,
+) -> tuple[MerchantRule, int]:
+    """Create or update the user's rule for the row's merchant, and give it to all of their rows
+    of that merchant. Returns the rule and how many rows it now covers. Commits."""
+    if txn_type is None and category_id is None:
+        raise ReclassifyError(NOTHING)
+    lock_transactions(db, user_id)
+    _checked(db, txn_type, category_id)
+    pattern = pattern_for(db, row)
+    if not pattern:
+        raise ReclassifyError(NO_MERCHANT)
+    rule = rule_of(db, user_id, row)
+    if rule is None:
+        rule = MerchantRule(user_id=user_id, pattern=pattern)
+        db.add(rule)
+    rule.name = " ".join((row.merchant or pattern).split())[:255]
+    rule.txn_type, rule.category_id = txn_type, category_id
+    db.flush()
+
+    rows = _rows_of_merchant(db, user_id, pattern)
+    for each in rows:
+        if txn_type is not None:
+            each.txn_type, each.txn_type_source = txn_type, USER
+        if category_id is not None:
+            # The rule gives it from now on: a category picked on one row gives way to it.
+            each.category_source = None
+    _settle(db, user_id, rows)
+    db.commit()
+    db.refresh(rule)
+    return rule, len(rows)
+
+
+def _rows_of_merchant(db: Session, user_id: uuid.UUID, pattern: str) -> list[Transaction]:
+    """The user's rows whose merchant a rule with `pattern` finds."""
+    found = db.execute(
+        select(Transaction, Statement.account_type)
+        .join(Statement, Statement.id == Transaction.statement_id)
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.merchant.is_not(None),
+        )
+    ).all()
+    return [row for row, kind in found if merchant_pattern(facts_of(row, kind)) == pattern]
+
+
+def treat_payee_as(
+    db: Session,
+    user_id: uuid.UUID,
+    row: Transaction,
+    kind: PayeeKind,
+    counts_as_spend: bool | None,
+) -> Payee:
+    """Create or update the payee the row was sent to, with `kind` and whether money sent to them
+    counts as spend (None: the kind's default). Their transfers' spend status follows. Commits."""
+    if row.txn_type != SENT_TO_OTHERS:
+        raise ReclassifyError(NOT_SENT)
+    lock_transactions(db, user_id)  # their transfers' spend status is worked out again
+    payee = payee_for(db, user_id, row)
+    try:
+        if payee is not None:
+            return update_payee(
+                db,
+                payee,
+                PayeeFields(
+                    name=payee.name,
+                    pattern=payee.pattern,
+                    kind=kind,
+                    counts_as_spend=counts_as_spend,
+                ),
+            )
+        name = " ".join((row.merchant or "").split())[:NAME_MAX]
+        pattern = pattern_of(row.upi_vpa) if row.upi_vpa else pattern_of(name)
+        if not pattern:
+            raise ReclassifyError(NO_PAYEE)
+        return create_payee(
+            db,
+            user_id,
+            PayeeFields(
+                name=name or pattern, pattern=pattern, kind=kind, counts_as_spend=counts_as_spend
+            ),
+        )
+    except PayeeError as exc:
+        raise ReclassifyError(str(exc)) from None

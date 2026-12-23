@@ -431,11 +431,11 @@ fires.
 **Story:** As a user, I want to browse and fix how transactions were understood.
 
 **Tasks**
-- [ ] List filters: account, date, category, spend status, match status (linked / suggested /
+- [x] List filters: account, date, category, spend status, match status (linked / suggested /
   statement-only / excluded). Search.
-- [ ] Detail page: raw and cleaned description, links, pair (if a transfer), and a reclassify
+- [x] Detail page: raw and cleaned description, links, pair (if a transfer), and a reclassify
   action (spend status, category).
-- [ ] "Always treat this payee/merchant as…" creates or updates a payee or alias rule.
+- [x] "Always treat this payee/merchant as…" creates or updates a payee or alias rule.
 
 **Acceptance criteria:** reclassifying a transfer as "sent to others" updates the ledger and
 dashboards straight away.

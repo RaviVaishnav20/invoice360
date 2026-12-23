@@ -191,7 +191,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-28.3 | ["Paid with" and the missing-invoice nudge](M6-statements.md) | E28 | S-28.2, S-20.2 | S | Done |
 | S-29.1 | [Spend ledger](M6-statements.md) | E29 | S-27.4, S-28.1, S-25.6 | L | Done |
 | S-29.2 | [Accounts and statements tab](M6-statements.md) | E29 | S-29.1, S-25.5 | L | Done |
-| S-29.3 | [Transactions list](M6-statements.md) | E29 | S-29.1 | M | To do |
+| S-29.3 | [Transactions list](M6-statements.md) | E29 | S-29.1 | M | Ready for test |
 | S-29.4 | [Admin spending view: statement spend included, everything else blocked](M6-statements.md) | E29 | S-29.1, S-15.2 | M | To do |
 
 ### M7

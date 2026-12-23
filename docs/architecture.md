@@ -892,6 +892,32 @@ from `admin_spending_invoices` only, until S-29.4 adds statement spend to the ad
   - the user turns it off with `users.notify_card_due`
 - **Admin:** none of these answers during "view as" (§13).
 
+**Transactions (S-29.3, `app.statements.reclassify`, `/transactions`, page
+`/accounts/transactions`):**
+
+- **List:** the user's statement rows, newest first, filtered by account, date, category, spend
+  status and match status, and searched by merchant, description or exact amount. Match status,
+  in this order: `excluded` (left out of spend), `linked` (an `auto` or `user` link pays an
+  invoice), `suggested`, `statement_only` (spend or a refund no invoice explains); none for income
+  or rows not typed yet.
+- **Detail:** the raw description and what was read from it, the invoices it pays or is suggested
+  for, its transfer pair, its payee and the merchant rule that covers it.
+- **Reclassify** (`PUT /transactions/{id}`): the user picks the type (every type but an
+  instalment; the spend status follows §10.1) and, for a type that may add to spend, a category.
+  Both become the user's (`txn_type_source` and `transactions.category_source` `user`): classifying
+  again keeps them and the row never pairs. The row's status and the user's pairs are worked out
+  again at once, so the ledger and every dashboard show it straight away; a row that leaves a
+  pair is typed again by the rules.
+- **"Always treat … as…"** (`POST /transactions/{id}/rule`): for a merchant, creates or updates
+  the user's `merchant_rules` row (type and/or category, by the merchant's normalised name) and
+  gives it to all their rows of that merchant; `classify_rows` reads the user's rules before the
+  shared rules, cache and AI. For money sent to others, creates or updates the payee (kind,
+  counts as spend).
+- **One change at a time:** classifying and pairing rewrite many of the user's rows, so they and
+  every reclassify take a per-user advisory lock (`lock_transactions`) first; two at once
+  deadlocked.
+- **Admin:** never during "view as" (§13).
+
 ## 13. Users, roles and admin visibility
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.
@@ -1030,6 +1056,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `transfer_prompts` | txn (unique), bank and last4 as the description names them, account (the user's account with them), status (open / added) (S-27.3) |
 | `payment_links` | invoice, transaction (unique pair), allocated_amount (in the transaction's currency), score (0–1), status (auto / suggested / user / rejected) (S-28.1, S-28.2) |
 | `payees` | name, pattern (normalised words, or a UPI VPA; unique per user), kind (own/family/friend/merchant), counts_as_spend (S-27.3) |
+| `merchant_rules` | the user's "Always treat this merchant as…": pattern (normalised merchant name; unique per user), name, txn_type and/or category (S-29.3) |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |

@@ -92,7 +92,13 @@ from app.models import (
 )
 from app.models.statement import Direction
 from app.statements import spend
-from app.statements.classify import classify_rows, facts_of, load_prompt, type_by_rule
+from app.statements.classify import (
+    classify_rows,
+    facts_of,
+    load_prompt,
+    lock_transactions,
+    type_by_rule,
+)
 from app.statements.merchants import normalise
 from app.statements.probable import Probable, is_probable, refresh_prompts
 
@@ -510,6 +516,7 @@ def refresh_pairs(db: Session, user_id: uuid.UUID, *, use_ai: bool = False) -> R
     """Work out the user's pairs again, store them, and type both sides. `use_ai`: a row no longer
     paired that the rules can't type is asked about now, not in the background. The caller
     commits."""
+    lock_transactions(db, user_id)
     result = Result()
     settings = get_settings()
     rows, debits, credits = _sides(db, user_id)
@@ -564,9 +571,11 @@ def refresh_pairs(db: Session, user_id: uuid.UUID, *, use_ai: bool = False) -> R
         if paired_as is not None:
             if (row.txn_type, row.txn_type_source, row.category_id) != (paired_as, PAIR, None):
                 row.txn_type, row.txn_type_source, row.category_id = paired_as, PAIR, None
+                row.category_source = None
                 changed.append(row)
         elif row.txn_type_source == PAIR:
             row.txn_type, row.txn_type_source, row.category_id = None, None, None
+            row.category_source = None
             unpaired.append(row)
     db.flush()
     if changed:
