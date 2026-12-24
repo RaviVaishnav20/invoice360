@@ -1,0 +1,5 @@
+# Findings of `make audit`'s secret scan that are not secrets (S-33.5). One fingerprint per line.
+# A placeholder token in the iOS Shortcut guide's curl example.
+32df79fa38a982a4e0063ce1af8fb87f1f448a8c:docs/setup/ios-shortcut.md:curl-auth-header:64
+# Fixed passwords of the throwaway users the end-to-end tests make.
+24a0d4b91a8bef1209c0e0780631eb98d9862cd1:web/e2e/admin.spec.ts:generic-api-key:7

@@ -78,14 +78,14 @@ files.
 **Story:** As the admin, I want confidence that personal and bank data is protected.
 
 **Tasks**
-- [ ] An automated test lists every table with a `user_id` column and fails if any lacks
+- [x] An automated test lists every table with a `user_id` column and fails if any lacks
   row-level security or an isolation test.
-- [ ] Secret scan of the repo; `pip-audit` and `pnpm audit`; fix anything high or critical.
-- [ ] HTTP security headers (CSP, HSTS behind Caddy). Rate limits on sign-in, upload and the
+- [x] Secret scan of the repo; `pip-audit` and `pnpm audit`; fix anything high or critical.
+- [x] HTTP security headers (CSP, HSTS behind Caddy). Rate limits on sign-in, upload and the
   token endpoints.
-- [ ] Log review: a test runs the full pipeline on fixtures and scans the logs for card numbers,
+- [x] Log review: a test runs the full pipeline on fixtures and scans the logs for card numbers,
   passwords, tokens and email addresses.
-- [ ] `docs/security.md` summarising the controls.
+- [x] `docs/security.md` summarising the controls.
 
 **Acceptance criteria:** every check passes, and `docs/security.md` lists each control and where
 it's tested.

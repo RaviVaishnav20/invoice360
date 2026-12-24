@@ -19,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -152,6 +152,21 @@ lint-web: .env ## eslint, prettier --check and tsc --noEmit for the web app
 fmt: .env ## Format and auto-fix the API and web app
 	$(API_RUN_NODEPS) sh -c "ruff check --fix . && ruff format ."
 	$(WEB_RUN) sh -c "pnpm exec eslint --fix . && pnpm format"
+
+audit: audit-python audit-web audit-secrets ## Security checks: known-vulnerable dependencies (high and critical) and a secret scan of the git history
+
+# CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow ImageMath divide by -1 crash. Moderate, no fixed
+# release yet, and we never call ImageMath. Drop the ignore once Pillow ships a fix (docs/security.md).
+PIP_AUDIT_IGNORE := --ignore-vuln CVE-2026-137940
+
+audit-python: .env ## pip-audit on the API's locked dependencies
+	$(API_RUN_NODEPS) sh -c "uv export --frozen --no-hashes --no-emit-project --all-groups -o /tmp/requirements.txt && uvx pip-audit@2.10.1 --disable-pip --no-deps --strict -r /tmp/requirements.txt $(PIP_AUDIT_IGNORE)"
+
+audit-web: .env ## pnpm audit on the web app (fails on high or critical)
+	$(WEB_RUN) pnpm audit --audit-level high
+
+audit-secrets: ## gitleaks on every commit (known false positives in .gitleaksignore)
+	docker run --rm -v "$(CURDIR):/repo:ro" zricethezav/gitleaks:v8.30.1 git /repo --no-banner --redact
 
 test: test-api test-web ## Run API and web tests
 

@@ -81,6 +81,7 @@ from app.passwords.prompt import (
     submit_password,
 )
 from app.passwords.service import MAX_PASSWORD_LENGTH
+from app.ratelimit import limit_upload
 from app.storage import Storage, get_storage
 
 router = APIRouter(prefix="/documents", tags=["documents"], responses={401: {}})
@@ -226,7 +227,8 @@ def _stream(storage: Storage, key: str, mime: str, filename: str) -> StreamingRe
     "",
     response_model=UploadOut,
     status_code=http.HTTP_201_CREATED,
-    responses={404: {}, 422: {"model": UploadOut}},
+    responses={404: {}, 422: {"model": UploadOut}, 429: {}},
+    dependencies=[Depends(limit_upload)],
 )
 def upload(
     user: CurrentUser,

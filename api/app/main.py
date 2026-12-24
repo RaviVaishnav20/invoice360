@@ -30,6 +30,7 @@ from app.overview.router import router as overview_router
 from app.passwords.router import router as passwords_router
 from app.recurring.router import router as recurring_router
 from app.registry.router import router as registry_router
+from app.security_headers import SecurityHeaders
 from app.statements.payees_router import router as payees_router
 from app.statements.router import router as statements_router
 from app.statements.txn_router import router as transactions_router
@@ -50,6 +51,7 @@ def create_app() -> FastAPI:
     get_settings()  # Fail fast, naming any missing or invalid variable.
     app = FastAPI(title="Invoice 360 API", version="0.1.0")
     app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_middleware(SecurityHeaders)
     hide_callback_query_in_access_log()
     app.include_router(health_router)
     app.include_router(auth_router)

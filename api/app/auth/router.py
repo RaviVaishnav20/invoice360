@@ -4,6 +4,7 @@ import logging
 import uuid
 from typing import Annotated
 
+import redis
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -31,6 +32,8 @@ from app.config import get_settings
 from app.db import get_db
 from app.models import User, UserStatus
 from app.profile import DisplayCurrency, HomeCountry
+from app.ratelimit import limit_sign_in, record_sign_in_failure
+from app.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +101,7 @@ class PasswordChange(BaseModel):
     "/login",
     response_model=UserOut,
     responses={401: {}, 403: {}, 429: {}},
+    dependencies=[Depends(limit_sign_in)],
 )
 def login(
     body: LoginRequest,
@@ -107,6 +111,7 @@ def login(
     sessions: Annotated[SessionStore, Depends(get_session_store)],
     lockout: Annotated[LoginLockout, Depends(get_lockout)],
     view_as: Annotated[ViewAsStore, Depends(get_view_as_store)],
+    client: Annotated[redis.Redis, Depends(get_redis)],
 ) -> User:
     settings = get_settings()
     email = normalize_email(body.email)
@@ -124,6 +129,7 @@ def login(
 
     if user is None or not password_ok:
         lockout.record_failure(email)
+        record_sign_in_failure(client, request)
         logger.info("Login failed")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, BAD_CREDENTIALS)
 
