@@ -36,6 +36,9 @@ APP_OWNER_ROLE = "app_owner"  # owns the tables and runs migrations
 APP_USER_ROLE = "app_user"  # serves requests; row-level security applies
 APP_ADMIN_ROLE = "app_admin"  # reads only the admin_spending_* views (S-15.1)
 
+# An age X25519 secret key, as `age-keygen` prints it (Bech32: upper-case letters and digits).
+_AGE_SECRET_KEY = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
+
 
 class SettingsError(RuntimeError):
     """The environment is missing or has invalid settings. The message never contains values."""
@@ -293,6 +296,23 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     google_redirect_uri: AnyHttpUrl | None = None
+
+    # --- Backups (S-33.3, docs/setup/backup.md) ---
+    # age secret key that encrypts the backup file (`make gen-backup-key`). Without it, no backup
+    # is made.
+    backup_key: SecretStr | None = None
+    # Folder inside the containers where the backup is written; docker compose mounts BACKUP_DIR
+    # (the folder on the laptop, default ./backups) here.
+    backup_path: Path = Path("/backups")
+    # The scheduled job makes a new backup when the last one is this many days old.
+    backup_interval_days: int = Field(default=7, ge=1)
+
+    @field_validator("backup_key")
+    @classmethod
+    def _valid_age_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not _AGE_SECRET_KEY.fullmatch(value.get_secret_value()):
+            raise ValueError("must be an age secret key; generate one with `make gen-backup-key`")
+        return value
 
     @field_validator("app_encryption_key")
     @classmethod

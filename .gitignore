@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Backups (S-33.3): encrypted, but personal data; never commit
+backups/
+
 # Real evaluation samples — never commit
 evals/private/
 evals/reports/*.json

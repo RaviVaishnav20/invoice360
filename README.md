@@ -46,6 +46,9 @@ so the session cookie belongs to the web app's address.
 | `make up-tunnel` | Like `make up`, plus a Cloudflare Tunnel to the `APP_BASE_URL` hostname. Needs `CLOUDFLARE_TUNNEL_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
 | `make down` | Stop every service, Caddy and the tunnel included (keeps the database) |
 | `make reset` | Stop every service and wipe all volumes (deletes the database, uploaded files and Caddy's certificates) |
+| `make gen-backup-key` | Print a new `BACKUP_KEY` (an age secret key) for `.env`. See [docs/setup/backup.md](docs/setup/backup.md) |
+| `make backup` | Back up the database and every stored file, encrypted with `BACKUP_KEY`, to `BACKUP_DIR/invoice360-latest.backup` (default `./backups`). Replaces the previous backup only once the new one is complete. The `maintenance` worker also does this on its own every `BACKUP_INTERVAL_DAYS` (7) |
+| `make restore [FILE=…]` | Replace every user, document and file with a backup (asks first; `YES=1` skips the question). Stops the app, restores, checks every table's row count, and migrates to head. Default file: the latest in `BACKUP_DIR`. Then `make up` (or `make up-tunnel`) |
 | `make logs` | Follow logs from every service |
 | `make shell-api` | Open a shell in the `api` container |
 | `make shell-db` | Open `psql` in the `db` container |
@@ -95,6 +98,10 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **`APP_BASE_URL`** is the address users open: scheme, host and optional port, no path.
   `http://localhost:3000` on the laptop alone; `https://<hostname>` for phones, which also marks the
   session cookie `Secure`. Phone setup: [docs/setup/phone.md](docs/setup/phone.md).
+- **Backups** (`BACKUP_KEY`, `BACKUP_DIR`, `BACKUP_INTERVAL_DAYS`): one encrypted backup file,
+  replaced every 7 days by the `maintenance` worker and by `make backup`. Without `BACKUP_KEY` no
+  backup is made. Setup, where to keep the keys, and restoring:
+  [docs/setup/backup.md](docs/setup/backup.md).
 - **Optional for now:** Azure Foundry endpoints and keys, and Google OAuth. They become required in
   the stories that use them.
 - **Google OAuth** (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`) lets users
@@ -676,8 +683,8 @@ monthly fee and the card bill payment.
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
 | `worker` | — | Celery worker for the `pipeline` queue (local document work), `WORKER_PIPELINE_CONCURRENCY` processes; same code and settings as `api`; restarts when a Python file in `api/app/` changes |
 | `worker-llm` | — | The same for the `llm` queue (stages that call a model), `WORKER_LLM_CONCURRENCY` processes |
-| `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes |
-| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders, the hourly Google token check, the Gmail sync every 5 minutes) to the `maintenance` queue; one instance only |
+| `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes; writes the weekly backup to `BACKUP_DIR` (mounted at `/backups`) |
+| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders, the hourly Google token check, the Gmail sync every 5 minutes, the resume of budget-paused documents every 10 minutes, the hourly check for a due weekly backup) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if

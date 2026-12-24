@@ -11,9 +11,10 @@ jobs). Celery beat (`celery -A app.worker beat`, its own container) sends the sc
 `beat_schedule`: the hourly type watchdog (S-11.4), the daily ECB rate update (S-12.1), the
 nightly recurring-purchase detection (S-19.2), the nightly trip grouping (S-22.3), the daily
 warranty and return reminders (S-20.3), the hourly Google token check (S-30.3), the Gmail sync
-every 5 minutes (S-32.3) and the resume of documents paused by the AI budget every 10 minutes
-(S-33.2). Messages are acknowledged after the task finishes, so a worker that dies
-mid-task leaves the message to be delivered again; stages are idempotent.
+every 5 minutes (S-32.3), the resume of documents paused by the AI budget every 10 minutes
+(S-33.2) and the hourly check for a due weekly backup (S-33.3). Messages are acknowledged after
+the task finishes, so a worker that dies mid-task leaves the message to be delivered again; stages
+are idempotent.
 """
 
 from celery import Celery
@@ -43,6 +44,7 @@ def create_celery() -> Celery:
         "app.trips.tasks",
         "app.google.tasks",
         "app.budget.tasks",
+        "app.backup.tasks",
     ]
     app = Celery("invoice360", broker=broker, include=tasks)
     app.conf.update(
@@ -102,6 +104,12 @@ def create_celery() -> Celery:
             "resume-paused": {
                 "task": "budget.resume_paused",
                 "schedule": crontab(minute="3-59/10"),  # every 10 minutes, off the sync's
+                "options": {"queue": "maintenance"},
+            },
+            "backup": {
+                "task": "backup.scheduled",
+                # Hourly check; backs up only when the last backup is BACKUP_INTERVAL_DAYS old.
+                "schedule": crontab(minute=52),
                 "options": {"queue": "maintenance"},
             },
         },
