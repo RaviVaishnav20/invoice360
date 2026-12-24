@@ -18,6 +18,7 @@ from app.auth.deps import (
     get_session_store,
     get_view_as_store,
 )
+from app.auth.e2e import is_e2e_account
 from app.auth.lockout import LoginLockout
 from app.auth.passwords import (
     MAX_PASSWORD_LENGTH,
@@ -120,7 +121,9 @@ def login(
         logger.info("Login refused: account locked")
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, LOCKED)
 
-    user = db.scalar(select(User).where(User.email == email))
+    # The end-to-end test accounts sign in only in the e2e stack (REVIEW H1).
+    test_account = is_e2e_account(email) and not settings.e2e_stack
+    user = None if test_account else db.scalar(select(User).where(User.email == email))
     if user is None:
         burn_verify_time(body.password)
         password_ok = False

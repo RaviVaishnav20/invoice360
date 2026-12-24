@@ -1,6 +1,7 @@
 """`python -m app.cli create-admin` (S-2.1)."""
 
 import datetime as dt
+from collections.abc import Iterator
 from decimal import Decimal
 
 import pytest
@@ -9,9 +10,20 @@ from sqlalchemy.orm import Session
 
 from app import cli
 from app.auth.passwords import verify_password
+from app.config import get_settings
 from app.models import User, UserRole
 
 PASSWORD = "a long enough password"  # noqa: S105 - test value
+
+
+@pytest.fixture(autouse=True)
+def e2e_stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """`seed-e2e` runs only in the e2e stack (REVIEW H1, tests/test_e2e_accounts.py)."""
+    monkeypatch.setenv("E2E_STACK", "true")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    get_settings.cache_clear()
 
 
 def answer_prompts(monkeypatch: pytest.MonkeyPatch, *answers: str) -> None:

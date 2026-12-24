@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     redis_url: SecretStr
     app_encryption_key: SecretStr
     app_base_url: AnyHttpUrl
+    # True only in the containers `make e2e` starts in their own Compose project (REVIEW H1): the
+    # end-to-end test accounts can be seeded and sign in there, nowhere else. Never set it in .env.
+    e2e_stack: bool = False
     storage_path: Path
     # Folder holding the versioned prompts and schemas (the repo's schemas/, mounted read-only).
     schemas_path: Path = Path("/schemas")

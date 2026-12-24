@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.admin.spending import as_app_admin
 from app.admin.view_as import ViewAs, ViewAsStore, is_view_as_allowed
 from app.admin.views import ADMIN_VIEWS, USER_TABLES, Source
+from app.auth.e2e import is_e2e_account
 from app.auth.lockout import LoginLockout
 from app.auth.sessions import SessionStore
 from app.config import get_settings
@@ -45,7 +46,8 @@ def get_current_user(
     sessions: Annotated[SessionStore, Depends(get_session_store)],
     view_as_store: Annotated[ViewAsStore, Depends(get_view_as_store)],
 ) -> User:
-    """The signed-in, active user; 401 otherwise. A disabled user's session is ended.
+    """The signed-in, active user; 401 otherwise. A disabled user's session is ended, and so is
+    an end-to-end test account's outside the e2e stack (REVIEW H1).
 
     Scopes the request's database session to this user (`SET LOCAL app.user_id` in each
     transaction), so row-level security shows only their rows for the rest of the request.
@@ -57,7 +59,11 @@ def get_current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
     user_id = sessions.get(token)
     user = db.get(User, user_id) if user_id else None
-    if user is None or user.status != UserStatus.ACTIVE:
+    if (
+        user is None
+        or user.status != UserStatus.ACTIVE
+        or (is_e2e_account(user.email) and not get_settings().e2e_stack)  # REVIEW H1
+    ):
         sessions.delete(token)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
     scope_to_user(db, user.id)

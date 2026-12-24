@@ -23,7 +23,8 @@ def run_scheduled(now: dt.datetime | None = None) -> bool:
     """Make the backup if one is due. Returns whether one was made."""
     settings = get_settings()
     if settings.backup_key is None:
-        log.info("scheduled backup skipped: BACKUP_KEY is not set")
+        # A warning (REVIEW C1): without a key the only copy of the data is the Docker volume.
+        log.warning("scheduled backup skipped: BACKUP_KEY is not set (docs/setup/backup.md)")
         return False
     dest = settings.backup_path / LATEST_NAME
     if not is_due(dest, dt.timedelta(days=settings.backup_interval_days), now):

@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.auth.e2e import E2E_ADMIN, E2E_TEMP_EMAIL_PATTERN, E2E_USER
 from app.auth.lockout import LoginLockout
 from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
@@ -47,17 +48,18 @@ from app.models import (
 )
 from app.notifications.service import notify
 from app.redis_client import get_redis
+from app.storage import Storage, get_storage
 from app.validation.rules import Context, validate_invoice
 
 E2E_PASSWORD_ENV = "E2E_PASSWORD"  # noqa: S105 - name of the variable, not a password
 
 # (email, display name, role) of the accounts the Playwright tests sign in with.
 E2E_USERS: tuple[tuple[str, str, UserRole], ...] = (
-    ("e2e-admin@example.com", "E2E admin", UserRole.ADMIN),
-    ("e2e-user@example.com", "E2E user", UserRole.USER),
+    (E2E_ADMIN, "E2E admin", UserRole.ADMIN),
+    (E2E_USER, "E2E user", UserRole.USER),
 )
-# Accounts the Playwright tests create through the admin screen; removed on each seed.
-E2E_TEMP_EMAIL_PATTERN = "e2e-temp-%@example.com"
+# Accounts the Playwright tests create through the admin screen (`E2E_TEMP_EMAIL_PATTERN`) are
+# removed on each seed.
 # The one unread notification the E2E user starts with.
 E2E_NOTIFICATION = "Welcome to Invoice 360"
 # The E2E user's invoices for the invoice list test: (date, category, total, status, invoice_no).
@@ -111,10 +113,33 @@ def create_admin(db: Session, email: str, name: str, password: str) -> User:
     return user
 
 
+def remove_e2e_users(db: Session, storage: Storage | None = None) -> int:
+    """Delete the end-to-end test accounts (and with them their data, files and audit entries)
+    from this database: ones an older `make e2e` left in a real stack (REVIEW H1). Returns how
+    many."""
+    storage = storage or get_storage()
+    ids = select(User.id).where(
+        or_(User.email.in_([E2E_ADMIN, E2E_USER]), User.email.like(E2E_TEMP_EMAIL_PATTERN))
+    )
+    db.execute(
+        delete(AuditLog).where(or_(AuditLog.target_user_id.in_(ids), AuditLog.actor_id.in_(ids)))
+    )
+    deleted = db.scalars(delete(User).where(User.id.in_(ids)).returning(User.id)).all()
+    db.commit()
+    for user_id in deleted:
+        storage.delete_prefix(str(user_id))
+    return len(deleted)
+
+
 def seed_e2e(db: Session, password: str) -> list[User]:
     """Create the E2E_USERS, or reset their password, role, status, notifications, bank
     accounts and saved statement passwords, and remove the users earlier test runs created (with
     their audit entries). Safe to run again."""
+    if not get_settings().e2e_stack:
+        raise CliError(
+            "The end-to-end test accounts are seeded only in the e2e stack. Run make e2e, which "
+            "starts one of its own."
+        )
     if len(password) < MIN_PASSWORD_LENGTH:
         raise CliError(
             f"{E2E_PASSWORD_ENV} must be set and at least {MIN_PASSWORD_LENGTH} characters."
@@ -401,9 +426,15 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--email", required=True)
     admin.add_argument("--name", required=True)
     commands.add_parser("seed-e2e", help=f"Create the end-to-end test users ({E2E_PASSWORD_ENV})")
+    commands.add_parser("remove-e2e-users", help="Delete the end-to-end test users")
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "remove-e2e-users":
+            with get_sessionmaker()() as db:
+                removed = remove_e2e_users(db)
+            print(f"Removed {removed} end-to-end test account(s) and their data.")
+            return 0
         if args.command == "seed-e2e":
             with get_sessionmaker()() as db:
                 users = seed_e2e(db, os.environ.get(E2E_PASSWORD_ENV, ""))

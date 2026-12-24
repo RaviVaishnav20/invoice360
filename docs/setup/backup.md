@@ -137,4 +137,9 @@ make up-tunnel
 ```
 
 Sign in. Every user, document and file should be back. `make reset` deletes all data, so make
-the backup first and check that `make backup` succeeded.
+the backup first and check that `make backup` succeeded. `make reset` refuses without a backup
+from the last hour, and asks you to type the project name.
+
+Without `BACKUP_KEY` no backup is made: the admin page warns "Backups are off", and the worker
+log says so every hour. The admin page also warns when the last backup is more than a day past
+`BACKUP_INTERVAL_DAYS`.

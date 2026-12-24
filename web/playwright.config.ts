@@ -1,8 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * End-to-end tests against the running app (`make up`). Run with `make e2e`, which seeds the
- * test users first. E2E_BASE_URL overrides the address.
+ * End-to-end tests. Run with `make e2e` (infra/e2e.sh), which starts a stack of their own, seeds
+ * the test users with a password made up for the run (E2E_PASSWORD) and sets E2E_BASE_URL.
  */
 export default defineConfig({
   testDir: "./e2e",

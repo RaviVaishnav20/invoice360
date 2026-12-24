@@ -64,7 +64,8 @@ docs/           architecture.md, plan/, setup guides
 
 Kept in the `Makefile`; add new ones there and document them in `README.md`.
 
-`make up` · `make down` · `make reset` (wipe volumes) · `make logs` · `make migrate` ·
+`make up` · `make down` · `make reset` (wipe volumes; asks, never run it yourself) ·
+`make check-migrations` · `make logs` · `make migrate` ·
 `make lint` · `make fmt` · `make test` · `make e2e` · `make seed-types` · `make seed-demo` ·
 `make eval` · `make smoke-llm`
 
@@ -98,7 +99,8 @@ Kept in the `Makefile`; add new ones there and document them in `README.md`.
 ## Definition of done (every story)
 
 - Every acceptance criterion is met, and the automated tests listed are written and passing
-- `make lint` is clean, and migrations apply on a fresh database (`make reset && make up`)
+- `make lint` is clean, and migrations apply on a fresh database (`make check-migrations`, which
+  uses a stack of its own; never `make reset`, which deletes every user's data)
 - `.env.example`, `README.md` and the docs are updated if setup or behaviour changed
 - Tasks are ticked, the status is `Ready for test`, the work is committed on the story branch, and
   the report is given

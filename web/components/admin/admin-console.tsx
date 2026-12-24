@@ -16,10 +16,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
+  backupWarning,
   describeAudit,
   describeFailure,
   formatWhen,
   parseAudit,
+  parseBackup,
   parseFailedDocuments,
   parseUsers,
   parseUsersOverview,
@@ -49,14 +51,17 @@ export function AdminConsole({ selfId }: { selfId: string }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failed, setFailed] = useState<FailedDocument[]>([]);
   const [overview, setOverview] = useState<UserOverview[] | null>(null);
+  const [backup, setBackup] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    const [u, a, f, o] = await Promise.all([
+    const [u, a, f, o, b] = await Promise.all([
       callApi<unknown>("GET", "/admin/users"),
       callApi<unknown>("GET", "/admin/audit?limit=50"),
       callApi<unknown>("GET", "/admin/failed-documents"),
       callApi<unknown>("GET", "/admin/users/overview"),
+      callApi<unknown>("GET", "/admin/backup"),
     ]);
+    setBackup(b.ok ? backupWarning(parseBackup(b.data)) : null);
     if (u.ok) setUsers(parseUsers(u.data));
     else setNotice({ kind: "error", text: u.message });
     if (a.ok) setAudit(parseAudit(a.data));
@@ -132,6 +137,16 @@ export function AdminConsole({ selfId }: { selfId: string }) {
           </Button>
         )}
       </div>
+
+      {backup && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          data-testid="backup-warning"
+        >
+          {backup}
+        </div>
+      )}
 
       {notice && (
         <div

@@ -185,6 +185,28 @@ def backup_lock() -> Iterator[None]:
         lock.release()
 
 
+@dataclass(frozen=True)
+class BackupStatus:
+    """What admins see about backups (REVIEW C1)."""
+
+    configured: bool  # BACKUP_KEY is set
+    last_backup_at: dt.datetime | None  # when the file in BACKUP_DIR was written
+    overdue: (
+        bool  # no backup, or older than the interval and a day: the scheduled one isn't running
+    )
+
+
+def backup_status(settings: Settings, now: dt.datetime | None = None) -> BackupStatus:
+    try:
+        stamp = (settings.backup_path / LATEST_NAME).stat().st_mtime
+        last: dt.datetime | None = dt.datetime.fromtimestamp(stamp, tz=dt.UTC)
+    except FileNotFoundError:
+        last = None
+    limit = dt.timedelta(days=settings.backup_interval_days + 1)
+    overdue = last is None or (now or dt.datetime.now(dt.UTC)) - last > limit
+    return BackupStatus(settings.backup_key is not None, last, overdue)
+
+
 def is_due(path: Path, interval: dt.timedelta, now: dt.datetime | None = None) -> bool:
     """Whether a new backup is due: there is none at `path`, or it is `interval` old or older."""
     try:

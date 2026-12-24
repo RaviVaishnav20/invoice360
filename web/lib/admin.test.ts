@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  backupWarning,
   describeAudit,
   describeFailure,
   formatWhen,
   parseAudit,
   parseFailedDocuments,
   parseUsers,
+  parseBackup,
   parseUsersOverview,
   type AuditEntry,
 } from "./admin";
@@ -263,5 +265,34 @@ describe("parseUsersOverview", () => {
       },
     ]);
     expect(parseUsersOverview({})).toEqual([]);
+  });
+});
+
+describe("backup warning (REVIEW C1)", () => {
+  const now = new Date("2026-12-24T10:00:00Z");
+
+  it("reads the API", () => {
+    expect(
+      parseBackup({ configured: true, last_backup_at: "2026-12-20T08:00:00Z", overdue: false }),
+    ).toEqual({ configured: true, lastBackupAt: "2026-12-20T08:00:00Z", overdue: false });
+    expect(parseBackup({})).toEqual({ configured: false, lastBackupAt: null, overdue: true });
+  });
+
+  it("warns when there is no backup", () => {
+    expect(backupWarning({ configured: false, lastBackupAt: null, overdue: true }, now)).toBe(
+      "Backups are off: all data is in one place. Set BACKUP_KEY (docs/setup/backup.md).",
+    );
+    expect(backupWarning({ configured: true, lastBackupAt: null, overdue: true }, now)).toBe(
+      "No backup yet. Run make backup.",
+    );
+  });
+
+  it("warns when the last backup is overdue, else says nothing", () => {
+    const stale = { configured: true, lastBackupAt: "2026-12-10T10:00:00Z", overdue: true };
+    expect(backupWarning(stale, now)).toBe(
+      "Last backup was 14 days ago. Check that the app is running, or run make backup.",
+    );
+    const fresh = { configured: true, lastBackupAt: "2026-12-20T10:00:00Z", overdue: false };
+    expect(backupWarning(fresh, now)).toBeNull();
   });
 });
