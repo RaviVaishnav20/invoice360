@@ -553,7 +553,7 @@ export function decisionLabel(email: Email): string | null {
     return email.decidedBy === "sender_rule" ? "Skipped by sender rule" : "Skipped";
   }
   if (email.decision === "processed" && !email.markers.includes("already_imported")) {
-    return "Queued";
+    return email.decidedBy === "sender_rule" ? "Queued by sender rule" : "Queued";
   }
   return null;
 }

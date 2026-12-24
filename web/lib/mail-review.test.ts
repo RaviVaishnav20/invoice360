@@ -364,6 +364,8 @@ describe("decisions", () => {
   it("labels a decided row", () => {
     expect(decisionLabel(emails[3])).toBe("Queued");
     expect(decisionLabel({ ...emails[3], markers: ["already_imported"] })).toBeNull();
+    // An always-process sender's statement (S-32.2).
+    expect(decisionLabel({ ...emails[3], decidedBy: "sender_rule" })).toBe("Queued by sender rule");
     expect(decisionLabel(emails[4])).toBe("Skipped");
     expect(decisionLabel({ ...emails[4], decidedBy: "sender_rule" })).toBe(
       "Skipped by sender rule",

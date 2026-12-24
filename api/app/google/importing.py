@@ -15,11 +15,18 @@
    one batch per review page, at most once per part) and the email is marked `done`, in one
    commit. A second delivery of the same work finds it `done` and adds nothing.
 
+A statement email (the quick read's kind `statement`, S-32.2) also takes CSV and Excel
+attachments, which go to the statement pipeline like an uploaded export. It is never rendered: one
+with no statement attached ("your e-statement is ready, log in to view it") is marked `failed`
+with `NO_STATEMENT`. A password-protected statement is opened with the saved password for the
+sender's bank first (`app.passwords.unlock`).
+
 When Gmail can't be read, the account needs reconnecting or rendering fails, the email is marked
 `failed` with a short reason, and nothing is stored. Nothing here logs a sender, subject or body.
 """
 
 import datetime as dt
+import io
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -28,7 +35,7 @@ from typing import Any
 import redis
 
 from app.db import user_session
-from app.documents.filetypes import sniff
+from app.documents.filetypes import TABLE_MIMES, detect, sniff
 from app.documents.service import (
     MAX_FILE_BYTES,
     MailPart,
@@ -69,10 +76,26 @@ RENDERED_NAME = "email.pdf"
 GONE = "This email is no longer in Gmail."
 RENDER_FAILED = "This email couldn't be turned into a document."
 QUEUE_FAILED = "This email couldn't be queued for import. Try again."
+NO_STATEMENT = "This email has no statement attached."
+
+STATEMENT_KIND = "statement"  # the quick read's kind (`app.google.label.STATEMENT`)
 
 # Attachment types worth downloading; the bytes decide in the end.
 _CANDIDATE_MIMES = ("application/pdf", "application/octet-stream", "image/")
 _CANDIDATE_EXTS = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif")
+# A statement email's spreadsheets too (S-32.2): banks send CSV or Excel exports.
+_TABLE_MIMES = (
+    "text/csv",
+    "text/comma-separated-values",
+    "application/csv",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+)
+_TABLE_EXTS = (".csv", ".xlsx")
+
+
+class NoStatement(Exception):
+    """A statement email with no statement file attached."""
 
 
 @dataclass(frozen=True)
@@ -83,6 +106,7 @@ class _Work:
     session_id: uuid.UUID | None
     page: int | None
     source_email: dict[str, Any] = field(repr=False)
+    is_statement: bool
     token: str = field(repr=False)  # never shown, even in a traceback
 
 
@@ -150,18 +174,31 @@ def _prepare(user_id: uuid.UUID, message_id: uuid.UUID, http: Http) -> _Work | N
             session_id=row.session_id,
             page=row.page_no,
             source_email=_source_email(row),
+            is_statement=(row.ai_label or {}).get("kind") == STATEMENT_KIND,
             token=token,
         )
         db.commit()
         return work
 
 
-def _is_candidate(attachment: Attachment) -> bool:
+def _is_candidate(attachment: Attachment, tables: bool) -> bool:
     if attachment.is_body_image:
         return False
     mime = attachment.mime_type.lower()
     name = attachment.filename.lower()
-    return mime.startswith(_CANDIDATE_MIMES) or name.endswith(_CANDIDATE_EXTS)
+    if mime.startswith(_CANDIDATE_MIMES) or name.endswith(_CANDIDATE_EXTS):
+        return True
+    return tables and (mime.startswith(_TABLE_MIMES) or name.endswith(_TABLE_EXTS))
+
+
+def _accepted(data: bytes, tables: bool) -> bool:
+    """Whether the bytes are a PDF or an image, or (with `tables`) a CSV or Excel file."""
+    if sniff(data[:32]) is not None:
+        return True
+    if not tables:
+        return False
+    found = detect(io.BytesIO(data))
+    return found is not None and found.mime in TABLE_MIMES
 
 
 def _data(gmail: GmailClient, message: Message, attachment: Attachment) -> bytes | None:
@@ -174,14 +211,15 @@ def _data(gmail: GmailClient, message: Message, attachment: Attachment) -> bytes
     )
 
 
-def _attachment_parts(gmail: GmailClient, message: Message) -> list[MailPart]:
-    """Each PDF or image attachment, by its bytes, numbered as the review lists them."""
+def _attachment_parts(gmail: GmailClient, message: Message, tables: bool) -> list[MailPart]:
+    """Each PDF or image attachment, by its bytes, numbered as the review lists them; with
+    `tables`, each CSV or Excel one too."""
     parts: list[MailPart] = []
     for index, attachment in enumerate(message.attachments):
-        if not _is_candidate(attachment) or attachment.size > MAX_FILE_BYTES:
+        if not _is_candidate(attachment, tables) or attachment.size > MAX_FILE_BYTES:
             continue
         data = _data(gmail, message, attachment)
-        if data is None or len(data) > MAX_FILE_BYTES or sniff(data[:32]) is None:
+        if data is None or len(data) > MAX_FILE_BYTES or not _accepted(data, tables):
             continue
         name = clean_filename(attachment.filename or f"attachment-{index + 1}")
         parts.append(MailPart(name, data, index))
@@ -213,8 +251,12 @@ def _read_parts(work: _Work, http: Http, redis_client: redis.Redis) -> list[Mail
     budget = QuotaBudget(redis_client, work.account_id, sleep=review._sleep, clock=review._clock)
     gmail = GmailClient(http, work.token, budget, sleep=review._sleep)
     message = parse_message(gmail.get_message(work.gmail_message_id))
-    parts = _attachment_parts(gmail, message)
-    return parts or [_rendered_part(gmail, message, work)]
+    parts = _attachment_parts(gmail, message, tables=work.is_statement)
+    if parts:
+        return parts
+    if work.is_statement:
+        raise NoStatement
+    return [_rendered_part(gmail, message, work)]
 
 
 def import_message(
@@ -241,6 +283,10 @@ def import_message(
         return 0
     except RenderError:
         mark_failed(user_id, [message_id], RENDER_FAILED)
+        return 0
+    except NoStatement:
+        log.info("Gmail import: message=%s is a statement email with nothing attached", message_id)
+        mark_failed(user_id, [message_id], NO_STATEMENT)
         return 0
 
     with user_session(user_id) as db:
