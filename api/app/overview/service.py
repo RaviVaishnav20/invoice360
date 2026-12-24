@@ -36,13 +36,14 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import CTE, and_, case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app import ledger
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
-from app.models import Document, DocumentStatus, Invoice, Transaction
+from app.models import Document, DocumentStatus, Invoice, PaymentLink, Transaction
+from app.models.payment_link import LinkStatus
 from app.models.statement import SpendStatus
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
@@ -125,6 +126,9 @@ class Overview:
     needs_review: int
     possible_duplicates: int
     not_converted: int
+    # Charges with a suggested invoice, both still counted (REVIEW.md H5). 0 in "view as": the
+    # admin never sees transactions or links.
+    possible_double_counts: int = 0
 
 
 class CategoryNotFound(LookupError):
@@ -365,6 +369,65 @@ class Aggregator:
 
     # --- Alerts (all time, whatever the filters) ---
 
+    def possible_double_counts(self) -> int:
+        """Charges that count as spend, with a suggested invoice that counts too: neither side is
+        linked yet, so the same spend may be counted twice until the user decides."""
+        if self.source.views:
+            return 0
+        paying = [LinkStatus.AUTO.value, LinkStatus.USER.value]
+        txn_paid = (
+            select(PaymentLink.id)
+            .where(
+                PaymentLink.user_id == self.user_id,
+                PaymentLink.txn_id == Transaction.id,
+                PaymentLink.status.in_(paying),
+            )
+            .exists()
+        )
+        other = aliased(PaymentLink)
+        invoice_paid = (
+            select(other.id)
+            .where(
+                other.user_id == self.user_id,
+                other.invoice_id == Invoice.id,
+                other.status.in_(paying),
+            )
+            .exists()
+        )
+        suggested = (
+            select(PaymentLink.id)
+            .join(
+                Invoice,
+                and_(Invoice.id == PaymentLink.invoice_id, Invoice.user_id == PaymentLink.user_id),
+            )
+            .join(
+                Document,
+                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+            )
+            .where(
+                PaymentLink.user_id == self.user_id,
+                PaymentLink.txn_id == Transaction.id,
+                PaymentLink.status == LinkStatus.SUGGESTED.value,
+                Document.status.in_(INCLUDED),
+                Invoice.counts_in_totals.is_(True),
+                Invoice.grand_total_aed.is_not(None),
+                ~invoice_paid,
+            )
+            .exists()
+        )
+        found = self.db.scalar(
+            select(func.count())
+            .select_from(Transaction)
+            .where(
+                Transaction.user_id == self.user_id,
+                Transaction.spend_status == SpendStatus.SPEND,
+                Transaction.amount_aed.is_not(None),
+                ~txn_paid,
+                suggested,
+            )
+        )
+        return found or 0
+
     def alerts(self) -> tuple[int, int, int]:
         if self.source.views:
             return self._alerts_from_views()
@@ -529,4 +592,5 @@ def overview(
         needs_review=needs_review,
         possible_duplicates=duplicates,
         not_converted=not_converted,
+        possible_double_counts=agg.possible_double_counts(),
     )

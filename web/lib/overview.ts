@@ -50,7 +50,13 @@ export type Overview = {
     grandTotalAed: string;
     grandTotalDisplay: string | null;
   }[];
-  alerts: { needsReview: number; possibleDuplicates: number; notConverted: number };
+  alerts: {
+    needsReview: number;
+    possibleDuplicates: number;
+    notConverted: number;
+    /** Charges with a suggested invoice, both still counted (REVIEW.md H5). */
+    possibleDoubleCounts: number;
+  };
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -171,6 +177,7 @@ export function parseOverview(body: unknown): Overview {
       needsReview: num(alerts.needs_review),
       possibleDuplicates: num(alerts.possible_duplicates),
       notConverted: num(alerts.not_converted),
+      possibleDoubleCounts: num(alerts.possible_double_counts),
     },
   };
 }

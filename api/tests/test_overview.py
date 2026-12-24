@@ -363,7 +363,12 @@ def test_filters(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
 def test_alerts(client: TestClient, sample: dict[str, uuid.UUID], asha: User) -> None:
     add_near_duplicate(asha.id)
     alerts = get(client, country="AE", date_from="2026-12-14")["alerts"]
-    assert alerts == {"needs_review": 1, "possible_duplicates": 1, "not_converted": 1}
+    assert alerts == {
+        "needs_review": 1,
+        "possible_duplicates": 1,
+        "not_converted": 1,
+        "possible_double_counts": 0,
+    }
 
 
 @pytest.mark.usefixtures("rates")
@@ -389,7 +394,12 @@ def test_isolation(db: Session, asha: User, sample: dict[str, uuid.UUID]) -> Non
     assert body["cards"]["purchase_count"] == 0
     assert body["merchants"] == body["countries"] == body["recent"] == []
     assert body["categories"]["items"] == []
-    assert body["alerts"] == {"needs_review": 0, "possible_duplicates": 0, "not_converted": 0}
+    assert body["alerts"] == {
+        "needs_review": 0,
+        "possible_duplicates": 0,
+        "not_converted": 0,
+        "possible_double_counts": 0,
+    }
 
 
 def test_signed_out() -> None:

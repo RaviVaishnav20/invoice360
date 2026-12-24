@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_FILTERS,
+  DOUBLE_COUNTS_HREF,
   TRANSACTIONS_HREF,
   backHref,
   detailHref,
@@ -180,5 +181,13 @@ describe("words", () => {
     expect(typeHasCategory("own_transfer", "debit")).toBe(false);
     expect(typeHasCategory("salary", "credit")).toBe(false);
     expect(typeHasCategory(null, "debit")).toBe(false);
+  });
+});
+
+describe("double counts", () => {
+  it("opens the list on the charges with a suggested invoice", () => {
+    const [path, query] = DOUBLE_COUNTS_HREF.split("?");
+    expect(path).toBe(TRANSACTIONS_HREF);
+    expect(filtersFromParams(new URLSearchParams(query)).match).toBe("suggested");
   });
 });

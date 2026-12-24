@@ -16,6 +16,10 @@
   size, against card and bank credits that count as a refund. Only a certain pair is linked
   (`auto`), never suggested: linking a refund by hand isn't offered. The spend ledger then counts
   the refund once, through the document, instead of through both it and the credit.
+- **Paid late** (REVIEW.md H5): a charge of exactly the invoice's amount that names its merchant,
+  after `MATCH_MAX_DAYS` but within `MATCH_SUGGEST_MAX_DAYS`, is a candidate too
+  (`app.matching.score.late_score`), but only ever suggested. Until the user decides, the
+  Overview counts it as a possible double count (`app.overview.service`).
 - **Pairs:** every candidate pair is scored (`app.matching.score`). A pair scoring at least
   `MATCH_AUTO_SCORE`, and the only such pair of both its invoice and its transaction, is linked
   (`auto`). Every other pair from `MATCH_SUGGEST_SCORE` up is a suggestion, unless its invoice or
@@ -51,7 +55,7 @@ from app.db import user_session
 from app.documents.payments import merchant_names
 from app.documents.screenshots import FINISHED
 from app.matching.paid_with import refresh_payment_types
-from app.matching.score import InvoiceSide, Rules, TxnSide, score
+from app.matching.score import InvoiceSide, Rules, TxnSide, late_score, score
 from app.models import Account, Document, Invoice, Merchant, PaymentLink, Transaction
 from app.models.invoice import REFUND
 from app.models.payment_link import LinkStatus
@@ -92,7 +96,11 @@ def lock(db: Session, user_id: uuid.UUID) -> None:
 
 def rules() -> Rules:
     settings = get_settings()
-    return Rules(max_days=settings.match_max_days, fx_tolerance=settings.match_fx_tolerance)
+    return Rules(
+        max_days=settings.match_max_days,
+        fx_tolerance=settings.match_fx_tolerance,
+        late_days=settings.match_suggest_max_days,
+    )
 
 
 def _normalised(value: str | None) -> str:
@@ -266,20 +274,24 @@ def work_out(
     )
     days = [d for d, _ in by_day]
     scored: dict[tuple[uuid.UUID, uuid.UUID], Decimal] = {}
+    late: set[tuple[uuid.UUID, uuid.UUID]] = set()  # paid late: only ever suggested
+    window = max(rules.max_days, rules.late_days)
     for invoice in invoices:
         if invoice.id in taken_invoices:
             continue
         start = invoice.date.toordinal()
-        lo, hi = bisect_left(days, start), bisect_right(days, start + rules.max_days)
+        lo, hi = bisect_left(days, start), bisect_right(days, start + window)
         for _, i in by_day[lo:hi]:
             txn = txns[i]
             pair = (invoice.id, txn.id)
             if txn.id in taken_txns or pair in scored or pair in rejected:
                 continue
             value = score(invoice, txn, rules)
+            if value is None and (value := late_score(invoice, txn, rules)) is not None:
+                late.add(pair)
             if value is not None and value >= suggest_score:
                 scored[pair] = value
-    high = [pair for pair, value in scored.items() if value >= auto_score]
+    high = [p for p, value in scored.items() if value >= auto_score and p not in late]
     per_invoice = Counter(inv for inv, _ in high)
     per_txn = Counter(txn for _, txn in high)
     auto = {pair for pair in high if per_invoice[pair[0]] == 1 and per_txn[pair[1]] == 1}

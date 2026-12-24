@@ -20,6 +20,11 @@ Its **score**, 0 to 1, adds:
 
 Exact amount, next day and the same merchant: 0.45 + 0.20 + 0.35 = 1.0. Exact amount and date
 with an unknown merchant: 0.65 (0.75 with the card's last 4): a suggestion, never a link.
+
+**Paid late** (`late_score`, REVIEW.md H5): a bill is often paid well after its date. A charge
+past `max_days` but within `late_days` is still a candidate when it is exactly the invoice's
+amount and names its merchant in full. It scores with no date part (0.80, or 0.90 with the card)
+and is only ever suggested (`app.matching.engine.work_out`).
 """
 
 import datetime as dt
@@ -77,6 +82,7 @@ class TxnSide:
 class Rules:
     max_days: int
     fx_tolerance: Decimal
+    late_days: int = 0  # a late payment is suggested up to this many days after (`late_score`)
 
 
 def days_after(invoice: InvoiceSide, txn: TxnSide, max_days: int) -> int | None:
@@ -156,13 +162,38 @@ def merchant_similarity(names: Iterable[str], texts: Iterable[str]) -> Decimal:
     return max((name_similarity(n, t) for n in names for t in texts), default=Decimal(0))
 
 
-def score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
-    """The pair's score, or None when the transaction can't be the invoice's payment."""
-    if (
+def _other_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
+    return (
         invoice.card_last4 is not None
         and txn.account_last4 is not None
         and invoice.card_last4 != txn.account_last4
-    ):
+    )
+
+
+def late_score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
+    """The score of a payment made after `max_days` but within `late_days`: only for exactly the
+    invoice's amount at its merchant, named in full. None otherwise."""
+    if rules.late_days <= rules.max_days or _other_card(invoice, txn):
+        return None
+    if days_after(invoice, txn, rules.max_days) is not None:
+        return None  # in the normal window: `score` decides
+    if days_after(invoice, txn, rules.late_days) is None:
+        return None
+    if amount_part(invoice, txn, rules.fx_tolerance) != 1:
+        return None
+    if invoice.currency != txn.currency and txn.foreign_currency != invoice.currency:
+        return None  # only an exact amount: never across currencies through the AED amounts
+    if merchant_similarity(invoice.names, txn.texts) < 1:
+        return None
+    total = W_AMOUNT + W_MERCHANT
+    if invoice.card_last4 is not None and invoice.card_last4 == txn.account_last4:
+        total += W_CARD
+    return min(Decimal(1), total).quantize(SCORE_PLACES)
+
+
+def score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
+    """The pair's score, or None when the transaction can't be the invoice's payment."""
+    if _other_card(invoice, txn):
         return None
     gap = days_after(invoice, txn, rules.max_days)
     if gap is None:

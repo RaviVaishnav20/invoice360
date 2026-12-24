@@ -830,8 +830,9 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   and so is a payment proof linked to its invoice (S-18.2): the invoice carries the link. A refund
   document is matched apart, at its size, against credits that count as a refund, and only a
   certain pair is linked (`auto`, never suggested): then the refund counts once, through the
-  document. Its payments panel reads "Refunded to" (on the credit, "Refund for"). The transactions are debits that count as spend (a purchase, a fee, a wallet top-up, sent
-  to others) or aren't typed yet. A transaction is a candidate when:
+  document. Its payments panel reads "Refunded to" (on the credit, "Refund for"). The
+  transactions are debits that count as spend (a purchase, a fee, a wallet top-up, sent to
+  others) or aren't typed yet. A transaction is a candidate when:
   - it is dated (transaction or posting date) 0 to `MATCH_MAX_DAYS` (5) days after the invoice;
   - its amount is the invoice's exactly, in the invoice's currency or as the foreign amount the
     bank printed; otherwise the AED amounts are within `MATCH_FX_TOLERANCE` (4%);
@@ -843,11 +844,15 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   every word found, banks' shortened words included, or close by rapidfuzz), plus 0.10 when the
   invoice's card last 4 is the account's. From `MATCH_AUTO_SCORE` (0.9), and only when it is the
   only such pair of both its invoice and its transaction, the pair is linked; from
-  `MATCH_SUGGEST_SCORE` (0.6) it is suggested, unless either side is linked. The links are worked
-  out again from scratch when a document finishes, an invoice is edited (amount, date, currency,
-  merchant, payment method or card) or deleted, and after every transfer pairing (a statement
-  saved, edited or deleted, an account changed); only the engine's own rows change, so running it
-  again changes nothing. The demo seeds a card statement for the last full month
+  `MATCH_SUGGEST_SCORE` (0.6) it is suggested, unless either side is linked. A bill paid late is
+  a candidate too: a charge after `MATCH_MAX_DAYS` but within `MATCH_SUGGEST_MAX_DAYS` (45) of
+  exactly the invoice's amount (in its currency) that names its merchant in full. It scores 0.80
+  (0.90 with the card) and is only ever suggested. Until the user accepts or rejects it, both
+  count, and the Overview shows "N may be counted twice", linking to the transactions with a
+  suggested invoice. The links are worked out again from scratch when a document finishes, an
+  invoice is edited (amount, date, currency, merchant, payment method or card) or deleted, and
+  after every transfer pairing (a statement saved, edited or deleted, an account changed); only
+  the engine's own rows change, so running it again changes nothing. The demo seeds a card statement for the last full month
   (`app.demo_statements`); `make match-report` shows how its card-paid invoices matched.
 - **By hand (S-28.2, `app.matching.manual`):** on the invoice detail ("Paid with") and under a
   statement's debit row, the user accepts or rejects suggestions, links by hand (a search of the

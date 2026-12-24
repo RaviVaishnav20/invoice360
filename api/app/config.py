@@ -270,6 +270,9 @@ class Settings(BaseSettings):
     # least the auto score, and the only such pair on both sides, is linked; from the suggest
     # score up it is suggested.
     match_max_days: int = Field(default=5, ge=0)
+    # A charge of exactly the invoice's amount that names its merchant, paid later than
+    # `match_max_days` but within this many days, is suggested, never linked (REVIEW.md H5).
+    match_suggest_max_days: int = Field(default=45, ge=0)
     match_fx_tolerance: Decimal = Field(default=Decimal("0.04"), ge=0, lt=1)
     match_auto_score: Decimal = Field(default=Decimal("0.9"), gt=0, le=1)
     match_suggest_score: Decimal = Field(default=Decimal("0.6"), gt=0, le=1)
