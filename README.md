@@ -43,7 +43,7 @@ so the session cookie belongs to the web app's address.
 
 | Command | What it does |
 |---|---|
-| `make up` | Build and start every service in the background |
+| `make up` | Build and start every service in the background. They restart by themselves (`restart: unless-stopped`) after a crash and whenever Docker starts, until `make down` |
 | `make up-phone` | Like `make up`, plus Caddy serving `APP_BASE_URL` (an `https://` hostname) to phones on your Wi-Fi with a real certificate. Needs `ACME_EMAIL` and `CLOUDFLARE_API_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
 | `make up-tunnel` | Like `make up`, plus a Cloudflare Tunnel to the `APP_BASE_URL` hostname. Needs `CLOUDFLARE_TUNNEL_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
 | `make down` | Stop every service, Caddy and the tunnel included (keeps the database) |

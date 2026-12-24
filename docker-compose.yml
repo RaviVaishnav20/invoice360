@@ -1,8 +1,12 @@
 name: invoice360
 
+# Every service restarts by itself (`restart: unless-stopped`): after a crash, when someone quits
+# Docker by mistake, and when Docker starts again after a reboot. `make down` stops them for good.
+
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-invoice360}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -19,6 +23,7 @@ services:
 
   redis:
     image: redis:7
+    restart: unless-stopped
     # Kept on disk (append-only file) so a restart keeps queued pipeline jobs and sessions
     # (REVIEW H2). `make reset` wipes it with the other volumes.
     command: ["redis-server", "--appendonly", "yes"]
@@ -34,6 +39,7 @@ services:
 
   api:
     build: ./api
+    restart: unless-stopped
     # All app settings (DATABASE_URL, REDIS_URL, APP_ENCRYPTION_KEY, …) come from .env.
     env_file: .env
     environment:
@@ -61,6 +67,7 @@ services:
   # the API's --reload.
   worker: &worker
     build: ./api
+    restart: unless-stopped
     # Local document work: preprocessing, quality checks, validation.
     command:
       - watchfiles
@@ -112,6 +119,7 @@ services:
 
   beat:
     build: ./api
+    restart: unless-stopped
     # Celery beat: sends the scheduled jobs (the hourly type watchdog, S-11.4) to the worker. One
     # instance only. Its schedule state lives in /tmp, out of the mounted source.
     command:
@@ -129,6 +137,7 @@ services:
 
   web:
     build: ./web
+    restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:8000
       # The public address (S-16.1): the dev server serves its scripts to this hostname too.
@@ -148,6 +157,7 @@ services:
   caddy:
     profiles: [phone]
     build: ./infra/caddy
+    restart: unless-stopped
     environment:
       APP_BASE_URL: ${APP_BASE_URL:-}
       ACME_EMAIL: ${ACME_EMAIL:-}
@@ -168,6 +178,7 @@ services:
   cloudflared:
     profiles: [tunnel]
     image: cloudflare/cloudflared:latest
+    restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
