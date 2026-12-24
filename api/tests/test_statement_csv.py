@@ -169,7 +169,10 @@ def test_the_first_csv_makes_one_ai_call_and_saves_the_layout(
     layouts = saved_layouts()
     assert len(layouts) == 1
     assert layouts[0]["bank"] == "Emirates NBD" and layouts[0]["country"] == "AE"
-    stored = json.dumps(layouts)
+    # Without its time: "…:02.890145Z" once held the account's last 4 by chance.
+    stored = json.dumps(
+        [{k: v for k, v in layout.items() if k != "saved_at"} for layout in layouts]
+    )
     for value in ("1012345678901", "8901", "CARREFOUR", "4,879.50", "Asha"):
         assert value not in stored
     assert document.extraction is not None
