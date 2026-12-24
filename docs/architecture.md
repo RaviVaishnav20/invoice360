@@ -41,7 +41,7 @@ point to sections here, written as "§n".
 | `api` | FastAPI: REST + server-sent events, auth, registry, queries |
 | `worker` | Celery: pipeline stages, Gmail sync, scheduled jobs (FX, warranties, watchdog) |
 | `db` | PostgreSQL 16 |
-| `redis` | Celery broker, sessions, live progress pub/sub |
+| `redis` | Celery broker, sessions, live progress pub/sub; append-only file on a named volume, so a restart keeps queued jobs |
 | `caddy` | HTTPS hostname so phones can use the app (from M4) |
 
 Flow: **upload / phone / Gmail → api stores the original → worker runs the pipeline (§4) →
@@ -120,6 +120,13 @@ from, and on through that stage, once the user is under budget again.
 
 Every change is recorded in `document_events`. Transitions are guarded, so a document can't jump
 to an invalid state.
+
+A document whose stage job was lost (the broker down at upload, a lost queue) would stay in its
+pipeline status. Every 15 minutes a maintenance job queues again the stage of each document in
+`queued` to `validating` untouched for `PIPELINE_STUCK_MINUTES` (120): `queued` gets preprocess,
+and a stage's own status gets that stage again, which resumes it. The limit is above the longest
+rate-limit wait and Redis's one-hour redelivery, and a document is queued again at most once per
+limit (REVIEW H2).
 
 When a user saves an invoice from its detail page, the validators run again and the document
 moves between `processed` and `needs_review` to match; every changed value is written to

@@ -137,6 +137,10 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   answers 429 after its retries, the stage goes back on the queue with a growing delay, up to
   `LLM_REQUEUE_MAX` (10) times, before the document is marked `failed`. A call our limiter holds
   back writes no `llm_calls` row.
+- **Stuck documents:** every 15 minutes a job queues again the stage of any document left in a
+  pipeline status (`queued` to `validating`) that nothing has touched for `PIPELINE_STUCK_MINUTES`
+  (120), for example because the broker was down when it was uploaded. Stages are idempotent, so
+  a job that was only slow does nothing the second time.
 - **Worker concurrency:** each queue has its own worker container and process count:
   `WORKER_PIPELINE_CONCURRENCY` (2), `WORKER_LLM_CONCURRENCY` (2) and
   `WORKER_MAINTENANCE_CONCURRENCY` (1). Run `make up` again after changing them.
@@ -702,7 +706,7 @@ monthly fee and the card bill payment.
 | `worker-llm` | — | The same for the `llm` queue (stages that call a model), `WORKER_LLM_CONCURRENCY` processes |
 | `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes; writes the weekly backup to `BACKUP_DIR` (mounted at `/backups`) |
 | `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders, the hourly Google token check, the Gmail sync every 5 minutes, the resume of budget-paused documents every 10 minutes, the hourly check for a due weekly backup) to the `maintenance` queue; one instance only |
-| `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
+| `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub. Kept on disk (`redis-data`), so `make down` and `make up` keep queued jobs and sessions |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if
 a dependency changed), so they work whether or not the stack is up.
