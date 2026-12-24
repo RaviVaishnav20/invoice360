@@ -48,6 +48,7 @@ from sqlalchemy.orm import Session, aliased
 from app.models import Document, Statement, Transaction, TxnType, TxnTypeSource
 from app.models.statement import Direction
 from app.statements import spend
+from app.statements.classify import lock_transactions
 from app.statements.overlap import normalise, refresh_overlaps
 from app.statements.transfers import refresh_pairs
 
@@ -353,7 +354,11 @@ def refresh_accounts(
 ) -> int:
     """Everything worked out across an account's statements, again: the overlaps (S-25.5), the
     instalments and reversals, each row's spend status (S-26.2), then the user's transfer pairs
-    across accounts (S-27.1). Returns how many rows are duplicates. The caller commits."""
+    across accounts (S-27.1). Returns how many rows are duplicates. The caller commits.
+
+    Takes the user's transaction lock first: another statement of the account saved at the same
+    time must commit before the overlaps are worked out, or neither sees the other's rows."""
+    lock_transactions(db, user_id)
     ids = list(account_ids)
     duplicates = refresh_overlaps(db, user_id, ids)
     refresh_special(db, user_id, ids)
