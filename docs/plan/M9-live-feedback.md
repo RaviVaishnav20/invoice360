@@ -11,6 +11,8 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
   it.
 - On the Overview, own transfers, one bank account and one category are left out, and every
   figure on the page changes to match.
+- A statement stuck at "Password needed" opens by itself once its bank's password is saved in
+  Settings, or with a saved password picked from the upload row.
 
 ---
 
@@ -105,3 +107,31 @@ answers the question I have right now.
 **Acceptance criteria:** pytest: each filter changes the totals by exactly the left-out amounts,
 and other users' data never shows. Playwright: leaving out a category and an account changes the
 totals and the category chart, and survives a reload.
+
+### S-34.5 Open "password needed" documents with a saved password
+**Depends on:** none · **Size:** M · **Refs:** §9.2 (S-24.2 unlocking, S-24.3 asking the user)
+
+**Story:** As a user, when statements from Gmail stopped at "Password needed" and I then save my
+bank's password in Settings, I want them to open without typing it again. When I click one, I want
+to pick a password I already saved, or add a new one there, once.
+
+**Tasks**
+- [ ] Reproduce first: a Gmail statement at `password_needed`, its bank's password saved in
+  Settings afterwards; the document stays stopped and its prompt only offers typing a password.
+- [ ] Saving or replacing a password (Settings, `POST`/`PUT /passwords`) queues the user's
+  `password_needed` documents again, so the saved passwords are tried (no AI call before
+  unlocking). One that still doesn't open goes back to `password_needed`, without counting a try.
+  Never twice at once for the same document.
+- [ ] The password prompt starts with **Use a saved password**: a dropdown of the user's saved
+  passwords (account or bank, and hint; never the password; none of those set to "ask every
+  time"), with the bank the file seems to be from picked first. **Open** tries it on the server;
+  a saved password that doesn't open the file says so and doesn't use up one of the five tries.
+- [ ] The last option, **Enter a new password**, shows today's form. It is the only choice when
+  nothing is saved.
+- [ ] "Save for" lists the banks of saved passwords too, not only the banks of accounts.
+- [ ] Not offered in admin "view as" (passwords are private, §13).
+
+**Acceptance criteria:** pytest: saving a password re-queues only that user's `password_needed`
+documents, and one the password opens moves on; opening with a saved password by id works for the
+owner only, never returns the password, and a wrong one leaves `password_attempts` unchanged.
+Playwright: a seeded password-needed PDF opens by picking a saved password from the dropdown.
