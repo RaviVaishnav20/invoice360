@@ -7,7 +7,7 @@ transactions; statement-only spend; unaccounted cash; and the cost of cross-curr
 - Every line has a **spend day** (an invoice's own date, or the UTC day its document was
   uploaded; a transaction's date). Every date filter and bucket uses it.
 - An invoice with a total but no AED amount yet (no rate) is left out and counted in
-  `not_converted`.
+  `not_converted`, as is a statement row that counts as spend or a refund but has no AED amount.
 - **By category**, an invoice's AED amount is split over its lines in proportion to their
   `line_total` (lines with a positive total only), so tax, shipping and discounts are shared out and
   category totals add up to total spend. A line without a category, and an invoice without such
@@ -36,13 +36,15 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import CTE, and_, case, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app import ledger
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
-from app.models import Document, DocumentStatus, Invoice
+from app.models import Document, DocumentStatus, Invoice, PaymentLink, Transaction
+from app.models.payment_link import LinkStatus
+from app.models.statement import SpendStatus
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
 TREND_MONTHS = 12
@@ -124,6 +126,9 @@ class Overview:
     needs_review: int
     possible_duplicates: int
     not_converted: int
+    # Charges with a suggested invoice, both still counted (REVIEW.md H5). 0 in "view as": the
+    # admin never sees transactions or links.
+    possible_double_counts: int = 0
 
 
 class CategoryNotFound(LookupError):
@@ -364,6 +369,65 @@ class Aggregator:
 
     # --- Alerts (all time, whatever the filters) ---
 
+    def possible_double_counts(self) -> int:
+        """Charges that count as spend, with a suggested invoice that counts too: neither side is
+        linked yet, so the same spend may be counted twice until the user decides."""
+        if self.source.views:
+            return 0
+        paying = [LinkStatus.AUTO.value, LinkStatus.USER.value]
+        txn_paid = (
+            select(PaymentLink.id)
+            .where(
+                PaymentLink.user_id == self.user_id,
+                PaymentLink.txn_id == Transaction.id,
+                PaymentLink.status.in_(paying),
+            )
+            .exists()
+        )
+        other = aliased(PaymentLink)
+        invoice_paid = (
+            select(other.id)
+            .where(
+                other.user_id == self.user_id,
+                other.invoice_id == Invoice.id,
+                other.status.in_(paying),
+            )
+            .exists()
+        )
+        suggested = (
+            select(PaymentLink.id)
+            .join(
+                Invoice,
+                and_(Invoice.id == PaymentLink.invoice_id, Invoice.user_id == PaymentLink.user_id),
+            )
+            .join(
+                Document,
+                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+            )
+            .where(
+                PaymentLink.user_id == self.user_id,
+                PaymentLink.txn_id == Transaction.id,
+                PaymentLink.status == LinkStatus.SUGGESTED.value,
+                Document.status.in_(INCLUDED),
+                Invoice.counts_in_totals.is_(True),
+                Invoice.grand_total_aed.is_not(None),
+                ~invoice_paid,
+            )
+            .exists()
+        )
+        found = self.db.scalar(
+            select(func.count())
+            .select_from(Transaction)
+            .where(
+                Transaction.user_id == self.user_id,
+                Transaction.spend_status == SpendStatus.SPEND,
+                Transaction.amount_aed.is_not(None),
+                ~txn_paid,
+                suggested,
+            )
+        )
+        return found or 0
+
     def alerts(self) -> tuple[int, int, int]:
         if self.source.views:
             return self._alerts_from_views()
@@ -379,20 +443,35 @@ class Aggregator:
                 Document.status == DocumentStatus.NEEDS_REVIEW.value,
             )
         )
-        not_converted = self.db.scalar(
-            select(func.count())
-            .select_from(Invoice)
-            .join(
-                Document,
-                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+        not_converted = (
+            self.db.scalar(
+                select(func.count())
+                .select_from(Invoice)
+                .join(
+                    Document,
+                    and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+                )
+                .where(
+                    Invoice.user_id == self.user_id,
+                    Document.status.in_(INCLUDED),
+                    Invoice.counts_in_totals.is_(True),
+                    Invoice.grand_total.is_not(None),
+                    Invoice.grand_total_aed.is_(None),
+                )
             )
-            .where(
-                Invoice.user_id == self.user_id,
-                Document.status.in_(INCLUDED),
-                Invoice.counts_in_totals.is_(True),
-                Invoice.grand_total.is_not(None),
-                Invoice.grand_total_aed.is_(None),
+            or 0
+        )
+        not_converted += (
+            self.db.scalar(
+                select(func.count())
+                .select_from(Transaction)
+                .where(
+                    Transaction.user_id == self.user_id,
+                    Transaction.spend_status.in_([SpendStatus.SPEND, SpendStatus.REFUND]),
+                    Transaction.amount_aed.is_(None),
+                )
             )
+            or 0
         )
         # Near-duplicates only (S-17.4): a `duplicate` with an invoice. An exact re-upload is
         # certain, not "possible", and has no invoice.
@@ -513,4 +592,5 @@ def overview(
         needs_review=needs_review,
         possible_duplicates=duplicates,
         not_converted=not_converted,
+        possible_double_counts=agg.possible_double_counts(),
     )

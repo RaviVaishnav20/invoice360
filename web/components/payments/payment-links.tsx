@@ -21,6 +21,7 @@ import {
   matchLabel,
   parseCandidates,
   parsePayments,
+  paymentsHeading,
   paymentsPath,
   settled,
   txnAmount,
@@ -100,7 +101,8 @@ export function PaymentLinks({
     );
   }
   const remaining = self.remaining;
-  const left = payments.links.length > 0 ? leftLabel(side, remaining, self.currency) : null;
+  const left =
+    payments.links.length > 0 ? leftLabel(side, remaining, self.currency, payments.refund) : null;
   const canLink = payments.payable && !settled(remaining);
 
   return (
@@ -111,7 +113,7 @@ export function PaymentLinks({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={`payments-${id}`} className="font-medium">
-          {side === "invoice" ? "Paid with" : "Invoices paid"}
+          {paymentsHeading(side, payments.refund)}
         </h2>
         {left && (
           <span className="text-muted-foreground" data-testid="payments-left">
@@ -134,6 +136,7 @@ export function PaymentLinks({
               side={side}
               link={link}
               busy={busy}
+              canChangeAmount={!payments.refund}
               onAmount={(value) => change("PATCH", linkPath(link.id), amountBody(value))}
               onUnlink={() => void change("DELETE", linkPath(link.id))}
             />
@@ -241,12 +244,15 @@ function LinkedRow({
   side,
   link,
   busy,
+  canChangeAmount,
   onAmount,
   onUnlink,
 }: {
   side: Side;
   link: PaymentLink;
   busy: boolean;
+  /** A refund's link is all of it: its amount isn't changed by hand. */
+  canChangeAmount: boolean;
   onAmount: (value: string) => Promise<boolean>;
   onUnlink: () => void;
 }) {
@@ -274,20 +280,22 @@ function LinkedRow({
           </span>
         </span>
         <div className="flex gap-1">
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-8"
-            aria-label="Change amount"
-            disabled={busy}
-            onClick={() => {
-              setValue(link.allocatedAmount);
-              setProblem(null);
-              setEditing(!editing);
-            }}
-          >
-            <Pencil className="size-3.5" aria-hidden />
-          </Button>
+          {canChangeAmount && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              aria-label="Change amount"
+              disabled={busy}
+              onClick={() => {
+                setValue(link.allocatedAmount);
+                setProblem(null);
+                setEditing(!editing);
+              }}
+            >
+              <Pencil className="size-3.5" aria-hidden />
+            </Button>
+          )}
           <Button size="sm" variant="ghost" disabled={busy} onClick={onUnlink}>
             Unlink
           </Button>

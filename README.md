@@ -69,7 +69,7 @@ so the session cookie belongs to the web app's address.
 | `make clear-demo` | Deletes the demo users with all their data and files, and the merchants only demo data uses. A merchant a real invoice also uses is kept |
 | `make fx-backfill FROM=2015-01-01` | Downloads the ECB history file and loads every reference rate from that date. Safe to run again: rates are updated in place, never duplicated. See [Exchange rates](#exchange-rates) |
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
-| `make recompute-fx` | Reconverts every invoice to AED at the rate for its date. Run it after loading older rates or entering a rate by hand |
+| `make recompute-fx` | Reconverts every invoice to AED at the rate for its date, and fills in statement rows that had no rate. Runs by itself after each rate load; run it by hand only to force it |
 | `make match-products` | Matches line items saved before products existed (or left unmatched) to products. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make name-merchants` | Names the merchants of statement transactions saved before merchant names existed (or left with their printed text). Makes real AI calls for texts the rules and the cache don't know; `NO_AI=1` skips them |
 | `make classify-transactions` | Types and categorises statement transactions saved before types existed (or left without one), and sets their spend status. Names missing merchants first, and pairs own transfers (also across currencies and through exchange houses) and card bill payments last, flagging transfers to own accounts not in the app yet. Makes real AI calls for rows the rules and the caches don't know; `NO_AI=1` skips them |
@@ -421,7 +421,10 @@ a new month starts (checked every 10 minutes).
 - **Invoices in AED:** when an invoice is saved or edited, its total is converted at the rate for
   the invoice date (the upload day when it has no date). The rate used (`fx_rate`, AED per unit)
   and `grand_total_aed` are stored next to the original total and currency. With no rate yet both
-  stay empty and only the original amount is shown; `make recompute-fx` fills them in later.
+  stay empty and only the original amount is shown. Statement rows are converted the same way at
+  their own date. Anything without a rate is left out of spend and counted on the Overview as
+  "not counted: no rate yet". It is filled in after the daily ECB update, a history backfill or an
+  admin's manual rate, or by `make recompute-fx`.
 
 From a shell (`make shell-api`):
 

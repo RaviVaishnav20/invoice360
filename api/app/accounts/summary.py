@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app import ledger
@@ -138,7 +138,8 @@ def _invoice_shares(
     )
     links: dict[uuid.UUID, list[tuple[uuid.UUID | None, Decimal, str | None, Decimal, Decimal]]]
     links = defaultdict(list)
-    # The links the ledger counts as paying (migration 0062, `paying`).
+    # The links the ledger counts as paying (migration 0062, `paying`), and those linking a refund
+    # document to the credit that brought the money back (0076, `refunding`).
     for invoice_id, account_id, allocated, currency, amount, amount_aed in db.execute(
         select(
             PaymentLink.invoice_id,
@@ -156,8 +157,16 @@ def _invoice_shares(
             PaymentLink.user_id == user_id,
             PaymentLink.invoice_id.in_(ids),
             PaymentLink.status.in_(PAYING),
-            Transaction.spend_status == SpendStatus.SPEND.value,
-            Transaction.direction == Direction.DEBIT.value,
+            or_(
+                and_(
+                    Transaction.spend_status == SpendStatus.SPEND.value,
+                    Transaction.direction == Direction.DEBIT.value,
+                ),
+                and_(
+                    Transaction.spend_status == SpendStatus.REFUND.value,
+                    Transaction.direction == Direction.CREDIT.value,
+                ),
+            ),
             Transaction.amount != 0,
             Transaction.amount_aed.is_not(None),
         )
@@ -173,13 +182,15 @@ def _invoice_shares(
         day, aed, total = inv["day"], inv["aed"], inv["total"]
         whole = aed + inv["fee"]
         paid: dict[Key, Decimal] = defaultdict(Decimal)
-        if total and total > 0 and aed > 0:
+        # A bill is paid by debits; a refund (both negative) goes back through credits.
+        if total and aed and (total > 0) == (aed > 0):
+            sign = 1 if total > 0 else -1
             for account_id, allocated, currency, amount, amount_aed in links.get(invoice_id, []):
                 if currency == inv["currency"]:
-                    charged = allocated * aed / total
+                    charged = allocated * abs(aed) / abs(total)
                 else:
                     charged = allocated * abs(amount_aed) / abs(amount)
-                paid[account_id or UNLINKED] += charged
+                paid[account_id or UNLINKED] += sign * charged
         rest = whole - sum(paid.values(), ZERO)
         if paid and abs(rest) < HALF_FIL:
             top = max(paid, key=lambda k: (paid[k], str(k)))

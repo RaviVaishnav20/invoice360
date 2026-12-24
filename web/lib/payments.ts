@@ -47,6 +47,8 @@ export type Payments = {
   invoice: InvoiceBrief | null;
   txn: TxnBrief | null;
   payable: boolean;
+  /** A refund document, or a credit: its links are refunds, not payments. */
+  refund: boolean;
   links: PaymentLink[];
   suggestions: PaymentLink[];
 };
@@ -162,6 +164,7 @@ export function parsePayments(side: Side, body: unknown): Payments | null {
     invoice,
     txn,
     payable: b.payable === true,
+    refund: b.refund === true,
     links: links(b.links),
     suggestions: links(b.suggestions),
   };
@@ -207,19 +210,28 @@ export const txnAmount = (t: TxnBrief): string => formatTotal(t.amount, t.curren
 
 const cents = (amount: string): number => Math.round(Number(amount) * 100);
 
-/** What is left to link: on an invoice "AED 150.00 unpaid" or "Fully paid", on a transaction
- * "AED 150.00 left" or "Fully linked"; "AED 5.00 over" past its total. Null when it can't be
- * worked out (a rate is missing). */
+/** What is left to link: on an invoice "AED 150.00 unpaid" or "Fully paid" (a refund: "not
+ * refunded" or "Fully refunded"), on a transaction "AED 150.00 left" or "Fully linked";
+ * "AED 5.00 over" past its total. Null when it can't be worked out (a rate is missing). */
 export function leftLabel(
   side: Side,
   remaining: string | null,
   currency: string | null,
+  refund = false,
 ): string | null {
   if (remaining === null) return null;
   const left = cents(remaining);
-  if (left === 0) return side === "invoice" ? "Fully paid" : "Fully linked";
+  const invoice = side === "invoice";
+  if (left === 0) return invoice ? (refund ? "Fully refunded" : "Fully paid") : "Fully linked";
   if (left < 0) return `${formatMoney(remaining.replace(/^-/, ""), currency)} over`;
-  return `${formatMoney(remaining, currency)} ${side === "invoice" ? "unpaid" : "left"}`;
+  const rest = invoice ? (refund ? "not refunded" : "unpaid") : "left";
+  return `${formatMoney(remaining, currency)} ${rest}`;
+}
+
+/** The payments panel's heading: what pays an invoice, or what a refund went back to. */
+export function paymentsHeading(side: Side, refund: boolean): string {
+  if (side === "invoice") return refund ? "Refunded to" : "Paid with";
+  return refund ? "Refund for" : "Invoices paid";
 }
 
 /** Whether the item has nothing left to link (within a cent). */

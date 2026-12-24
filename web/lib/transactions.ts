@@ -25,6 +25,9 @@ export const MATCH_LABELS: Record<Match, string> = {
   excluded: "Excluded",
 };
 
+/** The charges with a suggested invoice: the Overview's "may be counted twice" (REVIEW.md H5). */
+export const DOUBLE_COUNTS_HREF = `${TRANSACTIONS_HREF}?match=suggested`;
+
 /** What the user may call a transaction: every type but an instalment, which only the app finds.
  * In the order the picker lists them. */
 export const USER_TYPES = [

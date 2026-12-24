@@ -82,6 +82,7 @@ class LinkOut(BaseModel):
 class InvoicePayments(BaseModel):
     invoice: InvoiceBrief
     payable: bool  # whether it can be linked at all
+    refund: bool  # a refund document: its links are the credits that brought the money back
     links: list[LinkOut]
     suggestions: list[LinkOut]
 
@@ -89,6 +90,7 @@ class InvoicePayments(BaseModel):
 class TxnPayments(BaseModel):
     txn: TxnBrief
     payable: bool
+    refund: bool  # a credit: its links are refund documents
     links: list[LinkOut]
     suggestions: list[LinkOut]
 
@@ -122,7 +124,8 @@ def _invoice_briefs(db: Session, invoices: list[Invoice]) -> dict[uuid.UUID, Inv
             total=i.grand_total,
             currency=i.currency,
             total_aed=i.grand_total_aed,
-            remaining=paid[i.id].remaining(i.grand_total or Decimal(0)),
+            # A refund (stored negative) is linked at its size (REVIEW.md H7).
+            remaining=paid[i.id].remaining(abs(i.grand_total or Decimal(0))),
         )
         for i in invoices
     }
@@ -228,6 +231,7 @@ def invoice_payments(db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID) -> 
     return InvoicePayments(
         invoice=_invoice_briefs(db, [invoice])[invoice.id],
         payable=payable_invoice(invoice),
+        refund=invoice.doc_kind == REFUND,
         links=paying,
         suggestions=suggested,
     )
@@ -248,6 +252,7 @@ def txn_payments(db: Session, user_id: uuid.UUID, txn_id: uuid.UUID) -> TxnPayme
     return TxnPayments(
         txn=_txn_briefs(db, [txn])[txn.id],
         payable=payable_txn(txn),
+        refund=txn.direction == Direction.CREDIT.value,
         links=paying,
         suggestions=suggested,
     )

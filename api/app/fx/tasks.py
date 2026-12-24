@@ -7,7 +7,9 @@
   nothing is stored, so no business day is missed. Network errors are retried with backoff.
 - `backfill(since)` loads the history file from `since` (`make fx-backfill FROM=2015-01-01`).
 
-Both are safe to repeat: rates are upserted on (currency, date, source).
+Both are safe to repeat: rates are upserted on (currency, date, source). After loading, both
+reconvert to AED what had no rate before (`app.fx.convert.recompute_all`); an admin's manual rate
+does the same through `recompute_amounts` (Celery task `fx.recompute`).
 """
 
 import datetime as dt
@@ -17,6 +19,7 @@ from dataclasses import dataclass
 
 from app.config import get_settings
 from app.fx import ecb
+from app.fx.convert import recompute_all
 from app.fx.ecb import EcbRates
 from app.fx.rates import latest_ecb_date, store_ecb
 from app.registry.admin import system_session
@@ -26,6 +29,7 @@ log = logging.getLogger(__name__)
 
 QUEUE = "maintenance"
 TASK_NAME = "fx.update"  # scheduled in `app.worker` (beat_schedule)
+RECOMPUTE_TASK_NAME = "fx.recompute"
 # Longest normal gap between two ECB days (e.g. Thursday to Tuesday over Easter is 5).
 CATCH_UP_AFTER_DAYS = 5
 
@@ -61,6 +65,7 @@ def update(fetch: FetchFn | None = None) -> UpdateResult:
         stored += store_ecb(db, daily)
         db.commit()
     log.info("fx: ECB rates for %s stored (%d rates)", newest, stored)
+    recompute_all()
     return UpdateResult(latest=newest, stored=stored, caught_up_from=since)
 
 
@@ -72,6 +77,7 @@ def backfill(since: dt.date, fetch: FetchFn | None = None) -> int:
         stored = store_ecb(db, history, since=since)
         db.commit()
     log.info("fx: ECB history from %s stored (%d rates)", since, stored)
+    recompute_all()
     return stored
 
 
@@ -84,3 +90,18 @@ def backfill(since: dt.date, fetch: FetchFn | None = None) -> int:
 )
 def update_rates() -> None:
     update()
+
+
+@celery_app.task(name=RECOMPUTE_TASK_NAME)
+def recompute_amounts() -> None:
+    """Reconvert to AED after an admin changed a manual rate."""
+    recompute_all()
+
+
+def queue_recompute() -> None:
+    """Queue `recompute_amounts`. Never fails the caller: the rate is already saved, and the next
+    rate load or `make recompute-fx` reconverts too."""
+    try:
+        recompute_amounts.apply_async(queue=QUEUE)
+    except Exception as exc:  # noqa: BLE001 - the rate is already saved
+        log.error("fx: could not queue the recompute (%s)", type(exc).__name__)

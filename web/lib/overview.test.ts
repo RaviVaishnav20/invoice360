@@ -48,7 +48,7 @@ const BODY = {
       grand_total_display: "113.00",
     },
   ],
-  alerts: { needs_review: 1, possible_duplicates: 2, not_converted: 3 },
+  alerts: { needs_review: 1, possible_duplicates: 2, not_converted: 3, possible_double_counts: 4 },
 };
 
 describe("overview filters", () => {
@@ -89,7 +89,12 @@ describe("parseOverview", () => {
     expect(data.merchants[0].amount).toEqual({ aed: "140.00", display: null });
     expect(data.recent[0].grandTotalDisplay).toBe("113.00");
     expect(data.recent[0].invoiceId).toBe("i");
-    expect(data.alerts).toEqual({ needsReview: 1, possibleDuplicates: 2, notConverted: 3 });
+    expect(data.alerts).toEqual({
+      needsReview: 1,
+      possibleDuplicates: 2,
+      notConverted: 3,
+      possibleDoubleCounts: 4,
+    });
   });
 
   it("tells unaccounted cash from uncategorised spend (S-27.4)", () => {

@@ -8,8 +8,18 @@
   its own, S-18.2) is matched like an invoice; one linked to its invoice no longer counts, and the
   invoice carries the link.
 - **Transactions:** debits with a date that count as spend (a purchase, a fee, a wallet top-up or
-  money sent to others), or whose type isn't known yet. Duplicates, reversals, instalments,
-  transfers, card bill payments and cash withdrawals never take part.
+  money sent to others), or whose type isn't known yet. A charge left out only because a credit
+  reversed it takes part too: once it pays an invoice it is no longer reversed, and the credit is
+  a refund (`app.statements.special.unreverse_paying`, REVIEW.md H6). Duplicates, reversal
+  credits, instalments, transfers, card bill payments and cash withdrawals never take part.
+- **Refunds** (REVIEW.md H7): a refund document (stored negative) is matched the same way, at its
+  size, against card and bank credits that count as a refund. Only a certain pair is linked
+  (`auto`), never suggested: linking a refund by hand isn't offered. The spend ledger then counts
+  the refund once, through the document, instead of through both it and the credit.
+- **Paid late** (REVIEW.md H5): a charge of exactly the invoice's amount that names its merchant,
+  after `MATCH_MAX_DAYS` but within `MATCH_SUGGEST_MAX_DAYS`, is a candidate too
+  (`app.matching.score.late_score`), but only ever suggested. Until the user decides, the
+  Overview counts it as a possible double count (`app.overview.service`).
 - **Pairs:** every candidate pair is scored (`app.matching.score`). A pair scoring at least
   `MATCH_AUTO_SCORE`, and the only such pair of both its invoice and its transaction, is linked
   (`auto`). Every other pair from `MATCH_SUGGEST_SCORE` up is a suggestion, unless its invoice or
@@ -34,7 +44,7 @@ import logging
 import uuid
 from bisect import bisect_left, bisect_right
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from sqlalchemy import and_, or_, select, text
@@ -45,11 +55,11 @@ from app.db import user_session
 from app.documents.payments import merchant_names
 from app.documents.screenshots import FINISHED
 from app.matching.paid_with import refresh_payment_types
-from app.matching.score import InvoiceSide, Rules, TxnSide, score
+from app.matching.score import InvoiceSide, Rules, TxnSide, late_score, score
 from app.models import Account, Document, Invoice, Merchant, PaymentLink, Transaction
 from app.models.invoice import REFUND
 from app.models.payment_link import LinkStatus
-from app.models.statement import Direction, SpendStatus, TxnType
+from app.models.statement import Direction, ExcludedReason, SpendStatus, TxnType
 from app.statements.cash import CASH
 
 log = logging.getLogger(__name__)
@@ -86,7 +96,11 @@ def lock(db: Session, user_id: uuid.UUID) -> None:
 
 def rules() -> Rules:
     settings = get_settings()
-    return Rules(max_days=settings.match_max_days, fx_tolerance=settings.match_fx_tolerance)
+    return Rules(
+        max_days=settings.match_max_days,
+        fx_tolerance=settings.match_fx_tolerance,
+        late_days=settings.match_suggest_max_days,
+    )
 
 
 def _normalised(value: str | None) -> str:
@@ -123,6 +137,37 @@ def invoices_of(db: Session, user_id: uuid.UUID) -> list[InvoiceSide]:
     return [side for invoice, merchant in rows if (side := invoice_side(invoice, merchant))]
 
 
+def refund_invoices_of(db: Session, user_id: uuid.UUID) -> list[InvoiceSide]:
+    """Refund documents that count, at their size (they are stored negative)."""
+    rows = db.execute(
+        select(Invoice, Merchant)
+        .join(
+            Document,
+            and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+        )
+        .outerjoin(Merchant, Merchant.id == Invoice.merchant_id)
+        .where(
+            Invoice.user_id == user_id,
+            Invoice.counts_in_totals.is_(True),
+            Invoice.date.is_not(None),
+            Invoice.currency.is_not(None),
+            Invoice.grand_total < 0,
+            Invoice.doc_kind == REFUND,
+            Document.status.in_(FINISHED),
+        )
+        .order_by(Invoice.date, Invoice.id)
+    ).all()
+    return [
+        replace(
+            side,
+            total=abs(side.total),
+            total_aed=abs(side.total_aed) if side.total_aed is not None else None,
+        )
+        for invoice, merchant in rows
+        if (side := invoice_side(invoice, merchant))
+    ]
+
+
 def invoice_side(invoice: Invoice, merchant: Merchant | None) -> InvoiceSide | None:
     """What the score needs of an invoice; None without a date, a currency or a total."""
     if invoice.date is None or invoice.currency is None or invoice.grand_total is None:
@@ -155,11 +200,36 @@ def transactions_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
             Transaction.reversal_of_id.is_(None),
             or_(
                 and_(
-                    Transaction.spend_status == SpendStatus.SPEND.value,
+                    or_(
+                        Transaction.spend_status == SpendStatus.SPEND.value,
+                        Transaction.excluded_reason == ExcludedReason.REVERSAL.value,
+                    ),
                     Transaction.txn_type.in_(PAYABLE_TYPES),
                 ),
                 Transaction.txn_type.is_(None),
             ),
+        )
+        .order_by(Transaction.txn_date, Transaction.id)
+    ).all()
+    return [txn_side(txn, last4) for txn, last4 in rows]
+
+
+def credits_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
+    """Credits with a date that count as a refund: what a refund document can be matched to."""
+    rows = db.execute(
+        select(Transaction, Account.last4)
+        .outerjoin(
+            Account,
+            and_(Account.id == Transaction.account_id, Account.user_id == Transaction.user_id),
+        )
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.direction == Direction.CREDIT.value,
+            Transaction.amount > 0,
+            or_(Transaction.txn_date.is_not(None), Transaction.post_date.is_not(None)),
+            Transaction.duplicate_of_id.is_(None),
+            Transaction.reversal_of_id.is_(None),
+            Transaction.spend_status == SpendStatus.REFUND.value,
         )
         .order_by(Transaction.txn_date, Transaction.id)
     ).all()
@@ -204,20 +274,24 @@ def work_out(
     )
     days = [d for d, _ in by_day]
     scored: dict[tuple[uuid.UUID, uuid.UUID], Decimal] = {}
+    late: set[tuple[uuid.UUID, uuid.UUID]] = set()  # paid late: only ever suggested
+    window = max(rules.max_days, rules.late_days)
     for invoice in invoices:
         if invoice.id in taken_invoices:
             continue
         start = invoice.date.toordinal()
-        lo, hi = bisect_left(days, start), bisect_right(days, start + rules.max_days)
+        lo, hi = bisect_left(days, start), bisect_right(days, start + window)
         for _, i in by_day[lo:hi]:
             txn = txns[i]
             pair = (invoice.id, txn.id)
             if txn.id in taken_txns or pair in scored or pair in rejected:
                 continue
             value = score(invoice, txn, rules)
+            if value is None and (value := late_score(invoice, txn, rules)) is not None:
+                late.add(pair)
             if value is not None and value >= suggest_score:
                 scored[pair] = value
-    high = [pair for pair, value in scored.items() if value >= auto_score]
+    high = [p for p, value in scored.items() if value >= auto_score and p not in late]
     per_invoice = Counter(inv for inv, _ in high)
     per_txn = Counter(txn for _, txn in high)
     auto = {pair for pair in high if per_invoice[pair[0]] == 1 and per_txn[pair[1]] == 1}
@@ -245,17 +319,31 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         if link.status == LinkStatus.REJECTED.value
     )
     txns = transactions_of(db, user_id)
+    credits = credits_of(db, user_id)
+    taken_invoices = frozenset(link.invoice_id for link in kept)
+    taken_txns = frozenset(link.txn_id for link in kept)
     wanted = work_out(
         invoices_of(db, user_id),
         txns,
         rules(),
         auto_score=settings.match_auto_score,
         suggest_score=settings.match_suggest_score,
-        taken_invoices=frozenset(link.invoice_id for link in kept),
-        taken_txns=frozenset(link.txn_id for link in kept),
+        taken_invoices=taken_invoices,
+        taken_txns=taken_txns,
         rejected=rejected,
     )
-    amounts = {t.id: t.amount for t in txns}
+    refunds = work_out(
+        refund_invoices_of(db, user_id),
+        credits,
+        rules(),
+        auto_score=settings.match_auto_score,
+        suggest_score=settings.match_suggest_score,
+        taken_invoices=taken_invoices,
+        taken_txns=taken_txns,
+        rejected=rejected,
+    )
+    wanted |= {pair: v for pair, v in refunds.items() if v[0] == LinkStatus.AUTO.value}
+    amounts = {t.id: t.amount for t in (*txns, *credits)}
     result = Result(pairs=wanted)
     current = {
         (link.invoice_id, link.txn_id): link for link in stored if link.status in ENGINE_STATUSES
@@ -285,6 +373,9 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         )
         result.added += 1
     db.flush()
+    from app.statements.special import unreverse_paying  # it imports this module's callers
+
+    unreverse_paying(db, user_id)  # a reversed charge that now pays an invoice (REVIEW.md H6)
     refresh_payment_types(db, user_id)  # what the admin sees of how it was paid (S-28.3)
     from app.trips.grouping import group_trips  # it reads the pipeline's documents
 

@@ -35,6 +35,7 @@ import {
 } from "@/lib/overview";
 import { COUNTRIES } from "@/lib/profile";
 import { REVIEW_HREF } from "@/lib/review";
+import { DOUBLE_COUNTS_HREF } from "@/lib/transactions";
 
 /**
  * The Overview tab (S-14.2): where the money goes. Filters (date range, country) and the category
@@ -317,6 +318,11 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
       {alerts.possibleDuplicates > 0 && (
         <AlertChip href={DUPLICATES_HREF} testId="alert-duplicates">
           {alerts.possibleDuplicates} possible duplicate{alerts.possibleDuplicates === 1 ? "" : "s"}
+        </AlertChip>
+      )}
+      {alerts.possibleDoubleCounts > 0 && (
+        <AlertChip href={DOUBLE_COUNTS_HREF} testId="alert-double-counts">
+          {alerts.possibleDoubleCounts} may be counted twice
         </AlertChip>
       )}
       {alerts.notConverted > 0 && (

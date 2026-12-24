@@ -105,7 +105,7 @@ fx-backfill: migrate ## Load ECB exchange rates from a date (downloads the ECB h
 fx-update: migrate ## Load the latest ECB exchange rates now (the worker does this every weekday)
 	$(API_RUN) python -m app.fx update
 
-recompute-fx: migrate ## Reconvert every invoice to AED at the rate for its date (after adding rates)
+recompute-fx: migrate ## Reconvert every invoice to AED at the rate for its date, and fill in statement rows without one (after adding rates)
 	$(API_RUN) python -m app.fx recompute
 
 match-products: migrate ## Match line items without a product to products (real AI calls for unclear names; NO_AI=1 skips them)

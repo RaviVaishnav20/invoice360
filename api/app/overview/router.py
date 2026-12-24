@@ -100,7 +100,8 @@ class RecentPurchase(BaseModel):
 class Alerts(BaseModel):
     needs_review: int
     possible_duplicates: int
-    not_converted: int  # invoices left out: no AED rate yet
+    not_converted: int  # invoices and statement rows left out: no AED rate yet
+    possible_double_counts: int  # charges with a suggested invoice, both still counted
 
 
 class OverviewOut(BaseModel):
@@ -196,5 +197,6 @@ def get_overview(
             needs_review=result.needs_review,
             possible_duplicates=result.possible_duplicates,
             not_converted=result.not_converted,
+            possible_double_counts=result.possible_double_counts,
         ),
     )

@@ -24,6 +24,7 @@ from sqlalchemy import select
 from app.audit import record
 from app.auth.deps import AdminUser, UserDB
 from app.fx import rates
+from app.fx.tasks import queue_recompute
 from app.models import AuditAction, FxRate, FxSource
 from app.registry.admin import system_session
 
@@ -127,7 +128,9 @@ def set_manual_rate(body: ManualRateIn, admin: AdminUser) -> ManualRateOut:
             },
         )
         db.commit()
-        return ManualRateOut.model_validate(row)
+        saved = ManualRateOut.model_validate(row)
+    queue_recompute()  # rows that had no rate get one now
+    return saved
 
 
 @router.delete("/fx-rates/{rate_id}", status_code=status.HTTP_204_NO_CONTENT, responses={404: {}})
