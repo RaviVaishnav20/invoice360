@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, RotateCw } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, RotateCw, Trash2 } from "lucide-react";
 
-import { InvoiceView } from "@/components/invoices/invoice-detail";
+import { InvoiceView, deleteInvoice } from "@/components/invoices/invoice-detail";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { callApi } from "@/lib/api";
+import type { InvoiceDetail } from "@/lib/invoice-detail";
 import {
   PROVIDERS,
   REVIEW_QUEUE_PATH,
@@ -29,8 +30,9 @@ import {
 
 /**
  * The review queue (S-8.3): every invoice that needs review, one after another. "Approve as is"
- * accepts the current one; saving it with every check passing does too. Admins can read it again
- * with another provider. When the last one leaves, the queue says "All caught up".
+ * accepts the current one; saving it with every check passing does too. "Delete invoice" removes
+ * one that isn't wanted, after asking (S-34.1). Admins can read it again with another provider.
+ * When the last one leaves, the queue says "All caught up". Not open while viewing as a user.
  */
 export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
   const [queue, setQueue] = useState<Queue | null>(null);
@@ -38,6 +40,8 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The current invoice as last loaded or saved, for the question asked before deleting it.
+  const [loaded, setLoaded] = useState<InvoiceDetail | null>(null);
 
   const load = useCallback(async () => {
     const result = await callApi<unknown>("GET", REVIEW_QUEUE_PATH);
@@ -55,6 +59,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
   }, [load]);
 
   const current = queue && queue.index >= 0 ? queue.ids[queue.index] : null;
+  const currentDetail = loaded && loaded.id === current ? loaded : null;
 
   /** The current invoice has left the queue: show the next one, or load more when out. */
   const leave = (id: string, message: string) => {
@@ -97,6 +102,17 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
       id,
       `Reprocessing with ${providerLabel(provider)}. It comes back here if checks still fail.`,
     );
+  };
+
+  const remove = async (detail: InvoiceDetail) => {
+    const outcome = await deleteInvoice(detail, () => {
+      setBusy(true);
+      setError(null);
+    });
+    if (outcome === "cancelled") return;
+    setBusy(false);
+    if (outcome === "deleted") leave(detail.id, "Deleted.");
+    else setError(outcome.error);
   };
 
   const move = (by: 1 | -1) => {
@@ -203,6 +219,18 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
               )}
               <Button
                 type="button"
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                disabled={busy || !currentDetail}
+                data-testid="review-delete"
+                onClick={() => currentDetail && void remove(currentDetail)}
+              >
+                <Trash2 className="size-4" aria-hidden />
+                Delete invoice
+              </Button>
+              <Button
+                type="button"
                 size="sm"
                 disabled={busy}
                 data-testid="review-approve"
@@ -226,7 +254,9 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
           <InvoiceView
             key={current}
             invoiceId={current}
+            onLoaded={setLoaded}
             onSaved={(detail) => {
+              setLoaded(detail);
               if (detail.status !== "needs_review") leave(current, "Saved. Every check passes.");
             }}
           />

@@ -24,13 +24,13 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
 queue instead of only "Approve as is" or "Reprocess".
 
 **Tasks**
-- [ ] The review queue offers **Delete invoice** next to "Approve as is" and "Reprocess with…",
+- [x] The review queue offers **Delete invoice** next to "Approve as is" and "Reprocess with…",
   with the same question the detail page asks.
-- [ ] After a delete, the queue moves on to the next invoice (or says the queue is empty), and the
+- [x] After a delete, the queue moves on to the next invoice (or says the queue is empty), and the
   "needs review" count goes down.
-- [ ] Not offered in admin "view as".
-- [ ] Ask when the story starts: is a "Don't count" (keep the file, leave it out of totals) also
-  wanted, or is Delete enough?
+- [x] Not offered in admin "view as".
+- [x] Ask when the story starts: is a "Don't count" (keep the file, leave it out of totals) also
+  wanted, or is Delete enough? Delete is enough; "Don't count" is in the backlog.
 
 **Acceptance criteria:** Playwright: open the queue, delete the current invoice after confirming,
 the next one shows, and the deleted one is gone from the Invoices list; cancelling keeps it.

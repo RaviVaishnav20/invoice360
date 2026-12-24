@@ -191,3 +191,58 @@ test("deletes an invoice after asking, and the list no longer shows it", async (
   await page.reload();
   await expect(page.getByText("No invoices match these filters.")).toBeVisible();
 });
+
+// Deleting from the review queue (S-34.1). `make e2e` seeds "E2E Delete Shop" with one invoice in
+// review per project (E2E-Q-DESKTOP, E2E-Q-PHONE), the oldest in the queue, so each run deletes its
+// own. The queue is shared with other tests, so the run steps through it to its own invoice.
+test("deletes an invoice from the review queue after asking", async ({ page }, testInfo) => {
+  const mine = `E2E-Q-${testInfo.project.name.toUpperCase()}`;
+  await signIn(page);
+  await page.goto("/invoices/review");
+  const position = page.getByTestId("review-position");
+  const invoiceNo = page.getByLabel("Invoice number");
+  await expect(position).toHaveText(/^1 of \d+$/);
+  await expect(invoiceNo).not.toHaveValue("");
+  const next = page.getByRole("button", { name: "Next", exact: true });
+  while ((await invoiceNo.inputValue()) !== mine) {
+    await expect(next).toBeEnabled();
+    const at = await position.textContent();
+    await next.click();
+    await expect(position).not.toHaveText(at ?? "");
+    await expect(invoiceNo).not.toHaveValue("");
+  }
+  const at = (await position.textContent()) ?? "";
+  const [, index, total] = /^(\d+) of (\d+)$/.exec(at) ?? [];
+  const remove = page.getByTestId("review-delete");
+
+  // Cancelling the question keeps it.
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toBe(
+      "Delete the invoice from E2E Delete Shop and its file? It stops counting in your spending. This can't be undone.",
+    );
+    void dialog.dismiss();
+  });
+  await remove.click();
+  await expect(remove).toBeEnabled();
+  await expect(position).toHaveText(at);
+  await expect(invoiceNo).toHaveValue(mine);
+
+  // Deleting moves on to the next one, and the count goes down.
+  page.once("dialog", (dialog) => void dialog.accept());
+  await remove.click();
+  await expect(page.getByRole("status").filter({ hasText: /^Deleted\.$/ })).toBeVisible();
+  const left = Number(total) - 1;
+  if (left === 0) {
+    await expect(page.getByTestId("review-done")).toContainText("All caught up");
+  } else {
+    const shown = Math.min(Number(index), left);
+    await expect(position).toHaveText(`${shown} of ${left}`);
+    await expect(invoiceNo).not.toHaveValue(mine);
+  }
+
+  // Gone from the Invoices list, also after a reload.
+  await page.goto(`/invoices?q=${mine}`);
+  await expect(page.getByText("No invoices match these filters.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No invoices match these filters.")).toBeVisible();
+});
