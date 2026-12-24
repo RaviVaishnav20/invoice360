@@ -122,6 +122,7 @@ def save_page(
                     attachments=item["attachments"],
                     body_text=item["body_text"],
                     decision=item.get("decision"),
+                    import_status=item.get("import_status"),
                     ticked=item.get("ticked_before", False),
                 )
             )

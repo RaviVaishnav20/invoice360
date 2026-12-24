@@ -404,7 +404,7 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    page, emails with the same key are one row, led by the best email: invoice, then receipt or
    booking or renewal, then payment, then shipping update or boarding pass; then the one with a
    PDF, then the newest. Only the lead can stay ticked; the page API gives each member its
-   `group_lead_id`. `mail_messages.markers` holds `already_imported` (decided `processed` before),
+   `group_lead_id`. `mail_messages.markers` holds `already_imported` (imported before: `import_status = done`),
    `matches_invoice` (a bill with the same currency, total and a similar merchant as an invoice of
    the user, within 3 days; a refund only matches a refund) and `pays_invoice` (a payment
    confirmation of the same, 1 day before to 45 days after the invoice). An email with
@@ -471,6 +471,12 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   commit; an exact repeat of an earlier file is a `duplicate` as for uploads. When Gmail fails,
   the account needs reconnecting or rendering fails, the email is `failed` with `import_error`
   and nothing is stored. The invoice detail shows `source_email`; "view as" never does.)
+  A failed import is not "Already imported" (REVIEW H3): the page API returns `import_status`
+  and `import_error`, the row shows "Import failed" with the reason and a "Try again" button
+  (processing it again, which starts `import_attempts` again), and each 5-minute sync of the
+  account queues again its failed imports, up to 5 tries, except final failures (the email is
+  gone from Gmail, a statement email with nothing attached), and imports still `queued` after 30
+  minutes, whose job was lost.
 - **Statements (S-32.2):** a statement email (the quick read's kind `statement`) also takes its
   CSV and Excel attachments, which go to the statement pipeline like an uploaded export (§9.3).
   It is never rendered: one with no statement attached ("log in to view it") is `failed` with
@@ -1237,7 +1243,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at, sync_status (ok / failed), sync_error (S-32.3) |
 | `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1), current_page, failed_label_pages (S-31.5), kind (search / sync, S-32.3) |
-| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), documents |
+| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), import_attempts (REVIEW H3), documents |
 | `sender_rules` | sender address (lower case, unique per user), rule (always_process / always_skip) (S-31.5) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |

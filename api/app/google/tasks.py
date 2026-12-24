@@ -13,7 +13,8 @@
   `pipeline` queue. See `app.google.importing`.
 - `google.sync` (S-32.3): every 5 minutes on the `maintenance` queue (beat), queue
   `google.sync_account` on the `pipeline` queue for each connected account. A run that saved new
-  emails queues their quick read. See `app.google.sync`.
+  emails queues their quick read. See `app.google.sync`. Each run also queues again the
+  account's failed and lost imports (REVIEW H3, `importing.retry_failed`).
 """
 
 import logging
@@ -161,3 +162,7 @@ def sync_account_task(user_id: str, account_id: str) -> None:
     result = sync.sync_account(user, uuid.UUID(account_id), make_http(), get_redis())
     if result.page is not None and result.session_id is not None:
         queue_label_page(user, result.session_id, result.page)
+    try:  # REVIEW H3: failed and lost imports of this account, tried again
+        queue_import(user, importing.retry_failed(user, uuid.UUID(account_id)))
+    except Exception as exc:  # noqa: BLE001 - the next sync tries again
+        log.error("could not retry Gmail imports of %s (%s)", account_id, type(exc).__name__)

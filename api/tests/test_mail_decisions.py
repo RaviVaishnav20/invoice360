@@ -142,7 +142,9 @@ def test_skipped_emails_dont_come_back_in_a_new_search(
     shown = page(asha_client, again["id"], 1)["messages"]
     assert [m["decision"] for m in shown[:2]] == ["skipped", "processed"]
     assert by_gmail_id(asha.id, "m000").body_text is None  # not cached again
-    assert "already_imported" in shown[1]["markers"]
+    # Its import hasn't run yet, so it isn't "already imported" (REVIEW H3).
+    assert shown[1]["import_status"] == "queued"
+    assert "already_imported" not in shown[1]["markers"]
 
 
 def test_decided_emails_arent_sent_to_the_quick_read(

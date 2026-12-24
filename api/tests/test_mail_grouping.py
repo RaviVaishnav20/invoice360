@@ -276,10 +276,12 @@ def test_an_invoice_without_merchant_names_never_matches() -> None:
     assert invoice_marker(quick("invoice"), DAY, [known(names=frozenset())]) is None
 
 
-def test_a_processed_email_is_already_imported() -> None:
-    assert grouping.markers(quick("invoice"), DAY, "processed", []) == [ALREADY_IMPORTED]
-    assert grouping.markers(quick("invoice"), DAY, "skipped", []) == []
-    assert grouping.markers(quick("invoice"), DAY, "processed", [known()]) == [
+def test_only_an_imported_email_is_already_imported() -> None:
+    assert grouping.markers(quick("invoice"), DAY, "done", []) == [ALREADY_IMPORTED]
+    assert grouping.markers(quick("invoice"), DAY, "queued", []) == []
+    assert grouping.markers(quick("invoice"), DAY, "failed", []) == []
+    assert grouping.markers(quick("invoice"), DAY, None, []) == []
+    assert grouping.markers(quick("invoice"), DAY, "done", [known()]) == [
         ALREADY_IMPORTED,
         MATCHES_INVOICE,
     ]
@@ -385,22 +387,25 @@ def test_only_the_users_own_finished_invoices_count(
     assert rows[0].ticked is True
 
 
-def test_an_email_processed_before_is_marked_and_keeps_its_tick(
+def test_an_email_imported_before_is_marked_and_keeps_its_tick(
     monkeypatch: pytest.MonkeyPatch, asha: User
 ) -> None:
+    # Only an import that finished is "already imported" (REVIEW H3): a failed one isn't.
     emails = [
-        mail("Tax invoice", decision="processed", ticked_before=True),
-        mail("Another invoice", decision="processed", ticked_before=False),
+        mail("Tax invoice", decision="processed", import_status="done", ticked_before=True),
+        mail("Another invoice", decision="processed", import_status="done", ticked_before=False),
         mail("Skipped invoice", decision="skipped", ticked_before=False),
+        mail("Failed invoice", decision="processed", import_status="failed", ticked_before=True),
     ]
     reply = {
         "items": [
-            answer(n, "invoice", merchant="Shop", amount="10.00", currency="AED") for n in (1, 2, 3)
+            answer(n, "invoice", merchant="Shop", amount="10.00", currency="AED")
+            for n in (1, 2, 3, 4)
         ]
     }
     rows = label(reply, monkeypatch, asha, emails)
-    assert [r.markers for r in rows] == [[ALREADY_IMPORTED], [ALREADY_IMPORTED], []]
-    assert [r.ticked for r in rows] == [True, False, False]
+    assert [r.markers for r in rows] == [[ALREADY_IMPORTED], [ALREADY_IMPORTED], [], []]
+    assert [r.ticked for r in rows] == [True, False, False, True]
 
 
 def test_a_decided_email_in_a_group_keeps_its_tick(

@@ -129,8 +129,17 @@ export function EmailReview() {
     () => (session ? { ticks: ticksPath(session.id), decisions: decisionsPath(session.id) } : null),
     [session],
   );
-  const { busy, notice, setNotice, changeTicks, processSelected, skipRest, bringBack, setRule } =
-    useReviewActions({ paths, emails, setEmails, setError, reload: reloadPage });
+  const {
+    busy,
+    notice,
+    setNotice,
+    changeTicks,
+    processSelected,
+    skipRest,
+    bringBack,
+    retry: retryImport,
+    setRule,
+  } = useReviewActions({ paths, emails, setEmails, setError, reload: reloadPage });
 
   /** Show the page loaded ahead. */
   const advance = useCallback(
@@ -474,6 +483,7 @@ export function EmailReview() {
                   onSelectSender={() => void changeTicks(selectAllFrom(rows, senderOf(row.lead)))}
                   onRule={(rule) => void setRule(row.lead, rule)}
                   onBringBack={() => void bringBack(row)}
+                  onRetry={() => void retryImport(row)}
                 />
               ))}
             </ul>

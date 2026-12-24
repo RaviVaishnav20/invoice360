@@ -13,8 +13,10 @@ then the newest). Only the lead may stay ticked.
 
 **Markers** (`mail_messages.markers`):
 
-- `already_imported`: the email was processed before (`decision` is `processed`). A Gmail id
-  belongs to one mailbox, and its row is unique per account, so it is the same row seen again.
+- `already_imported`: the email was imported before (`import_status` is `done`; a processed
+  email whose import is queued or failed isn't). A Gmail id belongs to one mailbox, and its row is
+  unique per account, so it is the same row seen again. The API works it out again as it answers
+  (`already_imported`), so it follows an import that finishes after the page was saved.
 - `matches_invoice`: a bill (invoice, receipt, booking, renewal, refund) with the same currency,
   the same total and a similar merchant as an invoice the user has, dated within
   `BILL_DAYS` of it. A refund matches only a refund.
@@ -40,7 +42,7 @@ from sqlalchemy.orm import Session
 from app.documents.payments import merchant_names
 from app.documents.screenshots import FINISHED
 from app.matching.score import merchant_similarity
-from app.models import Document, Invoice, Merchant
+from app.models import Document, ImportStatus, Invoice, Merchant
 from app.models.invoice import REFUND
 
 GROUP_MIN = 5  # shorter references (a flight number, "12") are too likely to clash
@@ -49,7 +51,6 @@ BILL_DAYS = 3
 PAYMENT_DAYS = 45
 MERCHANT_MIN = Decimal("0.8")
 
-PROCESSED = "processed"
 ALREADY_IMPORTED = "already_imported"
 MATCHES_INVOICE = "matches_invoice"
 PAYS_INVOICE = "pays_invoice"
@@ -247,12 +248,16 @@ def invoice_marker(
     return None
 
 
+def already_imported(import_status: str | None) -> bool:
+    return import_status == ImportStatus.DONE
+
+
 def markers(
     label: dict[str, Any] | None,
     sent_at: dt.datetime | None,
-    decision: str | None,
+    import_status: str | None,
     invoices: Sequence[KnownInvoice],
 ) -> list[str]:
-    out = [ALREADY_IMPORTED] if decision == PROCESSED else []
+    out = [ALREADY_IMPORTED] if already_imported(import_status) else []
     found = invoice_marker(label, sent_at, invoices)
     return [*out, found] if found else out

@@ -62,6 +62,7 @@ export type Label = {
 export type Marker = "already_imported" | "matches_invoice" | "pays_invoice";
 export type Decision = "processed" | "skipped";
 export type DecidedBy = "user" | "sender_rule";
+export type ImportStatus = "queued" | "done" | "failed";
 export type DecisionAction = "process" | "skip" | "unskip";
 export type SenderRuleKind = "always_process" | "always_skip";
 
@@ -79,6 +80,9 @@ export type Email = {
   decidedBy: DecidedBy | null;
   groupLeadId: string | null;
   markers: Marker[];
+  /** A processed email's import into documents, and why it failed. */
+  importStatus: ImportStatus | null;
+  importError: string | null;
 };
 
 export type Page = {
@@ -195,6 +199,11 @@ export function parseEmail(raw: unknown): Email {
     decidedBy: r.decided_by === "user" || r.decided_by === "sender_rule" ? r.decided_by : null,
     groupLeadId: strOrNull(r.group_lead_id),
     markers: markers.filter((m): m is Marker => MARKERS.includes(m as Marker)),
+    importStatus:
+      r.import_status === "queued" || r.import_status === "done" || r.import_status === "failed"
+        ? r.import_status
+        : null,
+    importError: strOrNull(r.import_error),
   };
 }
 
@@ -384,8 +393,11 @@ export function applyDecision(
   return emails.map((e) => {
     if (!changed.has(e.id)) return e;
     if (action === "unskip") return { ...e, decision: null, decidedBy: null };
+    if (action === "process" && importFailed(e)) {
+      return { ...e, importStatus: "queued", importError: null }; // tried again
+    }
     return action === "process"
-      ? { ...e, decision: "processed", decidedBy: by, ticked: true }
+      ? { ...e, decision: "processed", decidedBy: by, ticked: true, importStatus: "queued" }
       : { ...e, decision: "skipped", decidedBy: by, ticked: false };
   });
 }
@@ -553,11 +565,17 @@ export function pageSummary(session: Session, page: number, reviewed: number): s
   return `Page ${page} · ${reviewed.toLocaleString("en-US")}${of} reviewed`;
 }
 
+/** A processed email whose import failed: it can be tried again. */
+export function importFailed(email: Email): boolean {
+  return email.decision === "processed" && email.importStatus === "failed";
+}
+
 /** The chip a decided row shows; none for one already imported (its marker says so). */
 export function decisionLabel(email: Email): string | null {
   if (email.decision === "skipped") {
     return email.decidedBy === "sender_rule" ? "Skipped by sender rule" : "Skipped";
   }
+  if (importFailed(email)) return "Import failed";
   if (email.decision === "processed" && !email.markers.includes("already_imported")) {
     return email.decidedBy === "sender_rule" ? "Queued by sender rule" : "Queued";
   }

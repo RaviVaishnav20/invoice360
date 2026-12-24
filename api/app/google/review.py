@@ -55,6 +55,7 @@ from app.models import (
     ConnectionStatus,
     DecidedBy,
     Decision,
+    ImportStatus,
     LabelStatus,
     MailMessage,
     MailReviewSession,
@@ -610,6 +611,10 @@ def decide(
     return changed
 
 
+def _import_failed(row: MailMessage) -> bool:
+    return row.decision == Decision.PROCESSED and row.import_status == ImportStatus.FAILED
+
+
 def decide_in(
     db: Session,
     user_id: uuid.UUID,
@@ -619,8 +624,8 @@ def decide_in(
 ) -> list[uuid.UUID]:
     """Process or skip emails of the sessions, or undo a skip; returns the ids that changed. Raises
     `NotInSearch` for an id not on them, and `TickRefused` for an email already decided (or,
-    to undo, one not skipped) and for processing a group member that isn't its lead. Nothing
-    changes when it raises."""
+    to undo, one not skipped) and for processing a group member that isn't its lead. Processing
+    an email whose import failed tries it again (REVIEW H3). Nothing changes when it raises."""
     if not ids:
         return []
     rows = _locked_rows(db, user_id, session_ids, ids)
@@ -632,17 +637,19 @@ def decide_in(
             sender_rules.undo_skip(row)
         db.flush()
         return sorted(ids)
-    if any(row.decision is not None for row in rows.values()):
+    retry = [row for row in rows.values() if action == "process" and _import_failed(row)]
+    if any(row.decision is not None and row not in retry for row in rows.values()):
         raise TickRefused("An email you already decided about can't be changed here.")
     if action == "process":
-        _check_leads(db, user_id, rows.values(), "processed")
-        for row in rows.values():
+        new = [row for row in rows.values() if row.decision is None]
+        _check_leads(db, user_id, new, "processed")
+        for row in new:
             row.decision = Decision.PROCESSED
             row.decided_by = DecidedBy.USER
             row.decided_at = now
             row.ticked = True
             row.body_text = None
-        importing.mark_queued(list(rows.values()))
+        importing.mark_queued(rows.values())
     else:
         for row in rows.values():
             sender_rules.skip(row, now, DecidedBy.USER)
