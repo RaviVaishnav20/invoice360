@@ -6,9 +6,9 @@ connected account of every active user (`accounts_to_sync`), and each runs `sync
 1. **Position.** An account never synced has no `history_id`: its first sync saves Gmail's current
    position (`profile`) and reads nothing older, as searching covers the past.
 2. **What's new.** `history.list` from `history_id`, every page: the ids of the messages added
-   (not drafts, sent mail, spam, trash or chats). When Gmail says the position has expired (404),
-   a date search from the last sync (less `MARGIN`) is used instead, and a fresh position read
-   before it.
+   (not drafts, spam, trash, chats or sent mail, unless sent to oneself). When Gmail says the
+   position has expired (404), a date search from the last sync (less `MARGIN`) is used instead,
+   and a fresh position read before it.
 3. **Bill-like only.** The "All bills" search (`search.build_query`) from the same date tells which
    of the new ids are bills; only those are read in full. Emails the app already has (listed by a
    search, or an earlier sync) are left out.
@@ -78,7 +78,7 @@ BILLS_PRESET = "all_bills"
 MAX_HISTORY_PAGES = 20
 MAX_LIST_PAGES = 20
 LIST_PAGE_SIZE = 100
-SKIPPED_LABELS = frozenset({"DRAFT", "SENT", "SPAM", "TRASH", "CHAT"})
+SKIPPED_LABELS = frozenset({"DRAFT", "SPAM", "TRASH", "CHAT"})
 LOCK_SECONDS = 10 * 60
 SYNC_PRESET = "sync"
 SYNC_RANGE = "new"
@@ -257,7 +257,9 @@ def _added_ids(gmail: GmailClient, start: str) -> tuple[list[str], str | None]:
                 if not isinstance(message, dict) or not isinstance(message.get("id"), str):
                     continue
                 labels = set(message.get("labelIds") or [])
-                if labels & SKIPPED_LABELS:
+                # Sent mail is skipped, unless it also reached the inbox (sent to oneself, such
+                # as a bill forwarded to one's own address).
+                if labels & SKIPPED_LABELS or ("SENT" in labels and "INBOX" not in labels):
                     continue
                 ids[message["id"]] = None
         found = answer.get("historyId")

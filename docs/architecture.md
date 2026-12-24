@@ -470,10 +470,10 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   queues `google.sync_account` (`pipeline`) for every connected account of every active user; a
   Redis lock keeps two runs on one account apart. An account's first sync only saves Gmail's
   current position (`connected_accounts.history_id`, from the profile); the past is for searching.
-  Then `history.list` (messages added; drafts, sent mail, spam, trash and chats left out) gives the
-  new ids, and the "All bills" search from a day before `last_sync_at` says which are bills; on a
-  404 (position expired) that search alone is used, with a fresh position read first. Emails the
-  app already has are left out. At most 50 are read in full and saved, oldest first, as the next
+  Then `history.list` (messages added; drafts, spam, trash, chats and sent mail not sent to oneself
+  left out) gives the new ids, and the "All bills" search from a day before `last_sync_at` says
+  which are bills; on a 404 (position expired) that search alone is used, with a fresh position
+  read first. Emails the app already has are left out. At most 50 are read in full and saved, oldest first, as the next
   page of the account's sync session (`mail_review_sessions.kind = sync`, one per account), with
   sender rules applied, and the page goes to the quick read as a search's page does. The position
   and `last_sync_at` move on only once every new email is saved, so with more than 50 the next run

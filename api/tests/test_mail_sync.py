@@ -241,25 +241,26 @@ def test_history_is_read_page_by_page_and_only_new_bills_are_saved(
     mailbox.add(4, bill=False)  # a new email that isn't a bill
     mailbox.add(5, ["SENT"])  # the user's own sent mail
     mailbox.add(6, ["DRAFT"])
+    forwarded = mailbox.add(9, ["SENT", "INBOX"])  # a bill the user forwarded to themselves
     second = mailbox.add(7)
     third = mailbox.add(8)
 
     result = run(asha.id, account)
 
-    # Six records, two a page: three pages, each from the next page token.
-    assert [c.get("pageToken") for c in mailbox.history_calls] == [None, "2", "4"]
+    # Seven records, two a page: four pages, each from the next page token.
+    assert [c.get("pageToken") for c in mailbox.history_calls] == [None, "2", "4", "6"]
     assert {c["startHistoryId"] for c in mailbox.history_calls} == {START}
     assert all(c["historyTypes"] == "messageAdded" for c in mailbox.history_calls)
     # The bills search reaches back a day before the last sync.
     since = int((LAST_SYNC - sync.MARGIN).timestamp())
     assert mailbox.lists[0]["q"].endswith(f"after:{since}")
     rows = synced(asha.id)
-    assert [r.gmail_message_id for r in rows] == [first, second, third]  # oldest first
+    assert [r.gmail_message_id for r in rows] == [first, forwarded, second, third]  # oldest first
     assert {r.page_no for r in rows} == {1}
     # Only the bills were read in full.
     read = {urlsplit(u).path.rsplit("/", 1)[1] for u in mailbox.urls if "format=full" in u}
-    assert read == {first, second, third}
-    assert result.page == 1 and result.saved == 3 and result.caught_up
+    assert read == {first, forwarded, second, third}
+    assert result.page == 1 and result.saved == 4 and result.caught_up
     row = account_of(asha.id, account)
     assert (row.history_id, row.last_sync_at, row.sync_status, row.sync_error) == (
         str(mailbox.position),
