@@ -23,16 +23,24 @@ sender's bank first (`app.passwords.unlock`).
 
 When Gmail can't be read, the account needs reconnecting or rendering fails, the email is marked
 `failed` with a short reason, and nothing is stored. Nothing here logs a sender, subject or body.
+
+A failed import is tried again (REVIEW H3): by hand ("Try again" processes it again, and starts
+its count of tries again), and by the 5-minute sync of its account (`retry_failed`), up to
+`MAX_IMPORT_ATTEMPTS` tries, unless the failure is final (`FINAL`: the email is gone from Gmail,
+or a statement email has no statement). The sync also queues again an import still `queued`
+after `LOST_AFTER`, whose job was lost.
 """
 
 import datetime as dt
 import io
 import logging
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 import redis
+from sqlalchemy import and_, or_, select
 
 from app.db import user_session
 from app.documents.filetypes import TABLE_MIMES, detect, sniff
@@ -78,6 +86,11 @@ RENDER_FAILED = "This email couldn't be turned into a document."
 QUEUE_FAILED = "This email couldn't be queued for import. Try again."
 NO_STATEMENT = "This email has no statement attached."
 
+# Failures that trying again can't fix.
+FINAL = frozenset({GONE, NO_STATEMENT})
+MAX_IMPORT_ATTEMPTS = 5  # tries, by the sync, before a failed import waits for the user
+LOST_AFTER = dt.timedelta(minutes=30)  # an import still `queued` this long lost its job
+
 STATEMENT_KIND = "statement"  # the quick read's kind (`app.google.label.STATEMENT`)
 
 # Attachment types worth downloading; the bytes decide in the end.
@@ -110,11 +123,53 @@ class _Work:
     token: str = field(repr=False)  # never shown, even in a traceback
 
 
-def mark_queued(rows: list[MailMessage]) -> None:
-    """Emails just decided `processed`: their import is queued (the caller commits)."""
+def mark_queued(rows: Iterable[MailMessage]) -> None:
+    """Emails just decided `processed`, or tried again by hand: their import is queued, with
+    its count of tries started again (the caller commits)."""
     for row in rows:
         row.import_status = ImportStatus.QUEUED
         row.import_error = None
+        row.import_attempts = 0
+
+
+def retry_failed(user_id: uuid.UUID, account_id: uuid.UUID) -> list[uuid.UUID]:
+    """Mark `queued` again the account's processed emails whose import failed for a reason
+    worth another try (fewer than `MAX_IMPORT_ATTEMPTS` times), or stayed `queued` past
+    `LOST_AFTER`; returns their ids, for the caller to queue (`tasks.queue_import`)."""
+    now = dt.datetime.now(dt.UTC)
+    with user_session(user_id) as db:
+        rows = db.scalars(
+            select(MailMessage)
+            .where(
+                MailMessage.connected_account_id == account_id,
+                MailMessage.decision == Decision.PROCESSED,
+                or_(
+                    and_(
+                        MailMessage.import_status == ImportStatus.FAILED,
+                        or_(
+                            MailMessage.import_error.is_(None),
+                            MailMessage.import_error.not_in(FINAL),
+                        ),
+                        MailMessage.import_attempts < MAX_IMPORT_ATTEMPTS,
+                    ),
+                    and_(
+                        MailMessage.import_status == ImportStatus.QUEUED,
+                        MailMessage.updated_at < now - LOST_AFTER,
+                    ),
+                ),
+            )
+            .order_by(MailMessage.sent_at, MailMessage.id)
+            .with_for_update(skip_locked=True)
+        ).all()
+        for row in rows:
+            row.import_status = ImportStatus.QUEUED
+            row.import_error = None
+            row.updated_at = now  # a lost job is queued again once per LOST_AFTER
+        ids = [row.id for row in rows]
+        db.commit()
+    if ids:
+        log.info("Gmail import: trying %d emails again for account %s", len(ids), account_id)
+    return ids
 
 
 def mark_failed(user_id: uuid.UUID, message_ids: list[uuid.UUID], reason: str) -> None:
@@ -146,6 +201,7 @@ def _prepare(user_id: uuid.UUID, message_id: uuid.UUID, http: Http) -> _Work | N
             return None
         if row.import_status == ImportStatus.DONE:
             return None
+        row.import_attempts += 1
         account = db.get(ConnectedAccount, row.connected_account_id)
         google = google_client(http)
         problem: str | None = None

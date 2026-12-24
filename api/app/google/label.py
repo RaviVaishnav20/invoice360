@@ -355,7 +355,7 @@ def _group_and_mark(
     invoices = grouping.known_invoices(db, user_id, dates)
     for row in rows:
         row.group_key = grouping.group_key(row.ai_label)
-        row.markers = grouping.markers(row.ai_label, row.sent_at, row.decision, invoices)
+        row.markers = grouping.markers(row.ai_label, row.sent_at, row.import_status, invoices)
         if row.decision is None:
             known = grouping.KNOWN.intersection(row.markers)
             row.ticked = default_tick(row.ai_label, accounts) and not known

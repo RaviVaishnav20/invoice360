@@ -164,6 +164,10 @@ class Settings(BaseSettings):
     # How often a document's AI stage is put back on the queue after a 429 (from the provider,
     # after its retries, or from the limiter) before the document is marked failed.
     llm_requeue_max: int = Field(default=10, ge=0)
+    # A document in a pipeline status untouched this long lost its stage's message: it is queued
+    # again (REVIEW H2, `app.pipeline.stuck`). Keep it above LLM_REQUEUE_MAX x 5 minutes and the
+    # one hour Redis waits before delivering a dead worker's message again.
+    pipeline_stuck_minutes: int = Field(default=120, ge=70)
     # A statement's pages are read in parallel, this many at a time (S-25.2). The rate limiter
     # still applies to each call.
     statement_page_concurrency: int = Field(default=4, ge=1, le=16)

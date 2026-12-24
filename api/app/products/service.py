@@ -9,7 +9,9 @@ of these that knows one wins:
 2. exact: the name's key (brand and variant without size or pack words, `normalise.parse`) is a
    known product's key;
 3. fuzzy: a known product with a compatible unit is near-identical (rapidfuzz `token_sort_ratio`
-   ≥ `SURE_SCORE`);
+   ≥ `SURE_SCORE`), and the words that differ are only spelling: a differing word with a digit
+   ("s23"/"s24", "size 4"/"size 5") or an opposite ("salted"/"unsalted", "with"/"without")
+   marks another variant, so that name goes to the AI instead (`differs_in_variant`);
 4. AI: when some known products are similar but not near-identical (`token_set_ratio` ≥
    `UNCLEAR_SCORE`), one batched `product_match` call picks one of them or says it's new;
 5. new: nothing similar is known, so a new product is made.
@@ -74,6 +76,25 @@ class Known:
 
 
 # --- matching without AI -----------------------------------------------------------------------
+
+# A differing word with one of these in front of the other word is its opposite ("unsalted").
+_NEGATIONS = ("un", "non", "no")
+# Words that name a variant when only one of two names has them.
+_VARIANT_WORDS = frozenset(
+    {"with", "without", "free", "less", "zero", "diet", "light", "lite", "low", "no", "non"}
+)
+
+
+def differs_in_variant(a: str, b: str) -> bool:
+    """Whether keys `a` and `b`, however similar, may name different variants: a word only one
+    has contains a digit, is a variant word, or is the other's opposite."""
+    left, right = set(a.split()), set(b.split())
+    only = left ^ right
+    if any(any(c.isdigit() for c in word) or word in _VARIANT_WORDS for word in only):
+        return True
+    return any(
+        x == f"{neg}{y}" or x == f"{neg}-{y}" for x in only for y in only for neg in _NEGATIONS
+    )
 
 
 def compatible(a: ProductUnit | None, b: ProductUnit | None) -> bool:
@@ -349,7 +370,11 @@ def match_lines(
                 run.decided[alias] = (known, MatchMethod.EXACT, None)
                 continue
             similar = candidates(name, run.pool)
-            if similar and similar[0][1] >= SURE_SCORE:
+            if (
+                similar
+                and similar[0][1] >= SURE_SCORE
+                and not differs_in_variant(name.key, similar[0][0].key)
+            ):
                 run.decided[alias] = (similar[0][0], MatchMethod.FUZZY, None)
             elif similar:
                 unclear.append(alias)

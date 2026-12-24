@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from rapidfuzz import fuzz
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -451,3 +452,72 @@ def test_match_products_fills_in_older_line_items(
 
     assert products_cli(["match", "--no-ai"]) == 0  # nothing left to do
     assert "0 invoice(s)" in capsys.readouterr().out
+
+
+# --- variants are never merged without asking (REVIEW H10) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Samsung Galaxy S23 Ultra 256GB", "Samsung Galaxy S24 Ultra 256GB"),
+        ("Lurpak Butter Salted 200g", "Lurpak Butter Unsalted 200g"),
+        ("Pampers Baby Dry Diapers Size 4", "Pampers Baby Dry Diapers Size 5"),
+        ("Almarai Full Fat Milk With Vitamins 1L", "Almarai Full Fat Milk Without Vitamins 1L"),
+    ],
+)
+def test_near_identical_variants_are_asked_not_merged(
+    monkeypatch: pytest.MonkeyPatch, asha: User, first: str, second: str
+) -> None:
+    # The names score 92 or more, but differ in a number or an opposite word: the AI decides.
+    assert fuzz.token_sort_ratio(parse(first).key, parse(second).key) >= service.SURE_SCORE
+    router = fake_product_match(monkeypatch, matches((1, 0)))
+    run(asha.id, invoice_with(asha.id, first))
+
+    result = run(asha.id, invoice_with(asha.id, second))
+
+    assert len(router.requests) == 1
+    assert result.by_method == {"new": 1}
+    assert len(products()) == 2
+
+
+def test_near_identical_spellings_are_still_merged_without_asking() -> None:
+    assert not service.differs_in_variant("almarai fresh milk", "almarai fersh milk")
+    assert not service.differs_in_variant("galaxy s24 ultra", "galaxy ultra s24")
+    assert service.differs_in_variant("galaxy s23", "galaxy s24")
+    assert service.differs_in_variant("lurpak salted", "lurpak unsalted")
+    assert service.differs_in_variant("pampers size 4", "pampers size 5")
+    assert service.differs_in_variant("milk with vitamins", "milk without vitamins")
+
+
+def test_split_products_undoes_variant_merges_made_before_the_guard(
+    monkeypatch: pytest.MonkeyPatch, asha: User, ben: User, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Before the guard, S24 was merged into S23 by name similarity alone, for both users.
+    fake_product_match(monkeypatch)
+    monkeypatch.setattr(service, "differs_in_variant", lambda a, b: False)
+    s23 = invoice_with(asha.id, "Samsung Galaxy S23 Ultra 256GB")
+    run(asha.id, s23)
+    s24 = invoice_with(asha.id, "Samsung Galaxy S24 Ultra 256GB", "Almarai Fersh Milk 1L")
+    ben_s24 = invoice_with(ben.id, "SAMSUNG GALAXY S24 ULTRA 256GB")
+    run(asha.id, invoice_with(asha.id, "Almarai Fresh Milk 2L"))
+    run(asha.id, s24)
+    run(ben.id, ben_s24)
+    assert product_ids(asha.id, s24)[0] == product_ids(asha.id, s23)[0]
+    milk = product_ids(asha.id, s24)[1]
+    monkeypatch.undo()
+
+    router = fake_product_match(monkeypatch, matches((1, 0)))
+    assert products_cli(["split"]) == 0
+
+    assert len(router.requests) == 1  # one name, asked once for both users
+    assert product_ids(asha.id, s24)[0] not in (None, product_ids(asha.id, s23)[0])
+    assert product_ids(ben.id, ben_s24) == [product_ids(asha.id, s24)[0]]
+    assert product_ids(asha.id, s24)[1] == milk  # a spelling merge stays
+    assert aliases()["samsung galaxy s24 ultra 256gb"][1] == "new"
+    assert "Split 1 merged name(s) off their product; 2 line item(s) matched again" in (
+        capsys.readouterr().out
+    )
+
+    assert products_cli(["split"]) == 0  # nothing left to split
+    assert "Split 0 merged name(s)" in capsys.readouterr().out

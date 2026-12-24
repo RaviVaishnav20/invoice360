@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Lock, MoreHorizontal, Paperclip, Undo2 } from "lucide-react";
+import { ChevronDown, Lock, MoreHorizontal, Paperclip, RotateCw, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -17,6 +17,7 @@ import {
   canTick,
   decisionLabel,
   detailText,
+  importFailed,
   isSkipped,
   initials,
   kindLabel,
@@ -34,7 +35,7 @@ import { cn } from "cn";
  * kind and amount, the attachment (locked when encrypted), and the tick. A group of emails about
  * one order or PNR is one line, led by its best email, with "+N more" to see the rest. S-31.5: a
  * decided row says so, a skipped one (shown only with "Show skipped") can be brought back, and the
- * menu sets a sender rule.
+ * menu sets a sender rule. REVIEW H3: a row whose import failed says why and can be tried again.
  */
 export function EmailRow({
   row,
@@ -45,6 +46,7 @@ export function EmailRow({
   onSelectSender,
   onRule,
   onBringBack,
+  onRetry,
 }: {
   row: Row;
   expanded: boolean;
@@ -54,6 +56,7 @@ export function EmailRow({
   onSelectSender: () => void;
   onRule: (rule: SenderRuleKind) => void;
   onBringBack: () => void;
+  onRetry: () => void;
 }) {
   const { lead, others } = row;
   const sender = senderName(lead);
@@ -77,6 +80,18 @@ export function EmailRow({
             title="Bring back"
           >
             <Undo2 aria-hidden />
+          </Button>
+        ) : importFailed(lead) ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-11 shrink-0 text-muted-foreground"
+            onClick={onRetry}
+            aria-label="Try again"
+            title="Try again"
+            data-testid="email-retry"
+          >
+            <RotateCw aria-hidden />
           </Button>
         ) : (
           <label
@@ -194,6 +209,14 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
           </span>
         )}
       </span>
+      {!compact && importFailed(email) && email.importError && (
+        <span
+          className="min-w-0 truncate text-xs text-destructive"
+          data-testid="email-import-error"
+        >
+          {email.importError}
+        </span>
+      )}
       {!compact && (detail || amount) && (
         <span className="flex min-w-0 items-baseline gap-2">
           <span
@@ -219,7 +242,13 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
         )}
         {decided && (
           <span
-            className="rounded-full border border-dashed px-2 py-0.5 text-muted-foreground"
+            className={cn(
+              "rounded-full border border-dashed px-2 py-0.5",
+              importFailed(email)
+                ? "border-destructive/50 text-destructive"
+                : "text-muted-foreground",
+            )}
+            title={(importFailed(email) && email.importError) || undefined}
             data-testid="email-decision"
           >
             {decided}

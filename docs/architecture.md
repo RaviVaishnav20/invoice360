@@ -41,7 +41,7 @@ point to sections here, written as "§n".
 | `api` | FastAPI: REST + server-sent events, auth, registry, queries |
 | `worker` | Celery: pipeline stages, Gmail sync, scheduled jobs (FX, warranties, watchdog) |
 | `db` | PostgreSQL 16 |
-| `redis` | Celery broker, sessions, live progress pub/sub |
+| `redis` | Celery broker, sessions, live progress pub/sub; append-only file on a named volume, so a restart keeps queued jobs |
 | `caddy` | HTTPS hostname so phones can use the app (from M4) |
 
 Flow: **upload / phone / Gmail → api stores the original → worker runs the pipeline (§4) →
@@ -120,6 +120,13 @@ from, and on through that stage, once the user is under budget again.
 
 Every change is recorded in `document_events`. Transitions are guarded, so a document can't jump
 to an invalid state.
+
+A document whose stage job was lost (the broker down at upload, a lost queue) would stay in its
+pipeline status. Every 15 minutes a maintenance job queues again the stage of each document in
+`queued` to `validating` untouched for `PIPELINE_STUCK_MINUTES` (120): `queued` gets preprocess,
+and a stage's own status gets that stage again, which resumes it. The limit is above the longest
+rate-limit wait and Redis's one-hour redelivery, and a document is queued again at most once per
+limit (REVIEW H2).
 
 When a user saves an invoice from its detail page, the validators run again and the document
 moves between `processed` and `needs_review` to match; every changed value is written to
@@ -397,7 +404,7 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    page, emails with the same key are one row, led by the best email: invoice, then receipt or
    booking or renewal, then payment, then shipping update or boarding pass; then the one with a
    PDF, then the newest. Only the lead can stay ticked; the page API gives each member its
-   `group_lead_id`. `mail_messages.markers` holds `already_imported` (decided `processed` before),
+   `group_lead_id`. `mail_messages.markers` holds `already_imported` (imported before: `import_status = done`),
    `matches_invoice` (a bill with the same currency, total and a similar merchant as an invoice of
    the user, within 3 days; a refund only matches a refund) and `pays_invoice` (a payment
    confirmation of the same, 1 day before to 45 days after the invoice). An email with
@@ -464,6 +471,12 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   commit; an exact repeat of an earlier file is a `duplicate` as for uploads. When Gmail fails,
   the account needs reconnecting or rendering fails, the email is `failed` with `import_error`
   and nothing is stored. The invoice detail shows `source_email`; "view as" never does.)
+  A failed import is not "Already imported" (REVIEW H3): the page API returns `import_status`
+  and `import_error`, the row shows "Import failed" with the reason and a "Try again" button
+  (processing it again, which starts `import_attempts` again), and each 5-minute sync of the
+  account queues again its failed imports, up to 5 tries, except final failures (the email is
+  gone from Gmail, a statement email with nothing attached), and imports still `queued` after 30
+  minutes, whose job was lost.
 - **Statements (S-32.2):** a statement email (the quick read's kind `statement`) also takes its
   CSV and Excel attachments, which go to the statement pipeline like an uploaded export (§9.3).
   It is never rendered: one with no statement attached ("log in to view it") is `failed` with
@@ -894,7 +907,10 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
     `travel` category) is travel, whatever its category, unless the user chose that line's
     category (S-22.1)
 - **Products:** raw names are normalised to products (aliases, rapidfuzz, then a batched AI call)
-  and cached so each raw name is classified once.
+  and cached so each raw name is classified once. A near-identical name is merged without the AI
+  only when the words that differ are spelling: a differing word with a digit ("s23"/"s24",
+  "size 4"/"size 5") or an opposite ("salted"/"unsalted", "with"/"without") is asked of the AI.
+  `make split-products` undoes such merges saved before this rule.
 - **Warranties:**
   - the warranty stated on the invoice, plus extended warranties bought as separate lines
     (linked to their item)
@@ -1227,7 +1243,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at, sync_status (ok / failed), sync_error (S-32.3) |
 | `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1), current_page, failed_label_pages (S-31.5), kind (search / sync, S-32.3) |
-| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), documents |
+| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), import_attempts (REVIEW H3), documents |
 | `sender_rules` | sender address (lower case, unique per user), rule (always_process / always_skip) (S-31.5) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |

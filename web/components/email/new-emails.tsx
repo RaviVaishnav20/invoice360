@@ -63,7 +63,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
     show(await callApi<unknown>("GET", SYNC_NEW_PATH));
   }, [show]);
 
-  const { busy, notice, changeTicks, processSelected, skipRest, bringBack, setRule } =
+  const { busy, notice, changeTicks, processSelected, skipRest, bringBack, retry, setRule } =
     useReviewActions({ paths: SYNC_PATHS, emails, setEmails, setError, reload: load });
 
   useEffect(() => {
@@ -233,6 +233,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
               onSelectSender={() => void changeTicks(selectAllFrom(rows, senderOf(row.lead)))}
               onRule={(rule) => void setRule(row.lead, rule)}
               onBringBack={() => void bringBack(row)}
+              onRetry={() => void retry(row)}
             />
           ))}
         </ul>

@@ -19,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -122,6 +122,9 @@ match-transactions: migrate ## Link every user's invoices to the card or bank tr
 
 match-report: migrate ## Per user, how the latest statement month's card-paid invoices matched: linked, suggested, missed, wrong (demo): make match-report [EMAIL=…]
 	$(API_RUN) python -m app.matching report $(if $(EMAIL),--email "$(EMAIL)")
+
+split-products: migrate ## Undo variant merges saved before the variant rule and match those lines again (real AI calls; NO_AI=1 skips them)
+	$(API_RUN) python -m app.products split $(if $(NO_AI),--no-ai)
 
 detect-recurring: migrate ## Find the products each user buys regularly now, as the nightly job does
 	$(API_RUN) python -m app.products recurring

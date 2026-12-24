@@ -9,6 +9,7 @@ import {
   applyTicks,
   batches,
   emailCount,
+  importFailed,
   parseBroughtBack,
   parseSenderRuleSet,
   senderOf,
@@ -99,6 +100,12 @@ export function useReviewActions({
     }
   };
 
+  /** REVIEW H3: import again the row's emails whose import failed. */
+  const retry = async (row: Row) => {
+    const ids = [row.lead, ...row.others].filter(importFailed).map((e) => e.id);
+    if (await decideEmails("process", ids)) setNotice({ text: "Trying again." });
+  };
+
   const bringBack = async (row: Row) => {
     const ids = [row.lead, ...row.others].filter((e) => e.decision === "skipped").map((e) => e.id);
     if (await decideEmails("unskip", ids)) setNotice(null);
@@ -154,6 +161,7 @@ export function useReviewActions({
     processSelected,
     skipRest,
     bringBack,
+    retry,
     setRule,
   };
 }

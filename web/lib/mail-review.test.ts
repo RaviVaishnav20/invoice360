@@ -7,6 +7,7 @@ import {
   applyTicks,
   batches,
   decisionLabel,
+  importFailed,
   emailCount,
   nextStep,
   parseBroughtBack,
@@ -65,6 +66,8 @@ function email(id: string, fields: Partial<Email> & { kind?: string } = {}): Ema
     decidedBy: null,
     groupLeadId: null,
     markers: [],
+    importStatus: null,
+    importError: null,
     ...rest,
   };
 }
@@ -375,6 +378,34 @@ describe("decisions", () => {
       "Skipped by sender rule",
     );
     expect(decisionLabel(emails[0])).toBeNull();
+  });
+
+  it("shows a failed import, which can be tried again (REVIEW H3)", () => {
+    const failed = { ...emails[3], importStatus: "failed" as const, importError: "Gmail failed" };
+    expect(importFailed(failed)).toBe(true);
+    expect(decisionLabel(failed)).toBe("Import failed");
+    expect(importFailed({ ...emails[3], importStatus: "queued" })).toBe(false);
+    expect(importFailed({ ...emails[4], importStatus: "failed" })).toBe(false);
+
+    const sent = { ...failed, decidedBy: "sender_rule" as const };
+    const [again] = applyDecision([sent], [sent.id], "process");
+    expect(again).toMatchObject({
+      decision: "processed",
+      decidedBy: "sender_rule",
+      importStatus: "queued",
+      importError: null,
+    });
+    expect(decisionLabel(again)).toBe("Queued by sender rule");
+  });
+
+  it("reads an email's import", () => {
+    expect(
+      parseEmail({ decision: "processed", import_status: "failed", import_error: "No access" }),
+    ).toMatchObject({ importStatus: "failed", importError: "No access" });
+    expect(parseEmail({ import_status: "odd" })).toMatchObject({
+      importStatus: null,
+      importError: null,
+    });
   });
 
   it("splits ids into calls the API accepts", () => {

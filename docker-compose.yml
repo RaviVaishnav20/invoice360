@@ -19,6 +19,11 @@ services:
 
   redis:
     image: redis:7
+    # Kept on disk (append-only file) so a restart keeps queued pipeline jobs and sessions
+    # (REVIEW H2). `make reset` wipes it with the other volumes.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -166,6 +171,7 @@ services:
 
 volumes:
   db-data:
+  redis-data:
   file-data:
   caddy-data:
   caddy-config:

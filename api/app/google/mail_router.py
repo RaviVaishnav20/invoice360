@@ -38,7 +38,7 @@ from sqlalchemy import select
 
 from app.auth.deps import CurrentUser, UserDB
 from app.google import sender_rules, sync, tasks
-from app.google.grouping import MARKERS, Member, leads
+from app.google.grouping import ALREADY_IMPORTED, MARKERS, Member, already_imported, leads
 from app.google.oauth import GoogleError
 from app.google.review import (
     MAX_TICK_CHANGES,
@@ -179,6 +179,9 @@ class MessageOut(BaseModel):
     group_key: str | None
     group_lead_id: uuid.UUID | None
     markers: list[Literal["already_imported", "matches_invoice", "pays_invoice"]]
+    # REVIEW H3: a processed email's import, and why it failed ("Try again" processes it again).
+    import_status: Literal["queued", "done", "failed"] | None
+    import_error: str | None
 
     @classmethod
     def of(cls, row: MailMessage, group_lead_id: uuid.UUID | None = None) -> "MessageOut":
@@ -201,8 +204,17 @@ class MessageOut(BaseModel):
             decided_by=row.decided_by,
             group_key=row.group_key,
             group_lead_id=group_lead_id,
-            markers=[m for m in row.markers or [] if m in MARKERS],
+            markers=_markers(row),
+            import_status=row.import_status,
+            import_error=row.import_error,
         )
+
+
+def _markers(row: MailMessage) -> list[Any]:
+    """The saved markers, with `already_imported` as the import stands now (it may have finished
+    or failed since the page was saved)."""
+    rest = [m for m in row.markers or [] if m in MARKERS and m != ALREADY_IMPORTED]
+    return [ALREADY_IMPORTED, *rest] if already_imported(row.import_status) else rest
 
 
 class PageOut(BaseModel):

@@ -21,7 +21,8 @@ User-owned tables with row-level security. The admin never sees them: there is n
   `decision` (`processed` or `skipped`), `decided_at` and `decided_by` (`user`, or `sender_rule`
   for an email an "Always skip" rule skipped) come from the review screen's actions (S-31.5).
   `import_status` (`queued`, `done`, `failed`), `imported_at` and `import_error` follow a
-  processed email's import into documents (S-32.1, `app.google.importing`).
+  processed email's import into documents (S-32.1, `app.google.importing`); `import_attempts`
+  counts its tries since the user last asked, for the sync's retries (REVIEW H3).
   `current_page` is the page of the search the user is looking at; `page_no` can be one ahead,
   loaded in the background, and `failed_label_pages` lists the pages whose quick read failed
   (S-31.5).
@@ -43,6 +44,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -218,6 +220,8 @@ class MailMessage(Base):
     import_status: Mapped[str | None] = mapped_column(String(16))
     imported_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     import_error: Mapped[str | None] = mapped_column(Text)
+    # REVIEW H3: tries since the user last asked; the sync retries a failed import up to a limit.
+    import_attempts: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = _updated_at()
 
