@@ -88,6 +88,14 @@ describe("describeAudit", () => {
     [entry("user.role_change", { to: "admin" }), "Root changed the role of Test User to admin"],
     [entry("document.retry"), "Root retried a failed document of Test User"],
     [
+      entry("user.ai_budget", { from: null, to: "25.50" }),
+      "Root set the monthly AI budget of Test User to AED 25.50",
+    ],
+    [
+      entry("user.ai_budget", { from: "25.50", to: null }),
+      "Root removed the monthly AI budget of Test User",
+    ],
+    [
       entry("type.version_create", { key: "amazon.ae.tax_invoice", version: 2, from_version: 1 }),
       "Root created amazon.ae.tax_invoice v2 from v1",
     ],

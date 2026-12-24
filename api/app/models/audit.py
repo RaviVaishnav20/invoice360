@@ -23,6 +23,7 @@ class AuditAction(StrEnum):
     USER_ENABLE = "user.enable"
     USER_RESET_PASSWORD = "user.reset_password"  # noqa: S105 - an action name, not a password
     USER_ROLE_CHANGE = "user.role_change"
+    USER_AI_BUDGET = "user.ai_budget"  # set, changed or removed a monthly AI budget (S-33.2)
     DOCUMENT_RETRY = "document.retry"
     TYPE_VERSION_CREATE = "type.version_create"
     TYPE_ACTIVATE = "type.activate"

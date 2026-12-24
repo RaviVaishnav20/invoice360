@@ -1,5 +1,5 @@
-"""Admin user management and audit log (S-2.3), retry of failed documents (S-5.1), and
-"view as" a user (S-15.2), §13.
+"""Admin user management and audit log (S-2.3), retry of failed documents (S-5.1),
+"view as" a user (S-15.2), and AI cost with per-user budgets (S-33.2), §13, §14.
 
 Failed documents are listed through database functions that return no document details (no
 filename, type or content), so the admin never sees what a user uploaded.
@@ -10,7 +10,7 @@ left without an admin by accident.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -20,6 +20,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from app.admin.ai_costs import ai_costs
 from app.admin.spending import UserActivity, user_activity
 from app.admin.view_as import ViewAsStore, finish, view_as_allowed
 from app.audit import record
@@ -28,6 +29,8 @@ from app.auth.lockout import LoginLockout
 from app.auth.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
 from app.auth.sessions import SessionStore
+from app.budget import service as budget
+from app.budget.tasks import queue_resume
 from app.config import get_settings
 from app.db import get_db
 from app.documents.states import publish
@@ -71,6 +74,64 @@ class UserOverviewOut(BaseModel):
     spend_this_month_aed: Decimal
     needs_review: int
     last_upload_at: datetime | None
+
+
+class BudgetRequest(BaseModel):
+    """A monthly AI budget in AED, or null for no cap (S-33.2)."""
+
+    budget_aed: Decimal | None = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class BudgetOut(BaseModel):
+    user_id: uuid.UUID
+    budget_aed: Decimal | None
+
+
+class CostSliceOut(BaseModel):
+    cost_aed: Decimal
+    calls: int
+
+
+class StageCostOut(CostSliceOut):
+    stage: str
+
+
+class ProviderCostOut(CostSliceOut):
+    provider: str
+    model: str
+
+
+class MonthCostOut(CostSliceOut):
+    month: date
+
+
+class UserCostOut(CostSliceOut):
+    """One user's AI cost for the month (`user_id` None: system calls, no user)."""
+
+    user_id: uuid.UUID | None
+    display_name: str
+    email: str | None
+    documents: int
+    avg_per_document_aed: Decimal | None
+    budget_aed: Decimal | None
+    budget_reached: bool
+    paused_documents: int
+
+
+class AICostsOut(BaseModel):
+    month: date
+    cost_aed: Decimal
+    cost_usd: Decimal
+    calls: int
+    failed_calls: int
+    # Calls whose deployment has no price in LLM_PRICES: counted, with no cost.
+    unpriced_calls: int
+    documents: int
+    avg_per_document_aed: Decimal | None
+    users: list[UserCostOut]
+    stages: list[StageCostOut]
+    providers: list[ProviderCostOut]
+    months: list[MonthCostOut]
 
 
 class TemporaryPassword(BaseModel):
@@ -248,6 +309,104 @@ def change_role(
     if old_role != body.role:
         sessions.revoke_all(user.id)
     return user
+
+
+MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+SYSTEM_NAME = "System"
+
+
+@router.get("/ai-costs", response_model=AICostsOut)
+def get_ai_costs(
+    admin: AdminUser,
+    db: DB,
+    month: Annotated[str | None, Query(pattern=MONTH_PATTERN)] = None,
+) -> AICostsOut:
+    """AI cost for a budget month (`YYYY-MM`, this month by default): by user, stage, provider
+    and month, the average per document, and each user's budget. Read as app_admin."""
+    first = (
+        date.fromisoformat(f"{month}-01") if month is not None else budget.month_of(budget.now())
+    )
+    users = db.execute(
+        select(User.id, User.display_name, User.email, User.ai_budget_aed).order_by(
+            User.created_at, User.email
+        )
+    ).all()
+    db.commit()
+    costs = ai_costs(db, first)
+    current = first == budget.month_of(budget.now())
+
+    def user_out(
+        user_id: uuid.UUID | None, name: str, email: str | None, budget_aed: Decimal | None
+    ) -> UserCostOut:
+        cost = costs.users.get(user_id)
+        spent = cost.cost_aed if cost else Decimal(0)
+        documents = cost.documents if cost else 0
+        return UserCostOut(
+            user_id=user_id,
+            display_name=name,
+            email=email,
+            cost_aed=spent,
+            calls=cost.calls if cost else 0,
+            documents=documents,
+            avg_per_document_aed=(
+                (cost.document_cost_aed / documents).quantize(Decimal("0.000001"))
+                if cost and documents
+                else None
+            ),
+            budget_aed=budget_aed,
+            budget_reached=current and budget_aed is not None and spent >= budget_aed,
+            paused_documents=costs.paused.get(user_id, 0) if user_id else 0,
+        )
+
+    rows = [user_out(u.id, u.display_name, u.email, u.ai_budget_aed) for u in users]
+    if None in costs.users:
+        rows.append(user_out(None, SYSTEM_NAME, None, None))
+    return AICostsOut(
+        month=costs.month,
+        cost_aed=costs.cost_aed,
+        cost_usd=costs.cost_usd,
+        calls=costs.calls,
+        failed_calls=costs.failed_calls,
+        unpriced_calls=costs.unpriced_calls,
+        documents=costs.documents,
+        avg_per_document_aed=costs.avg_per_document_aed,
+        users=rows,
+        stages=[
+            StageCostOut(stage=s.key, cost_aed=s.cost_aed, calls=s.calls) for s in costs.stages
+        ],
+        providers=[
+            ProviderCostOut(provider=s.key, model=s.model or "", cost_aed=s.cost_aed, calls=s.calls)
+            for s in costs.providers
+        ],
+        months=[
+            MonthCostOut(month=date.fromisoformat(s.key), cost_aed=s.cost_aed, calls=s.calls)
+            for s in costs.months
+        ],
+    )
+
+
+@router.put("/users/{user_id}/ai-budget", response_model=BudgetOut, responses={404: {}})
+def set_ai_budget(user_id: uuid.UUID, body: BudgetRequest, admin: AdminUser, db: DB) -> BudgetOut:
+    """Set, change or remove (null) a user's monthly AI budget. Their paused documents are
+    checked at once: they go on if the user is under the new budget."""
+    user = _get_user(db, user_id)
+    old = user.ai_budget_aed
+    user.ai_budget_aed = body.budget_aed
+    if old != body.budget_aed:
+        user.ai_budget_notified_month = None  # a budget reached again is said again
+        record(
+            db,
+            admin,
+            AuditAction.USER_AI_BUDGET,
+            user,
+            {
+                "from": str(old) if old is not None else None,
+                "to": str(body.budget_aed) if body.budget_aed is not None else None,
+            },
+        )
+    db.commit()
+    queue_resume(user.id)
+    return BudgetOut(user_id=user.id, budget_aed=user.ai_budget_aed)
 
 
 @router.get("/audit", response_model=list[AuditEntryOut])

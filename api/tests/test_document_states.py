@@ -19,7 +19,8 @@ ALLOWED = [
     if a is not None
     for b in sorted(targets)
     # A merged document must point at the one it was merged into: tested in test_merging.py.
-    if S.MERGED not in (a, b)
+    # A paused one must name the stage it waits before: tested in test_ai_budget.py.
+    if S.MERGED not in (a, b) and S.PAUSED not in (a, b)
 ]
 NOT_ALLOWED = [(a, b) for a in S for b in S if b not in TRANSITIONS.get(a, frozenset())]
 

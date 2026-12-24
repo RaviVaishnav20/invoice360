@@ -5,10 +5,23 @@ row-level security policy.
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, String, Text, false, func, text, true
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Numeric,
+    String,
+    Text,
+    false,
+    func,
+    text,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -32,6 +45,7 @@ class User(Base):
         CheckConstraint("status IN ('active', 'disabled')", name="status"),
         CheckConstraint("display_currency ~ '^[A-Z]{3}$'", name="display_currency"),
         CheckConstraint("home_country ~ '^[A-Z]{2}$'", name="home_country"),
+        CheckConstraint("ai_budget_aed > 0", name="ai_budget_aed"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -69,6 +83,11 @@ class User(Base):
     notify_card_due: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Made by `make seed-demo` (S-14.1); `make clear-demo` deletes these users and all their data.
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Monthly AI budget in AED, set by an admin (S-33.2); None is no cap. Once this month's AI cost
+    # reaches it, bulk and Gmail work pauses (`app.budget`).
+    ai_budget_aed: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    # The first day of the last month the user and the admins were told it was reached.
+    ai_budget_notified_month: Mapped[date | None] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

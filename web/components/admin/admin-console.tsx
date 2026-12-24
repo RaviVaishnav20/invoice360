@@ -34,6 +34,7 @@ import { generatePassword, newPasswordProblem } from "@/lib/profile";
 import { useHydrated } from "@/lib/use-hydrated";
 import { roleLabel } from "@/lib/user";
 
+import { AiCostsSection } from "./ai-costs";
 import { UsersOverview } from "./users-overview";
 
 type Notice = { kind: "ok" | "error"; text: string; password?: string };
@@ -191,6 +192,8 @@ export function AdminConsole({ selfId }: { selfId: string }) {
         busyId={busyId}
         onViewAs={(row) => void viewAs(row)}
       />
+
+      <AiCostsSection onChanged={() => void reload()} />
 
       <section aria-labelledby="users-heading" className="flex flex-col gap-2">
         <h2 id="users-heading" className="text-base font-medium">

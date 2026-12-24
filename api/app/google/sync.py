@@ -21,6 +21,9 @@ connected account of every active user (`accounts_to_sync`), and each runs `sync
    is saved; with more than `PAGE_SIZE`, the next run reads from the same position again and takes
    the next ones, as those saved are left out. While a sync page's quick read is still pending, the
    account waits for it (a new page would replace it), unless it is stale.
+6. **AI budget.** While the user's monthly AI budget is reached (S-33.2, `app.budget`), no new
+   emails are read, so no quick read is made: the run is skipped (`budget`) and the position stays,
+   so the emails come in once the user is under budget again.
 
 `sync_status` (`ok` or `failed`) and `sync_error` say how the last sync went (Settings shows them).
 Runs never overlap for one account (a lock in Redis), and running twice changes nothing: emails are
@@ -42,6 +45,7 @@ import redis
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.budget import service as ai_budget
 from app.db import get_sessionmaker, user_session
 from app.google import grouping, review, sender_rules
 from app.google.gmail import GmailClient, GmailRateLimited, Message, QuotaBudget, Sleep
@@ -104,7 +108,8 @@ class SyncResult:
     page: int | None = None
     saved: int = 0
     caught_up: bool = False
-    skipped: str | None = None  # why nothing was read: `locked`, `labelling`, `gone`, `failed`
+    # Why nothing was read: `locked`, `labelling`, `gone`, `failed`, `budget` (S-33.2).
+    skipped: str | None = None
 
 
 @dataclass(frozen=True)
@@ -206,6 +211,9 @@ def _prepare(
         account = db.get(ConnectedAccount, account_id, with_for_update=True)
         if account is None or account.status != ConnectionStatus.CONNECTED:
             return None, "gone"
+        if ai_budget.budget_reached(db, user_id):
+            db.commit()
+            return None, "budget"
         session = sync_session(db, account)
         if session.label_status == LabelStatus.PENDING:
             if now - session.updated_at <= STALE_AFTER:
@@ -385,6 +393,12 @@ def sync_account(
         if not held:
             return SyncResult(skipped="locked")
         work, why = _prepare(user_id, account_id, http, now)
+        if why == "budget":
+            log.info("Gmail sync: account=%s waits for the AI budget", account_id)
+            try:
+                ai_budget.notify_reached(user_id)
+            except Exception as exc:  # noqa: BLE001 - never raises; telling is best effort
+                log.error("could not send the AI budget notice (%s)", type(exc).__name__)
         if work is None:
             return SyncResult(skipped=why)
         try:
