@@ -894,7 +894,10 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
     `travel` category) is travel, whatever its category, unless the user chose that line's
     category (S-22.1)
 - **Products:** raw names are normalised to products (aliases, rapidfuzz, then a batched AI call)
-  and cached so each raw name is classified once.
+  and cached so each raw name is classified once. A near-identical name is merged without the AI
+  only when the words that differ are spelling: a differing word with a digit ("s23"/"s24",
+  "size 4"/"size 5") or an opposite ("salted"/"unsalted", "with"/"without") is asked of the AI.
+  `make split-products` undoes such merges saved before this rule.
 - **Warranties:**
   - the warranty stated on the invoice, plus extended warranties bought as separate lines
     (linked to their item)

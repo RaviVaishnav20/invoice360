@@ -13,6 +13,8 @@ base currency AED).
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (running)
 - `make` (preinstalled on macOS and most Linux systems)
+- On Windows: WSL2 with Ubuntu. Run everything inside Ubuntu. See
+  [docs/setup/windows.md](docs/setup/windows.md)
 
 You need nothing else on your machine to run the app: Python, Node and pnpm all run inside the
 containers. To work on the code outside Docker, install [uv](https://docs.astral.sh/uv/) and Node
@@ -73,6 +75,7 @@ so the session cookie belongs to the web app's address.
 | `make match-products` | Matches line items saved before products existed (or left unmatched) to products. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make name-merchants` | Names the merchants of statement transactions saved before merchant names existed (or left with their printed text). Makes real AI calls for texts the rules and the cache don't know; `NO_AI=1` skips them |
 | `make classify-transactions` | Types and categorises statement transactions saved before types existed (or left without one), and sets their spend status. Names missing merchants first, and pairs own transfers (also across currencies and through exchange houses) and card bill payments last, flagging transfers to own accounts not in the app yet. Makes real AI calls for rows the rules and the caches don't know; `NO_AI=1` skips them |
+| `make split-products` | Undoes variant merges (Galaxy S23 and S24, salted and unsalted) saved before the variant rule and matches those lines again. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
 | `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
 | `make gmail-search EMAIL=… [PRESET=all_bills] [RANGE=12m] [PAGES=1] [QUERY=…]` | Searches the user's connected Gmail as the review screen does and loads pages of 50, each with its AI quick read, default ticks, order groups and markers (real Gmail and AI calls). Prints the session id and counts only |
@@ -449,10 +452,13 @@ pack, pouch or btl), a display name, and a pack size in a base unit (`L`, `kg` o
 200ml" is 1.2 L. The line keeps its own `pack_size` and `pack_unit`, so prices per litre or per kg
 can be compared across sizes. Matching tries, in order: a known alias (the same raw name, any
 user), the same key, a near-identical key (rapidfuzz), then one batched `product_match` AI call
-for names that only look like a known product; anything else becomes a new product. Answers are
+for names that only look like a known product; anything else becomes a new product. A
+near-identical key that differs in a word with a digit (Galaxy S23 and S24, size 4 and size 5) or
+in an opposite (salted and unsalted, with and without) is asked of the AI instead of merged. Answers are
 stored as aliases in the global `product_aliases` table, so each raw name is matched once. Renamed
 or added lines are matched in the background after an edit. `make match-products` fills in older
-invoices.
+invoices. `make split-products` undoes variant merges saved before that rule and matches those
+lines again.
 
 Every night (22:15 UTC, the `maintenance` queue) a job marks the products each user buys
 regularly: bought on at least `RECURRING_MIN_PURCHASES` (3) days, with gaps whose coefficient of
