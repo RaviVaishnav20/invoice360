@@ -66,9 +66,9 @@ files.
 **Story:** As a user, I want my data in Excel or CSV for my own use.
 
 **Tasks**
-- [ ] Export of the user's own data: invoices, line items, transactions, spend ledger, warranties
+- [x] Export of the user's own data: invoices, line items, transactions, spend ledger, warranties
   and trips, as XLSX (one sheet each) or CSV.
-- [ ] The admin can export spending only (from the admin views).
+- [x] The admin can export spending only (from the admin views).
 
 **Acceptance criteria:** the XLSX opens in Excel, and the totals match the dashboard.
 

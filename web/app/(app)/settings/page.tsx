@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 import { AccountsSettings } from "@/components/settings/accounts";
 import { ConnectedAccountsSettings } from "@/components/settings/connected-accounts";
+import { ExportData } from "@/components/settings/export-data";
 import { NotificationForm } from "@/components/settings/notification-form";
 import { PasswordForm } from "@/components/settings/password-form";
 import { PasswordsSettings } from "@/components/settings/passwords";
@@ -89,6 +90,16 @@ export default function SettingsPage() {
         </CardHeader>
         <CardContent>
           <ConnectedAccountsSettings />
+        </CardContent>
+      </Card>
+      <Card id="export" className="scroll-mt-6">
+        <CardHeader>
+          <CardTitle>
+            <h2>Export your data</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ExportData />
         </CardContent>
       </Card>
       <Card>

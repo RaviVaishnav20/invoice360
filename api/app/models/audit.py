@@ -40,6 +40,7 @@ class AuditAction(StrEnum):
     CATEGORY_DELETE = "category.delete"
     VIEW_AS_START = "view_as.start"  # an admin began viewing a user's spending (S-15.2)
     VIEW_AS_END = "view_as.end"
+    EXPORT_SPENDING = "export.spending"  # an admin exported a viewed user's spending (S-33.4)
 
 
 class AuditLog(Base):
