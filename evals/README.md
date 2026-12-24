@@ -199,7 +199,30 @@ The report also lists accuracy per field and per triage field, and one row per s
 can be kept in git to compare runs. A sample whose run broke (AI error, refused at upload, same
 bytes as another sample) is shown with the error's class name and counts as wrong everywhere.
 
-Statement metrics (transaction recall/precision, balance check) arrive with M6.
+Statement metrics (transaction recall/precision, balance check) aren't scored yet.
+
+The temporary database is seeded with the invoice types under `schemas/types/` (as
+`make seed-types` does), so samples are read with the same type versions as the app.
+
+### One summary of everything
+
+```sh
+make eval-all                  # every set, every stage
+make eval-all PROVIDER=claude
+```
+
+Runs every labelled sample of every set through the full pipeline and writes one report,
+`evals/reports/all-<timestamp>.md` (and `.json`):
+
+- **Overall**: fields, line-item F1, doc kind, final status and total cost.
+- **By stage**: triage (doc kind, not-a-bill P/R), extract (fields, line-item F1) and validate
+  (final status), each with its AI calls, cost per document and latency.
+- **By type**: the type version each sample was extracted with (e.g. `amazon.in.tax_invoice v2`),
+  with accuracy per field; samples with no invoice are under "(no type)".
+- **By set** and **Samples**, as in a `make eval` report, with each sample's type.
+
+The app's own regression gate (Activate on a type's page) doesn't use these samples: it compares
+versions on the invoices users reviewed or corrected. See the README.
 
 ### Comparing providers
 

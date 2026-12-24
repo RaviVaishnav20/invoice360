@@ -33,6 +33,7 @@ def create_celery() -> Celery:
         "app.registry.shadow",
         "app.registry.watchdog",
         "app.registry.improve",
+        "app.registry.gate",
         "app.fx.tasks",
         "app.categorise.tasks",
         "app.products.tasks",

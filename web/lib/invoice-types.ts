@@ -1,5 +1,6 @@
 // The admin's Invoice types tab (S-10.3): parsing the API's answers and small helpers for the
-// list, the detail page, the diff view and "Test on sample".
+// list, the detail page, the diff view and "Test on sample". The regression gate (S-33.1): each
+// version's newest test before it is switched on.
 
 export type TypeRow = {
   key: string;
@@ -29,6 +30,37 @@ export type TypeVersion = {
   /** Who rolled it back: "admin" or "watchdog" (S-11.4); null for older rollbacks. */
   rolledBackBy: string | null;
   createdAt: string;
+  /** The newest regression gate run (S-33.1), or null if it was never asked to switch on. */
+  gate: Gate | null;
+};
+
+export type GateStatus =
+  "testing" | "passed" | "untested" | "refused" | "failed" | "cancelled" | "overridden";
+
+/** One key metric: the version against the one that was active. Ratios from 0 to 1. */
+export type GateCheck = {
+  name: string;
+  label: string;
+  baseline: number | null;
+  candidate: number;
+  drop: number | null;
+  failed: boolean;
+};
+
+export type Gate = {
+  id: string;
+  status: GateStatus;
+  baselineVersion: number | null;
+  tolerance: number;
+  documents: number | null;
+  minDocuments: number | null;
+  untestedReason: string | null;
+  checks: GateCheck[];
+  failing: string[];
+  error: string | null;
+  overrideReason: string | null;
+  createdAt: string;
+  finishedAt: string | null;
 };
 
 export type TypeAlias = { id: string; alias: string };
@@ -74,6 +106,59 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const objOrNull = (v: unknown): Obj | null => (isObj(v) ? v : null);
+const numText = (v: unknown): number | null =>
+  num(v) ?? (typeof v === "string" && v.trim() !== "" ? num(Number(v)) : null);
+
+const GATE_STATUSES: readonly GateStatus[] = [
+  "testing",
+  "passed",
+  "untested",
+  "refused",
+  "failed",
+  "cancelled",
+  "overridden",
+];
+
+function toCheck(c: unknown): GateCheck[] {
+  if (!isObj(c) || typeof c.name !== "string") return [];
+  const candidate = num(c.candidate);
+  if (candidate === null) return [];
+  return [
+    {
+      name: c.name,
+      label: str(c.label) ?? c.name,
+      baseline: num(c.baseline),
+      candidate,
+      drop: num(c.drop),
+      failed: c.failed === true,
+    },
+  ];
+}
+
+/** A version's `gate` from the API, or null when it has none or it doesn't fit. */
+export function parseGate(g: unknown): Gate | null {
+  if (!isObj(g) || typeof g.id !== "string") return null;
+  const status = GATE_STATUSES.find((s) => s === g.status);
+  if (!status) return null;
+  const scores = objOrNull(g.scores) ?? {};
+  return {
+    id: g.id,
+    status,
+    baselineVersion: num(g.baseline_version),
+    tolerance: numText(g.tolerance) ?? 0,
+    documents: num(scores.documents),
+    minDocuments: num(scores.min_documents),
+    untestedReason: str(scores.untested_reason),
+    checks: Array.isArray(scores.checks) ? scores.checks.flatMap(toCheck) : [],
+    failing: Array.isArray(scores.failing)
+      ? scores.failing.filter((f): f is string => typeof f === "string")
+      : [],
+    error: str(g.error),
+    overrideReason: str(g.override_reason),
+    createdAt: String(g.created_at ?? ""),
+    finishedAt: str(g.finished_at),
+  };
+}
 
 function toRow(t: Obj): TypeRow | null {
   if (typeof t.key !== "string" || !t.key) return null;
@@ -117,6 +202,7 @@ function toVersion(v: unknown): TypeVersion[] {
       rolledBackAt: str(v.rolled_back_at),
       rolledBackBy: isObj(v.rollback_reason) ? str(v.rollback_reason.by) : null,
       createdAt: String(v.created_at ?? ""),
+      gate: parseGate(v.gate),
     },
   ];
 }
@@ -312,4 +398,62 @@ export function showValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "string") return value;
   return JSON.stringify(value);
+}
+
+/** A ratio as a percentage, "96.7%"; "—" when there is none. */
+export function formatRatio(ratio: number | null): string {
+  if (ratio === null) return "—";
+  return `${(ratio * 100).toFixed(1)}%`;
+}
+
+/** A drop in points, signed as a change: "−12.5 pts", "+3.0 pts", "no change". */
+export function formatChange(drop: number | null): string {
+  if (drop === null) return "—";
+  const points = Math.round(-drop * 1000) / 10;
+  if (points === 0) return "no change";
+  return `${points > 0 ? "+" : "−"}${Math.abs(points).toFixed(1)} pts`;
+}
+
+/** The tolerance in points: 0.02 → "2 points", 0.015 → "1.5 points". */
+export function formatPoints(ratio: number): string {
+  const points = Math.round(ratio * 1000) / 10;
+  return `${points} point${points === 1 ? "" : "s"}`;
+}
+
+/** One line on what a version's test found. */
+export function gateSummary(gate: Gate): string {
+  const failing = gate.failing
+    .map((name) => (gate.checks.find((c) => c.name === name)?.label ?? name).toLowerCase())
+    .join(", ");
+  const invoices = (n: number | null) => `${n ?? 0} reviewed invoice${n === 1 ? "" : "s"}`;
+  switch (gate.status) {
+    case "testing":
+      return "Testing on reviewed invoices…";
+    case "passed":
+      return `Passed its test on ${invoices(gate.documents)}.`;
+    case "untested":
+      return gate.untestedReason === "not_an_invoice_type"
+        ? "Switched on untested: statement types aren't tested."
+        : `Switched on untested: only ${invoices(gate.documents)}, ${gate.minDocuments ?? 3} needed.`;
+    case "refused":
+      return `Not switched on: it scored lower on ${failing || "a key metric"}.`;
+    case "failed":
+      return `Not switched on: the test couldn't finish${gate.error ? ` (${gate.error})` : ""}.`;
+    case "cancelled":
+      return "Not switched on: the active version changed during the test.";
+    case "overridden":
+      return `Switched on over its test${gate.overrideReason ? `: “${gate.overrideReason}”` : ""}.`;
+  }
+}
+
+/** A refused or failed version can still be switched on, with a reason. */
+export function canOverride(version: Pick<TypeVersion, "gate" | "isActive">): boolean {
+  return (
+    !version.isActive && (version.gate?.status === "refused" || version.gate?.status === "failed")
+  );
+}
+
+/** The ids of the gates still running on the page: it polls until there are none. */
+export function testingGates(detail: Pick<TypeDetail, "versions">): string[] {
+  return detail.versions.flatMap((v) => (v.gate?.status === "testing" ? [v.gate.id] : []));
 }

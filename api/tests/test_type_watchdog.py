@@ -389,7 +389,7 @@ def test_the_admin_can_roll_a_generated_v1_back_to_generic(
     assert version_of(KEY, 1).rollback_reason == {"by": "admin"}
     assert admin_client.post(f"/admin/types/{KEY}/rollback").status_code == 409
     # Activating it by hand brings it back.
-    assert admin_client.post(f"/admin/types/{KEY}/versions/1/activate").status_code == 200
+    assert admin_client.post(f"/admin/types/{KEY}/versions/1/activate").status_code == 202
     assert version_of(KEY, 1).is_active
 
 

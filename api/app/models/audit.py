@@ -26,6 +26,7 @@ class AuditAction(StrEnum):
     DOCUMENT_RETRY = "document.retry"
     TYPE_VERSION_CREATE = "type.version_create"
     TYPE_ACTIVATE = "type.activate"
+    TYPE_ACTIVATE_OVERRIDE = "type.activate_override"  # switched on over a refused gate (S-33.1)
     TYPE_ROLLBACK = "type.rollback"
     TYPE_AUTO_ACTIVATE = "type.auto_activate"  # the background test switched a version on
     TYPE_AUTO_ROLLBACK = "type.auto_rollback"  # the watchdog rolled a version back

@@ -254,9 +254,11 @@ def test_create_v2_activate_it_and_roll_back_to_v1(
 ) -> None:
     new_version(admin_client)
 
+    # The regression gate (S-33.1) runs inline here; with no reviewed invoices it switches the
+    # version on untested.
     response = admin_client.post(f"{BASE}/versions/2/activate")
-    assert response.status_code == 200, response.text
-    assert response.json() == {"previous_version": 1, "active_version": 2}
+    assert response.status_code == 202, response.text
+    assert (response.json()["status"], response.json()["baseline_version"]) == ("untested", 1)
     assert active_of(seeded) == [2]
     v2 = version_row(seeded, 2)
     assert v2.activation == Activation.MANUAL and v2.activated_at is not None
@@ -270,7 +272,7 @@ def test_create_v2_activate_it_and_roll_back_to_v1(
 
     actions = [(a, d) for a, d in audit(seeded) if a != "type.version_create"]
     assert actions == [
-        ("type.activate", {"key": KEY, "from_version": 1, "to_version": 2}),
+        ("type.activate", {"key": KEY, "from_version": 1, "to_version": 2, "gate": "untested"}),
         ("type.rollback", {"key": KEY, "from_version": 2, "to_version": 1}),
     ]
 
@@ -281,7 +283,7 @@ def test_activating_any_version_keeps_exactly_one_active(
     new_version(admin_client)
     new_version(admin_client)
     for number in (3, 1, 2, 3):
-        assert admin_client.post(f"{BASE}/versions/{number}/activate").status_code == 200
+        assert admin_client.post(f"{BASE}/versions/{number}/activate").status_code == 202
         assert active_of(seeded) == [number]
     response = admin_client.post(f"{BASE}/versions/3/activate")
     assert response.status_code == 409

@@ -32,7 +32,17 @@ from app.db import get_sessionmaker, user_session
 from app.documents.service import IncomingFile, upload_documents
 from app.evaluation.metrics import Outcome, StageUsage
 from app.evaluation.samples import Sample
-from app.models import Document, LLMCall, LLMCallStatus, User, UserRole, UserStatus
+from app.models import (
+    Document,
+    Invoice,
+    InvoiceType,
+    InvoiceTypeVersion,
+    LLMCall,
+    LLMCallStatus,
+    User,
+    UserRole,
+    UserStatus,
+)
 from app.pipeline import tasks
 from app.storage import Storage, get_storage
 
@@ -151,6 +161,14 @@ def _collect(outcome: Outcome, user_id: uuid.UUID, document_id: uuid.UUID) -> No
                 outcome.status = document.status
             outcome.triage = document.triage
             outcome.extraction = (document.extraction or {}).get("data")
+            typed = db.execute(
+                select(InvoiceType.key, InvoiceTypeVersion.version)
+                .join(InvoiceTypeVersion, InvoiceTypeVersion.type_id == InvoiceType.id)
+                .join(Invoice, Invoice.type_version_id == InvoiceTypeVersion.id)
+                .where(Invoice.document_id == document_id)
+            ).first()
+            if typed is not None:
+                outcome.type_key, outcome.type_version = typed
         calls = list(db.scalars(select(LLMCall).where(LLMCall.document_id == document_id)))
     outcome.calls = len(calls)
     outcome.priced_calls = sum(1 for c in calls if c.cost_usd is not None)

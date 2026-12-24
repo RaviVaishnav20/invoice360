@@ -5,7 +5,8 @@
     GET    /admin/types/{key}                         a type, its versions and aliases
     GET    /admin/types/{key}/diff?from=&to=          what changed between two versions
     POST   /admin/types/{key}/versions                save an edit as a new version
-    POST   /admin/types/{key}/versions/{n}/activate   make a version the active one
+    POST   /admin/types/{key}/versions/{n}/activate   test a version, then make it the active one
+    POST   /admin/types/{key}/versions/{n}/override   make a refused version active, with a reason
     POST   /admin/types/{key}/rollback                go back to the previous version (or generic)
     POST   /admin/types/{key}/versions/{n}/test       test a version on one of your invoices
     POST   /admin/types/{key}/aliases                 add an alias
@@ -17,6 +18,10 @@ Every endpoint needs an admin (403 for a user, 401 signed out). Reads use the re
 the registry accepts writes from, with the audit entry in the same transaction
 (`app.registry.admin`).
 
+Activating runs the regression gate first (S-33.1, `app.registry.gate`): the endpoint answers 202
+with the gate, `testing` until the worker finishes it; the type's page shows each version's newest
+gate.
+
 Usage counts across users come from `admin_type_usage()`, which returns counts only (§13). Samples
 are listed through the request's session, so an admin only ever tests on their own invoices.
 """
@@ -27,7 +32,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -41,9 +46,11 @@ from app.models import (
     InvoiceTypeVersion,
     Merchant,
     TypeFamily,
+    TypeVersionGate,
 )
 from app.models.type_registry import TYPE_KEY_PATTERN
 from app.registry import admin as registry
+from app.registry import gate as gates
 from app.registry.testing import read_result, start_test
 
 router = APIRouter(prefix="/admin", tags=["invoice types"], responses={401: {}, 403: {}})
@@ -70,6 +77,21 @@ class TypeRow(BaseModel):
     last_used_at: datetime | None
 
 
+class GateOut(BaseModel):
+    """A regression gate run (S-33.1): ratios, counts and field names only."""
+
+    id: uuid.UUID
+    status: str
+    baseline_version: int | None
+    tolerance: Decimal
+    scores: dict[str, Any] | None
+    error: str | None
+    override_reason: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    overridden_at: datetime | None
+
+
 class VersionOut(BaseModel):
     id: uuid.UUID
     version: int
@@ -85,6 +107,7 @@ class VersionOut(BaseModel):
     rolled_back_at: datetime | None
     rollback_reason: dict[str, Any] | None
     created_at: datetime
+    gate: GateOut | None = None  # the newest regression gate run, if any
 
 
 class AliasOut(BaseModel):
@@ -117,6 +140,10 @@ class NewVersionRequest(BaseModel):
 class SwitchOut(BaseModel):
     previous_version: int | None
     active_version: int | None  # None: rolled back to the generic extractor (S-11.4)
+
+
+class OverrideRequest(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
 
 
 class AliasRequest(BaseModel):
@@ -227,16 +254,45 @@ def list_samples(admin: AdminUser, db: UserDB) -> list[SampleOut]:
     ]
 
 
+def _gate_out(gate: TypeVersionGate, numbers: dict[uuid.UUID, int]) -> GateOut:
+    return GateOut(
+        id=gate.id,
+        status=gate.status,
+        baseline_version=numbers.get(gate.baseline_version_id)
+        if gate.baseline_version_id
+        else None,
+        tolerance=gate.tolerance,
+        scores=gate.scores,
+        error=gate.error,
+        override_reason=gate.override_reason,
+        created_at=gate.created_at,
+        finished_at=gate.finished_at,
+        overridden_at=gate.overridden_at,
+    )
+
+
+def _version_out(
+    version: InvoiceTypeVersion,
+    gate: TypeVersionGate | None,
+    numbers: dict[uuid.UUID, int],
+) -> VersionOut:
+    out = VersionOut.model_validate(version, from_attributes=True)
+    out.gate = _gate_out(gate, numbers) if gate is not None else None
+    return out
+
+
 def _detail(db: Session, type_: InvoiceType) -> dict[str, Any]:
     versions = registry.versions_of(db, type_)
     active = next((v.version for v in versions if v.is_active), None)
+    numbers = {v.id: v.version for v in versions}
+    latest = gates.latest_gates(db, list(numbers))
     return {
         **_row(type_, active, _usage(db).get(type_.id)),
         "merchant_or_bank": type_.merchant_or_bank,
         "country": type_.country,
         "category": type_.category_or_account_type,
         "doc_kind": type_.doc_kind,
-        "versions": [VersionOut.model_validate(v, from_attributes=True) for v in versions],
+        "versions": [_version_out(v, latest.get(v.id), numbers) for v in versions],
         "aliases": [AliasOut(id=a.id, alias=a.alias) for a in registry.aliases_of(db, type_)],
     }
 
@@ -297,21 +353,46 @@ def create_version(key: Key, body: NewVersionRequest, admin: AdminUser) -> Invoi
 
 @router.post(
     "/types/{key}/versions/{number}/activate",
+    response_model=GateOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={404: {}, 409: {}, 503: {}},
+)
+def activate_version(key: Key, number: Number, admin: AdminUser) -> GateOut:
+    """Start the regression gate. The version is switched on by the worker if it passes."""
+    with registry.system_session() as db:
+        try:
+            gate = gates.request_activation(db, admin, key, number)
+        except registry.RegistryError as exc:
+            raise _fail(exc) from None
+        gate_id = gate.id
+        db.commit()
+    try:
+        gates.run_gate.apply_async(args=(str(gate_id),), queue=gates.QUEUE)
+    except Exception as exc:  # noqa: BLE001 - the broker is down: don't leave it `testing`
+        gates.mark_unqueued(gate_id, type(exc).__name__)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Couldn't start the test. Try again."
+        ) from None
+    with registry.system_session() as db:
+        gate = db.get_one(TypeVersionGate, gate_id)
+        numbers = {v.id: v.version for v in registry.versions_of(db, registry.get_type(db, key))}
+        return _gate_out(gate, numbers)
+
+
+@router.post(
+    "/types/{key}/versions/{number}/override",
     response_model=SwitchOut,
     responses={404: {}, 409: {}},
 )
-def activate_version(key: Key, number: Number, admin: AdminUser) -> SwitchOut:
+def override_version(
+    key: Key, number: Number, body: OverrideRequest, admin: AdminUser
+) -> SwitchOut:
+    """Switch on a version its test refused, with the admin's reason (audit-logged)."""
     with registry.system_session() as db:
         try:
-            switch = registry.activate(db, key, number)
+            switch = gates.override(db, admin, key, number, body.reason)
         except registry.RegistryError as exc:
             raise _fail(exc) from None
-        record(
-            db,
-            admin,
-            AuditAction.TYPE_ACTIVATE,
-            details={"key": key, "from_version": switch.previous, "to_version": switch.current},
-        )
         db.commit()
     return SwitchOut(previous_version=switch.previous, active_version=switch.current)
 

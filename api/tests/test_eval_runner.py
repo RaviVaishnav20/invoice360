@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import user_session
 from app.evaluation import __main__ as cli
 from app.evaluation import report, tempdb
@@ -27,6 +28,7 @@ from app.evaluation.runner import (
 from app.evaluation.samples import DRAFT, EXPECTED, find_samples
 from app.llm.base import LLMProviderError
 from app.models import LLMCall
+from app.registry.seed import seed_types
 from tests.pipeline_helpers import (
     extract_fixture,
     fake_extract,
@@ -223,6 +225,52 @@ def test_report_holds_scores_only(db: Session, root: Path, tmp_path: Path) -> No
     assert data["all"]["field_acc_by_name"]["grand_total"] == 0.5
 
 
+def test_eval_all_writes_one_summary_by_stage_type_and_set(
+    db: Session, root: Path, tmp_path: Path
+) -> None:
+    add_sample(root, "shop", "2025-11-01", label_for())
+    wrong = label_for()
+    wrong["extraction"]["grand_total"] = "999.00"
+    add_sample(root, "shop", "2025-11-02", wrong)
+    add_sample(root, "uae", "2025-11-03", label_for())
+    reports = tmp_path / "reports"
+    seed_types(db, get_settings().schemas_path)
+    db.commit()
+
+    assert cli.evaluate(root, reports, temp_db=False, combined=True) == 0
+
+    [md_path] = reports.glob("all-*.md")
+    [js_path] = reports.glob("all-*.json")
+    md, js = md_path.read_text(), js_path.read_text()
+    for value in DOCUMENT_VALUES:
+        assert value not in md and value not in js
+    for heading in ("## By stage", "## By type", "## By set", "## Samples"):
+        assert heading in md
+    data = json.loads(js)
+    assert [r["stage"] for r in data["stages"]] == ["triage", "extract", "validate"]
+    triage, extract, validate = data["stages"]
+    assert (triage["samples"], extract["samples"], validate["samples"]) == (3, 3, 3)
+    assert [s["name"] for s in data["sets"]] == ["shop", "uae"]
+    # Every sample was extracted with the same type version, named in the report.
+    [typed] = data["types"]
+    assert typed["samples"] == 3 and typed["name"].startswith("amazon.ae.tax_invoice v")
+    assert typed["field_acc_by_name"]["grand_total"] == 2 / 3
+    assert all(s["type"] == typed["name"] for s in data["samples"])
+    assert f"| {typed['name']} |" in md
+
+
+def test_eval_all_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def evaluate(*args: object, **kwargs: Any) -> int:
+        calls.append(kwargs)
+        return 0
+
+    monkeypatch.setattr(cli, "evaluate", evaluate)
+    assert cli.main(["all", "--root", str(tmp_path), "--reports", str(tmp_path)]) == 0
+    assert calls == [{"provider": None, "combined": True}]
+
+
 def test_table_has_a_row_per_set_and_the_total(db: Session) -> None:
     label = label_for()
     from app.evaluation.metrics import Outcome
@@ -330,6 +378,9 @@ def test_temporary_database_is_migrated_and_dropped(owner_engine: Engine) -> Non
 
         with get_sessionmaker()() as session:
             assert session.execute(text("SELECT current_database()")).scalar() == name
+            # The seeded invoice types are there, so samples use them (S-33.1).
+            keys = set(session.scalars(text("SELECT key FROM invoice_types")))
+            assert "amazon.ae.tax_invoice" in keys
             user_id = create_eval_user(session)
             assert isinstance(user_id, uuid.UUID)
     with owner_engine.connect() as conn:

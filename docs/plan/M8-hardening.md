@@ -20,11 +20,11 @@ be exported, and security is checked.
 goes live.
 
 **Tasks**
-- [ ] Store baseline scores per type version.
-- [ ] Manually activating a version runs its eval set first and is refused if any key metric drops
+- [x] Store baseline scores per type version.
+- [x] Manually activating a version runs its eval set first and is refused if any key metric drops
   by more than the tolerance (setting). The admin can override with a reason, which is
   audit-logged.
-- [ ] `make eval-all` writes a single summary report across all types and stages.
+- [x] `make eval-all` writes a single summary report across all types and stages.
 
 **Acceptance criteria:** activating a deliberately broken prompt is refused with the failing
 metrics shown.

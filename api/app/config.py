@@ -229,6 +229,13 @@ class Settings(BaseSettings):
     # Improvements (S-11.5): documents of a generated type that users corrected since the last
     # attempt before version n+1 is drafted and compared with the current version.
     type_improve_min_corrections: int = Field(default=5, ge=1)
+    # Regression gate (S-33.1): switching a version on by hand first reads up to MAX_DOCS of the
+    # type's reviewed or corrected invoices with it and with the active version. It is refused when
+    # any key metric drops by more than TOLERANCE (0.02 = 2 points). With fewer than MIN_DOCS
+    # documents it is switched on untested.
+    type_gate_tolerance: float = Field(default=0.02, ge=0, le=1)
+    type_gate_max_docs: int = Field(default=10, ge=1)
+    type_gate_min_docs: int = Field(default=3, ge=1)
 
     # --- Exchange rates (S-12.1, architecture §6.2) ---
     # ECB reference rates: the latest day, and the full history (both zipped CSV files).

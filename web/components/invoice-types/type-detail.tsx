@@ -15,10 +15,16 @@ import { formatWhen } from "@/lib/admin";
 import { callApi } from "@/lib/api";
 import {
   activationLabel,
+  canOverride,
   changedFields,
   diffLineKind,
+  formatChange,
   formatPct,
+  formatPoints,
+  formatRatio,
+  gateSummary,
   originLabel,
+  parseGate,
   parseDiff,
   parseSamples,
   parseSchemaInput,
@@ -27,6 +33,8 @@ import {
   rollbackTarget,
   rolledBackLabel,
   showValue,
+  testingGates,
+  type Gate,
   type Sample,
   type TestResult,
   type TypeDetail,
@@ -42,7 +50,8 @@ const POLL_MS = 2000;
 const json = (value: unknown) => JSON.stringify(value, null, 2);
 
 /** One registry type (S-10.3): versions, diffs, new versions, activate and roll back, aliases and
- * "Test on sample". */
+ * "Test on sample". Activate runs the regression gate first (S-33.1): the page polls until the
+ * test finishes, shows each version's result, and offers "Activate anyway" with a reason. */
 export function TypeDetailView() {
   const { key: rawKey } = useParams<{ key: string }>();
   const key = decodeURIComponent(rawKey);
@@ -72,6 +81,58 @@ export function TypeDetailView() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
   }, [reload]);
+
+  // While a version is being tested, reload until its result is in, then say what it was.
+  const testing = detail ? testingGates(detail).join(",") : "";
+  const watched = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!detail) return;
+    for (const id of testingGates(detail)) watched.current.add(id);
+    const finished = detail.versions.find(
+      (v) => v.gate && v.gate.status !== "testing" && watched.current.has(v.gate.id),
+    );
+    if (finished?.gate) {
+      watched.current.delete(finished.gate.id);
+      const failed = ["refused", "failed", "cancelled"].includes(finished.gate.status);
+      setNotice({
+        kind: failed ? "error" : "ok",
+        text: `v${finished.version}: ${gateSummary(finished.gate)}`,
+      });
+      setViewing(finished.version);
+    }
+  }, [detail]);
+  useEffect(() => {
+    if (!testing) return;
+    const timer = window.setInterval(() => void reload(), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [testing, reload]);
+
+  async function startActivation(version: number) {
+    if (
+      !window.confirm(
+        `Activate v${version}? It is tested on reviewed invoices first, and switched on only if it scores as well as the active version.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setNotice(null);
+    const result = await callApi<unknown>("POST", `${base}/versions/${version}/activate`);
+    setBusy(false);
+    if (!result.ok) {
+      setNotice({ kind: "error", text: result.message });
+    } else {
+      const gate = parseGate(result.data);
+      if (gate?.status === "testing") {
+        watched.current.add(gate.id);
+        setNotice({ kind: "ok", text: `Testing v${version} on reviewed invoices…` });
+      } else if (gate) {
+        const failed = ["refused", "failed", "cancelled"].includes(gate.status);
+        setNotice({ kind: failed ? "error" : "ok", text: `v${version}: ${gateSummary(gate)}` });
+      }
+      setViewing(version);
+    }
+    await reload();
+  }
 
   async function change(
     call: () => ReturnType<typeof callApi>,
@@ -201,6 +262,7 @@ export function TypeDetailView() {
                     ? ` · active since ${formatWhen(v.activatedAt)} ${activationLabel(v.activation)}`
                     : ""}
                 </span>
+                {v.gate && <GateLine gate={v.gate} />}
               </button>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -221,16 +283,13 @@ export function TypeDetailView() {
                 {!v.isActive && (
                   <Button
                     size="sm"
-                    disabled={busy}
-                    onClick={() =>
-                      void change(
-                        () => callApi("POST", `${base}/versions/${v.version}/activate`),
-                        `v${v.version} is now active.`,
-                        `Activate v${v.version}? New documents of this type will be read with it.`,
-                      )
-                    }
+                    disabled={busy || testing !== ""}
+                    onClick={() => void startActivation(v.version)}
                   >
-                    Activate
+                    {v.gate?.status === "testing" && (
+                      <Loader2 aria-hidden className="animate-spin" />
+                    )}
+                    {v.gate?.status === "testing" ? "Testing…" : "Activate"}
                   </Button>
                 )}
               </div>
@@ -268,6 +327,24 @@ export function TypeDetailView() {
             setTestVersion(number);
             await reload();
           }}
+        />
+      )}
+
+      {shown?.gate && shown.gate.status !== "testing" && (
+        <GateCard
+          key={shown.gate.id}
+          version={shown}
+          gate={shown.gate}
+          busy={busy}
+          onOverride={(reason) =>
+            change(
+              () =>
+                callApi("POST", `${base}/versions/${shown.version}/override`, {
+                  reason,
+                }),
+              `v${shown.version} is now active. Your reason is in the audit log.`,
+            )
+          }
         />
       )}
 
@@ -324,6 +401,122 @@ function Pre({ children, label }: { children: string; label: string }) {
     >
       {children}
     </pre>
+  );
+}
+
+const GATE_FAILED = new Set(["refused", "failed", "cancelled"]);
+
+function GateLine({ gate }: { gate: Gate }) {
+  return (
+    <span
+      data-testid="gate-line"
+      className={cn(
+        "flex items-center gap-1 text-xs",
+        GATE_FAILED.has(gate.status) ? "text-destructive" : "text-muted-foreground",
+      )}
+    >
+      {gate.status === "testing" && <Loader2 aria-hidden className="size-3 animate-spin" />}
+      {gateSummary(gate)}
+    </span>
+  );
+}
+
+function GateCard({
+  version,
+  gate,
+  busy,
+  onOverride,
+}: {
+  version: TypeVersion;
+  gate: Gate;
+  busy: boolean;
+  onOverride: (reason: string) => Promise<boolean>;
+}) {
+  const [reason, setReason] = useState("");
+  const baseline = gate.baselineVersion === null ? "Active" : `v${gate.baselineVersion}`;
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (reason.trim().length < 3) return;
+    if (!window.confirm(`Activate v${version.version} even though it failed its test?`)) return;
+    void onOverride(reason.trim());
+  }
+
+  return (
+    <Card data-testid="gate-card">
+      <CardHeader>
+        <CardTitle>Test before switching on</CardTitle>
+        <CardDescription>
+          {gateSummary(gate)}
+          {gate.checks.length > 0 &&
+            ` Compared on ${gate.documents ?? 0} reviewed invoices; a drop of more than ${formatPoints(gate.tolerance)} fails.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {gate.checks.length > 0 && (
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2 sm:[&_td]:px-3 sm:[&_th]:px-3">
+              <thead className="bg-muted/50 text-left">
+                <tr>
+                  <th className="font-medium">Metric</th>
+                  <th className="text-right font-medium">{baseline}</th>
+                  <th className="text-right font-medium">v{version.version}</th>
+                  <th className="text-right font-medium">Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gate.checks.map((c) => (
+                  <tr
+                    key={c.name}
+                    data-testid="gate-check"
+                    className={cn("border-t", c.failed && "text-destructive")}
+                  >
+                    <td>
+                      <span className="block">{c.label}</span>
+                      {c.failed && <span className="block text-xs font-medium">Failed</span>}
+                    </td>
+                    <td className="text-right whitespace-nowrap tabular-nums">
+                      {formatRatio(c.baseline)}
+                    </td>
+                    <td className="text-right font-medium whitespace-nowrap tabular-nums">
+                      {formatRatio(c.candidate)}
+                    </td>
+                    <td className="text-right whitespace-nowrap tabular-nums">
+                      {formatChange(c.drop)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {canOverride(version) && (
+          <form className="flex flex-col gap-2" onSubmit={submit}>
+            <Label htmlFor="override-reason">Activate anyway</Label>
+            <p className="text-xs text-muted-foreground">
+              Say why. Your reason is saved in the audit log.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id="override-reason"
+                value={reason}
+                maxLength={500}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. the drop is on totals that v3 fixes"
+                className="min-w-64 flex-1"
+              />
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={busy || reason.trim().length < 3}
+              >
+                Activate anyway
+              </Button>
+            </div>
+          </form>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

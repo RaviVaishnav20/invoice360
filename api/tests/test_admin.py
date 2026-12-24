@@ -44,6 +44,7 @@ ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", f"/admin/types/{TYPE_KEY}/diff?from=1&to=1", None),
     ("POST", f"/admin/types/{TYPE_KEY}/versions", {"base_version": 1, "prompt": "x"}),
     ("POST", f"/admin/types/{TYPE_KEY}/versions/1/activate", None),
+    ("POST", f"/admin/types/{TYPE_KEY}/versions/1/override", {"reason": "Checked by hand"}),
     ("POST", f"/admin/types/{TYPE_KEY}/rollback", None),
     ("POST", f"/admin/types/{TYPE_KEY}/versions/1/test", {"document_id": FAKE_ID}),
     ("POST", f"/admin/types/{TYPE_KEY}/aliases", {"alias": "Amazon"}),

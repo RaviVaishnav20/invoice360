@@ -13,10 +13,13 @@ so a request scoped to a user can never change a type.
   version per type is active (a partial unique index).
 - `invoice_type_aliases`: other names a type's merchant goes by, matched by normalised form.
 - `type_proposals`: keys seen without a type of their own, waiting for a generated one (§5.4).
+- `type_version_gates`: the regression gate's runs (S-33.1): a version the admin asked to switch on,
+  read on the type's eval set next to the version that was active, with both versions' scores.
 """
 
 import datetime as dt
 import uuid
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -26,6 +29,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -65,6 +69,18 @@ class Activation(StrEnum):
     AUTO = "auto"  # passed the background test (S-11.3)
     MANUAL = "manual"  # the admin activated it (S-10.3)
     ROLLBACK = "rollback"  # a newer version was rolled back to this one
+
+
+class GateStatus(StrEnum):
+    """Where a regression gate run is (S-33.1)."""
+
+    TESTING = "testing"  # queued or running
+    PASSED = "passed"  # no key metric dropped by more than the tolerance: switched on
+    UNTESTED = "untested"  # too few reviewed documents to compare on: switched on anyway
+    REFUSED = "refused"  # a key metric dropped too far: not switched on
+    FAILED = "failed"  # the test itself broke: not switched on
+    CANCELLED = "cancelled"  # the active version changed during the test: not switched on
+    OVERRIDDEN = "overridden"  # refused or failed, then switched on by the admin with a reason
 
 
 class ProposalStatus(StrEnum):
@@ -203,3 +219,45 @@ class TypeProposal(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class TypeVersionGate(Base):
+    __tablename__ = "type_version_gates"
+    __table_args__ = (
+        CheckConstraint(_in("status", GateStatus), name="status"),
+        CheckConstraint("tolerance >= 0 AND tolerance <= 1", name="tolerance"),
+        Index("ix_type_version_gates_version_id", "version_id", "created_at"),
+        # One gate per type tests at a time.
+        Index(
+            "uq_type_version_gates_one_testing",
+            "type_id",
+            unique=True,
+            postgresql_where=text("status = 'testing'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    type_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("invoice_types.id", ondelete="CASCADE"))
+    # The candidate: the version the admin asked to switch on.
+    version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("invoice_type_versions.id", ondelete="CASCADE")
+    )
+    # The version that was active when the test ran; None when the type had none.
+    baseline_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoice_type_versions.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(String(16), server_default=GateStatus.TESTING.value)
+    tolerance: Mapped[Decimal] = mapped_column(Numeric(5, 4))
+    # Both versions' metrics, counts and wrong field names (`app.registry.gate`): never values.
+    scores: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(String(100))  # an error's class name
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    override_reason: Mapped[str | None] = mapped_column(Text)
+    overridden_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    overridden_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[dt.datetime] = _now()
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
