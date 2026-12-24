@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from "lucide-react";
@@ -68,6 +68,9 @@ export function InvoiceList() {
   const [error, setError] = useState<string | null>(null);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const [search, setSearch] = useState(filters.q);
+  // Only typing starts the search timer. Clear filters empties the box too, but its own change of
+  // the URL lands a moment later: a timer started by it would put the old filters back.
+  const typed = useRef(false);
 
   function go(next: InvoiceFilters) {
     const query = filtersToParams(next).toString();
@@ -105,8 +108,11 @@ export function InvoiceList() {
   // (a filter, a sort, a page) restarts the wait, so the timer never applies stale filters.
   const urlQuery = searchParams.toString();
   useEffect(() => {
-    if (search.trim() === filters.q.trim()) return;
-    const timer = setTimeout(() => go(withFilter(filters, { q: search })), SEARCH_DELAY_MS);
+    if (!typed.current || search.trim() === filters.q.trim()) return;
+    const timer = setTimeout(() => {
+      typed.current = false;
+      go(withFilter(filters, { q: search }));
+    }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `filters` is rebuilt from `urlQuery`
   }, [search, urlQuery]);
@@ -161,7 +167,10 @@ export function InvoiceList() {
               className="pl-8"
               placeholder="Merchant, invoice or order number"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                typed.current = true;
+                setSearch(e.target.value);
+              }}
             />
           </div>
         </div>
@@ -217,6 +226,7 @@ export function InvoiceList() {
               type="button"
               variant="ghost"
               onClick={() => {
+                typed.current = false;
                 setSearch("");
                 go({ ...DEFAULT_FILTERS, sort: filters.sort, order: filters.order });
               }}

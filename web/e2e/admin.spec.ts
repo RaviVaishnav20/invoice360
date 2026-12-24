@@ -42,7 +42,8 @@ test("admin creates a user, who changes the temporary password; disabling signs 
   await form.getByLabel("Name").fill("Test User");
   await form.getByLabel("Temporary password").fill(TEMP_PASSWORD);
   await form.getByRole("button", { name: "Create user" }).click();
-  await expect(page.getByRole("status")).toContainText("Created Test User");
+  // By its text: in development the Next.js badge ("Compiling…") is a status too.
+  await expect(page.getByRole("status").filter({ hasText: "Created Test User" })).toBeVisible();
   const row = page.locator(`[data-testid="user-row"][data-email="${email}"]`);
   await expect(row).toContainText("Temporary password");
   await expect(page.getByTestId("audit-list")).toContainText("created Test User");
