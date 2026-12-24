@@ -87,7 +87,8 @@ test("fixes a flagged total and the invoice is processed", async ({ page }, test
   await total.fill("105.00");
   await save.click();
 
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  // By its text: in development the Next.js badge ("Compiling…") is a status too.
+  await expect(page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
   await expect(form.getByTestId("status-chip")).toHaveText("Processed");
   await expect(page.getByTestId("invoice-problems")).toHaveCount(0);
   await expect(page.getByLabel("Total", { exact: true })).not.toHaveAttribute("aria-invalid");

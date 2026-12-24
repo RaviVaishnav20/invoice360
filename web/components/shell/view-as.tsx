@@ -9,6 +9,7 @@ import { endViewAs } from "@/lib/admin";
 import { exportHref } from "@/lib/export";
 import { HOME, allowedWhileViewing } from "@/lib/nav";
 import type { ViewedUser } from "@/lib/user";
+import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 
 const ViewAsContext = createContext<ViewedUser | null>(null);
@@ -39,6 +40,8 @@ export function useViewAs(): ViewedUser | null {
 export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Disabled until React has hydrated: before that a click does nothing.
+  const hydrated = useHydrated();
 
   async function exit() {
     setLeaving(true);
@@ -79,7 +82,7 @@ export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
         type="button"
         size="sm"
         variant="outline"
-        disabled={leaving}
+        disabled={leaving || !hydrated}
         onClick={() => void exit()}
         data-testid="view-as-exit"
       >

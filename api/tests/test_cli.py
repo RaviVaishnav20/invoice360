@@ -203,6 +203,34 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
         assert seeded_accounts(scoped) == []
 
 
+def test_seed_e2e_transfers_stay_own_transfers_after_pairing(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pairing runs again whenever a transaction changes (the desktop e2e run reclassifies its
+    transfer before the phone run looks at its own): neither seeded transfer may turn into a
+    probable one."""
+    from app.db import user_session
+    from app.models import Transaction
+    from app.statements.transfers import refresh_pairs
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    with user_session(user.id) as scoped:
+        refresh_pairs(scoped, user.id)
+        scoped.commit()
+        transfers = scoped.scalars(
+            select(Transaction).where(Transaction.description_raw.in_(cli.E2E_TRANSFERS))
+        ).all()
+        assert len(transfers) == len(cli.E2E_TRANSFERS)
+        for row in transfers:
+            assert (row.txn_type, row.spend_status, row.excluded_reason) == (
+                "own_transfer",
+                "excluded",
+                "own_transfer",
+            )
+
+
 def test_seed_e2e_removes_accounts_a_statement_was_matched_to(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

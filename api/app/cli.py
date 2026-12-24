@@ -251,6 +251,9 @@ def _seed_e2e_statements(db: Session, user_id: uuid.UUID) -> None:
                     spend_status="excluded",
                     excluded_reason="own_transfer",
                     description_raw=description,
+                    # Typed by the user, as the test leaves it: a rule-typed own transfer with no
+                    # other side is only a probable one (S-27.3) once the pairing runs again.
+                    txn_type_source="user",
                 )
                 for description in E2E_TRANSFERS
             ]
@@ -269,8 +272,7 @@ def _seed_e2e_statements(db: Session, user_id: uuid.UUID) -> None:
                     currency="AED",
                     fx_rate=Decimal(1),
                     amount_aed=values["amount"],
-                    txn_type_source="rule",
-                    **values,
+                    **({"txn_type_source": "rule"} | values),
                 )
             )
 

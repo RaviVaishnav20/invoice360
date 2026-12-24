@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
@@ -78,6 +78,9 @@ export function TransactionList() {
   const [error, setError] = useState<string | null>(null);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
   const [search, setSearch] = useState(filters.q);
+  // Only typing starts the search timer. Clear filters empties the box too, but its own change of
+  // the URL lands a moment later: a timer started by it would put the old filters back.
+  const typed = useRef(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<CategoryNode[]>([]);
 
@@ -118,8 +121,11 @@ export function TransactionList() {
 
   // Typing in the search box updates the URL after a short pause.
   useEffect(() => {
-    if (search.trim() === filters.q.trim()) return;
-    const timer = setTimeout(() => go(withFilter(filters, { q: search })), SEARCH_DELAY_MS);
+    if (!typed.current || search.trim() === filters.q.trim()) return;
+    const timer = setTimeout(() => {
+      typed.current = false;
+      go(withFilter(filters, { q: search }));
+    }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `filters` is rebuilt from `urlQuery`
   }, [search, urlQuery]);
@@ -161,7 +167,10 @@ export function TransactionList() {
               className="pl-8"
               placeholder="Merchant, description or amount"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                typed.current = true;
+                setSearch(e.target.value);
+              }}
             />
           </div>
         </div>
@@ -220,6 +229,7 @@ export function TransactionList() {
               type="button"
               variant="ghost"
               onClick={() => {
+                typed.current = false;
                 setSearch("");
                 go(DEFAULT_FILTERS);
               }}
