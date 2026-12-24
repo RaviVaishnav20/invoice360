@@ -358,7 +358,16 @@ def test_the_list_shows_no_token(google: FakeGoogle, asha: User, asha_client: Te
     response = asha_client.get("/connected-accounts")
     assert response.status_code == 200
     [item] = response.json()
-    assert set(item) == {"id", "provider", "email", "status", "connected_at", "last_sync_at"}
+    assert set(item) == {
+        "id",
+        "provider",
+        "email",
+        "status",
+        "connected_at",
+        "last_sync_at",
+        "sync_status",
+        "sync_error",
+    }
     assert item["email"] == "asha.gmail@gmail.com"
     assert item["status"] == "connected" and item["last_sync_at"] is None
     assert "refresh" not in response.text and REFRESH not in response.text

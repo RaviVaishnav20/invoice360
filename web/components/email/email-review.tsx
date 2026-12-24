@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronRight, Eye, EyeOff, RotateCw, Search, Undo2 } from "lucide-react";
 
 import { EmailPreview } from "@/components/email/email-preview";
 import { EmailRow } from "@/components/email/email-row";
+import { NewEmails } from "@/components/email/new-emails";
+import { useReviewActions } from "@/components/email/use-review-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,47 +25,39 @@ import {
   LATEST_SESSION_PATH,
   POLL_MS,
   PRESETS_PATH,
-  SENDER_RULES_PATH,
   SESSIONS_PATH,
+  SYNC_NEW_PATH,
   advancePath,
   allTicked,
-  applyDecision,
-  applyTicks,
-  batches,
   decisionsPath,
-  emailCount,
   filterCounts,
   filterRows,
   isSkipped,
   nextStep,
   pagePath,
   pageSummary,
-  parseBroughtBack,
+  parseNew,
   parsePage,
   parsePresets,
-  parseSenderRuleSet,
   parseSession,
   rowsOf,
   selectAllFrom,
   senderOf,
-  senderRulePath,
   sessionPath,
   stillWorking,
-  tickBatches,
   ticksPath,
   toProcess,
   toSkip,
   toggleAll,
+  viewFromParams,
   visibleRows,
-  type DecisionAction,
+  waitingCount,
   type Email,
+  type EmailView,
   type FilterKey,
   type LabelStatus,
   type Presets,
-  type Row,
-  type SenderRuleKind,
   type Session,
-  type TickChange,
 } from "@/lib/mail-review";
 import { cn } from "cn";
 
@@ -75,8 +70,15 @@ const CUSTOM = "custom";
  * text and the first page of its attachment. "Process selected" and "Skip the rest" decide the
  * page; skipped emails stay hidden unless shown, with undo. A sender can be always skipped or
  * always processed. "Next 50" shows the next page, loaded in the background.
+ *
+ * S-32.3: "New from Gmail" (`?view=new`) lists the emails ongoing sync found instead.
  */
 export function EmailReview() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const emailView = viewFromParams(new URLSearchParams(searchParams.toString()));
+  const [newCount, setNewCount] = useState<number | null>(null);
   const [accounts, setAccounts] = useState<ConnectedAccount[] | null>(null);
   const [presets, setPresets] = useState<Presets | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -90,8 +92,6 @@ export function EmailReview() {
   const [preview, setPreview] = useState<Email | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
   const [waiting, setWaiting] = useState(false); // "Next 50" asked; the page isn't loaded yet
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
 
   /** Show the page in view of `next`. */
   const loadPage = useCallback(async (next: Session) => {
@@ -122,6 +122,16 @@ export function EmailReview() {
     [loadPage],
   );
 
+  const reloadPage = useCallback(async () => {
+    if (session) await refresh(session.id);
+  }, [session, refresh]);
+  const paths = useMemo(
+    () => (session ? { ticks: ticksPath(session.id), decisions: decisionsPath(session.id) } : null),
+    [session],
+  );
+  const { busy, notice, setNotice, changeTicks, processSelected, skipRest, bringBack, setRule } =
+    useReviewActions({ paths, emails, setEmails, setError, reload: reloadPage });
+
   /** Show the page loaded ahead. */
   const advance = useCallback(
     async (id: string) => {
@@ -138,7 +148,7 @@ export function EmailReview() {
       await loadPage(parseSession(moved.data));
       window.scrollTo({ top: 0 });
     },
-    [loadPage],
+    [loadPage, setNotice],
   );
 
   useEffect(() => {
@@ -147,8 +157,10 @@ export function EmailReview() {
       callApi<unknown>("GET", CONNECTED_ACCOUNTS_PATH),
       callApi<unknown>("GET", PRESETS_PATH),
       callApi<unknown>("GET", LATEST_SESSION_PATH),
-    ]).then(async ([found, choices, latest]) => {
+      callApi<unknown>("GET", SYNC_NEW_PATH),
+    ]).then(async ([found, choices, latest, fresh]) => {
       if (!live) return;
+      if (fresh.ok) setNewCount(waitingCount(rowsOf(parseNew(fresh.data).emails)));
       if (!found.ok) {
         setLoadError(found.message);
         return;
@@ -213,109 +225,6 @@ export function EmailReview() {
   const selected = toProcess(allRows);
   const rest = toSkip(emails);
 
-  const changeTicks = async (change: TickChange) => {
-    if (!session || change.ticked.length + change.unticked.length === 0) return;
-    setError(null);
-    setEmails((current) => applyTicks(current, change));
-    for (const batch of tickBatches(change)) {
-      const result = await callApi<unknown>("PUT", ticksPath(session.id), batch);
-      if (!result.ok) {
-        setError(result.message);
-        await refresh(session.id); // show what was saved
-        return;
-      }
-    }
-  };
-
-  /** Process, skip or bring back `ids`; false (with the error shown) when the API refused. */
-  const decideEmails = async (action: DecisionAction, ids: string[]): Promise<boolean> => {
-    if (!session || ids.length === 0) return false;
-    setError(null);
-    setBusy(true);
-    try {
-      for (const batch of batches(ids)) {
-        const result = await callApi<unknown>("POST", decisionsPath(session.id), {
-          action,
-          ids: batch,
-        });
-        if (!result.ok) {
-          setError(result.message);
-          await refresh(session.id);
-          return false;
-        }
-      }
-      setEmails((current) => applyDecision(current, ids, action));
-      return true;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const processSelected = async () => {
-    const ids = selected;
-    if (await decideEmails("process", ids)) {
-      setNotice({ text: `${emailCount(ids.length)} queued for processing.` });
-    }
-  };
-
-  const skipRest = async () => {
-    const ids = rest;
-    if (await decideEmails("skip", ids)) {
-      setNotice({
-        text: `Skipped ${emailCount(ids.length)}.`,
-        undo: async () => {
-          if (await decideEmails("unskip", ids)) setNotice(null);
-        },
-      });
-    }
-  };
-
-  const bringBack = async (row: Row) => {
-    const ids = [row.lead, ...row.others].filter((e) => e.decision === "skipped").map((e) => e.id);
-    if (await decideEmails("unskip", ids)) setNotice(null);
-  };
-
-  const setRule = async (email: Email, rule: SenderRuleKind) => {
-    const sender = senderOf(email);
-    if (!sender) return;
-    setError(null);
-    setBusy(true);
-    const result = await callApi<unknown>("PUT", SENDER_RULES_PATH, { sender, rule });
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    const saved = parseSenderRuleSet(result.data);
-    const onPage = new Set(emails.map((e) => e.id));
-    const here = saved.changed.filter((id) => onPage.has(id));
-    if (rule === "always_skip") {
-      setEmails((current) => applyDecision(current, here, "skip", "sender_rule"));
-    } else {
-      setEmails((current) => applyTicks(current, { ticked: here, unticked: [] }));
-    }
-    setNotice({
-      text:
-        rule === "always_skip"
-          ? `Emails from ${sender} will always be skipped.`
-          : `Emails from ${sender} will always be selected.`,
-      undo: async () => {
-        const removed = await callApi<unknown>("DELETE", senderRulePath(saved.rule.id));
-        if (!removed.ok) {
-          setError(removed.message);
-          return;
-        }
-        setNotice(null);
-        if (rule === "always_skip") {
-          const back = parseBroughtBack(removed.data);
-          setEmails((current) => applyDecision(current, back, "unskip"));
-        } else {
-          await changeTicks({ ticked: [], unticked: here });
-        }
-      },
-    });
-  };
-
   const goNext = async () => {
     if (!session) return;
     setError(null);
@@ -353,6 +262,11 @@ export function EmailReview() {
     else setSession(parseSession(result.data));
   };
 
+  const go = (next: EmailView) => {
+    router.replace(next === "new" ? `${pathname}?view=new` : pathname, { scroll: false });
+  };
+  const switcher = <ViewSwitch view={emailView} newCount={newCount} onChange={go} />;
+
   if (loadError) {
     return (
       <Shell>
@@ -381,9 +295,18 @@ export function EmailReview() {
       </Shell>
     );
   }
+  if (emailView === "new") {
+    return (
+      <Shell>
+        {switcher}
+        <NewEmails onCount={setNewCount} />
+      </Shell>
+    );
+  }
   if (!session || searching) {
     return (
       <Shell>
+        {switcher}
         <SearchForm
           accounts={accounts}
           presets={presets}
@@ -405,6 +328,7 @@ export function EmailReview() {
         </Button>
       }
     >
+      {switcher}
       {session.status === "failed" && session.pageNo === 0 ? (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 p-4">
           <p role="alert" className="flex-1 text-sm text-destructive">
@@ -560,14 +484,17 @@ export function EmailReview() {
             className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
             data-testid="review-actions"
           >
-            <Button disabled={busy || selected.length === 0} onClick={() => void processSelected()}>
+            <Button
+              disabled={busy || selected.length === 0}
+              onClick={() => void processSelected(selected)}
+            >
               <Check aria-hidden />
               Process {selected.length} selected
             </Button>
             <Button
               variant="outline"
               disabled={busy || rest.length === 0}
-              onClick={() => void skipRest()}
+              onClick={() => void skipRest(rest)}
             >
               Skip the rest
             </Button>
@@ -590,7 +517,50 @@ export function EmailReview() {
 }
 
 type PageView = { page: number; labelStatus: LabelStatus; reviewed: number };
-type Notice = { text: string; undo?: () => Promise<void> };
+
+/** Search results or "New from Gmail", with how many new emails wait for a decision. */
+function ViewSwitch({
+  view,
+  newCount,
+  onChange,
+}: {
+  view: EmailView;
+  newCount: number | null;
+  onChange: (view: EmailView) => void;
+}) {
+  const options: { key: EmailView; label: string }[] = [
+    { key: "search", label: "Search" },
+    { key: "new", label: "New from Gmail" },
+  ];
+  return (
+    <div role="group" aria-label="View" className="inline-flex self-start rounded-lg border p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          aria-pressed={view === o.key}
+          onClick={() => onChange(o.key)}
+          className={cn(
+            "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm transition-colors",
+            view === o.key
+              ? "bg-muted font-medium text-foreground"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {o.label}
+          {o.key === "new" && newCount !== null && newCount > 0 && (
+            <span
+              className="rounded-full bg-primary px-1.5 text-xs leading-5 text-primary-foreground tabular-nums"
+              data-testid="new-count"
+            >
+              {newCount}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function Shell({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (

@@ -13,6 +13,7 @@ import {
   reconnectBannerText,
   reconnectPath,
   statusLabel,
+  syncProblem,
   type ConnectedAccount,
 } from "./connected-accounts";
 
@@ -23,6 +24,8 @@ const gmail: ConnectedAccount = {
   status: "connected",
   connectedAt: "2026-12-23T08:00:00Z",
   lastSyncAt: null,
+  syncStatus: null,
+  syncError: null,
 };
 
 describe("parseConnectedAccount", () => {
@@ -37,6 +40,12 @@ describe("parseConnectedAccount", () => {
         last_sync_at: null,
       }),
     ).toEqual(gmail);
+  });
+
+  it("reads the sync status (S-32.3)", () => {
+    const failed = parseConnectedAccount({ sync_status: "failed", sync_error: "Gmail is busy." });
+    expect([failed.syncStatus, failed.syncError]).toEqual(["failed", "Gmail is busy."]);
+    expect(parseConnectedAccount({ sync_status: "odd" }).syncStatus).toBeNull();
   });
 
   it("keeps needs_reconnect and treats anything else as connected", () => {
@@ -76,6 +85,23 @@ describe("labels", () => {
     expect(ADMIN_NOTE).toBe(
       "Your admin can see invoices imported from your Gmail, but not your emails.",
     );
+  });
+});
+
+describe("syncProblem", () => {
+  it("names a failed sync of a connected account only", () => {
+    expect(syncProblem(gmail)).toBeNull();
+    expect(syncProblem({ ...gmail, syncStatus: "ok" })).toBeNull();
+    expect(syncProblem({ ...gmail, syncStatus: "failed", syncError: "Gmail is busy." })).toBe(
+      "Gmail is busy.",
+    );
+    expect(syncProblem({ ...gmail, syncStatus: "failed" })).toBe(
+      "The last sync failed. Sync tries again in a few minutes.",
+    );
+    // A broken account already says "Needs reconnecting".
+    expect(
+      syncProblem({ ...gmail, status: "needs_reconnect", syncStatus: "failed", syncError: "x" }),
+    ).toBeNull();
   });
 });
 

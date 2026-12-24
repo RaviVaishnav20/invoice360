@@ -13,6 +13,7 @@ import {
   disconnectPath,
   disconnectedMessage,
   lastSyncLabel,
+  syncProblem,
   outcomeOf,
   parseConnectedAccounts,
   parseStartUrl,
@@ -169,6 +170,7 @@ function AccountRow({
   const [confirming, setConfirming] = useState(false);
   const [documents, setDocuments] = useState<DocumentsChoice>("keep");
   const broken = account.status === "needs_reconnect";
+  const problem = syncProblem(account);
   const name = `documents-${account.id}`;
 
   return (
@@ -177,11 +179,16 @@ function AccountRow({
         <Mail className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{account.email}</p>
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             <span className={broken ? "text-destructive" : ""}>{statusLabel(account.status)}</span>
             {" · "}
             {lastSyncLabel(account.lastSyncAt, loadedAt)}
           </p>
+          {problem && (
+            <p className="text-xs text-destructive" data-testid="sync-problem">
+              {problem}
+            </p>
+          )}
         </div>
         {!confirming && (
           <div className="flex gap-2">

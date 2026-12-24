@@ -10,7 +10,12 @@ from app.models.category import (
     PurchaseNature,
     UserCategoryOverride,
 )
-from app.models.connected_account import ConnectedAccount, ConnectedProvider, ConnectionStatus
+from app.models.connected_account import (
+    ConnectedAccount,
+    ConnectedProvider,
+    ConnectionStatus,
+    SyncStatus,
+)
 from app.models.contract import Contract, ContractCorrection
 from app.models.document import (
     MAIL_BODY_PART,
@@ -38,6 +43,7 @@ from app.models.mail import (
     ReviewStatus,
     SenderRule,
     SenderRuleKind,
+    SessionKind,
 )
 from app.models.notification import Notification
 from app.models.payee import Payee, PayeeKind
@@ -155,10 +161,12 @@ __all__ = [
     "ReviewStatus",
     "SenderRule",
     "SenderRuleKind",
+    "SessionKind",
     "SourceChannel",
     "SpendStatus",
     "Statement",
     "StatementCorrection",
+    "SyncStatus",
     "Transaction",
     "TransferKind",
     "TransferPair",

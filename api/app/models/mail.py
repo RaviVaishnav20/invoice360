@@ -7,6 +7,8 @@ User-owned tables with row-level security. The admin never sees them: there is n
   query built from them, how many pages of 50 have been fetched (`page_no`), the token for the next
   page (NULL once there are no more) and Gmail's estimate of the result count. `status` is
   `loading` while a page is being fetched, then `ready` or `failed` (with a message to show).
+  `kind` is `search`, or `sync` for the one session per account that holds what ongoing sync found
+  (S-32.3, `app.google.sync`), a page per sync run; the review screen's newest search ignores it.
 - `mail_messages`: one email of a connected account, as the review screen shows it: sender,
   subject, date, preview text and attachments (name, type, size, PDF encrypted or not). Unique per
   account and Gmail id, so listing it again updates the row; it then belongs to the latest session
@@ -61,6 +63,11 @@ class ReviewStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class SessionKind(enum.StrEnum):
+    SEARCH = "search"
+    SYNC = "sync"
+
+
 class Decision(enum.StrEnum):
     PROCESSED = "processed"
     SKIPPED = "skipped"
@@ -99,6 +106,7 @@ class MailReviewSession(Base):
     __table_args__ = (
         CheckConstraint(_in("status", ReviewStatus), name="status"),
         CheckConstraint(_in("label_status", LabelStatus), name="label_status"),
+        CheckConstraint(_in("kind", SessionKind), name="kind"),
         CheckConstraint("page_no >= 0", name="page_no"),
         CheckConstraint("current_page >= 1", name="current_page"),
         ForeignKeyConstraint(
@@ -109,11 +117,21 @@ class MailReviewSession(Base):
         ),
         UniqueConstraint("id", "user_id", name="uq_mail_review_sessions_id_user_id"),
         Index("ix_mail_review_sessions_connected_account_id", "connected_account_id"),
+        Index(
+            "uq_mail_review_sessions_sync_account",
+            "user_id",
+            "connected_account_id",
+            unique=True,
+            postgresql_where=text("kind = 'sync'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = _user_fk()
     connected_account_id: Mapped[uuid.UUID] = mapped_column()
+    kind: Mapped[str] = mapped_column(
+        String(16), default=SessionKind.SEARCH, server_default=SessionKind.SEARCH.value
+    )
     preset: Mapped[str] = mapped_column(String(32))
     date_range: Mapped[str] = mapped_column(String(16))
     query: Mapped[str] = mapped_column(Text)

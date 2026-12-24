@@ -25,6 +25,7 @@ import datetime as dt
 import logging
 import time
 import uuid
+from collections.abc import Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Literal
@@ -58,6 +59,7 @@ from app.models import (
     MailMessage,
     MailReviewSession,
     ReviewStatus,
+    SessionKind,
 )
 
 log = logging.getLogger(__name__)
@@ -197,7 +199,8 @@ def _encrypted(data: bytes) -> bool | None:
         return None
 
 
-def _read(gmail: GmailClient, message_id: str) -> Message:
+def read_message(gmail: GmailClient, message_id: str) -> Message:
+    """One message in full, with each PDF attachment checked for a password."""
     message = parse_message(gmail.get_message(message_id))
     for attachment in message.attachments:
         if not attachment.is_pdf or attachment.size > MAX_PDF_CHECK_BYTES:
@@ -211,15 +214,21 @@ def _read(gmail: GmailClient, message_id: str) -> Message:
     return message
 
 
-def _save(
-    db: Session, user_id: uuid.UUID, work: _Work, session_id: uuid.UUID, messages: list[Message]
+def save_messages(
+    db: Session,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    session_id: uuid.UUID,
+    page: int,
+    messages: list[Message],
 ) -> None:
+    """Upsert `messages` as page `page` of the session (one row per account and Gmail id)."""
     for position, message in enumerate(messages):
         values = {
             "user_id": user_id,
-            "connected_account_id": work.account_id,
+            "connected_account_id": account_id,
             "session_id": session_id,
-            "page_no": work.page,
+            "page_no": page,
             "page_position": position,
             "gmail_message_id": message.gmail_message_id,
             "thread_id": message.thread_id,
@@ -275,7 +284,7 @@ def fetch_page(
             if isinstance(item, dict) and item.get("id")
         ]
         with ThreadPoolExecutor(max_workers=FETCH_THREADS) as pool:
-            messages = list(pool.map(lambda message_id: _read(gmail, message_id), ids))
+            messages = list(pool.map(lambda message_id: read_message(gmail, message_id), ids))
     except GmailRateLimited as exc:
         log.warning("Gmail page failed: session=%s page=%d: %s", session_id, work.page, exc)
         _fail(user_id, session_id, work.page, RATE_LIMITED)
@@ -301,7 +310,7 @@ def fetch_page(
             or session.page_no != work.page - 1
         ):
             return None  # another delivery of this task saved the page first
-        _save(db, user_id, work, session_id, messages)
+        save_messages(db, user_id, work.account_id, session_id, work.page, messages)
         sender_rules.apply_to_page(
             db, user_id, page_messages(db, session, work.page), dt.datetime.now(dt.UTC)
         )
@@ -359,12 +368,57 @@ class NotInSearch(Exception):
 
 
 def latest_session(db: Session, user_id: uuid.UUID) -> MailReviewSession | None:
+    """The user's newest search; sync's own sessions (S-32.3) don't count."""
     return db.scalar(
         select(MailReviewSession)
-        .where(MailReviewSession.user_id == user_id)
+        .where(
+            MailReviewSession.user_id == user_id,
+            MailReviewSession.kind == SessionKind.SEARCH,
+        )
         .order_by(MailReviewSession.created_at.desc(), MailReviewSession.id.desc())
         .limit(1)
     )
+
+
+def _locked_rows(
+    db: Session, user_id: uuid.UUID, session_ids: Collection[uuid.UUID], ids: set[uuid.UUID]
+) -> dict[uuid.UUID, MailMessage]:
+    """The emails `ids` of the sessions, locked. Raises `NotInSearch` when one isn't there."""
+    rows = {
+        row.id: row
+        for row in db.scalars(
+            select(MailMessage)
+            .where(
+                MailMessage.user_id == user_id,
+                MailMessage.session_id.in_(list(session_ids)),
+                MailMessage.id.in_(ids),
+            )
+            .with_for_update()
+        )
+    }
+    if set(rows) != ids:
+        raise NotInSearch("Some of these emails aren't in this search.")
+    return rows
+
+
+def _check_leads(db: Session, user_id: uuid.UUID, rows: Iterable[MailMessage], what: str) -> None:
+    """Raise `TickRefused` when one of `rows` is a group member that isn't its group's lead. Groups
+    are made per page of a session."""
+    pages: dict[tuple[uuid.UUID, int], list[uuid.UUID]] = {}
+    for row in rows:
+        if row.session_id is not None and row.page_no is not None:
+            pages.setdefault((row.session_id, row.page_no), []).append(row.id)
+    for (session_id, page), ids in pages.items():
+        members = db.scalars(
+            select(MailMessage).where(
+                MailMessage.user_id == user_id,
+                MailMessage.session_id == session_id,
+                MailMessage.page_no == page,
+            )
+        )
+        group_leads = leads(Member.of(m) for m in members)
+        if any(group_leads.get(i, i) != i for i in ids):
+            raise TickRefused(f"Only the first email of a group can be {what}.")
 
 
 def set_ticks(
@@ -373,37 +427,29 @@ def set_ticks(
     ticked: set[uuid.UUID],
     unticked: set[uuid.UUID],
 ) -> list[uuid.UUID]:
-    """Tick and untick emails of `session`; returns the ids whose tick changed. Raises
-    `NotInSearch` for an id not on the search and `TickRefused` for a decided email or for ticking
+    """Tick and untick emails of `session`; see `set_ticks_in`."""
+    return set_ticks_in(db, session.user_id, [session.id], ticked, unticked)
+
+
+def set_ticks_in(
+    db: Session,
+    user_id: uuid.UUID,
+    session_ids: Collection[uuid.UUID],
+    ticked: set[uuid.UUID],
+    unticked: set[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Tick and untick emails of the sessions; returns the ids whose tick changed. Raises
+    `NotInSearch` for an id not on them and `TickRefused` for a decided email or for ticking
     a group member that isn't its group's lead. Nothing changes when it raises."""
     if ticked & unticked:
         raise TickRefused("An email can't be ticked and unticked at once.")
     wanted = ticked | unticked
     if not wanted:
         return []
-    rows = {
-        row.id: row
-        for row in db.scalars(
-            select(MailMessage)
-            .where(
-                MailMessage.user_id == session.user_id,
-                MailMessage.session_id == session.id,
-                MailMessage.id.in_(wanted),
-            )
-            .with_for_update()
-        )
-    }
-    if set(rows) != wanted:
-        raise NotInSearch("Some of these emails aren't in this search.")
+    rows = _locked_rows(db, user_id, session_ids, wanted)
     if any(row.decision is not None for row in rows.values()):
         raise TickRefused("An email you already decided about can't be changed here.")
-    pages = {rows[i].page_no for i in ticked}
-    for page in pages:
-        if page is None:
-            continue
-        group_leads = leads(Member.of(m) for m in page_messages(db, session, page))
-        if any(group_leads.get(i, i) != i for i in ticked if rows[i].page_no == page):
-            raise TickRefused("Only the first email of a group can be ticked.")
+    _check_leads(db, user_id, (rows[i] for i in ticked), "ticked")
     changed = [i for i in sorted(wanted) if rows[i].ticked != (i in ticked)]
     for i in changed:
         rows[i].ticked = i in ticked
@@ -555,26 +601,29 @@ def page_label_status(session: MailReviewSession, page: int) -> str | None:
 def decide(
     db: Session, session: MailReviewSession, action: Action, ids: set[uuid.UUID]
 ) -> list[uuid.UUID]:
-    """Process or skip emails of `session`, or undo a skip; returns the ids that changed. Raises
-    `NotInSearch` for an id not on the search, and `TickRefused` for an email already decided (or,
+    """Process or skip emails of `session`, or undo a skip; see `decide_in`."""
+    changed = decide_in(db, session.user_id, [session.id], action, ids)
+    if changed:
+        log.info(
+            "Gmail emails decided: session=%s action=%s count=%d", session.id, action, len(ids)
+        )
+    return changed
+
+
+def decide_in(
+    db: Session,
+    user_id: uuid.UUID,
+    session_ids: Collection[uuid.UUID],
+    action: Action,
+    ids: set[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Process or skip emails of the sessions, or undo a skip; returns the ids that changed. Raises
+    `NotInSearch` for an id not on them, and `TickRefused` for an email already decided (or,
     to undo, one not skipped) and for processing a group member that isn't its lead. Nothing
     changes when it raises."""
     if not ids:
         return []
-    rows = {
-        row.id: row
-        for row in db.scalars(
-            select(MailMessage)
-            .where(
-                MailMessage.user_id == session.user_id,
-                MailMessage.session_id == session.id,
-                MailMessage.id.in_(ids),
-            )
-            .with_for_update()
-        )
-    }
-    if set(rows) != ids:
-        raise NotInSearch("Some of these emails aren't in this search.")
+    rows = _locked_rows(db, user_id, session_ids, ids)
     now = dt.datetime.now(dt.UTC)
     if action == "unskip":
         if any(row.decision != Decision.SKIPPED for row in rows.values()):
@@ -586,10 +635,7 @@ def decide(
     if any(row.decision is not None for row in rows.values()):
         raise TickRefused("An email you already decided about can't be changed here.")
     if action == "process":
-        for page in {row.page_no for row in rows.values() if row.page_no is not None}:
-            group_leads = leads(Member.of(m) for m in page_messages(db, session, page))
-            if any(group_leads.get(i, i) != i for i, r in rows.items() if r.page_no == page):
-                raise TickRefused("Only the first email of a group can be processed.")
+        _check_leads(db, user_id, rows.values(), "processed")
         for row in rows.values():
             row.decision = Decision.PROCESSED
             row.decided_by = DecidedBy.USER
@@ -601,5 +647,4 @@ def decide(
         for row in rows.values():
             sender_rules.skip(row, now, DecidedBy.USER)
     db.flush()
-    log.info("Gmail emails decided: session=%s action=%s count=%d", session.id, action, len(ids))
     return sorted(ids)

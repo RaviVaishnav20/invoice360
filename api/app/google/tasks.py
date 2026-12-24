@@ -11,12 +11,15 @@
   (S-32.2, `app.google.sender_rules.auto_process`).
 - `google.import_messages` (S-32.1): turn emails just decided `processed` into documents, on the
   `pipeline` queue. See `app.google.importing`.
+- `google.sync` (S-32.3): every 5 minutes on the `maintenance` queue (beat), queue
+  `google.sync_account` on the `pipeline` queue for each connected account. A run that saved new
+  emails queues their quick read. See `app.google.sync`.
 """
 
 import logging
 import uuid
 
-from app.google import importing
+from app.google import importing, sync
 from app.google.label import label_page, mark_failed
 from app.google.oauth import Http, UrllibHttp
 from app.google.review import fetch_page, keep_ahead
@@ -35,6 +38,10 @@ LABEL_PAGE_QUEUE = "llm"
 LABEL_PAGE_TASK = "google.label_page"
 IMPORT_QUEUE = "pipeline"
 IMPORT_TASK = "google.import_messages"
+SYNC_QUEUE = "maintenance"
+SYNC_TASK = "google.sync"  # scheduled in `app.worker` (beat_schedule)
+SYNC_ACCOUNT_QUEUE = "pipeline"
+SYNC_ACCOUNT_TASK = "google.sync_account"
 # Load the page after the one in view in the background (S-31.5). Tests about one page's fetch turn
 # it off, as eager tasks would otherwise load page 2 with every search.
 LOAD_AHEAD = True
@@ -133,3 +140,24 @@ def queue_import(user_id: uuid.UUID, message_ids: list[uuid.UUID]) -> None:
             "could not queue Gmail import of %d emails (%s)", len(message_ids), type(exc).__name__
         )
         importing.mark_failed(user_id, message_ids, importing.QUEUE_FAILED)
+
+
+@celery_app.task(name=SYNC_TASK)
+def sync_all_task() -> None:
+    accounts = sync.accounts_to_sync()
+    for user_id, account_id in accounts:
+        try:
+            sync_account_task.apply_async(
+                args=(str(user_id), str(account_id)), queue=SYNC_ACCOUNT_QUEUE
+            )
+        except Exception as exc:  # noqa: BLE001 - the next run tries again
+            log.error("could not queue Gmail sync of %s (%s)", account_id, type(exc).__name__)
+    log.info("Gmail sync queued for %d accounts", len(accounts))
+
+
+@celery_app.task(name=SYNC_ACCOUNT_TASK)
+def sync_account_task(user_id: str, account_id: str) -> None:
+    user = uuid.UUID(user_id)
+    result = sync.sync_account(user, uuid.UUID(account_id), make_http(), get_redis())
+    if result.page is not None and result.session_id is not None:
+        queue_label_page(user, result.session_id, result.page)

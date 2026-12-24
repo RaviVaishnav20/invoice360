@@ -10,9 +10,9 @@ Redis is the broker. Results aren't kept: tasks record their outcome in the data
 jobs). Celery beat (`celery -A app.worker beat`, its own container) sends the scheduled jobs in
 `beat_schedule`: the hourly type watchdog (S-11.4), the daily ECB rate update (S-12.1), the
 nightly recurring-purchase detection (S-19.2), the nightly trip grouping (S-22.3), the daily
-warranty and return reminders (S-20.3) and the hourly Google token check (S-30.3). Messages are
-acknowledged after the task finishes, so a worker that dies mid-task leaves the message to be
-delivered again; stages are idempotent.
+warranty and return reminders (S-20.3), the hourly Google token check (S-30.3) and the Gmail sync
+every 5 minutes (S-32.3). Messages are acknowledged after the task finishes, so a worker that dies
+mid-task leaves the message to be delivered again; stages are idempotent.
 """
 
 from celery import Celery
@@ -89,6 +89,11 @@ def create_celery() -> Celery:
             "check-google-tokens": {
                 "task": "google.check_tokens",
                 "schedule": crontab(minute=37),  # hourly, off the top of the hour
+                "options": {"queue": "maintenance"},
+            },
+            "sync-gmail": {
+                "task": "google.sync",
+                "schedule": crontab(minute="*/5"),
                 "options": {"queue": "maintenance"},
             },
         },

@@ -208,11 +208,11 @@ statement imports with no action from you.
 **Story:** As a user, I want new bill emails to show up without searching again.
 
 **Tasks**
-- [ ] Every 5 minutes, for each connected account: `history.list` from the saved `history_id`.
+- [x] Every 5 minutes, for each connected account: `history.list` from the saved `history_id`.
   If that position has expired, fall back to a date search from the last sync.
-- [ ] New bill-like emails are labelled and shown under the "New" filter, with a notification.
-- [ ] Senders on Always process go straight to the pipeline.
-- [ ] Sync status and last sync time show in Settings.
+- [x] New bill-like emails are labelled and shown under the "New" filter, with a notification.
+- [x] Senders on Always process go straight to the pipeline.
+- [x] Sync status and last sync time show in Settings.
 
 **Acceptance criteria:** a new invoice email appears under "New" within about 10 minutes, and an
 Always-process sender's email is processed automatically.

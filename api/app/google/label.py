@@ -22,6 +22,10 @@ order or PNR ticked. An email the user already decided about keeps its tick. A s
 always-process sender is then decided `processed` and its import queued (S-32.2,
 `sender_rules.auto_process`): `label_page` returns those emails for the task to queue.
 
+A page of the sync session (S-32.3, `app.google.sync`) goes the same way, except that an
+always-process sender's email of any kind is decided `processed`, and the user is notified of the
+new emails left to review (and of those imported by a sender rule).
+
 The call is best effort: when it fails the page stays usable without labels (`label_status`
 `failed`), and nothing is ticked. Running it twice on the same page changes nothing: the second
 run finds the page already `done`.
@@ -52,10 +56,14 @@ from app.llm.router import CallContext, get_provider
 from app.models import (
     Account,
     AccountStatus,
+    DecidedBy,
+    Decision,
     LabelStatus,
     MailMessage,
     MailReviewSession,
+    SessionKind,
 )
+from app.notifications.service import notify
 from app.passwords.banks import same_bank
 
 log = logging.getLogger(__name__)
@@ -63,6 +71,8 @@ log = logging.getLogger(__name__)
 PROMPT_DIR = Path("email") / "label" / "v2"
 PROMPT_VERSION = "email/label/v2"
 SCHEMA_NAME = "email_label"
+NEW_EMAILS_LINK = "/email?view=new"
+NEW_EMAILS_TYPE = "gmail_new"
 BODY_CHARS = 1000  # the most of an email's body text the model sees
 SNIPPET_CHARS = 300
 
@@ -301,6 +311,7 @@ def _finish(
         ):
             return None
         processed: list[uuid.UUID] = []
+        sync = session.kind == SessionKind.SYNC
         if labels is None:
             session.label_status = LabelStatus.FAILED
             session.failed_label_pages = sorted({*session.failed_label_pages, page})
@@ -312,8 +323,10 @@ def _finish(
             )
             for row in rows:
                 row.ai_label = labels[row.id]
-            processed = _group_and_mark(db, user_id, session_id, page, accounts)
+            processed = _group_and_mark(db, user_id, session_id, page, accounts, any_kind=sync)
             session.label_status = LabelStatus.DONE
+        if sync:
+            _notify_new(db, user_id, session_id, page, labelled=labels is not None)
         db.commit()
     return processed
 
@@ -324,9 +337,11 @@ def _group_and_mark(
     session_id: uuid.UUID,
     page: int,
     accounts: Sequence[OwnAccount],
+    *,
+    any_kind: bool = False,
 ) -> list[uuid.UUID]:
     """Group keys, markers and ticks for every email of the page (S-31.3); returns the emails a
-    sender rule decided `processed` (S-32.2)."""
+    sender rule decided `processed` (S-32.2; of any kind with `any_kind`, for sync, S-32.3)."""
     rows = list(
         db.scalars(
             select(MailMessage).where(
@@ -350,9 +365,45 @@ def _group_and_mark(
             row.ticked = False
     sender_rules.tick_always_processed(db, user_id, rows, leads)  # S-31.5
     now = dt.datetime.now(dt.UTC)
-    decided = sender_rules.auto_process(db, user_id, rows, leads, now)  # S-32.2
+    decided = sender_rules.auto_process(db, user_id, rows, leads, now, any_kind=any_kind)
     importing.mark_queued(decided)
     return [row.id for row in decided]
+
+
+def new_emails_message(to_review: int, auto: int) -> tuple[str, str] | None:
+    """The title and body of the notification for a sync page, or None when there's no news."""
+    if to_review == 0 and auto == 0:
+        return None
+    verb = "is" if auto == 1 else "are"
+    imported = f"{auto} from senders you always process {verb} being imported."
+    if to_review == 0:
+        return f"Importing {auto} {'bill' if auto == 1 else 'bills'} from Gmail", imported
+    title = f"{to_review} new {'bill' if to_review == 1 else 'bills'} in Gmail"
+    body = "Review them on the Email tab."
+    return title, f"{body} {imported}" if auto else body
+
+
+def _notify_new(
+    db: Session, user_id: uuid.UUID, session_id: uuid.UUID, page: int, *, labelled: bool
+) -> None:
+    """Tell the user what a sync page brought: the emails to review (ticked by the quick read, or
+    every undecided one when it failed) and those a sender rule decided `processed`."""
+    rows = db.scalars(
+        select(MailMessage).where(
+            MailMessage.user_id == user_id,
+            MailMessage.session_id == session_id,
+            MailMessage.page_no == page,
+        )
+    ).all()
+    to_review = sum(1 for r in rows if r.decision is None and (r.ticked or not labelled))
+    auto = sum(
+        1
+        for r in rows
+        if r.decided_by == DecidedBy.SENDER_RULE and r.decision == Decision.PROCESSED
+    )
+    message = new_emails_message(to_review, auto)
+    if message is not None:
+        notify(db, user_id, message[0], body=message[1], link=NEW_EMAILS_LINK, type=NEW_EMAILS_TYPE)
 
 
 def mark_failed(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> None:

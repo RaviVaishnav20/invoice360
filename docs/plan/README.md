@@ -208,7 +208,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-31.5 | [Decisions, sender rules and next page](M7-gmail.md) | E31 | S-31.4 | M | Done |
 | S-32.1 | [Processing selected emails](M7-gmail.md) | E32 | S-31.5, S-5.1 | L | Done |
 | S-32.2 | [Statements and protected PDFs from Gmail](M7-gmail.md) | E32 | S-32.1, S-24.3, S-25.1 | S | Done |
-| S-32.3 | [Ongoing sync](M7-gmail.md) | E32 | S-32.1 | M | To do |
+| S-32.3 | [Ongoing sync](M7-gmail.md) | E32 | S-32.1 | M | Ready for test |
 
 ### M8
 

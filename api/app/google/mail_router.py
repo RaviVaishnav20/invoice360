@@ -17,6 +17,10 @@
     GET  /mail/sender-rules                 the senders always skipped or processed (S-31.5)
     PUT  /mail/sender-rules                 always skip or always process a sender (S-31.5)
     DELETE /mail/sender-rules/{id}          remove a rule; an "Always skip" brings its emails back
+    GET  /mail/sync/new                     the emails ongoing sync found (S-32.3): undecided ones,
+                                            and those decided in the last 3 days, newest first
+    PUT  /mail/sync/ticks                   tick and untick emails sync found (S-32.3)
+    POST /mail/sync/decisions               process or skip emails sync found, or undo a skip
 
 The user's own data only: none of these answers while an admin views as a user (§13). No answer
 carries a token, and only the preview's own calls carry an email's text or attachment.
@@ -33,7 +37,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.auth.deps import CurrentUser, UserDB
-from app.google import sender_rules, tasks
+from app.google import sender_rules, sync, tasks
 from app.google.grouping import MARKERS, Member, leads
 from app.google.oauth import GoogleError
 from app.google.review import (
@@ -45,6 +49,7 @@ from app.google.review import (
     TickRefused,
     advance,
     decide,
+    decide_in,
     latest_session,
     page_label_status,
     page_messages,
@@ -53,6 +58,7 @@ from app.google.review import (
     request_next_page,
     reviewed,
     set_ticks,
+    set_ticks_in,
     sniff,
     start_session,
 )
@@ -534,3 +540,55 @@ def delete_sender_rule(rule_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Sen
     brought_back = sender_rules.remove_rule(db, rule)
     db.commit()
     return SenderRuleRemovedOut(brought_back=brought_back)
+
+
+# --- Ongoing sync (S-32.3) ---
+
+
+class NewOut(BaseModel):
+    # Every email listed, with its group lead (groups are made per sync run).
+    messages: list[MessageOut]
+    # A quick read of newly synced emails is still running: check again shortly.
+    label_pending: bool
+
+
+@router.get("/sync/new", response_model=NewOut)
+def get_new(user: CurrentUser, db: UserDB) -> NewOut:
+    rows, group_leads, pending = sync.new_emails(db, user.id, dt.datetime.now(dt.UTC))
+    return NewOut(
+        messages=[MessageOut.of(m, group_leads.get(m.id)) for m in rows],
+        label_pending=pending,
+    )
+
+
+@router.put("/sync/ticks", response_model=TicksOut, responses={404: {}, 409: {}, 422: {}})
+def put_new_ticks(body: TicksIn, user: CurrentUser, db: UserDB) -> TicksOut:
+    if len(body.ticked) + len(body.unticked) > MAX_TICK_CHANGES:
+        raise HTTPException(
+            http.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Change at most {MAX_TICK_CHANGES} emails at once.",
+        )
+    sessions = sync.sync_session_ids(db, user.id)
+    try:
+        changed = set_ticks_in(db, user.id, sessions, set(body.ticked), set(body.unticked))
+    except NotInSearch as exc:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, str(exc)) from None
+    except TickRefused as exc:
+        raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
+    db.commit()
+    return TicksOut(changed=changed)
+
+
+@router.post("/sync/decisions", response_model=DecisionsOut, responses={404: {}, 409: {}, 422: {}})
+def post_new_decisions(body: DecisionsIn, user: CurrentUser, db: UserDB) -> DecisionsOut:
+    sessions = sync.sync_session_ids(db, user.id)
+    try:
+        changed = decide_in(db, user.id, sessions, body.action, set(body.ids))
+    except NotInSearch as exc:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, str(exc)) from None
+    except TickRefused as exc:
+        raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
+    db.commit()
+    if body.action == "process":
+        tasks.queue_import(user.id, changed)
+    return DecisionsOut(changed=changed)
