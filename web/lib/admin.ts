@@ -226,3 +226,27 @@ export function formatWhen(iso: string): string {
     minute: "2-digit",
   });
 }
+
+// --- backups (REVIEW C1) ---
+
+export type BackupStatus = { configured: boolean; lastBackupAt: string | null; overdue: boolean };
+
+export function parseBackup(raw: unknown): BackupStatus {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    configured: r.configured === true,
+    lastBackupAt: typeof r.last_backup_at === "string" ? r.last_backup_at : null,
+    overdue: r.overdue !== false,
+  };
+}
+
+/** The admin console's warning about backups, or null when the last one is recent. */
+export function backupWarning(status: BackupStatus, now: Date = new Date()): string | null {
+  if (!status.configured) {
+    return "Backups are off: all data is in one place. Set BACKUP_KEY (docs/setup/backup.md).";
+  }
+  if (status.lastBackupAt === null) return "No backup yet. Run make backup.";
+  if (!status.overdue) return null;
+  const days = Math.floor((now.getTime() - new Date(status.lastBackupAt).getTime()) / 86_400_000);
+  return `Last backup was ${days} days ago. Check that the app is running, or run make backup.`;
+}

@@ -47,7 +47,8 @@ so the session cookie belongs to the web app's address.
 | `make up-phone` | Like `make up`, plus Caddy serving `APP_BASE_URL` (an `https://` hostname) to phones on your Wi-Fi with a real certificate. Needs `ACME_EMAIL` and `CLOUDFLARE_API_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
 | `make up-tunnel` | Like `make up`, plus a Cloudflare Tunnel to the `APP_BASE_URL` hostname. Needs `CLOUDFLARE_TUNNEL_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
 | `make down` | Stop every service, Caddy and the tunnel included (keeps the database) |
-| `make reset` | Stop every service and wipe all volumes (deletes the database, uploaded files and Caddy's certificates) |
+| `make reset` | Stop every service and wipe all volumes: the database, uploaded files, Redis and Caddy's certificates. Runs only in a terminal, asks you to type the project name (`invoice360`), and wants a backup from the last hour (`make backup`); `NO_BACKUP=1` skips that check |
+| `make check-migrations` | Applies every migration to an empty database in a stack of its own (`invoice360-fresh`), then removes it. Use it instead of `make reset && make up` to check a new migration: your data is never touched |
 | `make gen-backup-key` | Print a new `BACKUP_KEY` (an age secret key) for `.env`. See [docs/setup/backup.md](docs/setup/backup.md) |
 | `make backup` | Back up the database and every stored file, encrypted with `BACKUP_KEY`, to `BACKUP_DIR/invoice360-latest.backup` (default `./backups`). Replaces the previous backup only once the new one is complete. The `maintenance` worker also does this on its own every `BACKUP_INTERVAL_DAYS` (7) |
 | `make restore [FILE=…]` | Replace every user, document and file with a backup (asks first; `YES=1` skips the question). Stops the app, restores, checks every table's row count, and migrates to head. Default file: the latest in `BACKUP_DIR`. Then `make up` (or `make up-tunnel`) |

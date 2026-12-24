@@ -29,6 +29,7 @@ from app.auth.lockout import LoginLockout
 from app.auth.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
 from app.auth.sessions import SessionStore
+from app.backup import backup_status
 from app.budget import service as budget
 from app.budget.tasks import queue_resume
 from app.config import get_settings
@@ -309,6 +310,22 @@ def change_role(
     if old_role != body.role:
         sessions.revoke_all(user.id)
     return user
+
+
+class BackupOut(BaseModel):
+    configured: bool
+    last_backup_at: datetime | None
+    overdue: bool
+
+
+@router.get("/backup", response_model=BackupOut)
+def get_backup(admin: AdminUser) -> BackupOut:
+    """Whether backups are set up (BACKUP_KEY) and when the last one was made, so the admin
+    console can warn when there is none (REVIEW C1)."""
+    found = backup_status(get_settings())
+    return BackupOut(
+        configured=found.configured, last_backup_at=found.last_backup_at, overdue=found.overdue
+    )
 
 
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"

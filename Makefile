@@ -17,7 +17,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -48,8 +48,11 @@ check-phone: .env
 down: ## Stop every service (keeps data)
 	$(COMPOSE_ALL) down
 
-reset: ## Stop every service and wipe all volumes (deletes the database and certificates)
-	$(COMPOSE_ALL) down --volumes --remove-orphans
+reset: ## Delete every volume: all users, documents and certificates (asks you to type the project name; wants a backup from the last hour, NO_BACKUP=1 skips that)
+	@NO_BACKUP="$(NO_BACKUP)" infra/reset.sh
+
+check-migrations: .env ## Apply every migration to an empty database, in a stack of its own (never touches your data)
+	@infra/check-migrations.sh
 
 logs: ## Follow logs from every service
 	$(COMPOSE_ALL) logs -f --tail=100
