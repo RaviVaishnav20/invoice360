@@ -214,7 +214,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 
 | Story | Title | Epic | Depends on | Size | Status |
 |---|---|---|---|---|---|
-| S-33.1 | [Evaluation regression gate](M8-hardening.md) | E33 | S-9.2, S-10.3 | M | To do |
+| S-33.1 | [Evaluation regression gate](M8-hardening.md) | E33 | S-9.2, S-10.3 | M | Ready for test |
 | S-33.2 | [AI cost view and per-user budget](M8-hardening.md) | E33 | S-4.3, S-15.1 | M | To do |
 | S-33.3 | [Backups and restore](M8-hardening.md) | E33 | S-1.3 | M | To do |
 | S-33.4 | [Export](M8-hardening.md) | E33 | S-29.1 | S | To do |

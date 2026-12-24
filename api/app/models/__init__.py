@@ -78,6 +78,7 @@ from app.models.statement import (
 from app.models.trip import Trip, TripItem, TripItemSource, TripRole
 from app.models.type_registry import (
     Activation,
+    GateStatus,
     InvoiceType,
     InvoiceTypeAlias,
     InvoiceTypeVersion,
@@ -86,6 +87,7 @@ from app.models.type_registry import (
     TypeOrigin,
     TypeProposal,
     TypeStatus,
+    TypeVersionGate,
 )
 from app.models.upload_token import UploadToken
 from app.models.user import User, UserRole, UserStatus
@@ -124,6 +126,7 @@ __all__ = [
     "ExcludedReason",
     "FxRate",
     "FxSource",
+    "GateStatus",
     "ImportStatus",
     "Invoice",
     "InvoiceType",
@@ -181,6 +184,7 @@ __all__ = [
     "TypeOrigin",
     "TypeProposal",
     "TypeStatus",
+    "TypeVersionGate",
     "UploadToken",
     "User",
     "UserCategoryOverride",

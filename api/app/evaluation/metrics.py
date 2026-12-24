@@ -82,6 +82,8 @@ class Outcome:
     prompt_versions: frozenset[str] = frozenset()
     seconds: float = 0.0  # wall time for the whole sample
     stage_usage: dict[str, StageUsage] = field(default_factory=dict)  # by AI stage name
+    type_key: str | None = None  # the invoice type it was extracted with (S-33.1)
+    type_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,8 @@ class SampleScore:
     cost_usd: Decimal = Decimal(0)
     cost_aed: Decimal = Decimal(0)
     latency_ms: int = 0
+    type: str | None = None  # `amazon.in.tax_invoice v2`; None when no invoice was saved
+    stage_usage: dict[str, StageUsage] = field(default_factory=dict)  # by AI stage name
 
     @property
     def wrong_fields(self) -> list[str]:
@@ -276,6 +280,13 @@ def is_not_a_bill(triage: dict[str, Any]) -> bool:
     return triage.get("is_bill") is False or triage.get("doc_kind") == NOT_A_BILL
 
 
+def type_label(key: str | None, version: int | None) -> str | None:
+    """How reports name a type version: `amazon.in.tax_invoice v2`."""
+    if key is None:
+        return None
+    return f"{key} v{version}" if version is not None else key
+
+
 def score_sample(outcome: Outcome, expected: dict[str, Any]) -> SampleScore:
     """Score one sample's outcome against its label."""
     exp_triage = expected.get("triage") or {}
@@ -293,6 +304,8 @@ def score_sample(outcome: Outcome, expected: dict[str, Any]) -> SampleScore:
         cost_usd=outcome.cost_usd,
         cost_aed=outcome.cost_aed,
         latency_ms=outcome.latency_ms,
+        type=type_label(outcome.type_key, outcome.type_version),
+        stage_usage=dict(outcome.stage_usage),
     )
     if "validate" in outcome.stages and exp_status is not None:
         score.status_ok = outcome.status == exp_status
@@ -407,3 +420,17 @@ def summarise_sets(scores: Sequence[SampleScore]) -> tuple[list[Summary], Summar
         [summarise(name, [s for s in scores if s.set == name]) for name in sets],
         summarise("all", scores),
     )
+
+
+NO_TYPE = "(no type)"
+
+
+def summarise_types(scores: Sequence[SampleScore]) -> list[Summary]:
+    """One summary per type version the samples were extracted with, in name order; samples with
+    no invoice (not a bill, failed, stopped early) go under `NO_TYPE`, last."""
+    names = sorted({s.type for s in scores if s.type is not None})
+    groups = [summarise(name, [s for s in scores if s.type == name]) for name in names]
+    untyped = [s for s in scores if s.type is None]
+    if untyped:
+        groups.append(summarise(NO_TYPE, untyped))
+    return groups

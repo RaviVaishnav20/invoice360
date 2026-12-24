@@ -3,9 +3,10 @@
 `temporary_database()` creates `invoice360_eval_<utc timestamp>` as the superuser, sets up the
 roles and ownership (`app.db_roles.setup`), migrates it to head as app_owner, and points the app
 at it: `DATABASE_URL`, `DATABASE_OWNER_URL` and a temporary `STORAGE_PATH` are set in this
-process's environment, and the cached settings, engine and session factory are cleared. On exit
-the database is dropped and the folder removed, even after an error, and the environment is put
-back.
+process's environment, and the cached settings, engine and session factory are cleared. The
+invoice types under `schemas/types/` are then seeded (as `make seed-types` does), so samples are
+read with the type versions the app uses, not only the generic extractor. On exit the database is
+dropped and the folder removed, even after an error, and the environment is put back.
 """
 
 import datetime as dt
@@ -26,6 +27,7 @@ from app.config import get_settings
 from app.db import get_engine, get_sessionmaker
 from app.db_roles import setup as setup_roles
 from app.db_roles import superuser_url
+from app.registry.seed import seed_types
 from app.storage import get_storage
 
 PREFIX = "invoice360_eval_"
@@ -78,6 +80,12 @@ def _migrate(owner_url: str) -> None:
     command.upgrade(cfg, "head")
 
 
+def _seed_types() -> None:
+    with get_sessionmaker()() as db:
+        seed_types(db, get_settings().schemas_path)
+        db.commit()
+
+
 @contextmanager
 def temporary_database(name: str | None = None) -> Iterator[str]:
     """Create, migrate and use a throwaway database; yields its name."""
@@ -97,6 +105,7 @@ def temporary_database(name: str | None = None) -> Iterator[str]:
         _clear_caches()
         setup_roles(get_settings(), name)
         _migrate(owner_url.render_as_string(hide_password=False))
+        _seed_types()
         yield name
     finally:
         _clear_caches()

@@ -78,6 +78,7 @@ so the session cookie belongs to the web app's address.
 | `make match-transactions` | Links every user's invoices to the card or bank transactions that paid them again (`EMAIL=` for one user). This also runs on its own when a document finishes, an invoice is edited or a statement's rows change. No AI. See [Matching invoices and transactions](#matching-invoices-and-transactions-s-281) |
 | `make match-report` | For each user (`EMAIL=` for one), lists the card-paid invoices of their latest statement's month: how many were linked, suggested or missed, and the ones not linked. On demo data it also counts wrong links |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
+| `make eval-all [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs every labelled sample of every set through every stage, in a temporary database with the seeded invoice types, and writes one summary, `evals/reports/all-<timestamp>.md` and `.json`: overall scores, then by stage (triage, extract, validate, each with its AI cost and latency), by type version (`amazon.in.tax_invoice v2`) and by set. Scores only. See `evals/README.md` |
 | `make eval-compare [SET=…] [STAGE=triage\|extract\|all]` | **Real AI calls, once per provider.** Runs the same labelled samples with Claude and then with GPT (each pinned for every stage, no fallback) and writes `evals/reports/compare-<timestamp>.md` and `.json`: accuracy, cost per document and latency per stage side by side, with a suggested provider and fallback for each stage as `.env` lines. See `evals/README.md` |
 | `make eval-draft-labels SET=…` | **Real AI calls.** Runs the full pipeline on the set's samples that have no `expected.json` and writes `expected.draft.json` next to each, to check, fix and rename |
 | `make smoke-llm [PROVIDER=claude\|openai\|all] [CLASS=small\|mid\|strong]` | **Real AI calls.** Sends the bundled sample receipt (`schemas/smoke/v1/`) to each Foundry provider and prints the JSON, tokens, latency and cost. Uses the extract stage's model class unless `CLASS` is given. Names the `.env` variable to fix on a bad key (401/403) or a missing deployment (404). Each call is logged in `llm_calls` with prompt version `smoke/v1` |
@@ -151,6 +152,15 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   and compared with the current version on them (both read each document; nothing is saved). It
   switches on only if it gets more fields right and fails no more validators; otherwise it stays
   a draft. Admins are notified either way. Seeded types are not improved this way.
+- **Regression gate (S-33.1):** when the admin clicks Activate on a version, it is tested first
+  (in the worker, on the `llm` queue). Up to `TYPE_GATE_MAX_DOCS` (10) of the type's invoices that
+  users reviewed or corrected are read with it and with the active version (2 AI calls each;
+  nothing is saved). If field accuracy, line items or validators passed drops by more than
+  `TYPE_GATE_TOLERANCE` (0.02, i.e. 2 points), it is refused and the page shows the failing
+  metrics; otherwise it is switched on. With fewer than `TYPE_GATE_MIN_DOCS` (3) such invoices, or
+  for a statement type, it is switched on untested. A refused version can be switched on with
+  "Activate anyway" and a reason, which goes to the audit log (`type.activate_override`). Results
+  are kept per run in `type_version_gates` (ratios, counts and field names only).
 - **Prompts and schemas** are files in `schemas/`, mounted read-only in the api container at
   `SCHEMAS_PATH` (`/schemas`).
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the

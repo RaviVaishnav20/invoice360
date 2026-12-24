@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   activeVersionLabel,
+  canOverride,
   changedFields,
   diffLineKind,
   flatten,
+  formatChange,
   formatPct,
+  formatPoints,
+  formatRatio,
+  gateSummary,
   parseDiff,
+  parseGate,
   parseSamples,
   parseSchemaInput,
   parseTestResult,
@@ -15,6 +21,7 @@ import {
   rollbackTarget,
   rolledBackLabel,
   showValue,
+  testingGates,
   type TypeVersion,
 } from "@/lib/invoice-types";
 
@@ -204,6 +211,7 @@ describe("rollback (S-11.4)", () => {
     rolledBackAt: null,
     rolledBackBy: null,
     createdAt: "",
+    gate: null,
     ...extra,
   });
   const key = "spinneysae.ae.tax_invoice";
@@ -242,5 +250,127 @@ describe("rollback (S-11.4)", () => {
       ],
     });
     expect(detail?.versions.map((v) => v.rolledBackBy)).toEqual(["watchdog", null]);
+  });
+});
+
+const refusedGate = {
+  id: "g1",
+  status: "refused",
+  baseline_version: 1,
+  tolerance: "0.0200",
+  scores: {
+    documents: 4,
+    failing: ["field_accuracy", "validators"],
+    checks: [
+      {
+        name: "field_accuracy",
+        label: "Field accuracy",
+        baseline: 1,
+        candidate: 0.8333,
+        drop: 0.1667,
+        failed: true,
+      },
+      {
+        name: "line_items",
+        label: "Line items",
+        baseline: 1,
+        candidate: 1,
+        drop: 0,
+        failed: false,
+      },
+      {
+        name: "validators",
+        label: "Validators passed",
+        baseline: 1,
+        candidate: 0.5,
+        drop: 0.5,
+        failed: true,
+      },
+      { name: "broken" },
+    ],
+  },
+  error: null,
+  override_reason: null,
+  created_at: "2026-12-24T10:00:00Z",
+  finished_at: "2026-12-24T10:01:00Z",
+};
+
+describe("regression gate (S-33.1)", () => {
+  it("parses a gate and drops checks that don't fit", () => {
+    const gate = parseGate(refusedGate);
+    expect(gate).toMatchObject({
+      status: "refused",
+      baselineVersion: 1,
+      tolerance: 0.02,
+      documents: 4,
+      failing: ["field_accuracy", "validators"],
+    });
+    expect(gate?.checks.map((c) => c.name)).toEqual(["field_accuracy", "line_items", "validators"]);
+    expect(parseGate({ ...refusedGate, status: "odd" })).toBeNull();
+    expect(parseGate(null)).toBeNull();
+  });
+
+  it("reads a version's gate", () => {
+    const detail = parseTypeDetail({
+      ...row,
+      versions: [
+        { id: "v2", version: 2, created_at: "x", gate: { ...refusedGate, status: "testing" } },
+      ],
+    });
+    expect(detail?.versions[0].gate?.status).toBe("testing");
+    expect(detail && testingGates(detail)).toEqual(["g1"]);
+  });
+
+  it("says what the test found", () => {
+    const gate = parseGate(refusedGate)!;
+    expect(gateSummary(gate)).toBe(
+      "Not switched on: it scored lower on field accuracy, validators passed.",
+    );
+    expect(gateSummary({ ...gate, status: "passed" })).toBe(
+      "Passed its test on 4 reviewed invoices.",
+    );
+    expect(
+      gateSummary({
+        ...gate,
+        status: "untested",
+        documents: 1,
+        minDocuments: 3,
+        untestedReason: "too_few_documents",
+      }),
+    ).toBe("Switched on untested: only 1 reviewed invoice, 3 needed.");
+    expect(
+      gateSummary({ ...gate, status: "untested", untestedReason: "not_an_invoice_type" }),
+    ).toBe("Switched on untested: statement types aren't tested.");
+    expect(gateSummary({ ...gate, status: "failed", error: "RuntimeError" })).toBe(
+      "Not switched on: the test couldn't finish (RuntimeError).",
+    );
+    expect(gateSummary({ ...gate, status: "overridden", overrideReason: "v3 fixes it" })).toBe(
+      "Switched on over its test: “v3 fixes it”.",
+    );
+  });
+
+  it("formats ratios and changes", () => {
+    expect(formatRatio(0.8333)).toBe("83.3%");
+    expect(formatRatio(null)).toBe("—");
+    expect(formatChange(0.1667)).toBe("−16.7 pts");
+    expect(formatChange(-0.03)).toBe("+3.0 pts");
+    expect(formatChange(0)).toBe("no change");
+    expect(formatChange(null)).toBe("—");
+    expect(formatPoints(0.02)).toBe("2 points");
+    expect(formatPoints(0.015)).toBe("1.5 points");
+    expect(formatPoints(0.01)).toBe("1 point");
+  });
+
+  it("offers an override only for a refused or failed version that isn't active", () => {
+    const gate = parseGate(refusedGate);
+    expect(canOverride({ gate, isActive: false })).toBe(true);
+    expect(canOverride({ gate, isActive: true })).toBe(false);
+    expect(canOverride({ gate: gate && { ...gate, status: "failed" }, isActive: false })).toBe(
+      true,
+    );
+    expect(canOverride({ gate: gate && { ...gate, status: "passed" }, isActive: false })).toBe(
+      false,
+    );
+    expect(canOverride({ gate: null, isActive: false })).toBe(false);
   });
 });

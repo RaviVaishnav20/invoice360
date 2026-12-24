@@ -176,6 +176,11 @@ flight status notice or an itinerary with no price is `not_a_bill`: the purchase
 - **What a version stores:** prompt, extension schema, detection hints, few-shot examples (PII
   removed), model preference, eval scores, background-test results, activation mode, activated and
   rolled-back times.
+- **Regression gate (S-33.1):** the admin's Activate first reads the type's reviewed or
+  corrected invoices (up to 10) with the version and with the active one. If field accuracy, line
+  items or validators passed drops by more than a tolerance (2 points), it is refused with the
+  failing metrics; the admin can still switch it on with a reason, which is audit-logged. Each
+  run's scores for both versions are kept in `type_version_gates` (no values).
 - **Versions never change once saved.** One version is active per type, and rollback is
   supported. The one exception is a statement type's `column_mapping`: the CSV and Excel layouts
   learned from banks' files are added to the active version as they arrive (S-25.4, §9.3). They
