@@ -35,6 +35,7 @@ from app.models import (
     Account,
     AccountType,
     AuditLog,
+    Batch,
     Document,
     DocumentPassword,
     DocumentStatus,
@@ -49,6 +50,7 @@ from app.models import (
     UserStatus,
 )
 from app.notifications.service import notify
+from app.pipeline.preprocess import PASSWORD_PROTECTED
 from app.redis_client import get_redis
 from app.storage import Storage, get_storage
 from app.validation.rules import Context, validate_invoice
@@ -95,6 +97,15 @@ E2E_QUEUE_DELETE_INVOICES = (
     ("E2E-Q-DESKTOP", dt.date(2026, 1, 1)),
     ("E2E-Q-PHONE", dt.date(2026, 1, 2)),
 )
+# A statement from Gmail stopped at "Password needed" (S-34.2), its Gmail account since
+# disconnected with "keep documents": the email's sender and subject are still shown.
+E2E_LOCKED_FILENAME = "e2e-locked-statement.pdf"
+E2E_LOCKED_EMAIL = {
+    "from_name": "E2E Bank eStatements",
+    "from_email": "estatements@e2ebank.example",
+    "subject": "Your E2E Bank statement is ready",
+    "sent_at": "2026-11-12T08:30:00+00:00",
+}
 
 
 class CliError(Exception):
@@ -201,6 +212,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_delete_invoices(scoped, user.id, _e2e_merchant(db, E2E_DELETE_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
                 _seed_e2e_statements(scoped, user.id)
+                _seed_e2e_locked_statement(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
                 _delete_e2e_seed(scoped, user.id)
@@ -312,6 +324,39 @@ def _seed_e2e_statements(db: Session, user_id: uuid.UUID) -> None:
                     **({"txn_type_source": "rule"} | values),
                 )
             )
+
+
+def _seed_e2e_locked_statement(db: Session, user_id: uuid.UUID) -> None:
+    """Replace the Gmail statement waiting for its password (S-34.2), in a Gmail batch of its own.
+    A row only: it has no file."""
+    db.execute(
+        delete(Batch).where(
+            Batch.user_id == user_id,
+            Batch.id.in_(
+                select(Document.batch_id).where(
+                    Document.user_id == user_id,
+                    Document.original_filename == E2E_LOCKED_FILENAME,
+                )
+            ),
+        )
+    )
+    batch = Batch(user_id=user_id, source_channel="gmail")
+    db.add(batch)
+    db.flush()
+    db.add(
+        Document(
+            user_id=user_id,
+            batch_id=batch.id,
+            source_channel="gmail",
+            original_filename=E2E_LOCKED_FILENAME,
+            mime="application/pdf",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:locked".encode()).hexdigest(),
+            status=DocumentStatus.PASSWORD_NEEDED,
+            rejection_reason=PASSWORD_PROTECTED,
+            source_email=E2E_LOCKED_EMAIL,
+        )
+    )
 
 
 def _e2e_merchant(db: Session, name: str) -> Merchant:

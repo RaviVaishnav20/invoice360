@@ -476,7 +476,10 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   (`batches.mail_session_id`, `mail_page`) and are stored with the email marked `done` in one
   commit; an exact repeat of an earlier file is a `duplicate` as for uploads. When Gmail fails,
   the account needs reconnecting or rendering fails, the email is `failed` with `import_error`
-  and nothing is stored. The invoice detail shows `source_email`; "view as" never does.)
+  and nothing is stored. The invoice detail shows `source_email`; so do the Upload tab's
+  document rows, the document panel and the password prompt, with the Gmail account it came
+  through (S-34.2), and the prompt suggests a well-known bank the sender names. "View as" never
+  does.)
   A failed import is not "Already imported" (REVIEW H3): the page API returns `import_status`
   and `import_error`, the row shows "Import failed" with the reason and a "Try again" button
   (processing it again, which starts `import_attempts` again), and each 5-minute sync of the

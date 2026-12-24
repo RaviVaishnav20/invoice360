@@ -6,6 +6,7 @@ import { cn } from "cn";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { SourceEmailLines } from "@/components/upload/source-email-lines";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { PasswordPromptForm } from "@/components/viewer/password-prompt";
@@ -95,6 +96,17 @@ export function DocumentPanel({
           </p>
         ) : doc ? (
           <>
+            {/* While it asks for a password, the prompt shows where it came from instead. */}
+            {doc.sourceEmail && !doc.password && (
+              <div className="border-b px-4 py-2">
+                <SourceEmailLines
+                  email={doc.sourceEmail}
+                  gmailAccount={doc.gmailAccount}
+                  withAccount
+                  testId="panel-source-email"
+                />
+              </div>
+            )}
             <ContractBar doc={doc} />
             <StatementBar doc={doc} />
             <FixBar
@@ -213,10 +225,20 @@ function FixBar({
           {fixes.reason}
         </p>
       )}
+      {fixes.password && !prompt && doc.sourceEmail && (
+        <SourceEmailLines
+          email={doc.sourceEmail}
+          gmailAccount={doc.gmailAccount}
+          withAccount
+          testId="panel-source-email"
+        />
+      )}
       {prompt && (
         <PasswordPromptForm
           documentId={doc.id}
           prompt={prompt}
+          sourceEmail={doc.sourceEmail}
+          gmailAccount={doc.gmailAccount}
           onOpened={onChanged}
           onTriesUsedUp={() => setTriesUsedUp(true)}
         />

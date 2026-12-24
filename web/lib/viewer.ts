@@ -3,6 +3,7 @@
 
 import { apiErrorMessage, type ApiResult } from "@/lib/api";
 import { parsePasswordPrompt, type PasswordPrompt } from "@/lib/password-prompt";
+import { parseDocumentSource, type DocumentSource } from "@/lib/source-email";
 import {
   TOO_LARGE,
   VIEWABLE_IMAGES,
@@ -34,7 +35,7 @@ export type ViewerDocument = {
   statementId: string | null;
   /** The password prompt, while it is `password_needed` (S-24.3); null otherwise. */
   password: PasswordPrompt | null;
-};
+} & DocumentSource;
 
 /**
  * What to draw: a PDF (with pdf.js), a list of images (one per page), or nothing to show. A PDF
@@ -87,6 +88,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     contractId: text(d.contract_id),
     statementId: text(d.statement_id),
     password: d.status === "password_needed" ? parsePasswordPrompt(d.password) : null,
+    ...parseDocumentSource(d),
   };
 }
 

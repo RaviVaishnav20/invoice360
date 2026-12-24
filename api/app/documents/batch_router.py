@@ -38,6 +38,7 @@ from app.documents.merging import (
     get_suggestion,
     open_suggestions,
 )
+from app.documents.source import SourceEmail, gmail_accounts
 from app.models import Batch, DocumentStatus, MergeSignal, MergeSuggestion
 from app.storage import Storage, get_storage
 
@@ -80,6 +81,10 @@ class BatchDocumentOut(BaseModel):
     merged_into: uuid.UUID | None
     # What triage said it is (`contract` for a service contract, S-21.4); None before triage.
     doc_kind: str | None
+    # For a document imported from Gmail (S-34.2): the email's sender, subject and date, and the
+    # Gmail account it came through. None for an upload. Never the email's body.
+    source_email: SourceEmail | None = None
+    gmail_account: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -157,6 +162,7 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
     for d in documents:
         summary.counts[d.status] = summary.counts.get(d.status, 0) + 1
         summary.updated_at = max(summary.updated_at, d.updated_at)
+    gmail = gmail_accounts(db, user.id, (d.connected_account_id for d in documents))
     return BatchDetail(
         **_out(summary).model_dump(),
         documents=[
@@ -172,6 +178,8 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
                 failed_stage=stages.get(d.id),
                 merged_into=d.merged_into,
                 doc_kind=d.doc_kind,
+                source_email=SourceEmail.model_validate(d.source_email) if d.source_email else None,
+                gmail_account=gmail.get(d.connected_account_id) if d.connected_account_id else None,
                 created_at=d.created_at,
                 updated_at=d.updated_at,
             )

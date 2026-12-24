@@ -1,6 +1,7 @@
 // The Upload tab's batches (S-14.3): `GET /batches`, `GET /batches/{id}`, and live counts.
 
 import type { StatusEvent } from "@/lib/events";
+import { parseDocumentSource } from "@/lib/source-email";
 import { fileVersion, statusChip, type ChipTone, type RecentDocument } from "@/lib/upload";
 
 export const BATCH_LIMIT = 20;
@@ -122,6 +123,7 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
         version: fileVersion(d.sha256),
         mergedInto: text(d.merged_into),
         docKind: text(d.doc_kind),
+        ...parseDocumentSource(d),
       },
     ];
   });

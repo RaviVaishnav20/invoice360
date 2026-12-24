@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 
+import { SourceEmailLines } from "@/components/upload/source-email-lines";
 import { StatusChip } from "@/components/upload/status-chip";
 import { timeAgo } from "@/lib/notifications";
 import { shownReason, thumbnailUrl, type RecentDocument } from "@/lib/upload";
@@ -40,6 +41,9 @@ export function DocumentRow({
             {timeAgo(doc.createdAt, now)}
             {doc.pageCount > 1 && ` · ${doc.pageCount} pages`}
           </span>
+          {doc.sourceEmail && (
+            <SourceEmailLines email={doc.sourceEmail} gmailAccount={doc.gmailAccount ?? null} />
+          )}
           {reason && (
             <span
               data-testid="document-reason"

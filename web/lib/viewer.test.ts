@@ -36,6 +36,8 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   contractId: null,
   statementId: null,
   password: null,
+  sourceEmail: null,
+  gmailAccount: null,
   ...over,
 });
 
@@ -70,6 +72,8 @@ describe("parseDocumentDetail", () => {
       contractId: null,
       statementId: null,
       password: null,
+      sourceEmail: null,
+      gmailAccount: null,
     });
   });
 

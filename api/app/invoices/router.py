@@ -44,6 +44,7 @@ from app.categorise.service import category_labels, set_line_category
 from app.categorise.tasks import queue_categorise
 from app.config import Provider
 from app.documents.duplicates import NotADuplicate, not_a_duplicate
+from app.documents.source import SourceEmail
 from app.fx.convert import DisplayConverter, conversion_date
 from app.invoices.editing import EDITABLE, BadEdit, InvoiceEdit, NotEditable, apply_edit
 from app.invoices.review import NotInReview, approve, reprocess
@@ -147,13 +148,6 @@ class LineCategory(BaseModel):
     """The category picked for one item; null clears it."""
 
     category_id: uuid.UUID | None
-
-
-class SourceEmail(BaseModel):
-    from_name: str | None = None
-    from_email: str | None = None
-    subject: str | None = None
-    sent_at: dt.datetime | None = None
 
 
 class InvoiceDetail(BaseModel):
