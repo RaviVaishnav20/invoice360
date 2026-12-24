@@ -8,7 +8,8 @@
   unread notification (`E2E_NOTIFICATION`), the admin none. The user also gets the invoices in
   `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed, and
   one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2), and
-  `E2E_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the delete test.
+  `E2E_DELETE_INVOICES` and `E2E_QUEUE_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the
+  delete tests.
 """
 
 import argparse
@@ -88,6 +89,12 @@ E2E_REVIEW_INVOICE = "E2E-R1"
 # The delete test: one invoice per Playwright project, since the projects may run at the same time.
 E2E_DELETE_MERCHANT = "E2E Delete Shop"
 E2E_DELETE_INVOICES = ("E2E-D-DESKTOP", "E2E-D-PHONE")
+# Deleting from the review queue (S-34.1): one invoice in review per Playwright project, the oldest
+# in the queue (desktop first), so a run steps past at most the other run's invoice.
+E2E_QUEUE_DELETE_INVOICES = (
+    ("E2E-Q-DESKTOP", dt.date(2026, 1, 1)),
+    ("E2E-Q-PHONE", dt.date(2026, 1, 2)),
+)
 
 
 class CliError(Exception):
@@ -362,9 +369,13 @@ def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> N
 
 
 def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
-    """One processed invoice per Playwright project for the delete test. Their documents carry
+    """One processed invoice per Playwright project for the delete test, and one in review per
+    project for deleting from the review queue (S-34.1). Their documents carry
     `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier ones."""
-    for invoice_no in E2E_DELETE_INVOICES:
+    seeds = [(n, dt.date(2026, 5, 5), DocumentStatus.PROCESSED) for n in E2E_DELETE_INVOICES] + [
+        (n, date, DocumentStatus.NEEDS_REVIEW) for n, date in E2E_QUEUE_DELETE_INVOICES
+    ]
+    for invoice_no, date, status in seeds:
         document = Document(
             user_id=user_id,
             source_channel="upload",
@@ -372,7 +383,7 @@ def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchan
             mime="image/jpeg",
             size_bytes=1,
             sha256=hashlib.sha256(f"{user_id}:{invoice_no}".encode()).hexdigest(),
-            status=DocumentStatus.PROCESSED,
+            status=status,
             doc_kind="receipt",
         )
         db.add(document)
@@ -384,7 +395,7 @@ def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchan
                 merchant_id=merchant.id,
                 doc_kind="receipt",
                 invoice_no=invoice_no,
-                date=dt.date(2026, 5, 5),
+                date=date,
                 country="AE",
                 currency="AED",
                 grand_total=Decimal("64.00"),

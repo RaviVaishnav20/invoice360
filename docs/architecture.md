@@ -141,6 +141,8 @@ and moves the document to `processed` without changing a value; the failing chec
 `invoices.validation`. For admins, **Reprocess with…** runs extraction again on the provider they
 pick (Claude or GPT): the document goes back to `triage`, the pick is kept in
 `documents.llm_override` for that one run, the fallback is off, and the same invoice is updated.
+**Delete invoice** asks the detail page's question and deletes it the same way (for example a card
+bill payment, or a bill imported twice); the queue then shows the next one.
 
 A user can fix a stopped document (`unclear_image`, `not_a_bill`, `failed`, `password_needed`)
 without making a new one: **Replace file**, or **Retake page N** on a document combined from

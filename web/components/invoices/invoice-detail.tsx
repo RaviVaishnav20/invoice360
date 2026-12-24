@@ -94,16 +94,19 @@ export function InvoiceDetail() {
 
 /**
  * The document and the form for one invoice, loaded by id. Used by the detail page and the review
- * queue (S-8.3), which passes `onSaved` to follow the status after a save. An admin viewing as the
- * owner (S-15.2) gets a read-only summary instead, without the document. With `onDeleted` (the
- * detail page), the invoice can be deleted, for example one imported twice.
+ * queue (S-8.3), which passes `onSaved` to follow the status after a save and `onLoaded` to delete
+ * it from its toolbar (S-34.1). An admin viewing as the owner (S-15.2) gets a read-only summary
+ * instead, without the document. With `onDeleted` (the detail page), the invoice can be deleted,
+ * for example one imported twice.
  */
 export function InvoiceView({
   invoiceId,
+  onLoaded,
   onSaved,
   onDeleted,
 }: {
   invoiceId: string;
+  onLoaded?: (detail: Detail) => void;
   onSaved?: (detail: Detail) => void;
   onDeleted?: () => void;
 }) {
@@ -114,6 +117,11 @@ export function InvoiceView({
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const readOnly = useViewAs() !== null;
+  // The latest callback, so a new one from the parent doesn't load the invoice again.
+  const onLoadedRef = useRef(onLoaded);
+  useEffect(() => {
+    onLoadedRef.current = onLoaded;
+  });
 
   useEffect(() => {
     let live = true;
@@ -130,6 +138,7 @@ export function InvoiceView({
           return;
         }
         setDetail(parsed);
+        onLoadedRef.current?.(parsed);
         if (readOnly) return; // the document itself isn't spending data
         const docResult = await callApi<unknown>(
           "GET",
@@ -218,22 +227,37 @@ export function InvoiceView({
   );
 }
 
-/** Deletes the invoice with its document and file, after asking. */
+/**
+ * Deletes the invoice with its document and file, after asking. `cancelled` when the user says no;
+ * an invoice already gone counts as deleted. Used by the detail page and the review queue (S-34.1).
+ */
+export async function deleteInvoice(
+  detail: Pick<Detail, "documentId" | "header">,
+  onAsked?: () => void,
+): Promise<"deleted" | "cancelled" | { error: string }> {
+  if (!window.confirm(deleteQuestion(detail))) return "cancelled";
+  onAsked?.();
+  const result = await callApi<unknown>("DELETE", deletePath(detail));
+  if (result.ok || result.status === 404) return "deleted";
+  return { error: result.message };
+}
+
 function DeleteInvoice({ detail, onDeleted }: { detail: Detail; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function remove() {
-    if (!window.confirm(deleteQuestion(detail))) return;
-    setBusy(true);
-    setError(null);
-    const result = await callApi<unknown>("DELETE", deletePath(detail));
-    if (result.ok || result.status === 404) {
+    const outcome = await deleteInvoice(detail, () => {
+      setBusy(true);
+      setError(null);
+    });
+    if (outcome === "cancelled") return;
+    if (outcome === "deleted") {
       onDeleted();
       return;
     }
     setBusy(false);
-    setError(result.message);
+    setError(outcome.error);
   }
 
   return (
