@@ -215,3 +215,27 @@ def test_a_retry_counts_as_an_attempt_and_trying_by_hand_starts_again(
     fake.errors = [GoogleError("bad request", status=400)]
     process(asha_client, session["id"], [row.id])
     assert by_gmail(page_rows(asha.id, session["id"]))["m003"].import_attempts == 1
+
+
+def test_an_imported_email_whose_invoice_was_deleted_isnt_imported_again(
+    importer: Importer,
+    asha: User,
+    asha_client: TestClient,
+    account: uuid.UUID,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleting a duplicate invoice from Gmail (the invoice page's Delete) is for good: the sync
+    doesn't bring it back."""
+    session = search(asha_client, account)
+    process(asha_client, session["id"], [by_gmail(page_rows(asha.id, session["id"]))["m000"].id])
+    (imported,) = documents(asha.id)
+    assert asha_client.delete(f"/documents/{imported.id}").status_code == 204
+    monkeypatch.setattr(sync, "sync_account", lambda *a, **k: sync.SyncResult(skipped="locked"))
+
+    tasks.sync_account_task(str(asha.id), str(account))
+
+    assert documents(asha.id) == []
+    assert importing.retry_failed(asha.id, account) == []
+    after = message_out(asha_client, search(asha_client, account)["id"], "m000")
+    assert after["import_status"] == "done"
+    assert "already_imported" in after["markers"]

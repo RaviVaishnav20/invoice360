@@ -130,7 +130,11 @@ limit (REVIEW H2).
 
 When a user saves an invoice from its detail page, the validators run again and the document
 moves between `processed` and `needs_review` to match; every changed value is written to
-`corrections`, and the invoice's `review_status` becomes `reviewed`.
+`corrections`, and the invoice's `review_status` becomes `reviewed`. **Delete invoice** on the
+detail page asks first, then deletes its document (`DELETE /documents/{id}`): the invoice, its
+lines, links and files go, and every total stops counting it. An email it came from stays
+imported, so the Gmail sync doesn't bring it back; that is how a bill imported twice (e.g. a
+payment app's email and the bank's) is removed.
 
 The review queue walks through every `needs_review` invoice. **Approve as is** marks it `reviewed`
 and moves the document to `processed` without changing a value; the failing checks stay in
