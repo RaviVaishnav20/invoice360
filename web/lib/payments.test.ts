@@ -12,6 +12,7 @@ import {
   parseCandidates,
   parsePaidWith,
   parsePayments,
+  paymentsHeading,
   paymentTypeLabel,
   paymentsPath,
   settled,
@@ -83,6 +84,11 @@ describe("parsePayments", () => {
     expect(parsed?.suggestions[0].invoice.invoiceNo).toBe("INV-12");
   });
 
+  it("says whether it is a refund", () => {
+    expect(parsePayments("invoice", { invoice, refund: true })?.refund).toBe(true);
+    expect(parsePayments("txn", { txn })?.refund).toBe(false);
+  });
+
   it("reads an invoice's, and refuses a body of the wrong side", () => {
     expect(parsePayments("invoice", { invoice, payable: true })?.invoice?.merchant).toBe("Amazon");
     expect(parsePayments("invoice", { txn })).toBeNull();
@@ -107,6 +113,13 @@ describe("parseCandidates", () => {
 });
 
 describe("labels", () => {
+  it("heads the panel for a payment or a refund", () => {
+    expect(paymentsHeading("invoice", false)).toBe("Paid with");
+    expect(paymentsHeading("txn", false)).toBe("Invoices paid");
+    expect(paymentsHeading("invoice", true)).toBe("Refunded to");
+    expect(paymentsHeading("txn", true)).toBe("Refund for");
+  });
+
   it("names each side", () => {
     const i = parsePayments("invoice", { invoice })!.invoice!;
     const t = parsePayments("txn", { txn })!.txn!;
@@ -127,6 +140,9 @@ describe("labels", () => {
     expect(leftLabel("invoice", "0.00", "AED")).toBe("Fully paid");
     expect(leftLabel("invoice", "-0.48", "USD")).toBe("USD 0.48 over");
     expect(leftLabel("txn", null, "AED")).toBeNull();
+    expect(leftLabel("invoice", "0.00", "AED", true)).toBe("Fully refunded");
+    expect(leftLabel("invoice", "50.00", "AED", true)).toBe("AED 50.00 not refunded");
+    expect(leftLabel("txn", "0.00", "AED", true)).toBe("Fully linked");
     expect(settled("0.00")).toBe(true);
     expect(settled("-1.00")).toBe(true);
     expect(settled("0.01")).toBe(false);

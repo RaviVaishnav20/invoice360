@@ -707,7 +707,8 @@ agree). Its kinds of line:
   the AED amounts; then links covering all but `MATCH_FX_TOLERANCE`'s default (4%) cover it all.
 - `statement`: a transaction typed spend or refund (`spend_status`, which already leaves out
   repeats, reversals, instalments and every exclusion above) less what its paying links allocate
-  to invoices. Debits add, credits take away. Category: the transaction's. Country: the merchant's
+  to invoices, and for a credit, less what links to refund documents allocate (migration 0076).
+  Debits add, credits take away. Category: the transaction's. Country: the merchant's
   as printed, else the account's.
 - `cash`: unaccounted cash (§10.3), under "Cash".
 - `transfer_cost`: `transfer_pairs.cost_aed`, on the debit's date, under "Bank and transfer fees".
@@ -825,9 +826,11 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 - **Results:** invoices and their line items show "Paid with <nickname> ••last4 on <date>".
   Payment proofs are linked to transactions the same way.
 - **How a link is chosen (S-28.1, `app.matching`):** the invoices that count, with a date, a
-  currency and a total, whose documents are finished, are matched. Refunds and cash receipts are
-  left out, and so is a payment proof linked to its invoice (S-18.2): the invoice carries the
-  link. The transactions are debits that count as spend (a purchase, a fee, a wallet top-up, sent
+  currency and a total, whose documents are finished, are matched. Cash receipts are left out,
+  and so is a payment proof linked to its invoice (S-18.2): the invoice carries the link. A refund
+  document is matched apart, at its size, against credits that count as a refund, and only a
+  certain pair is linked (`auto`, never suggested): then the refund counts once, through the
+  document. Its payments panel reads "Refunded to" (on the credit, "Refund for"). The transactions are debits that count as spend (a purchase, a fee, a wallet top-up, sent
   to others) or aren't typed yet. A transaction is a candidate when:
   - it is dated (transaction or posting date) 0 to `MATCH_MAX_DAYS` (5) days after the invoice;
   - its amount is the invoice's exactly, in the invoice's currency or as the foreign amount the
