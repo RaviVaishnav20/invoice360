@@ -19,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -124,6 +124,9 @@ gmail-search: migrate ## Search a user's Gmail for bills, 50 a page, with the AI
 
 gmail-next: migrate ## Load the next page of a Gmail search, with the AI quick read (real Gmail and AI calls): make gmail-next EMAIL=… SESSION=…
 	$(API_RUN) python -m app.google next --email "$(EMAIL)" --session "$(SESSION)"
+
+gmail-sync: migrate ## Sync every connected Gmail account now, as the 5-minute job does (real Gmail and AI calls, run by the workers)
+	$(API_RUN) python -m app.google sync
 
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
 

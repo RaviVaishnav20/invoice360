@@ -97,6 +97,9 @@ class ConnectedAccountOut(BaseModel):
     status: str
     connected_at: datetime
     last_sync_at: datetime | None
+    # How the last Gmail sync went (S-32.3): `ok` or `failed` (with a message), None before one.
+    sync_status: str | None
+    sync_error: str | None
 
     @classmethod
     def of(cls, row: ConnectedAccount) -> "ConnectedAccountOut":
@@ -107,6 +110,8 @@ class ConnectedAccountOut(BaseModel):
             status=row.status,
             connected_at=row.connected_at,
             last_sync_at=row.last_sync_at,
+            sync_status=row.sync_status,
+            sync_error=row.sync_error,
         )
 
 

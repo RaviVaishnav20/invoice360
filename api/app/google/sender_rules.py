@@ -13,7 +13,8 @@ A rule names one sender address, lower case. It is applied:
 An always-process sender's statement email needs no review (S-32.2, `auto_process`): once the
 quick read calls it a statement, it is decided `processed` (`decided_by = sender_rule`) and its
 import is queued with no click, so a bank's monthly e-statement imports by itself. Setting the
-rule only ticks emails already listed; it doesn't process them.
+rule only ticks emails already listed; it doesn't process them. Emails that ongoing sync found
+(S-32.3) skip review whatever their kind: `auto_process(..., any_kind=True)`.
 
 Removing an always-skip rule brings back the emails it skipped (`remove_rule`), not those the user
 skipped by hand.
@@ -125,15 +126,18 @@ def auto_process(
     rows: Sequence[MailMessage],
     leads: dict[uuid.UUID, uuid.UUID],
     now: dt.datetime,
+    *,
+    any_kind: bool = False,
 ) -> list[MailMessage]:
     """Decide `processed` the undecided statement emails of always-process senders among `rows`
-    (labelled already), and return them; the caller queues their import and commits."""
+    (labelled already), or with `any_kind` (new emails from sync) every such email, and return
+    them; the caller queues their import and commits."""
     found = rules(db, user_id)
     decided: list[MailMessage] = []
     for row in rows:
         if found.get(_sender(row)) != SenderRuleKind.ALWAYS_PROCESS or not _tickable(row, leads):
             continue
-        if (row.ai_label or {}).get("kind") != STATEMENT:
+        if not any_kind and (row.ai_label or {}).get("kind") != STATEMENT:
             continue
         row.decision = Decision.PROCESSED
         row.decided_by = DecidedBy.SENDER_RULE

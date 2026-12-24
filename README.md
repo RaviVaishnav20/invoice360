@@ -73,6 +73,7 @@ so the session cookie belongs to the web app's address.
 | `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
 | `make gmail-search EMAIL=… [PRESET=all_bills] [RANGE=12m] [PAGES=1] [QUERY=…]` | Searches the user's connected Gmail as the review screen does and loads pages of 50, each with its AI quick read, default ticks, order groups and markers (real Gmail and AI calls). Prints the session id and counts only |
 | `make gmail-next EMAIL=… SESSION=…` | Loads the next page of that search, with its quick read |
+| `make gmail-sync` | Syncs every connected Gmail account now, as the 5-minute job does: the workers read new bill emails, label them, process always-process senders' and notify (real Gmail and AI calls). Without it, sync runs every 5 minutes |
 | `make google-check` | Checks every connected Gmail account's token now, as the hourly job does. An account Google no longer accepts becomes "Needs reconnecting" and its user gets one notification |
 | `make match-transactions` | Links every user's invoices to the card or bank transactions that paid them again (`EMAIL=` for one user). This also runs on its own when a document finishes, an invoice is edited or a statement's rows change. No AI. See [Matching invoices and transactions](#matching-invoices-and-transactions-s-281) |
 | `make match-report` | For each user (`EMAIL=` for one), lists the card-paid invoices of their latest statement's month: how many were linked, suggested or missed, and the ones not linked. On demo data it also counts wrong links |
@@ -652,7 +653,7 @@ monthly fee and the card bill payment.
 | `worker` | — | Celery worker for the `pipeline` queue (local document work), `WORKER_PIPELINE_CONCURRENCY` processes; same code and settings as `api`; restarts when a Python file in `api/app/` changes |
 | `worker-llm` | — | The same for the `llm` queue (stages that call a model), `WORKER_LLM_CONCURRENCY` processes |
 | `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes |
-| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders) to the `maintenance` queue; one instance only |
+| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders, the hourly Google token check, the Gmail sync every 5 minutes) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if

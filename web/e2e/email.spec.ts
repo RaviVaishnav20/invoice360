@@ -2,7 +2,8 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 // The Gmail review screen (S-31.4, S-31.5). Gmail is never reached: the API's answers about the
 // search, its pages of 50 emails, the preview's text, the attachment, decisions, sender rules and
-// "Next 50" are played here. A real search is the manual "Test it" step.
+// "Next 50" are played here. A real search is the manual "Test it" step. S-32.3: the "New from
+// Gmail" view of the emails ongoing sync found is played the same way.
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const USER_EMAIL = "e2e-user@example.com";
 const ADMIN_EMAIL = "e2e-admin@example.com";
@@ -32,6 +33,7 @@ type Fields = {
   detail?: string | null;
   ticked?: boolean;
   decision?: string | null;
+  decidedBy?: string | null;
   lead?: string | null;
   markers?: string[];
   attachment?: { filename: string; encrypted: boolean };
@@ -75,6 +77,7 @@ function message(id: string, f: Fields) {
           },
     ticked: f.ticked ?? false,
     decision: f.decision ?? null,
+    decided_by: f.decidedBy ?? (f.decision ? "user" : null),
     group_key: f.lead ? "4051234567" : null,
     group_lead_id: f.lead ?? null,
     markers: f.markers ?? [],
@@ -180,6 +183,27 @@ function pdf(): Buffer {
   return Buffer.from(out, "latin1");
 }
 
+// What sync found (S-32.3): newest first, one already processed by a sender rule.
+const NEW_MESSAGES = [
+  message("n-inv", {
+    from: ["Talabat", "receipts@talabat.com"],
+    subject: "Your Talabat order receipt",
+    kind: "receipt",
+    amount: "64.50",
+    ticked: true,
+  }),
+  message("n-promo", { from: ["Shop", "deals@shop.ae"], subject: "Weekend sale" }),
+  message("n-auto", {
+    from: ["DEWA", "bills@dewa.gov.ae"],
+    subject: "Your DEWA bill",
+    kind: "invoice",
+    amount: "512.40",
+    ticked: true,
+    decision: "processed",
+    decidedBy: "sender_rule",
+  }),
+];
+
 type Played = {
   ticks: { ticked: string[]; unticked: string[] }[];
   attachments: string[];
@@ -188,10 +212,16 @@ type Played = {
   removed: string[];
   advanced: number;
   fetched: number;
+  syncTicks: { ticked: string[]; unticked: string[] }[];
+  syncDecisions: { action: string; ids: string[] }[];
 };
 
 /** Play the API for the screen; returns what the screen sent. */
-async function playGmail(page: Page, session: Partial<typeof SESSION> = {}): Promise<Played> {
+async function playGmail(
+  page: Page,
+  session: Partial<typeof SESSION> = {},
+  fresh: typeof NEW_MESSAGES = [],
+): Promise<Played> {
   const played: Played = {
     ticks: [],
     attachments: [],
@@ -200,6 +230,8 @@ async function playGmail(page: Page, session: Partial<typeof SESSION> = {}): Pro
     removed: [],
     advanced: 0,
     fetched: 0,
+    syncTicks: [],
+    syncDecisions: [],
   };
   let state = { ...SESSION, ...session };
   const pages: Record<number, typeof MESSAGES> = { 1: MESSAGES, 2: PAGE_2 };
@@ -228,6 +260,19 @@ async function playGmail(page: Page, session: Partial<typeof SESSION> = {}): Pro
           date_ranges: [{ key: "12m", label: "Last 12 months" }],
         },
       });
+    }
+    if (path === "/mail/sync/new") {
+      return route.fulfill({ json: { messages: fresh, label_pending: false } });
+    }
+    if (path === "/mail/sync/ticks" && request.method() === "PUT") {
+      const body = request.postDataJSON() as Played["ticks"][number];
+      played.syncTicks.push(body);
+      return route.fulfill({ json: { changed: [...body.ticked, ...body.unticked] } });
+    }
+    if (path === "/mail/sync/decisions") {
+      const body = request.postDataJSON() as Played["decisions"][number];
+      played.syncDecisions.push(body);
+      return route.fulfill({ json: { changed: body.ids } });
     }
     if (path === "/mail/sessions/latest" || path === `/mail/sessions/${SESSION_ID}`) {
       return route.fulfill({ json: state });
@@ -543,7 +588,9 @@ test("always process a sender ticks their emails", async ({ page }) => {
   const noon = rows(page).filter({ hasText: "89.00" });
   await noon.getByRole("button", { name: "More for Noon" }).click();
   await page.getByRole("menuitem", { name: "Always process Noon" }).click();
-  await expect(notice(page)).toContainText("Emails from orders@noon.com will always be selected.");
+  await expect(notice(page)).toContainText(
+    "Emails from orders@noon.com will always be selected. New ones are processed automatically.",
+  );
   expect(played.rules).toEqual([{ sender: "orders@noon.com", rule: "always_process" }]);
   await expect(page.getByTestId("selected-count")).toHaveText("7 selected");
 
@@ -596,4 +643,61 @@ test("an admin viewing as the user has no Email tab", async ({ page }) => {
   expect((await page.request.get("/api/mail/sessions/latest")).status()).toBe(403);
   await page.getByTestId("view-as-banner").getByRole("button", { name: "Exit" }).click();
   await expect(page).toHaveURL(/\/admin$/);
+});
+
+// --- New from Gmail (S-32.3) ---
+
+const viewButton = (page: Page, name: string) =>
+  page.getByRole("group", { name: "View" }).getByRole("button", { name: new RegExp(`^${name}`) });
+
+test("the notification's link opens new from Gmail, where emails are processed and skipped", async ({
+  page,
+}) => {
+  const played = await playGmail(page, {}, NEW_MESSAGES);
+  await signIn(page, USER_EMAIL);
+  await page.goto("/email?view=new");
+
+  await expect(viewButton(page, "New from Gmail")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("new-count")).toHaveText("2");
+  await expect(page.getByTestId("new-summary")).toHaveText("2 waiting for you");
+  await expect(rows(page)).toHaveCount(3);
+  const auto = rows(page).filter({ hasText: "Your DEWA bill" });
+  await expect(auto.getByTestId("email-decision")).toHaveText("Queued by sender rule");
+  // The whole view is new: no "New" chip.
+  await expect(chip(page, "New")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Process 1 selected" }).click();
+  await expect(notice(page)).toHaveText("1 email queued for processing.");
+  expect(played.syncDecisions).toEqual([{ action: "process", ids: ["n-inv"] }]);
+  await expect(page.getByTestId("new-count")).toHaveText("1");
+
+  await page.getByRole("button", { name: "Skip the rest" }).click();
+  expect(played.syncDecisions[1]).toEqual({ action: "skip", ids: ["n-promo"] });
+  await expect(page.getByTestId("new-summary")).toHaveText("All caught up");
+  await expect(page.getByTestId("new-count")).toHaveCount(0);
+  expect(played.decisions).toEqual([]); // nothing went to the search
+});
+
+test("the switch moves between the search and new from Gmail", async ({ page }) => {
+  await playGmail(page, {}, NEW_MESSAGES);
+  await signIn(page, USER_EMAIL);
+  await page.goto("/email");
+  await expect(page.getByTestId("page-summary")).toHaveText("Page 1 · 50 of ~1,240 reviewed");
+  await expect(page.getByTestId("new-count")).toHaveText("2");
+
+  await viewButton(page, "New from Gmail").click();
+  await expect(page).toHaveURL(/\/email\?view=new$/);
+  await expect(rows(page)).toHaveCount(3);
+
+  await viewButton(page, "Search").click();
+  await expect(page).toHaveURL(/\/email$/);
+  await expect(page.getByTestId("page-summary")).toBeVisible();
+});
+
+test("new from Gmail says when sync hasn't found anything yet", async ({ page }) => {
+  await playGmail(page);
+  await signIn(page, USER_EMAIL);
+  await page.goto("/email?view=new");
+  await expect(page.getByTestId("new-empty")).toContainText("No new bills from Gmail yet");
+  await expect(page.getByTestId("new-count")).toHaveCount(0);
 });

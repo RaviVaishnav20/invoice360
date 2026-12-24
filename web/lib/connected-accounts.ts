@@ -1,10 +1,11 @@
 // Connected Google accounts (S-30.2): parsing the API's answers and the messages shown after
 // Google sends the browser back to /settings?google=<result>&account=<id>. Reconnecting,
-// disconnecting and the "needs reconnecting" banner (S-30.3).
+// disconnecting and the "needs reconnecting" banner (S-30.3). The Gmail sync status (S-32.3).
 
 import { timeAgo } from "./notifications";
 
 export type ConnectionStatus = "connected" | "needs_reconnect";
+export type SyncStatus = "ok" | "failed";
 
 export type ConnectedAccount = {
   id: string;
@@ -13,6 +14,10 @@ export type ConnectedAccount = {
   status: ConnectionStatus;
   connectedAt: string;
   lastSyncAt: string | null;
+  /** How the last sync went; null before the first one. */
+  syncStatus: SyncStatus | null;
+  /** Why the last sync failed, to show. */
+  syncError: string | null;
 };
 
 export const CONNECTED_ACCOUNTS_PATH = "/connected-accounts";
@@ -67,6 +72,8 @@ export function parseConnectedAccount(raw: unknown): ConnectedAccount {
     status: r.status === "needs_reconnect" ? "needs_reconnect" : "connected",
     connectedAt: str(r.connected_at),
     lastSyncAt: typeof r.last_sync_at === "string" && r.last_sync_at ? r.last_sync_at : null,
+    syncStatus: r.sync_status === "ok" || r.sync_status === "failed" ? r.sync_status : null,
+    syncError: typeof r.sync_error === "string" && r.sync_error ? r.sync_error : null,
   };
 }
 
@@ -89,6 +96,12 @@ export function lastSyncLabel(lastSyncAt: string | null, now: number): string {
   if (!lastSyncAt) return "Not synced yet";
   const ago = timeAgo(lastSyncAt, now);
   return `Last sync ${ago === "Just now" || !ago ? "just now" : ago}`;
+}
+
+/** The line under a connected account's sync: why the last sync failed, or null when it didn't. */
+export function syncProblem(account: ConnectedAccount): string | null {
+  if (account.status !== "connected" || account.syncStatus !== "failed") return null;
+  return account.syncError ?? "The last sync failed. Sync tries again in a few minutes.";
 }
 
 export type Outcome = { ok: boolean; message: string };

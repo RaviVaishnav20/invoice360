@@ -1,4 +1,4 @@
-"""Google from the command line (S-30.3, S-31.1).
+"""Google from the command line (S-30.3, S-31.1, S-32.3).
 
 python -m app.google check
     refresh every connected account's token now, as the hourly job does
@@ -7,6 +7,9 @@ python -m app.google search --email E [--account A] [--preset P] [--range R] [--
     each with its AI quick read and default ticks (S-31.2; a real AI call)
 python -m app.google next --email E --session S
     load the next page of a search
+python -m app.google sync
+    queue a Gmail sync of every connected account now, as the 5-minute job does; the workers
+    read, label and notify as usual
 
 Prints counts only: never a sender, subject or body.
 """
@@ -25,7 +28,8 @@ from app.google.oauth import UrllibHttp
 from app.google.review import NotReady, fetch_page, request_next_page, start_session
 from app.google.search import SearchError, presets
 from app.google.service import check_all
-from app.google.tasks import queue_import
+from app.google.sync import accounts_to_sync
+from app.google.tasks import queue_import, sync_all_task
 from app.models import ConnectedAccount, MailMessage, MailReviewSession, User
 from app.redis_client import get_redis
 
@@ -144,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.google", description="Google")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="check every connected account's token now")
+    commands.add_parser("sync", help="queue a Gmail sync of every connected account now")
     found = presets()
     search = commands.add_parser("search", help="search a user's Gmail, 50 emails a page")
     search.add_argument("--email", required=True, help="the user")
@@ -162,6 +167,11 @@ def main(argv: list[str] | None = None) -> int:
         return _search(args)
     if args.command == "next":
         return _next(args)
+    if args.command == "sync":
+        count = len(accounts_to_sync())
+        sync_all_task()
+        print(f"Queued a Gmail sync of {count} account(s). The workers do the rest.")
+        return 0
     out = check_all(UrllibHttp())
     print(
         f"Checked {out.checked} Google account(s): {out.needs_reconnect} need reconnecting, "

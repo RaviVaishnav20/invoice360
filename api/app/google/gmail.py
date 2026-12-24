@@ -3,6 +3,8 @@ architecture §8.3, §8.4).
 
 - `GmailClient.list_messages` is `messages.list` with 50 results per page; `get_message` reads one
   message in full (headers, MIME parts, small bodies inline); `get_attachment` downloads one part.
+  For sync (S-32.3): `list_history` is one page of `history.list` (messages added since a mailbox
+  position) and `profile` gives the mailbox's current position (`historyId`).
 - **Quota.** Gmail gives each user 6,000 quota units a minute (§8.4). Every call first takes its
   cost from a per-account budget in Redis (`QuotaBudget`); when the minute's budget is spent, it
   waits for the next minute. When Google still answers "rate limit" (429, or 403 with
@@ -39,13 +41,18 @@ from app.google.oauth import GoogleError, Http
 log = logging.getLogger(__name__)
 
 MESSAGES_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
+HISTORY_URL = "https://gmail.googleapis.com/gmail/v1/users/me/history"
+PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 PAGE_SIZE = 50
+HISTORY_PAGE_SIZE = 500
 
 # Quota units a call costs (architecture §8.4) and the per-user budget a minute.
 QUOTA_PER_MINUTE = 6000
 COST_LIST = 20
 COST_MESSAGE = 60
 COST_ATTACHMENT = 20
+COST_HISTORY = 2
+COST_PROFILE = 1
 
 MAX_TRIES = 5
 RATE_LIMIT_REASONS = frozenset({"userRateLimitExceeded", "rateLimitExceeded"})
@@ -152,13 +159,33 @@ class GmailClient:
                 self._sleep(wait)
         raise AssertionError("unreachable")
 
-    def list_messages(self, query: str, page_token: str | None) -> dict[str, Any]:
+    def list_messages(
+        self, query: str, page_token: str | None, page_size: int = PAGE_SIZE
+    ) -> dict[str, Any]:
         """One page of message ids: `messages`, `nextPageToken`, `resultSizeEstimate`."""
-        params = {"q": query, "maxResults": str(PAGE_SIZE)}
+        params = {"q": query, "maxResults": str(page_size)}
         if page_token:
             params["pageToken"] = page_token
         url = f"{MESSAGES_URL}?{urllib.parse.urlencode(params)}"
         return self._get(url, COST_LIST, MAX_LIST_BYTES)
+
+    def list_history(self, start_history_id: str, page_token: str | None) -> dict[str, Any]:
+        """One page of the messages added since `start_history_id`: `history` (each with
+        `messagesAdded`), `nextPageToken` and the mailbox's current `historyId`. Gmail answers 404
+        when the position is too old to read from."""
+        params = {
+            "startHistoryId": start_history_id,
+            "historyTypes": "messageAdded",
+            "maxResults": str(HISTORY_PAGE_SIZE),
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        url = f"{HISTORY_URL}?{urllib.parse.urlencode(params)}"
+        return self._get(url, COST_HISTORY, MAX_LIST_BYTES)
+
+    def profile(self) -> dict[str, Any]:
+        """The mailbox's profile; its `historyId` is where a sync starts reading."""
+        return self._get(PROFILE_URL, COST_PROFILE, MAX_LIST_BYTES)
 
     def get_message(self, message_id: str) -> dict[str, Any]:
         url = f"{MESSAGES_URL}/{_check_id(message_id)}?format=full"

@@ -32,6 +32,10 @@ import {
   stillWorking,
   tickBatches,
   toggleAll,
+  NEW_FILTERS,
+  parseNew,
+  viewFromParams,
+  waitingCount,
   type Email,
 } from "./mail-review";
 
@@ -406,5 +410,36 @@ describe("next 50", () => {
 
   it("stops after the last page", () => {
     expect(nextStep({ ...base, hasMore: false })).toBe("done");
+  });
+});
+
+describe("new from Gmail (S-32.3)", () => {
+  it("reads the view from the address", () => {
+    expect(viewFromParams(new URLSearchParams("view=new"))).toBe("new");
+    expect(viewFromParams(new URLSearchParams(""))).toBe("search");
+    expect(viewFromParams(new URLSearchParams("view=other"))).toBe("search");
+  });
+
+  it("parses the list and whether a quick read is running", () => {
+    const parsed = parseNew({ messages: [{ id: "a", ticked: true }], label_pending: true });
+    expect(parsed.labelPending).toBe(true);
+    expect(parsed.emails.map((e) => [e.id, e.ticked])).toEqual([["a", true]]);
+    expect(parseNew(null)).toEqual({ emails: [], labelPending: false });
+  });
+
+  it("counts the rows waiting for a decision, a group once", () => {
+    const rows = rowsOf([
+      email("a"),
+      email("b", { groupLeadId: "b" }),
+      email("c", { groupLeadId: "b" }),
+      email("d", { decision: "processed" }),
+      email("e", { decision: "skipped" }),
+    ]);
+    expect(waitingCount(rows)).toBe(2);
+  });
+
+  it("has no New chip inside the New view", () => {
+    expect(NEW_FILTERS.map((f) => f.key)).not.toContain("new");
+    expect(NEW_FILTERS[0].key).toBe("all");
   });
 });

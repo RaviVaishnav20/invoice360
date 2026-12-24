@@ -465,6 +465,27 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 - **Sync:** every ~5 minutes, `history.list` runs from the last saved position. If that position
   has expired, a date search from the last sync is used instead. New bill-like emails appear under
   a "New" filter with a notification. Always-process senders skip review.
+
+  (S-32.3, `app.google.sync`: beat sends `google.sync` every 5 minutes (`maintenance`), which
+  queues `google.sync_account` (`pipeline`) for every connected account of every active user; a
+  Redis lock keeps two runs on one account apart. An account's first sync only saves Gmail's
+  current position (`connected_accounts.history_id`, from the profile); the past is for searching.
+  Then `history.list` (messages added; drafts, sent mail, spam, trash and chats left out) gives the
+  new ids, and the "All bills" search from a day before `last_sync_at` says which are bills; on a
+  404 (position expired) that search alone is used, with a fresh position read first. Emails the
+  app already has are left out. At most 50 are read in full and saved, oldest first, as the next
+  page of the account's sync session (`mail_review_sessions.kind = sync`, one per account), with
+  sender rules applied, and the page goes to the quick read as a search's page does. The position
+  and `last_sync_at` move on only once every new email is saved, so with more than 50 the next run
+  takes the rest; while a sync page's quick read is pending (and not stale) the account waits. On a
+  sync page an always-process sender's email of any kind is decided `processed` and imported. The
+  user is notified ("3 new bills in Gmail", linking to `/email?view=new`) of the emails the quick
+  read ticked, or every undecided one when it failed, and of those imported by a sender rule. The
+  Email tab's "New from Gmail" view (`GET /mail/sync/new`, with `PUT /mail/sync/ticks` and
+  `POST /mail/sync/decisions`) lists every account's synced emails, undecided ones and those
+  decided in the last 3 days, newest first; the newest search ignores sync sessions. An email a
+  later search lists moves to that search. `connected_accounts.sync_status` (`ok`, `failed`) and
+  `sync_error` show under the account in Settings, with the last sync time.)
 - **Gmail API cost:** a project on the free Standard Tier is never charged. Each user gets 6,000
   quota units a minute; a full message costs 60 units, headers only 20, and an attachment 20.
 
@@ -1152,8 +1173,8 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `merchant_rules` | the user's "Always treat this merchant as…": pattern (normalised merchant name; unique per user), name, txn_type and/or category (S-29.3) |
 | `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
-| `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at |
-| `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1), current_page, failed_label_pages (S-31.5) |
+| `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at, sync_status (ok / failed), sync_error (S-32.3) |
+| `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1), current_page, failed_label_pages (S-31.5), kind (search / sync, S-32.3) |
 | `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), documents |
 | `sender_rules` | sender address (lower case, unique per user), rule (always_process / always_skip) (S-31.5) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |

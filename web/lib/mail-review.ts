@@ -2,6 +2,7 @@
 // (one per email, or one per group of emails about the same order or PNR), the filter chips with
 // their counts, and what "Select all" ticks. S-31.5 adds deciding (process, skip, undo), sender
 // rules, skipped emails hidden unless shown, and "Next 50" with the next page loaded ahead.
+// S-32.3 adds the "New from Gmail" view: the emails ongoing sync found, from every account.
 
 import { formatMoney } from "./invoices";
 
@@ -13,6 +14,11 @@ export const SENDER_RULES_PATH = "/mail/sender-rules";
 export const MAX_TICK_CHANGES = 100;
 /** How often a loading page, or one whose quick read is pending, is checked again. */
 export const POLL_MS = 2000;
+/** The emails sync found (S-32.3), and where their ticks and decisions go. */
+export const SYNC_NEW_PATH = "/mail/sync/new";
+export const SYNC_PATHS = { ticks: "/mail/sync/ticks", decisions: "/mail/sync/decisions" };
+/** How often the New view looks for emails sync found since. Sync runs every 5 minutes. */
+export const NEW_POLL_MS = 60_000;
 
 export type Choice = { key: string; label: string };
 export type Presets = { presets: Choice[]; dateRanges: Choice[] };
@@ -590,3 +596,30 @@ export function parseBroughtBack(raw: unknown): string[] {
 export function emailCount(n: number): string {
   return `${n.toLocaleString("en-US")} ${n === 1 ? "email" : "emails"}`;
 }
+
+// --- the "New from Gmail" view (S-32.3) ---
+
+export type EmailView = "search" | "new";
+
+/** The view in the address: `?view=new` (the notification's link), else the search. */
+export function viewFromParams(params: URLSearchParams): EmailView {
+  return params.get("view") === "new" ? "new" : "search";
+}
+
+export type NewList = { emails: Email[]; labelPending: boolean };
+
+export function parseNew(raw: unknown): NewList {
+  const r = obj(raw);
+  return {
+    emails: Array.isArray(r.messages) ? r.messages.map(parseEmail) : [],
+    labelPending: r.label_pending === true,
+  };
+}
+
+/** The rows still waiting for a decision: the count on the "New from Gmail" switch. */
+export function waitingCount(rows: readonly Row[]): number {
+  return rows.filter((r) => r.lead.decision === null).length;
+}
+
+/** The filter chips of the New view: every one but "New", which the whole view already is. */
+export const NEW_FILTERS = FILTERS.filter((f) => f.key !== "new");
