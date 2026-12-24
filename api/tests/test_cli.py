@@ -329,7 +329,15 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
     assert cli.main(["seed-e2e"]) == 0
     assert cli.main(["seed-e2e"]) == 0
-    assert invoice_nos("e2e-user@example.com") == ["E2E-1", "E2E-2", "E2E-3", "E2E-R1"]
+    # E2E-D-*: one invoice per Playwright project for the delete test.
+    assert invoice_nos("e2e-user@example.com") == [
+        "E2E-1",
+        "E2E-2",
+        "E2E-3",
+        "E2E-D-DESKTOP",
+        "E2E-D-PHONE",
+        "E2E-R1",
+    ]
     assert invoice_nos("e2e-admin@example.com") == ["E2E-R1"]  # the review queue test (S-8.3)
 
     # The invoice the editing test fixes (S-8.2) is flagged on its total.

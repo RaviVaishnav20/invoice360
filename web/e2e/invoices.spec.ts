@@ -154,3 +154,40 @@ test("a user goes through the queue without the reprocess menu", async ({ page }
   await expect(page.getByTestId("review-approve")).toBeVisible();
   await expect(page.getByTestId("review-reprocess")).toHaveCount(0);
 });
+
+// Deleting an invoice, for example one imported twice from Gmail. `make e2e` seeds "E2E Delete
+// Shop" with one invoice per project (E2E-D-DESKTOP, E2E-D-PHONE), so each run deletes its own.
+test("deletes an invoice after asking, and the list no longer shows it", async ({
+  page,
+}, testInfo) => {
+  const mine = `E2E-D-${testInfo.project.name.toUpperCase()}`;
+  await signIn(page);
+  await page.goto(`/invoices?q=${mine}`);
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("E2E Delete Shop");
+  await rows.first().getByTestId("invoice-link").click();
+  await expect(page).toHaveURL(/\/invoices\/[0-9a-f-]+\?from=/);
+  const remove = page.getByTestId("invoice-delete");
+
+  // Cancelling the question keeps it.
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toBe(
+      "Delete the invoice from E2E Delete Shop and its file? It stops counting in your spending. This can't be undone.",
+    );
+    void dialog.dismiss();
+  });
+  await remove.click();
+  await expect(remove).toHaveText("Delete invoice");
+  await expect(remove).toBeEnabled();
+  await expect(page).toHaveURL(/\/invoices\/[0-9a-f-]+\?from=/);
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await remove.click();
+
+  // Back to the list it came from, without it, also after a reload.
+  await expect(page).toHaveURL(new RegExp(`/invoices\\?q=${mine}$`));
+  await expect(page.getByText("No invoices match these filters.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No invoices match these filters.")).toBeVisible();
+});

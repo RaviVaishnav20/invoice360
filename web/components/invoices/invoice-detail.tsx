@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
@@ -30,6 +30,8 @@ import {
   categoryBody,
   categorySourceLabel,
   cellProblems,
+  deletePath,
+  deleteQuestion,
   emptyLine,
   extrasRows,
   formFromDetail,
@@ -72,6 +74,7 @@ export function InvoiceDetail() {
   const { id: invoiceId } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const back = backHref(searchParams.get("from"));
+  const router = useRouter();
 
   return (
     <div className="flex flex-col gap-4">
@@ -84,7 +87,7 @@ export function InvoiceDetail() {
           Back to invoices
         </Link>
       </div>
-      <InvoiceView invoiceId={invoiceId} />
+      <InvoiceView invoiceId={invoiceId} onDeleted={() => router.push(back)} />
     </div>
   );
 }
@@ -92,14 +95,17 @@ export function InvoiceDetail() {
 /**
  * The document and the form for one invoice, loaded by id. Used by the detail page and the review
  * queue (S-8.3), which passes `onSaved` to follow the status after a save. An admin viewing as the
- * owner (S-15.2) gets a read-only summary instead, without the document.
+ * owner (S-15.2) gets a read-only summary instead, without the document. With `onDeleted` (the
+ * detail page), the invoice can be deleted, for example one imported twice.
  */
 export function InvoiceView({
   invoiceId,
   onSaved,
+  onDeleted,
 }: {
   invoiceId: string;
   onSaved?: (detail: Detail) => void;
+  onDeleted?: () => void;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [doc, setDoc] = useState<ViewerDocument | null>(null);
@@ -207,6 +213,48 @@ export function InvoiceView({
           }}
         />
       </div>
+      {onDeleted && <DeleteInvoice detail={detail} onDeleted={onDeleted} />}
+    </div>
+  );
+}
+
+/** Deletes the invoice with its document and file, after asking. */
+function DeleteInvoice({ detail, onDeleted }: { detail: Detail; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    if (!window.confirm(deleteQuestion(detail))) return;
+    setBusy(true);
+    setError(null);
+    const result = await callApi<unknown>("DELETE", deletePath(detail));
+    if (result.ok || result.status === 404) {
+      onDeleted();
+      return;
+    }
+    setBusy(false);
+    setError(result.message);
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="text-destructive"
+        disabled={busy}
+        onClick={() => void remove()}
+        data-testid="invoice-delete"
+      >
+        <Trash2 aria-hidden />
+        {busy ? "Deleting…" : "Delete invoice"}
+      </Button>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

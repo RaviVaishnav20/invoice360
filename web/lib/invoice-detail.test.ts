@@ -6,6 +6,8 @@ import {
   categoryBody,
   categorySourceLabel,
   cellProblems,
+  deleteQuestion,
+  deletePath,
   detailHref,
   emptyLine,
   extrasRows,
@@ -362,5 +364,23 @@ describe("item categories (S-13.2)", () => {
     expect(categorySourceLabel("ai")).toBe("Automatic");
     expect(categorySourceLabel("cache")).toBe("Automatic");
     expect(categorySourceLabel(null)).toBeNull();
+  });
+});
+
+describe("deleting an invoice", () => {
+  it("deletes its document, which takes the invoice and its file with it", () => {
+    expect(deletePath({ documentId: "doc 1/2" })).toBe("/documents/doc%201%2F2");
+  });
+
+  it("names the merchant and says it can't be undone", () => {
+    expect(deleteQuestion({ header: { merchant: "CRED" } })).toBe(
+      "Delete the invoice from CRED and its file? It stops counting in your spending. This can't be undone.",
+    );
+    expect(deleteQuestion({ header: { merchant: "  " } })).toBe(
+      "Delete this invoice and its file? It stops counting in your spending. This can't be undone.",
+    );
+    expect(deleteQuestion({ header: { merchant: null } })).toBe(
+      "Delete this invoice and its file? It stops counting in your spending. This can't be undone.",
+    );
   });
 });

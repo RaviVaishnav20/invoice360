@@ -7,7 +7,8 @@
   so `make e2e` can run without a prompt. Their notifications are reset too: the user gets one
   unread notification (`E2E_NOTIFICATION`), the admin none. The user also gets the invoices in
   `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed, and
-  one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2).
+  one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2), and
+  `E2E_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the delete test.
 """
 
 import argparse
@@ -84,6 +85,9 @@ E2E_DUE_IN_DAYS = 10
 E2E_TRANSFERS = ("E2E TRANSFER DESKTOP", "E2E TRANSFER PHONE")
 E2E_REVIEW_MERCHANT = "E2E Review Shop"
 E2E_REVIEW_INVOICE = "E2E-R1"
+# The delete test: one invoice per Playwright project, since the projects may run at the same time.
+E2E_DELETE_MERCHANT = "E2E Delete Shop"
+E2E_DELETE_INVOICES = ("E2E-D-DESKTOP", "E2E-D-PHONE")
 
 
 class CliError(Exception):
@@ -187,6 +191,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
+                _seed_e2e_delete_invoices(scoped, user.id, _e2e_merchant(db, E2E_DELETE_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
                 _seed_e2e_statements(scoped, user.id)
             else:
@@ -352,6 +357,40 @@ def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> N
                 fx_rate=Decimal(1),  # as the save stage stores an AED total (S-12.2)
                 grand_total_aed=total,
                 extras={"category": category},
+            )
+        )
+
+
+def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+    """One processed invoice per Playwright project for the delete test. Their documents carry
+    `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier ones."""
+    for invoice_no in E2E_DELETE_INVOICES:
+        document = Document(
+            user_id=user_id,
+            source_channel="upload",
+            original_filename=E2E_SEED_FILENAME,
+            mime="image/jpeg",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:{invoice_no}".encode()).hexdigest(),
+            status=DocumentStatus.PROCESSED,
+            doc_kind="receipt",
+        )
+        db.add(document)
+        db.flush()
+        db.add(
+            Invoice(
+                user_id=user_id,
+                document_id=document.id,
+                merchant_id=merchant.id,
+                doc_kind="receipt",
+                invoice_no=invoice_no,
+                date=dt.date(2026, 5, 5),
+                country="AE",
+                currency="AED",
+                grand_total=Decimal("64.00"),
+                fx_rate=Decimal(1),
+                grand_total_aed=Decimal("64.00"),
+                extras={"category": "grocery"},
             )
         )
 

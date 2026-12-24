@@ -459,6 +459,19 @@ export function detailHref(id: string, listQuery: string): string {
 }
 
 /** Back to the list with its filters. Only a query string is kept, so it can't leave the page. */
+/** Deleting an invoice deletes its document: the invoice, its line items and its file go with it,
+ * and every total stops counting it. */
+export function deletePath(detail: Pick<InvoiceDetail, "documentId">): string {
+  return `/documents/${encodeURIComponent(detail.documentId)}`;
+}
+
+/** The question asked before deleting an invoice. */
+export function deleteQuestion(detail: { header: { merchant: string | null } }): string {
+  const merchant = detail.header.merchant?.trim();
+  const what = merchant ? `the invoice from ${merchant}` : "this invoice";
+  return `Delete ${what} and its file? It stops counting in your spending. This can't be undone.`;
+}
+
 export function backHref(from: string | null): string {
   const query = from ? new URLSearchParams(from).toString() : "";
   return query ? `/invoices?${query}` : "/invoices";
