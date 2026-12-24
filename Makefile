@@ -19,7 +19,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -67,6 +67,19 @@ check-config: .env ## Check .env: names any missing or invalid variable
 
 gen-key: .env ## Print a new APP_ENCRYPTION_KEY
 	@$(API_RUN_NODEPS) python -m app.crypto
+
+gen-backup-key: .env ## Print a new BACKUP_KEY (an age secret key) for .env
+	@$(API_RUN_NODEPS) sh -c 'age-keygen 2>/dev/null | grep AGE-SECRET-KEY'
+
+backup: .env ## Back up the database and files to BACKUP_DIR/invoice360-latest.backup (replaces it; docs/setup/backup.md)
+	$(API_RUN) python -m app.backup create
+
+restore: .env ## Replace all data with a backup (asks first): make restore [FILE=path/to/file.backup] (default: the latest in BACKUP_DIR)
+	$(COMPOSE) stop api worker worker-llm worker-maintenance beat web
+	$(COMPOSE) run --rm --build --quiet-build $(if $(FILE),-v "$(abspath $(dir $(FILE))):/restore:ro") \
+		api python -m app.backup restore \
+		$(if $(FILE),--file "/restore/$(notdir $(FILE))") $(if $(YES),--yes)
+	@echo "Start the app again: make up (or make up-tunnel)"
 
 migrate: .env ## Set up the database roles and apply migrations to the dev database
 	$(API_RUN) sh -c "python -m app.db_roles && alembic upgrade head"

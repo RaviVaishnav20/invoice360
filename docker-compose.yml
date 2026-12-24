@@ -37,6 +37,8 @@ services:
       - file-data:/data/files
       # Versioned prompts and schemas (SCHEMAS_PATH, default /schemas).
       - ./schemas:/schemas:ro
+      # Backups (S-33.3): BACKUP_DIR on the laptop, where `make backup` writes the backup file.
+      - ${BACKUP_DIR:-./backups}:/backups
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -84,7 +86,13 @@ services:
 
   worker-maintenance:
     <<: *worker
-    # Scheduled jobs sent by beat: the type watchdog, the daily exchange rates.
+    volumes:
+      - ./api:/app
+      - file-data:/data/files
+      - ./schemas:/schemas:ro
+      # The weekly backup (S-33.3) is written here: BACKUP_DIR on the laptop.
+      - ${BACKUP_DIR:-./backups}:/backups
+    # Scheduled jobs sent by beat: the type watchdog, the daily exchange rates, the weekly backup.
     command:
       - watchfiles
       - --filter

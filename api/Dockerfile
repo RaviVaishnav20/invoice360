@@ -21,6 +21,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
     && playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/*
 
+# Backups (S-33.3, app/backup.py): pg_dump and pg_restore matching the Postgres 16 server, from
+# the PostgreSQL project's apt repository (Debian's own client is a newer major version), and age
+# to encrypt the backup file.
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-common age \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY . .
 
 EXPOSE 8000

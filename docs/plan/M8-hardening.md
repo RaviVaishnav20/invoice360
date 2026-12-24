@@ -50,10 +50,12 @@ import mid-way.
 **Story:** As a user, I want my data safe if the laptop fails.
 
 **Tasks**
-- [ ] `make backup`: `pg_dump` + a tar of the storage volume, encrypted with a backup key and
+- [x] `make backup`: `pg_dump` + a tar of the storage volume, encrypted with a backup key and
   written to a folder you choose.
-- [ ] `make restore FILE=…` onto a fresh stack.
-- [ ] `docs/setup/backup.md`, including where to keep backups and the key.
+- [x] `make restore FILE=…` onto a fresh stack.
+- [x] `docs/setup/backup.md`, including where to keep backups and the key.
+- [x] Weekly automatic backup (asked for when the story started): the `maintenance` worker checks
+  hourly and replaces one file, `invoice360-latest.backup`, when it is 7 days old.
 
 **Acceptance criteria:** backup → `make reset` → restore brings back all users, documents and
 files.
