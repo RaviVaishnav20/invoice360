@@ -1,7 +1,7 @@
 # Invoice 360 — build plan
 
-This folder is the work plan for Claude Code. The plan has 9 milestones (M0–M8), made of 33 epics
-(E1–E33), made of 113 stories (S-1.1 … S-33.5). Each story is small enough to build, test and push
+This folder is the work plan for Claude Code. The plan has 10 milestones (M0–M9), made of 34 epics
+(E1–E34), made of 117 stories (S-1.1 … S-34.4). Each story is small enough to build, test and push
 on its own.
 
 - Design and decisions: [`../architecture.md`](../architecture.md)
@@ -56,6 +56,7 @@ Each story in a milestone file has:
 | [M6 Statements](M6-statements.md) | E24 Accounts and passwords · E25 Reading statements · E26 Enrichment · E27 Own transfers and cash · E28 Matching · E29 Spend ledger and dashboards | Full spending picture, "paid with" for each product, every dirham counted once |
 | [M7 Gmail](M7-gmail.md) | E30 Google connection · E31 Review screen · E32 Processing and sync | Connect Gmail, pick bills 50 at a time, ongoing sync |
 | [M8 Hardening](M8-hardening.md) | E33 Quality and operations | Regression gate, cost view, backups, export, security pass |
+| [M9 Feedback from live use](M9-live-feedback.md) | E34 Feedback from live use | Delete from the review queue, locked PDFs name their email, prices on Indian assets, Overview filters |
 
 Ideas outside the plan go in [backlog.md](backlog.md).
 
@@ -219,3 +220,12 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-33.3 | [Backups and restore](M8-hardening.md) | E33 | S-1.3 | M | Done |
 | S-33.4 | [Export](M8-hardening.md) | E33 | S-29.1 | S | Done |
 | S-33.5 | [Security pass](M8-hardening.md) | E33 | S-29.4, S-32.3 | M | Done |
+
+### M9
+
+| Story | Title | Epic | Depends on | Size | Status |
+|---|---|---|---|---|---|
+| S-34.1 | [Delete an invoice from the review queue](M9-live-feedback.md) | E34 | none | S | To do |
+| S-34.2 | [Show where a "password needed" document came from](M9-live-feedback.md) | E34 | none | S | To do |
+| S-34.3 | [Prices for assets bought in India](M9-live-feedback.md) | E34 | none | M | To do |
+| S-34.4 | [Overview filters: leave out transfers, accounts, categories and merchants](M9-live-feedback.md) | E34 | none | L | To do |

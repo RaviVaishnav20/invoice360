@@ -1,0 +1,107 @@
+# M9 - Feedback from live use
+
+**Goal:** fix what got in the way once real bills from Gmail, UAE and Indian shops and bank
+statements were in the app: removing an invoice from the review queue, knowing which password a
+locked PDF needs, prices on Indian assets, and an Overview that can leave things out.
+
+**Demo at the end:**
+- From the review queue, an unwanted invoice is deleted without leaving the queue.
+- A "password needed" PDF from Gmail shows the email it came from (sender, subject, date).
+- An SSD bought on Flipkart shows its price on the Assets tab, in AED with the INR amount next to
+  it.
+- On the Overview, own transfers, one bank account and one category are left out, and every
+  figure on the page changes to match.
+
+---
+
+## E34 - Feedback from live use
+
+### S-34.1 Delete an invoice from the review queue
+**Depends on:** none · **Size:** S · **Refs:** §4.1 (detail page, review queue), §12
+
+**Story:** As a user, when a "needs review" notification brings me to an invoice I don't want
+(for example a card bill payment, or a bill imported twice), I want to delete it from the review
+queue instead of only "Approve as is" or "Reprocess".
+
+**Tasks**
+- [ ] The review queue offers **Delete invoice** next to "Approve as is" and "Reprocess with…",
+  with the same question the detail page asks.
+- [ ] After a delete, the queue moves on to the next invoice (or says the queue is empty), and the
+  "needs review" count goes down.
+- [ ] Not offered in admin "view as".
+- [ ] Ask when the story starts: is a "Don't count" (keep the file, leave it out of totals) also
+  wanted, or is Delete enough?
+
+**Acceptance criteria:** Playwright: open the queue, delete the current invoice after confirming,
+the next one shows, and the deleted one is gone from the Invoices list; cancelling keeps it.
+
+### S-34.2 Show where a "password needed" document came from
+**Depends on:** none · **Size:** S · **Refs:** §8.4, §9.2, §16 (`documents.source_email`)
+
+**Story:** As a user, when a PDF is stuck at "Password needed", I want to see which email and
+sender it came from, so I know which bank's password to save.
+
+**Tasks**
+- [ ] `GET /documents/{id}` returns the source email (sender, subject, date) and the Gmail
+  account for a document imported from Gmail; never the email body.
+- [ ] The upload row and the document panel show it for Gmail documents (all statuses, but most
+  visible on "Password needed"); an upload shows its filename as today.
+- [ ] The password prompt (S-24.3) shows the same sender and subject, and suggests the bank when
+  the sender's domain matches a known bank.
+- [ ] Not shown in admin "view as" (email contents are private, §13).
+
+**Acceptance criteria:** pytest: the detail includes the source email for the owner only.
+Playwright: a seeded password-needed Gmail document shows its sender and subject.
+
+### S-34.3 Prices for assets bought in India
+**Depends on:** none · **Size:** M · **Refs:** §6.2, §11 (assets), `app.assets.service`
+
+**Story:** As a user, I want every asset to show its price, including items bought on Flipkart
+or other Indian shops, shown in AED with the INR amount next to it.
+
+**Tasks**
+- [ ] Reproduce first with the user's Flipkart invoice: find whether its lines have no
+  `line_total` / `qty` × `unit_price` (an extraction gap in the Indian layout, e.g. "Taxable
+  value" and "Total" columns), or whether the price is there but not shown.
+- [ ] Fix the cause found: map the Indian invoice columns to the line total in the Indian types'
+  prompts or schemas (new versions, not edits of live ones), and/or fall back to the invoice's
+  grand total for an invoice with a single item.
+- [ ] Re-read or repair the user's existing Indian invoices so their assets get a price (a
+  `make` command if a repair is needed, like `make split-products`).
+- [ ] A missing AED rate shows the INR amount instead of a blank, when the INR amount is known.
+
+**Acceptance criteria:** pytest with a recorded Flipkart extraction: the asset has a price and an
+AED price. The Assets list shows AED first and INR next to it for that item.
+
+### S-34.4 Overview filters: leave out transfers, accounts, categories and merchants
+**Depends on:** none · **Size:** L · **Refs:** §10.1, §10.2, §11, §12
+
+**Story:** As a user, I want to choose what the Overview counts, for example leave out money I
+moved to myself, one bank account or card, some categories or merchants, so the Overview
+answers the question I have right now.
+
+**Tasks**
+- [ ] Ask when the story starts:
+  - which transfers to myself still count today (to an account that isn't in the app, or ones
+    not paired)
+  - whether the choices are kept between visits or only in the link
+  - whether the other tabs follow the same filters
+- [ ] Filters next to the date range and country:
+  - include or leave out own transfers and card bill payments
+  - accounts and cards: tick which count
+  - categories: tick which count
+  - merchants: leave out chosen ones
+- [ ] Every figure on the Overview follows the filters:
+  - totals
+  - trend
+  - by category / merchant / country
+  - paid from
+  - alerts
+- [ ] The filters live in the URL, like the date range, so a filtered view can be reloaded and
+  shared with yourself; **Clear filters** resets them.
+- [ ] `GET /overview` takes the filters and applies them in the database. An admin "view as" can
+  use category and merchant filters, never account ones (§13).
+
+**Acceptance criteria:** pytest: each filter changes the totals by exactly the left-out amounts,
+and other users' data never shows. Playwright: leaving out a category and an account changes the
+totals and the category chart, and survives a reload.
