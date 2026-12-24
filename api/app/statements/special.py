@@ -20,6 +20,9 @@ architecture §9.3, §10.1).
   same description as a charge, is paired one to one with a debit of the same account and amount
   dated up to `REVERSAL_DAYS` before it (`reversal_of_id`). The pair cancels out, so neither
   counts. Any other credit of the same amount is a refund, which S-26.2 makes negative spend.
+  A charge that pays an invoice (a payment link that pays: `auto` or `user`) is never reversed:
+  the invoice counts it, so its credit is a refund (REVIEW.md H6). Matching still considers a
+  reversed charge, and when it links one, the account is worked out again (`unreverse_paying`).
 - **Foreign currency:** the original amount, currency, rate and a fee printed with the row are
   kept as read (`app.statements.save`). A fee the bank prints on its own row right after the
   purchase (`fee_rows`) is also noted as the purchase's `fx_fee`; the fee row stays a transaction
@@ -37,7 +40,7 @@ Descriptions are document content: never log them.
 import datetime as dt
 import re
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Sequence, Set
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -45,7 +48,8 @@ from typing import Any
 from sqlalchemy import ColumnElement, and_, exists, not_, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from app.models import Document, Statement, Transaction, TxnType, TxnTypeSource
+from app.models import Document, PaymentLink, Statement, Transaction, TxnType, TxnTypeSource
+from app.models.payment_link import LinkStatus
 from app.models.statement import Direction
 from app.statements import spend
 from app.statements.classify import lock_transactions
@@ -180,11 +184,14 @@ def _best(row: Transaction, candidates: list[Transaction]) -> Transaction | None
 
 
 def link_rows(
-    rows: Sequence[Transaction], plans: Sequence[dict[str, Any]] = ()
+    rows: Sequence[Transaction],
+    plans: Sequence[dict[str, Any]] = (),
+    paying: Set[uuid.UUID] = frozenset(),
 ) -> dict[uuid.UUID, Links]:
     """What each of an account's rows is, its statements in upload order and each in printed order.
     `plans` are the instalment plans its statements list (`account_fields.instalment_plans`).
-    Rows repeating an earlier statement's (`duplicate_of_id`) are never linked."""
+    Rows repeating an earlier statement's (`duplicate_of_id`) are never linked. Charges in `paying`
+    pay an invoice, so they are never reversed."""
     found: dict[uuid.UUID, Links] = {}
     live = [r for r in rows if r.duplicate_of_id is None]
     for row in rows:
@@ -233,7 +240,7 @@ def link_rows(
     linked = set(instalment_of.values())
     reversal_of: dict[uuid.UUID, uuid.UUID] = {}
     reversed_: set[uuid.UUID] = set()
-    charges = [r for r in purchases if r.id not in linked]
+    charges = [r for r in purchases if r.id not in linked and r.id not in paying]
     for row in live:
         if row.direction != CREDIT or row.id in plan_rows:
             continue
@@ -307,11 +314,48 @@ def counts() -> ColumnElement[bool]:
     )
 
 
+def paying_ids(db: Session, user_id: uuid.UUID) -> set[uuid.UUID]:
+    """The user's transactions that pay an invoice: a payment link `auto` or `user`."""
+    return set(
+        db.scalars(
+            select(PaymentLink.txn_id).where(
+                PaymentLink.user_id == user_id,
+                PaymentLink.status.in_([LinkStatus.AUTO.value, LinkStatus.USER.value]),
+            )
+        )
+    )
+
+
+def unreverse_paying(db: Session, user_id: uuid.UUID) -> None:
+    """After the payment links changed: a charge that now pays an invoice but is still paired with
+    a reversal gets its account worked out again, so it counts through its invoice and the credit
+    becomes a refund. The caller commits."""
+    reversal = aliased(Transaction)
+    accounts = set(
+        db.scalars(
+            select(Transaction.account_id)
+            .join(
+                reversal,
+                (reversal.reversal_of_id == Transaction.id)
+                & (reversal.user_id == Transaction.user_id),
+            )
+            .where(
+                Transaction.user_id == user_id,
+                Transaction.id.in_(paying_ids(db, user_id)),
+            )
+        )
+    )
+    if accounts:
+        refresh_special(db, user_id, accounts)
+        spend.refresh(db, user_id, accounts)
+
+
 def refresh_special(
     db: Session, user_id: uuid.UUID, account_ids: Iterable[uuid.UUID | None]
 ) -> None:
     """Work out each account's instalments and reversals again, and store them. Runs after the
     overlaps. The caller commits."""
+    paying = paying_ids(db, user_id)
     for account_id in {a for a in account_ids if a is not None}:
         result = db.execute(
             select(Transaction, Statement.account_fields)
@@ -334,7 +378,7 @@ def refresh_special(
             for plan in (fields or {}).get("instalment_plans") or []:
                 if isinstance(plan, dict) and plan not in plans:
                     plans.append(plan)
-        found = link_rows(rows, plans)
+        found = link_rows(rows, plans, paying)
         for row in rows:
             links = found[row.id]
             if row.txn_type == INSTALMENT or links.txn_type == INSTALMENT:

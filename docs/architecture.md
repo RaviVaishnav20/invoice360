@@ -620,7 +620,8 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     fees and interest are never instalments
   - a charge and its reversal cancel out: a credit with reversal wording, or the same
     description, pairs one to one with a debit of the same amount up to 30 days before it
-    (`reversal_of_id`). Any other credit is a refund
+    (`reversal_of_id`). Any other credit is a refund. A charge that pays an invoice is never
+    reversed: the invoice counts it, so its credit is a refund
   - foreign-currency rows keep the original amount, currency, the bank's rate and the fee printed
     with them; a fee row printed right after the purchase is also noted as its `fx_fee`, and stays
     a transaction of its own

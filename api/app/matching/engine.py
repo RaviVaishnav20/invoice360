@@ -8,8 +8,10 @@
   its own, S-18.2) is matched like an invoice; one linked to its invoice no longer counts, and the
   invoice carries the link.
 - **Transactions:** debits with a date that count as spend (a purchase, a fee, a wallet top-up or
-  money sent to others), or whose type isn't known yet. Duplicates, reversals, instalments,
-  transfers, card bill payments and cash withdrawals never take part.
+  money sent to others), or whose type isn't known yet. A charge left out only because a credit
+  reversed it takes part too: once it pays an invoice it is no longer reversed, and the credit is
+  a refund (`app.statements.special.unreverse_paying`, REVIEW.md H6). Duplicates, reversal
+  credits, instalments, transfers, card bill payments and cash withdrawals never take part.
 - **Pairs:** every candidate pair is scored (`app.matching.score`). A pair scoring at least
   `MATCH_AUTO_SCORE`, and the only such pair of both its invoice and its transaction, is linked
   (`auto`). Every other pair from `MATCH_SUGGEST_SCORE` up is a suggestion, unless its invoice or
@@ -49,7 +51,7 @@ from app.matching.score import InvoiceSide, Rules, TxnSide, score
 from app.models import Account, Document, Invoice, Merchant, PaymentLink, Transaction
 from app.models.invoice import REFUND
 from app.models.payment_link import LinkStatus
-from app.models.statement import Direction, SpendStatus, TxnType
+from app.models.statement import Direction, ExcludedReason, SpendStatus, TxnType
 from app.statements.cash import CASH
 
 log = logging.getLogger(__name__)
@@ -155,7 +157,10 @@ def transactions_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
             Transaction.reversal_of_id.is_(None),
             or_(
                 and_(
-                    Transaction.spend_status == SpendStatus.SPEND.value,
+                    or_(
+                        Transaction.spend_status == SpendStatus.SPEND.value,
+                        Transaction.excluded_reason == ExcludedReason.REVERSAL.value,
+                    ),
                     Transaction.txn_type.in_(PAYABLE_TYPES),
                 ),
                 Transaction.txn_type.is_(None),
@@ -285,6 +290,9 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         )
         result.added += 1
     db.flush()
+    from app.statements.special import unreverse_paying  # it imports this module's callers
+
+    unreverse_paying(db, user_id)  # a reversed charge that now pays an invoice (REVIEW.md H6)
     refresh_payment_types(db, user_id)  # what the admin sees of how it was paid (S-28.3)
     from app.trips.grouping import group_trips  # it reads the pipeline's documents
 
