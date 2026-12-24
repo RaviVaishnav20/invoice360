@@ -54,6 +54,8 @@ class DocumentStatus(StrEnum):
     FAILED = "failed"
     # Its pages were added to the document before it in its batch (S-17.3): see `merged_into`.
     MERGED = "merged"
+    # Held before an AI stage because its user's AI budget is reached (S-33.2): see `paused_stage`.
+    PAUSED = "paused"
 
 
 class SourceChannel(StrEnum):
@@ -150,6 +152,12 @@ class Document(Base):
             "(status = 'merged') = (merged_into IS NOT NULL)", name="merged_into_only_for_merged"
         ),
         CheckConstraint("password_attempts BETWEEN 0 AND 5", name="password_attempts"),
+        # The AI stage a paused document waits before (S-33.2).
+        CheckConstraint(
+            "(status = 'paused') = (paused_stage IS NOT NULL)"
+            " AND (paused_stage IS NULL OR paused_stage IN ('triage', 'extract'))",
+            name="paused_stage",
+        ),
         # A statement's account (S-25.1): always the same user's.
         ForeignKeyConstraint(
             ["account_id", "user_id"],
@@ -225,6 +233,8 @@ class Document(Base):
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False))
     # The document this one's pages were added to (status `merged`, S-17.3). Deleted with it.
     merged_into: Mapped[uuid.UUID | None] = mapped_column()
+    # The AI stage it goes on from when its user is under budget again, while `paused` (S-33.2).
+    paused_stage: Mapped[str | None] = mapped_column(String(32))
     # Passwords the user typed that didn't open it (S-24.3): at most five, 0 again once it opens
     # or its file is replaced.
     password_attempts: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")

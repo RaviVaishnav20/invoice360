@@ -82,6 +82,10 @@ const STAGE_LABELS: Readonly<Record<string, string>> = {
   validate: "checking totals",
 };
 
+/** Why a document is paused: its user's monthly AI budget is reached (S-33.2). */
+export const PAUSED_REASON =
+  "Paused: your monthly AI budget is reached. It goes on next month, or when your admin raises it.";
+
 /** Why a failed document stopped, from the stage it failed at. */
 export function failedReason(stage: string | null): string {
   const label = stage ? STAGE_LABELS[stage] : undefined;
@@ -111,8 +115,10 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
         hasFile: d.has_file === true,
         createdAt: text(d.created_at) ?? "",
         reason:
-          text(d.rejection_reason) ??
-          (status === "failed" ? failedReason(text(d.failed_stage)) : null),
+          status === "paused"
+            ? PAUSED_REASON
+            : (text(d.rejection_reason) ??
+              (status === "failed" ? failedReason(text(d.failed_stage)) : null)),
         version: fileVersion(d.sha256),
         mergedInto: text(d.merged_into),
         docKind: text(d.doc_kind),
@@ -158,6 +164,7 @@ const STATUS_ORDER: readonly string[] = [
   "unclear_image",
   "not_a_bill",
   "needs_review",
+  "paused",
   "queued",
   "preprocessing",
   "quality",

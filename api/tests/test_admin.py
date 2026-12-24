@@ -34,6 +34,8 @@ ADMIN_ENDPOINTS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", f"/admin/users/{FAKE_ID}/enable", None),
     ("POST", f"/admin/users/{FAKE_ID}/reset-password", {"password": TEMP_PASSWORD}),
     ("PUT", f"/admin/users/{FAKE_ID}/role", {"role": "admin"}),
+    ("PUT", f"/admin/users/{FAKE_ID}/ai-budget", {"budget_aed": "50"}),  # S-33.2
+    ("GET", "/admin/ai-costs", None),  # S-33.2
     ("GET", "/admin/audit", None),
     ("GET", "/admin/failed-documents", None),
     ("POST", f"/admin/failed-documents/{FAKE_ID}/retry", None),

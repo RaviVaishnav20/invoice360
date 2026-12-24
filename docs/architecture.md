@@ -108,10 +108,15 @@ ingest → preprocess → quality gate → triage → route
 ### 4.2 Document statuses
 
 `queued, preprocessing, quality, triage, extracting, validating, processed, needs_review,
-not_a_bill, unclear_image, duplicate, password_needed, failed, merged`
+not_a_bill, unclear_image, duplicate, password_needed, failed, merged, paused`
 
 `merged`: the document's pages were added to the document before it in its batch (§7), which it
 points at (`merged_into`). Splitting moves it back to `triage` to be read on its own.
+
+`paused` (S-33.2): a bulk or Gmail document waiting before an AI stage because its user's monthly
+AI budget is reached (§14). It moves there from `quality` (before triage) or `triage` (before
+extraction), keeps that stage in `documents.paused_stage`, and goes back to the status it came
+from, and on through that stage, once the user is under budget again.
 
 Every change is recorded in `document_events`. Transitions are guarded, so a document can't jump
 to an invalid state.
@@ -1078,6 +1083,10 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
     ones taken out) for spending, and `admin_spending_merchants`,
     `admin_spending_categories`, `admin_spending_products` and `admin_spending_fx_rates` for the
     names and rates a page needs. So a whole view-as read runs as `app_admin`.
+  - The admin's AI cost page (S-33.2, §14) reads `admin_spending_ai_costs` (migration 0075) the
+    same way: one row per AI call with its user, document id, stage, provider, model, status,
+    tokens and cost. Never a prompt, an output or an error message. AI cost is what running the
+    app costs, not a user's spending, so it shows no amount a user paid.
   - "View as" belongs to one admin session and is kept in Redis next to it. While it's open, only
     endpoints marked `@view_as_allowed` answer: `GET /overview`, `GET /invoices`,
     `GET /invoices/facets`, `GET /invoices/{id}`, `GET /recurring`,
@@ -1118,6 +1127,21 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 - **Logging and retries:** every call is logged in `llm_calls` (stage, provider, model, prompt
   version, tokens, latency, cost, status). Retries back off on 429 and 5xx errors. A per-provider
   rate limiter protects bulk runs.
+- **AI cost and budgets (S-33.2):** the admin page shows AI cost by user, stage, provider and model,
+  and by month (UAE calendar), with the average cost per document (the cost of calls made for a
+  document, over the documents that had calls). Every figure is a sum of `llm_calls.cost_aed`;
+  calls of a deployment with no price are counted with no cost. An admin may give a user a monthly
+  budget in AED (`users.ai_budget_aed`, `app.budget`). Once the month's cost reaches it:
+  - a bulk upload (one upload that stored two or more documents) or Gmail import document waits
+    as `paused` before its next AI stage (§4.2), and Gmail sync reads no new emails, so no quick
+    read is made; it carries on from where it stopped later
+  - single uploads (one file, a scan, a share or a Shortcut) carry on
+  - the user and every admin are notified, once a month (`users.ai_budget_notified_month`)
+
+  Paused documents go on, oldest first, when the user is under budget again: the admin raised or
+  removed the budget (checked at once) or a new month began (`budget.resume_paused`, every 10
+  minutes). A document already in an AI stage finishes it, so the cost may pass the budget by the
+  calls under way.
 - **PDFs:** always sent as page images plus their text layer.
 
 ## 15. Security and privacy
@@ -1142,11 +1166,11 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 
 | Table | Purpose / key columns |
 |---|---|
-| `users` | email, password_hash, display_name, role, status, display_currency, home_country, notification switches (notify_warranty_expiry, notify_return_window, notify_contract_end, notify_missing_invoice, notify_card_due) |
+| `users` | email, password_hash, display_name, role, status, display_currency, home_country, notification switches (notify_warranty_expiry, notify_return_window, notify_contract_end, notify_missing_invoice, notify_card_due), ai_budget_aed and ai_budget_notified_month (S-33.2) |
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status, mail_session_id and mail_page (one batch per Gmail review page, S-32.1) |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1), connected_account_id (the Gmail account it was imported from; disconnect deletes these or keeps them unlinked, S-30.3), mail_message_id, mail_part and source_email (the email and part it was imported from, unique per email and part; sender, subject and date, S-32.1) |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1), connected_account_id (the Gmail account it was imported from; disconnect deletes these or keeps them unlinked, S-30.3), mail_message_id, mail_part and source_email (the email and part it was imported from, unique per email and part; sender, subject and date, S-32.1), paused_stage (the AI stage a `paused` document waits before, S-33.2) |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |

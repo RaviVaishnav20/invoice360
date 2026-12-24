@@ -22,6 +22,9 @@ S-25.1 drops triage → processed: a statement is no longer parked there, but go
 stage, which matches its account and ends it as `processed` (extracting → processed).
 S-25.3 adds extracting → needs_review, for a statement whose balance checks failed; fixing it on
 the review screen moves it between needs_review and processed.
+S-33.2 adds the AI budget pause: a bulk or Gmail document waiting for an AI stage (quality before
+triage, triage before extract) → paused, and back to that status when its user is under budget
+again (`app.budget`).
 """
 
 import json
@@ -45,10 +48,14 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     None: frozenset({S.QUEUED, S.DUPLICATE}),
     S.QUEUED: frozenset({S.PREPROCESSING, S.FAILED}),
     S.PREPROCESSING: frozenset({S.QUALITY, S.PASSWORD_NEEDED, S.FAILED}),
-    S.QUALITY: frozenset({S.TRIAGE, S.UNCLEAR_IMAGE, S.FAILED}),
+    # → paused: its user's AI budget is reached (S-33.2), before triage.
+    S.QUALITY: frozenset({S.TRIAGE, S.UNCLEAR_IMAGE, S.FAILED, S.PAUSED}),
     # needs_review: several receipts in one photo.
     # unclear_image: a screenshot that doesn't show the total (S-18.1).
-    S.TRIAGE: frozenset({S.EXTRACTING, S.NOT_A_BILL, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED}),
+    # → paused: its user's AI budget is reached (S-33.2), before extraction.
+    S.TRIAGE: frozenset(
+        {S.EXTRACTING, S.NOT_A_BILL, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED, S.PAUSED}
+    ),
     # → processed: a contract, whose terms were read instead of an invoice (S-21.4), or a
     # statement, matched to its account (S-25.1).
     # → needs_review: a statement whose balance checks failed (S-25.3).
@@ -71,6 +78,8 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.DUPLICATE: frozenset({S.PROCESSED, S.NEEDS_REVIEW}),
     # → triage: split off again, and read on its own (S-17.3).
     S.MERGED: frozenset({S.TRIAGE}),
+    # → the status it was paused in, to run its AI stage after all (S-33.2).
+    S.PAUSED: frozenset({S.QUALITY, S.TRIAGE}),
 }
 
 # Statuses a user can fix by replacing the file or a page (S-6.3).

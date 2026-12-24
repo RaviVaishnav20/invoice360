@@ -222,7 +222,8 @@ export type DocumentStatus =
   | "duplicate"
   | "password_needed"
   | "failed"
-  | "merged";
+  | "merged"
+  | "paused";
 
 export type RecentDocument = {
   id: string;
@@ -328,6 +329,7 @@ const STATUS_CHIPS: Record<DocumentStatus, { label: string; tone: ChipTone }> = 
   password_needed: { label: "Password needed", tone: "warn" },
   failed: { label: "Failed", tone: "error" },
   merged: { label: "Merged", tone: "neutral" },
+  paused: { label: "Paused", tone: "warn" },
 };
 
 /** The chip for a document status; an unknown status shows as-is. */

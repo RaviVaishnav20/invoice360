@@ -35,8 +35,8 @@ metrics shown.
 **Story:** As the admin, I want to see what AI costs per user and stage, and cap it.
 
 **Tasks**
-- [ ] Admin page: cost by user, stage, provider and month; average cost per invoice.
-- [ ] A monthly AI budget per user (optional). When it's reached:
+- [x] Admin page: cost by user, stage, provider and month; average cost per invoice.
+- [x] A monthly AI budget per user (optional). When it's reached:
   - bulk and Gmail imports pause
   - single uploads continue
   - the user and admin are notified

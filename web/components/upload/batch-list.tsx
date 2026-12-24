@@ -41,6 +41,7 @@ import { useDocumentEvents } from "@/lib/use-document-events";
 
 /** A document in these can't be split yet: the API only splits finished documents. */
 const IN_PIPELINE: ReadonlySet<string> = new Set([
+  "paused",
   "queued",
   "preprocessing",
   "quality",

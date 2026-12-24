@@ -371,6 +371,20 @@ can retry them. A running batch shows its estimated time left, from its pace so 
 shows the workers' messages. In tests, tasks run inline
 (`task_always_eager`) and the stubs don't wait.
 
+### AI cost and budgets (S-33.2)
+
+Admin → AI cost shows what the AI calls cost in a month: by user, stage, provider and model, the
+last 12 months, and the average cost per document. Every figure is a sum of `llm_calls` (read
+through the `admin_spending_ai_costs` view as `app_admin`). Calls of a deployment missing from
+`LLM_PRICES` are counted with no cost, and the page says how many.
+
+Each user can have a monthly AI budget in AED (empty means no cap). Once a user's cost this month
+(UAE calendar) reaches it, their bulk uploads (two or more files in one upload) and Gmail imports
+wait as `paused` before their next AI stage, and Gmail sync stops reading new emails. Single
+uploads, scans, shares and Shortcuts carry on. The user and every admin are notified once that
+month. Paused documents go on by themselves when the admin raises or removes the budget, or when
+a new month starts (checked every 10 minutes).
+
 ## Exchange rates
 
 `api/app/fx/` keeps the rates used to turn other currencies into AED (architecture §6.2).

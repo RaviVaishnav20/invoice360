@@ -30,7 +30,9 @@ once (S-22.2) and the user's trips are grouped again (S-22.3, `app.trips.groupin
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
 limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
 `LLM_REQUEUE_MAX` times; the document keeps its status meanwhile. Database and Redis connection
-errors are retried with backoff; when a stage gives up, the document
+errors are retried with backoff. A bulk or Gmail document whose user's monthly AI budget is
+reached waits as `paused` instead of running `triage` or `extract` (S-33.2, `app.budget`); it goes
+on from that stage later. When a stage gives up, the document
 becomes `failed` with the stage and the error's class name (never its message, which may quote
 document content).
 """
@@ -49,6 +51,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.budget import service as budget
 from app.config import get_settings
 from app.db import user_session
 from app.documents.states import InvalidTransition, transition
@@ -214,6 +217,12 @@ def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | No
                 document.status,
             )
             return False
+        if document.status == stage.after and budget.should_pause(db, document, stage.name):
+            budget.pause(db, document, stage.name)
+            db.commit()
+            log.info("stage %s: document %s paused by the AI budget", stage.name, document_id)
+            _budget_notice(user_id)
+            return True
         if document.status == stage.after:
             transition(db, document, stage.status)
             db.commit()
@@ -230,6 +239,15 @@ def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | No
             return True
     queue_stage(stage.next, user_id, document_id)
     return True
+
+
+def _budget_notice(user_id: str) -> None:
+    """Tell the user and the admins the budget is reached (once a month). Never fails the stage:
+    the pause is already saved."""
+    try:
+        budget.notify_reached(uuid.UUID(user_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error("could not send the AI budget notice (%s)", type(exc).__name__)
 
 
 def _finished(user_id: str, document_id: str) -> None:

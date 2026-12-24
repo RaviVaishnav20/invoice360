@@ -153,6 +153,10 @@ export function describeAudit(entry: AuditEntry): string {
       return `${who} reset the password of ${whom}`;
     case "user.role_change":
       return `${who} changed the role of ${whom} to ${entry.details.to === "admin" ? "admin" : "user"}`;
+    case "user.ai_budget":
+      return entry.details.to
+        ? `${who} set the monthly AI budget of ${whom} to AED ${entry.details.to}`
+        : `${who} removed the monthly AI budget of ${whom}`;
     case "document.retry":
       return `${who} retried a failed document of ${whom}`;
     case "type.version_create":

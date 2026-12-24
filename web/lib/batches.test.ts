@@ -13,6 +13,7 @@ import {
   mergeTargets,
   mergedNote,
   parseBatchDetail,
+  PAUSED_REASON,
   parseBatchList,
   progressStart,
   retryLabel,
@@ -119,6 +120,14 @@ describe("parseBatchDetail", () => {
       ["d2", "not_a_bill", "A photo of a cat"],
     ]);
     expect(detail?.documents[0]).toMatchObject({ hasFile: true, version: "abcdef012345" });
+  });
+
+  it("says why a paused document waits, whatever reason it had before (S-33.2)", () => {
+    const paused = {
+      ...body,
+      documents: [{ id: "d3", status: "paused", rejection_reason: "Screenshot: total unclear" }],
+    };
+    expect(parseBatchDetail(paused)?.documents.map((d) => d.reason)).toEqual([PAUSED_REASON]);
   });
 
   it("lists the skipped files, and none when the API sent none", () => {
