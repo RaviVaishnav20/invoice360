@@ -184,3 +184,4 @@ comes up during a story that's outside its scope.
 | Cost for calls logged without a price | S-33.2 counts calls of a deployment missing from `LLM_PRICES` with no cost (the page says how many); a command could fill in their cost once the price is added, from their stored tokens |
 | Show the last backup in the admin console | S-33.3 logs each backup in the `worker-maintenance` logs only; the admin console could show when the last one was made, its size, and a warning when `BACKUP_KEY` is unset or a backup failed |
 | Keep more than one backup | S-33.3 keeps only the latest file, as asked; a data loss noticed after the next weekly run would already be in it. A rotation (for example the last 4 weekly files) would cover that |
+| Warranties in the admin's export | §13 lets the admin see warranties, but there is no `admin_spending_warranties` view, so S-33.4 leaves them out of the admin's spending export; a view (migration) would let it add the sheet |

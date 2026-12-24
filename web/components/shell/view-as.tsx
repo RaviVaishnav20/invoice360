@@ -2,12 +2,14 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Eye } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { endViewAs } from "@/lib/admin";
+import { exportHref } from "@/lib/export";
 import { HOME, allowedWhileViewing } from "@/lib/nav";
 import type { ViewedUser } from "@/lib/user";
+import { cn } from "@/lib/utils";
 
 const ViewAsContext = createContext<ViewedUser | null>(null);
 
@@ -30,7 +32,10 @@ export function useViewAs(): ViewedUser | null {
   return useContext(ViewAsContext);
 }
 
-/** "Viewing as Asha (read-only)" across the top of every page, with Exit. */
+/**
+ * "Viewing as Asha (read-only)" across the top of every page, with Exit, and an export of their
+ * spending only (S-33.4): the API leaves out everything else and writes it to the audit log.
+ */
 export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +66,15 @@ export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
       <span>
         Viewing as <span className="font-medium">{viewAs.displayName}</span> (read-only)
       </span>
+      <a
+        href={exportHref("xlsx")}
+        download
+        data-testid="view-as-export"
+        className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+      >
+        <Download aria-hidden />
+        Export spending
+      </a>
       <Button
         type="button"
         size="sm"

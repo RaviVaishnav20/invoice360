@@ -980,7 +980,19 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 | Email (Gmail) | Connected accounts, review screen, sync status | No |
 | Invoice types (admin) | Registry, versions, test on sample, proposals | Admin only |
 | Admin | Users, stats, view as user, audit log, AI cost | Admin only |
-| Settings | Profile, display currency, accounts and cards, passwords, payees, warranty defaults, notifications | Own only |
+| Settings | Profile, display currency, accounts and cards, passwords, payees, warranty defaults, notifications, export | Own only |
+
+**Export (S-33.4, `app.export`, `GET /export.xlsx` and `GET /export.zip`):** the user's data as an
+Excel workbook, one sheet each, or the same sheets as CSV files in a ZIP (UTF-8 with a byte order
+mark). Sheets: Summary (AED spend and purchases per calendar month from the spend ledger, the
+Overview's sums), Invoices, Line items, Transactions, Spend ledger, Warranties and Trips (the
+Insights totals). Amounts are numbers with two decimals, dates are dates. Accounts show as their
+name and last 4 digits; digit runs of 12 or more and IBANs in a statement row's description,
+merchant or reference are cut to their last 4. Text is always stored as text, and a CSV field
+starting with `=`, `+`, `-` or `@` gets a leading `'`, so nothing from a document runs as a formula.
+During "view as" the same endpoints export the viewed user's spending only, from the admin views:
+Summary, Invoices, Line items, Spend ledger (with payment type) and Trips; each such export is
+written to the audit log (`export.spending`).
 
 **Accounts and statements (S-29.2, `app.accounts.summary`, `GET /accounts/summary`):**
 
@@ -1090,12 +1102,14 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   - "View as" belongs to one admin session and is kept in Redis next to it. While it's open, only
     endpoints marked `@view_as_allowed` answer: `GET /overview`, `GET /invoices`,
     `GET /invoices/facets`, `GET /invoices/{id}`, `GET /recurring`,
-    `GET /recurring/products/{id}/prices`, `GET /auth/me` and `DELETE /admin/view-as`.
+    `GET /recurring/products/{id}/prices`, `GET /auth/me`, `DELETE /admin/view-as`, and the
+    spending-only export (`GET /export.xlsx`, `GET /export.zip`, S-33.4).
     Every other endpoint, every write included, returns 403 (`app.auth.deps`). The list is
     deny-by-default, so a new endpoint stays closed until it is marked. The invoice detail then
     leaves out card digits, validation, extras and the document itself.
   - Starting and ending a view-as are written to the audit log (`view_as.start`, `view_as.end`
-    with its duration); signing out or in again ends an open one.
+    with its duration), and so is each export of the viewed user's spending (`export.spending`);
+    signing out or in again ends an open one.
   - Automated tests check all of this.
 
 ## 14. AI layer
