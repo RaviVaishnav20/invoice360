@@ -10,7 +10,7 @@ services:
     volumes:
       - db-data:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -25,7 +25,7 @@ services:
     volumes:
       - redis-data:/data
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -36,6 +36,9 @@ services:
     build: ./api
     # All app settings (DATABASE_URL, REDIS_URL, APP_ENCRYPTION_KEY, …) come from .env.
     env_file: .env
+    environment:
+      # true only in the stack `make e2e` starts (infra/e2e.sh, REVIEW H1). Never set it in .env.
+      E2E_STACK: ${E2E_STACK:-false}
     volumes:
       - ./api:/app
       # Uploaded files and page images (STORAGE_PATH in .env must stay /data/files).
@@ -45,7 +48,7 @@ services:
       # Backups (S-33.3): BACKUP_DIR on the laptop, where `make backup` writes the backup file.
       - ${BACKUP_DIR:-./backups}:/backups
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -66,6 +69,8 @@ services:
       - celery -A app.worker worker -Q pipeline -n pipeline@%h --concurrency ${WORKER_PIPELINE_CONCURRENCY:-2} -l info
       - app
     env_file: .env
+    environment:
+      E2E_STACK: ${E2E_STACK:-false}
     volumes:
       - ./api:/app
       - file-data:/data/files
@@ -134,7 +139,7 @@ services:
       - /app/node_modules
       - /app/.next
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
     depends_on:
       - api
 

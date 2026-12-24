@@ -9,8 +9,6 @@ WEB_RUN := $(COMPOSE) run --rm --build --quiet-build --no-deps web
 # make smoke-llm: which provider (claude, openai or all) and, optionally, which model class.
 PROVIDER ?= all
 CLASS ?=
-# Password of the two end-to-end test accounts (seeded by `make e2e`; local only).
-E2E_PASSWORD ?= e2e-local-password
 # Password of the two demo accounts (seeded by `make seed-demo`; local only).
 DEMO_PASSWORD ?= demo-local-password
 # make eval: which set (default: every set) and how far to run (triage, extract or all).
@@ -19,7 +17,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -182,10 +180,11 @@ test-web: .env ## Web unit tests (Vitest)
 e2e-install: ## Install the Playwright browser on this machine (once)
 	cd web && pnpm install && pnpm exec playwright install chromium
 
-e2e: .env ## End-to-end tests (Playwright on this machine) against the running app; needs `make up`
-	$(COMPOSE) exec -T -e E2E_PASSWORD="$(E2E_PASSWORD)" api python -m app.cli seed-e2e
-	$(COMPOSE) exec -T api python -m app.registry
-	cd web && E2E_PASSWORD="$(E2E_PASSWORD)" pnpm exec playwright test
+e2e: .env ## End-to-end tests (Playwright on this machine) in a stack of their own, removed afterwards: make e2e [SPEC=e2e/admin.spec.ts]
+	infra/e2e.sh $(SPEC)
+
+remove-e2e-users: migrate ## Delete the end-to-end test accounts an older make e2e left in this database
+	$(API_RUN) python -m app.cli remove-e2e-users
 
 smoke-llm: .env ## Real AI call: send a sample receipt to Foundry: make smoke-llm [PROVIDER=claude|openai|all] [CLASS=small|mid|strong]
 	$(API_RUN) python -m app.llm.smoke --provider "$(PROVIDER)" $(if $(CLASS),--model-class "$(CLASS)")
