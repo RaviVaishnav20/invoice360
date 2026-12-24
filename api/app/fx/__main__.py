@@ -3,7 +3,7 @@
 python -m app.fx backfill --from 2015-01-01   load the ECB history from a date
 python -m app.fx update                       load the latest ECB day now (as the daily job)
 python -m app.fx rate 2024-03-09 INR AED      print a rate
-python -m app.fx recompute                    reconvert every invoice to AED (S-12.2)
+python -m app.fx recompute                    reconvert invoices and unconverted statement rows
 """
 
 import argparse
@@ -43,6 +43,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"Reconverted {done.invoices} invoices: {done.changed} changed, "
                 f"{done.without_rate} without a rate."
             )
+            print(f"Filled in {done.transactions} statement rows that had no AED amount.")
         else:
             with get_sessionmaker()() as db:
                 found = rate(db, args.on, args.from_currency, args.to_currency)

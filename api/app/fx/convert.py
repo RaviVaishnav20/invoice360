@@ -5,6 +5,10 @@ day with a rate). An invoice without a date uses the day its document was upload
 used (`fx_rate`, AED per 1 unit of the invoice currency) and the result (`grand_total_aed`) are
 stored on the invoice, next to the original total and currency.
 
+Statement rows are converted when they are saved (`app.statements.save`). A row left without an
+AED amount (no rate for its currency yet) is filled in by `recompute_user` too, at the rate for
+its own date (or its statement's last day, or the upload day), the same way it was saved.
+
 Both stay None when there is no total, no currency, or no rate for that currency yet (an admin can
 enter one; `python -m app.fx recompute` then fills them in). The document is not failed for it.
 
@@ -25,7 +29,7 @@ from sqlalchemy.sql import FromClause
 from app.categorise.nature import refresh_invoice_natures
 from app.db import get_sessionmaker, user_session
 from app.fx.rates import AED, RATES, NoRate, rate
-from app.models import Document, Invoice, User
+from app.models import Document, Invoice, Statement, Transaction, User
 
 log = logging.getLogger(__name__)
 
@@ -123,12 +127,14 @@ class DisplayConverter:
 @dataclass(frozen=True)
 class RecomputeResult:
     invoices: int
-    changed: int
-    without_rate: int
+    changed: int  # invoices
+    without_rate: int  # invoices and statement rows still without an AED amount
+    transactions: int = 0  # statement rows given the AED amount they were missing
 
 
 def recompute_user(db: Session, user_id: uuid.UUID) -> RecomputeResult:
-    """Reconvert every invoice of one user. `db` must be scoped to that user. The caller commits."""
+    """Reconvert every invoice of one user, and convert the statement rows still without an AED
+    amount. `db` must be scoped to that user. The caller commits."""
     rows = db.execute(
         select(Invoice, Document.created_at)
         .join(Document, (Document.id == Invoice.document_id) & (Document.user_id == user_id))
@@ -141,15 +147,43 @@ def recompute_user(db: Session, user_id: uuid.UUID) -> RecomputeResult:
             refresh_invoice_natures(db, user_id, invoice.id)  # the AED threshold (S-13.3)
         if invoice.grand_total_aed is None and invoice.grand_total is not None:
             without_rate += 1
+    filled, rows_without_rate = _fill_transactions(db, user_id)
     db.flush()
-    return RecomputeResult(len(rows), changed, without_rate)
+    return RecomputeResult(len(rows), changed, without_rate + rows_without_rate, filled)
+
+
+def _fill_transactions(db: Session, user_id: uuid.UUID) -> tuple[int, int]:
+    """Convert the user's statement rows that have no AED amount yet. Returns how many were filled
+    in and how many still have no rate."""
+    rows = db.execute(
+        select(Transaction, Statement.period_end, Document.created_at)
+        .join(
+            Statement,
+            (Statement.id == Transaction.statement_id) & (Statement.user_id == user_id),
+        )
+        .join(Document, (Document.id == Statement.document_id) & (Document.user_id == user_id))
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.amount_aed.is_(None),
+            Transaction.currency.is_not(None),
+        )
+    ).all()
+    filled = 0
+    for row, period_end, uploaded_at in rows:
+        on = row.txn_date or period_end or uploaded_at.astimezone(dt.UTC).date()
+        result = to_aed(db, row.amount, row.currency, on)
+        if result.grand_total_aed is not None:
+            row.fx_rate, row.amount_aed = result.fx_rate, result.grand_total_aed
+            filled += 1
+    return filled, len(rows) - filled
 
 
 def recompute_all() -> RecomputeResult:
-    """Reconvert every invoice of every user, one user (and one transaction) at a time."""
+    """Reconvert every invoice, and fill in statement rows without an AED amount, of every user, one
+    user (and one database transaction) at a time."""
     with get_sessionmaker()() as db:
         user_ids = list(db.scalars(select(User.id).order_by(User.created_at)))
-    total = changed = without_rate = 0
+    total = changed = without_rate = filled = 0
     for user_id in user_ids:
         with user_session(user_id) as db:
             result = recompute_user(db, user_id)
@@ -157,11 +191,14 @@ def recompute_all() -> RecomputeResult:
         total += result.invoices
         changed += result.changed
         without_rate += result.without_rate
+        filled += result.transactions
     log.info(
-        "fx: recomputed %d invoice(s) for %d user(s): %d changed, %d without a rate",
+        "fx: recomputed %d invoice(s) for %d user(s): %d changed, %d statement row(s) filled in, "
+        "%d without a rate",
         total,
         len(user_ids),
         changed,
+        filled,
         without_rate,
     )
-    return RecomputeResult(total, changed, without_rate)
+    return RecomputeResult(total, changed, without_rate, filled)

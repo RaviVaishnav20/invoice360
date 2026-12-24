@@ -7,7 +7,7 @@ transactions; statement-only spend; unaccounted cash; and the cost of cross-curr
 - Every line has a **spend day** (an invoice's own date, or the UTC day its document was
   uploaded; a transaction's date). Every date filter and bucket uses it.
 - An invoice with a total but no AED amount yet (no rate) is left out and counted in
-  `not_converted`.
+  `not_converted`, as is a statement row that counts as spend or a refund but has no AED amount.
 - **By category**, an invoice's AED amount is split over its lines in proportion to their
   `line_total` (lines with a positive total only), so tax, shipping and discounts are shared out and
   category totals add up to total spend. A line without a category, and an invoice without such
@@ -42,7 +42,8 @@ from app import ledger
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
-from app.models import Document, DocumentStatus, Invoice
+from app.models import Document, DocumentStatus, Invoice, Transaction
+from app.models.statement import SpendStatus
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
 TREND_MONTHS = 12
@@ -379,20 +380,35 @@ class Aggregator:
                 Document.status == DocumentStatus.NEEDS_REVIEW.value,
             )
         )
-        not_converted = self.db.scalar(
-            select(func.count())
-            .select_from(Invoice)
-            .join(
-                Document,
-                and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+        not_converted = (
+            self.db.scalar(
+                select(func.count())
+                .select_from(Invoice)
+                .join(
+                    Document,
+                    and_(Document.id == Invoice.document_id, Document.user_id == Invoice.user_id),
+                )
+                .where(
+                    Invoice.user_id == self.user_id,
+                    Document.status.in_(INCLUDED),
+                    Invoice.counts_in_totals.is_(True),
+                    Invoice.grand_total.is_not(None),
+                    Invoice.grand_total_aed.is_(None),
+                )
             )
-            .where(
-                Invoice.user_id == self.user_id,
-                Document.status.in_(INCLUDED),
-                Invoice.counts_in_totals.is_(True),
-                Invoice.grand_total.is_not(None),
-                Invoice.grand_total_aed.is_(None),
+            or 0
+        )
+        not_converted += (
+            self.db.scalar(
+                select(func.count())
+                .select_from(Transaction)
+                .where(
+                    Transaction.user_id == self.user_id,
+                    Transaction.spend_status.in_([SpendStatus.SPEND, SpendStatus.REFUND]),
+                    Transaction.amount_aed.is_(None),
+                )
             )
+            or 0
         )
         # Near-duplicates only (S-17.4): a `duplicate` with an invoice. An exact re-upload is
         # certain, not "possible", and has no invoice.
