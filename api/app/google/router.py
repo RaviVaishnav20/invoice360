@@ -59,6 +59,7 @@ from app.google.service import (
     save_connection,
 )
 from app.models import ConnectedAccount, User
+from app.ratelimit import limit_tokens
 from app.redis_client import get_redis
 from app.storage import Storage, get_storage
 
@@ -179,7 +180,12 @@ def remove_connected_account(
         raise HTTPException(http.HTTP_502_BAD_GATEWAY, REVOKE_FAILED) from None
 
 
-@router.post("/oauth/google/start", response_model=StartOut, responses={404: {}, 503: {}})
+@router.post(
+    "/oauth/google/start",
+    response_model=StartOut,
+    responses={404: {}, 429: {}, 503: {}},
+    dependencies=[Depends(limit_tokens)],
+)
 def start(
     user: CurrentUser,
     db: UserDB,

@@ -18,12 +18,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the secret scan reads every commit
       - name: Create .env from the example
         run: cp .env.example .env
       - name: Lint
         run: make lint
       - name: Test
         run: make test
+      - name: Security audit
+        run: make audit
       - name: Stop services
         if: always()
         run: docker compose down --volumes

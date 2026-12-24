@@ -136,6 +136,13 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_lockout_seconds: int = 15 * 60
 
+    # --- Request rate limits, per minute (S-33.5, architecture §15; 429 when over) ---
+    rate_limit_sign_in_failures_per_minute: int = Field(default=10, ge=1)  # per client IP
+    rate_limit_upload_per_minute: int = Field(default=60, ge=1)  # per user: Upload tab, share
+    # Per user: making Shortcut upload tokens and starting a Google connection.
+    rate_limit_tokens_per_minute: int = Field(default=10, ge=1)
+    rate_limit_token_upload_per_minute: int = Field(default=30, ge=1)  # Shortcut upload, per IP
+
     # --- Azure Foundry (required by the AI stories, optional until then) ---
     foundry_claude_endpoint: AnyHttpUrl | None = None
     foundry_claude_api_key: SecretStr | None = None

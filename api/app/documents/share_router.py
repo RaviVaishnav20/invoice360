@@ -23,6 +23,7 @@ from app.db import get_db
 from app.documents.router import StorageDep
 from app.documents.service import IncomingFile, UploadError, upload_documents
 from app.models import SourceChannel
+from app.ratelimit import check_user, upload_limit
 from app.redis_client import get_redis
 
 router = APIRouter(tags=["documents"])
@@ -52,6 +53,10 @@ def share(
     except HTTPException as exc:
         if exc.status_code == http.HTTP_401_UNAUTHORIZED:
             return _go(SIGN_IN)
+        return _upload_page(shared="failed")
+    try:
+        check_user(client, "upload", user.id, upload_limit())
+    except HTTPException:
         return _upload_page(shared="failed")
     try:
         incoming = [IncomingFile(f.filename or "", f.file) for f in files]

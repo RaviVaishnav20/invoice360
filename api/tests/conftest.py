@@ -43,6 +43,10 @@ TEST_STORAGE_PATH = Path(tempfile.mkdtemp(prefix="invoice360-test-files-"))
 os.environ["STORAGE_PATH"] = str(TEST_STORAGE_PATH)
 # The developer's AI rate limits (S-17.2) don't apply: tests that want one build their own limiter.
 os.environ["LLM_RATE_LIMITS"] = "{}"
+# Nor do the request rate limits (S-33.5): many tests sign in or upload more than a minute allows.
+# tests/test_request_limits.py lowers them for its own tests.
+for _limit in ("SIGN_IN_FAILURES", "UPLOAD", "TOKENS", "TOKEN_UPLOAD"):
+    os.environ[f"RATE_LIMIT_{_limit}_PER_MINUTE"] = "100000"
 
 # Point the app at the test database before any test imports app code that caches settings.
 get_settings.cache_clear()

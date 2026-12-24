@@ -24,6 +24,7 @@ from app.db import get_db
 from app.documents.router import StorageDep, UploadOut
 from app.documents.service import MAX_FILES, IncomingFile, UploadError, upload_documents
 from app.models import SourceChannel, User
+from app.ratelimit import limit_token_upload, limit_tokens
 from app.upload_tokens.service import (
     MAX_LABEL,
     TokenLimit,
@@ -73,7 +74,8 @@ def get_tokens(user: CurrentUser, db: UserDB) -> list[TokenOut]:
     "/upload-tokens",
     response_model=NewTokenOut,
     status_code=http.HTTP_201_CREATED,
-    responses={409: {}},
+    responses={409: {}, 429: {}},
+    dependencies=[Depends(limit_tokens)],
 )
 def make_token(body: TokenIn, user: CurrentUser, db: UserDB) -> NewTokenOut:
     """Make a token. Its value is in this answer only: copy it into the Shortcut now."""
@@ -114,7 +116,8 @@ TokenUser = Annotated[User, Depends(get_token_user)]
     "/upload-token/documents",
     response_model=UploadOut,
     status_code=http.HTTP_201_CREATED,
-    responses={422: {"model": UploadOut}},
+    responses={422: {"model": UploadOut}, 429: {}},
+    dependencies=[Depends(limit_token_upload)],
 )
 def upload_with_token(
     user: TokenUser,

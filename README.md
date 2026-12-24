@@ -60,6 +60,7 @@ so the session cookie belongs to the web app's address.
 | `make fmt` | Auto-fix and format the API and web code |
 | `make test` | API tests (pytest) and web unit tests (Vitest) |
 | `make test-api` / `make test-web` | Run one side only |
+| `make audit` | Security checks: pip-audit on the API's locked dependencies, `pnpm audit` on the web app (high and critical), and gitleaks on every commit. Accepted findings and every other control: [docs/security.md](docs/security.md) |
 | `make e2e-install` | Install the Playwright browser on this machine (once) |
 | `make e2e` | Playwright end-to-end tests against the running app (`make up` first). Seeds two test accounts, `e2e-admin@example.com` and `e2e-user@example.com`, in the dev database (password `E2E_PASSWORD`, default `e2e-local-password`), removes the `e2e-temp-…@example.com` users that earlier runs created, gives the user three invoices from "E2E Corner Shop" (replaced on each run), and seeds the invoice types (`make seed-types`) |
 | `make tune-quality` | Grade the samples in `evals/private/` (bad photos under `negatives/`, good ones labelled `processed` or `needs_review`) with the quality checks and the current `QUALITY_*` settings. Prints a confusion table, metric ranges and the misgraded samples by folder name. No AI calls |
@@ -176,6 +177,13 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
   when `APP_BASE_URL` is `https`. After `LOGIN_MAX_FAILURES` (5) failed attempts an email is
   locked for `LOGIN_LOCKOUT_SECONDS` (900). Sessions last `SESSION_TTL_SECONDS` (7 days) and are
   renewed on use. Tests use Redis database 15, never the dev data.
+- **Request rate limits (S-33.5):** per minute, then 429 until the minute is over. Failed
+  sign-ins `RATE_LIMIT_SIGN_IN_FAILURES_PER_MINUTE` (10, per client IP; successful ones don't
+  count, so a household sharing one address is never blocked), uploads from the Upload tab and the Android
+  share `RATE_LIMIT_UPLOAD_PER_MINUTE` (60, per user), making upload tokens and starting a Google
+  connection `RATE_LIMIT_TOKENS_PER_MINUTE` (10, per user), and Shortcut uploads
+  `RATE_LIMIT_TOKEN_UPLOAD_PER_MINUTE` (30, per client IP). Every security control and where it's
+  tested: [docs/security.md](docs/security.md).
 - **Users:** admins add people under **Admin** with a temporary password; they must choose their
   own password when they first sign in. Disabling a user, resetting their password or changing
   their role ends all of their sessions at once. Every admin action is kept in the audit log
@@ -701,7 +709,7 @@ in `web/`), run `make up` again to rebuild.
 - Migrations live in `api/migrations/versions/` (Alembic). Create one with
   `make shell-api` then `alembic revision --autogenerate -m "what changed"`. Never edit a migration
   that is already merged to `main`.
-- CI: `.github/workflows/ci.yml` runs `make lint` and `make test`. It starts by hand from the
+- CI: `.github/workflows/ci.yml` runs `make lint`, `make test` and `make audit`. It starts by hand from the
   Actions tab; uncomment its `push`/`pull_request` triggers to run it on every change.
 
 ## Working on it

@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 import { devOrigins } from "./lib/dev-origins";
+import { securityHeaders } from "./lib/security-headers";
 
 const API_URL = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 
@@ -19,6 +20,12 @@ const nextConfig: NextConfig = {
   // the session cookie is first-party and no CORS is needed.
   async headers() {
     return [
+      {
+        // CSP, HSTS and the rest (S-33.5) on every page. Next.js passes /api/* answers through
+        // without these; the API sets its own (api/app/security_headers.py).
+        source: "/:path*",
+        headers: securityHeaders(process.env.APP_BASE_URL, process.env.NODE_ENV === "development"),
+      },
       {
         // The service worker (S-16.2): always checked for a new version, never served stale.
         source: "/sw.js",
