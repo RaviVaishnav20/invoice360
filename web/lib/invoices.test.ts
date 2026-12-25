@@ -20,7 +20,17 @@ import {
   nextSort,
   pageCount,
   parseFacets,
+  allSelected,
+  approvable,
+  approvedNotice,
+  bulkDeleteQuestion,
+  countLabel,
+  deletedNotice,
   parseInvoicePage,
+  rowTitle,
+  selectedRows,
+  statusChoices,
+  toggled,
   sourceLabel,
   withFilter,
 } from "./invoices";
@@ -140,6 +150,7 @@ describe("parsing", () => {
     expect(page.needsReviewCount).toBe(2);
     expect(page.items).toEqual([
       {
+        kind: "invoice",
         id: "i1",
         documentId: "d1",
         date: "2026-03-01",
@@ -155,8 +166,39 @@ describe("parsing", () => {
         invoiceNo: null,
         docKind: null,
         countsInTotals: true,
+        label: null,
+        labelNote: null,
       },
     ]);
+  });
+
+  it("maps a stopped document (S-34.6)", () => {
+    const [row] = parseInvoicePage({
+      items: [
+        {
+          kind: "document",
+          id: "d2",
+          document_id: "d2",
+          date: "2026-03-17",
+          status: "password_needed",
+          source: "gmail",
+          label: "Emirates NBD",
+          label_note: "Your card statement",
+        },
+      ],
+    }).items;
+    expect(row).toMatchObject({
+      kind: "document",
+      id: "d2",
+      status: "password_needed",
+      label: "Emirates NBD",
+      labelNote: "Your card statement",
+      merchant: null,
+      grandTotal: null,
+    });
+    expect(rowTitle(row)).toBe("Emirates NBD");
+    expect(rowTitle({ ...row, label: null })).toBe("Untitled document");
+    expect(rowTitle({ ...row, kind: "invoice", merchant: null })).toBe("Unknown merchant");
   });
 
   it("survives a bad body", () => {
@@ -300,5 +342,70 @@ describe("bookings and refunds (S-22.2)", () => {
       items: [{ id: "p1", doc_kind: "payment_proof", counts_in_totals: false }],
     }).items;
     expect(row).toMatchObject({ docKind: "payment_proof", countsInTotals: false });
+  });
+});
+
+describe("status choices (S-34.6)", () => {
+  it("offers stopped documents, except while viewing as a user", () => {
+    expect(statusChoices(false)).toEqual([
+      "processed",
+      "needs_review",
+      "duplicate",
+      "failed",
+      "password_needed",
+      "not_a_bill",
+      "unclear_image",
+      "paused",
+    ]);
+    expect(statusChoices(true)).toEqual(["processed", "needs_review", "duplicate"]);
+  });
+});
+
+describe("selecting rows (S-34.6)", () => {
+  const row = (id: string, status: string, kind: "invoice" | "document" = "invoice") => ({
+    ...parseInvoicePage({ items: [{ id, status, kind }] }).items[0],
+  });
+  const rows = [row("a", "processed"), row("b", "needs_review"), row("c", "failed", "document")];
+
+  it("ticks and unticks", () => {
+    const one = toggled(new Set(), "a", true);
+    expect([...one]).toEqual(["a"]);
+    expect([...toggled(one, "a", false)]).toEqual([]);
+    expect([...toggled(one, "a", true)]).toEqual(["a"]);
+  });
+
+  it("knows when every row shown is ticked", () => {
+    expect(allSelected(rows, new Set(["a", "b"]))).toBe(false);
+    expect(allSelected(rows, new Set(["a", "b", "c", "gone"]))).toBe(true);
+    expect(allSelected([], new Set())).toBe(false);
+  });
+
+  it("keeps only ticks for rows shown, in their order", () => {
+    expect(selectedRows(rows, new Set(["c", "gone", "a"])).map((r) => r.id)).toEqual(["a", "c"]);
+  });
+
+  it("approves only invoices waiting for review", () => {
+    const needsReviewDocument = row("d", "needs_review", "document");
+    expect(approvable([...rows, needsReviewDocument]).map((r) => r.id)).toEqual(["b"]);
+  });
+
+  it("counts documents when filtered to a stopped status", () => {
+    expect(countLabel(1, "")).toBe("1 invoice");
+    expect(countLabel(3, "needs_review")).toBe("3 invoices");
+    expect(countLabel(1, "password_needed")).toBe("1 document");
+    expect(countLabel(2, "failed")).toBe("2 documents");
+  });
+
+  it("words the question and the notices", () => {
+    expect(bulkDeleteQuestion(1)).toBe(
+      "Delete this document and its file? It stops counting in your spending. This can't be undone.",
+    );
+    expect(bulkDeleteQuestion(3)).toMatch(/^Delete 3 documents and their files\?/);
+    expect(deletedNotice(3, 0)).toBe("Deleted 3 documents.");
+    expect(deletedNotice(1, 2)).toBe("Deleted 1 document. 2 were already gone.");
+    expect(approvedNotice(2, 0, 0)).toBe("Approved 2 invoices.");
+    expect(approvedNotice(1, 1, 1)).toBe(
+      "Approved 1 invoice. 1 was no longer waiting for review. 1 couldn't be approved. Try again.",
+    );
   });
 });

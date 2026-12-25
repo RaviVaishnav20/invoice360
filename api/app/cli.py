@@ -9,8 +9,9 @@
   `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed, and
   one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2), and
   `E2E_DELETE_INVOICES` and `E2E_QUEUE_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the
-  delete tests. The admin gets two statements waiting for a password it has saved
-  (`E2E_SAVED_PW_FILENAMES`, S-34.5).
+  delete tests, and per Playwright project two invoices, a failed document and an invoice in
+  review for acting on several rows at once (`E2E_BULK_*`, S-34.6). The admin gets two
+  statements waiting for a password it has saved (`E2E_SAVED_PW_FILENAMES`, S-34.5).
 """
 
 import argparse
@@ -126,6 +127,12 @@ E2E_QUEUE_DELETE_INVOICES = (
     ("E2E-Q-DESKTOP", dt.date(2026, 1, 1)),
     ("E2E-Q-PHONE", dt.date(2026, 1, 2)),
 )
+# Acting on several rows of the Invoices tab (S-34.6), per Playwright project: two processed
+# invoices and a failed document (its filename matches the same search) to delete together, and an
+# invoice in review to approve from the action bar.
+E2E_BULK_MERCHANT = "E2E Bulk Shop"
+E2E_BULK_PROJECTS = ("DESKTOP", "PHONE")
+E2E_BULK_FAILED_FILENAME = "e2e-bulk-{project}-failed.jpg"
 # A statement from Gmail stopped at "Password needed" (S-34.2), its Gmail account since
 # disconnected with "keep documents": the email's sender and subject are still shown.
 E2E_LOCKED_FILENAME = "e2e-locked-statement.pdf"
@@ -248,6 +255,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
                 _seed_e2e_delete_invoices(scoped, user.id, _e2e_merchant(db, E2E_DELETE_MERCHANT))
+                _seed_e2e_bulk(scoped, user.id, _e2e_merchant(db, E2E_BULK_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
                 _seed_e2e_statements(scoped, user.id)
                 _seed_e2e_filter_statements(scoped, user.id)
@@ -624,6 +632,63 @@ def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchan
                 extras={"category": "grocery"},
             )
         )
+
+
+def _seed_e2e_bulk(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+    """Per Playwright project: invoices E2E-BULK-<P>-1 and -2 (processed), a failed document
+    named `E2E_BULK_FAILED_FILENAME`, and E2E-BULK-APPROVE-<P> in review (S-34.6). The invoices'
+    documents carry `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier ones; the
+    failed documents are replaced here."""
+    failed_names = [E2E_BULK_FAILED_FILENAME.format(project=p.lower()) for p in E2E_BULK_PROJECTS]
+    db.execute(
+        delete(Document).where(
+            Document.user_id == user_id, Document.original_filename.in_(failed_names)
+        )
+    )
+    for project, failed_name in zip(E2E_BULK_PROJECTS, failed_names, strict=True):
+        db.add(
+            Document(
+                user_id=user_id,
+                source_channel="upload",
+                original_filename=failed_name,
+                mime="image/jpeg",
+                size_bytes=1,
+                sha256=hashlib.sha256(f"{user_id}:{failed_name}".encode()).hexdigest(),
+                status=DocumentStatus.FAILED,
+            )
+        )
+        seeds = [(f"E2E-BULK-{project}-{n}", DocumentStatus.PROCESSED) for n in (1, 2)] + [
+            (f"E2E-BULK-APPROVE-{project}", DocumentStatus.NEEDS_REVIEW)
+        ]
+        for invoice_no, status in seeds:
+            document = Document(
+                user_id=user_id,
+                source_channel="upload",
+                original_filename=E2E_SEED_FILENAME,
+                mime="image/jpeg",
+                size_bytes=1,
+                sha256=hashlib.sha256(f"{user_id}:{invoice_no}".encode()).hexdigest(),
+                status=status,
+                doc_kind="receipt",
+            )
+            db.add(document)
+            db.flush()
+            db.add(
+                Invoice(
+                    user_id=user_id,
+                    document_id=document.id,
+                    merchant_id=merchant.id,
+                    doc_kind="receipt",
+                    invoice_no=invoice_no,
+                    date=dt.date(2026, 5, 6),
+                    country="AE",
+                    currency="AED",
+                    grand_total=Decimal("12.00"),
+                    fx_rate=Decimal(1),
+                    grand_total_aed=Decimal("12.00"),
+                    extras={"category": "grocery"},
+                )
+            )
 
 
 def _seed_e2e_review_invoice(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:

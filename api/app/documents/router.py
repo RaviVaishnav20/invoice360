@@ -6,6 +6,7 @@
     GET    /documents/{id}/file       the file as uploaded
     GET    /documents/{id}/pages/{n}  one page image
     DELETE /documents/{id}            the document and its files
+    POST   /documents/delete          several documents and their files at once (S-34.6)
     POST   /documents/{id}/replace           replace the file of a stopped document (S-6.3)
     POST   /documents/{id}/pages/{n}/replace replace one photo of a combined document (S-6.3)
     POST   /documents/{id}/process-anyway    a `not_a_bill` document is a bill after all (S-6.3)
@@ -392,6 +393,36 @@ def remove_document(
     linked."""
     document = _get_document(db, user.id, document_id)
     delete_document(db, storage, document)
+
+
+class BulkDeleteIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+
+
+class BulkDeleteOut(BaseModel):
+    deleted: int
+    # Already gone, or not the user's: nothing to delete, and not an error.
+    missing: int
+
+
+@router.post("/delete", response_model=BulkDeleteOut)
+def remove_documents(
+    body: BulkDeleteIn, user: CurrentUser, db: UserDB, storage: StorageDep
+) -> BulkDeleteOut:
+    """Delete each of the user's documents in `ids`, as `DELETE /documents/{id}` does (S-34.6).
+    Each delete is committed on its own, so the ones done stay done if a later one fails. A
+    document merged into another one in the list goes with it and counts as missing."""
+    ids = list(dict.fromkeys(body.ids))  # each once, in the order given
+    deleted = 0
+    for document_id in ids:
+        document = db.scalar(
+            select(Document).where(Document.id == document_id, Document.user_id == user.id)
+        )
+        if document is None:
+            continue
+        delete_document(db, storage, document)
+        deleted += 1
+    return BulkDeleteOut(deleted=deleted, missing=len(ids) - deleted)
 
 
 # --- Fixing a stopped document (S-6.3) ---

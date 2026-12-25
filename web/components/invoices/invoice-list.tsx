@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Search, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
@@ -13,13 +13,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { StatusChip } from "@/components/upload/status-chip";
+import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
 import { detailHref } from "@/lib/invoice-detail";
 import { REVIEW_HREF } from "@/lib/review";
 import {
   DEFAULT_FILTERS,
-  INVOICE_STATUSES,
+  allSelected,
+  approvable,
+  approvedNotice,
+  bulkDeleteQuestion,
   categoryLabel,
+  countLabel,
+  deletedNotice,
   filtersFromParams,
   filtersToParams,
   formatInvoiceDate,
@@ -32,7 +38,11 @@ import {
   linkNote,
   parseFacets,
   parseInvoicePage,
+  rowTitle,
+  selectedRows,
   sourceLabel,
+  statusChoices,
+  toggled,
   withFilter,
   type InvoiceFacets,
   type InvoiceFilters,
@@ -55,6 +65,10 @@ const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
 /**
  * The Invoices tab (S-8.1): a sortable, paged table with filters. Filters live in the URL, so a
  * filtered list survives a reload and can be bookmarked.
+ *
+ * Documents that stopped before an invoice was made are rows too (S-34.6); one opens the document
+ * panel with its fixes. Rows can be ticked and deleted, or approved, together. Ticks belong to the
+ * page shown: a new filter, sort or page starts with none.
  */
 export function InvoiceList() {
   const router = useRouter();
@@ -67,6 +81,14 @@ export function InvoiceList() {
   const [facets, setFacets] = useState<InvoiceFacets | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadedPath, setLoadedPath] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
+  const [ticks, setTicks] = useState<{ path: string; ids: Set<string> }>({
+    path: listPath,
+    ids: new Set(),
+  });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; error: boolean; path: string } | null>(null);
+  const [openDocument, setOpenDocument] = useState<string | null>(null);
   const [search, setSearch] = useState(filters.q);
   // Only typing starts the search timer. Clear filters empties the box too, but its own change of
   // the URL lands a moment later: a timer started by it would put the old filters back.
@@ -92,7 +114,7 @@ export function InvoiceList() {
     return () => {
       live = false;
     };
-  }, [listPath]);
+  }, [listPath, reloads]);
 
   useEffect(() => {
     let live = true;
@@ -121,6 +143,69 @@ export function InvoiceList() {
   const pages = pageCount(page?.total ?? 0);
   const needsReview = page?.needsReviewCount ?? 0;
   const viewAs = useViewAs(); // the review queue isn't open while viewing as a user (S-15.2)
+  const canAct = !viewAs; // nothing is changed while viewing as a user (S-15.2)
+  const rows = page?.items ?? [];
+  const ticked = ticks.path === listPath ? ticks.ids : new Set<string>();
+  const chosen = selectedRows(rows, ticked);
+  const toApprove = approvable(chosen);
+  const columnCount = COLUMNS.length + (canAct ? 1 : 0);
+
+  function tick(next: Set<string>) {
+    setTicks({ path: listPath, ids: next });
+  }
+
+  function reload() {
+    setReloads((n) => n + 1);
+  }
+
+  async function deleteChosen() {
+    if (chosen.length === 0 || !window.confirm(bulkDeleteQuestion(chosen.length))) return;
+    setBusy(true);
+    setNotice(null);
+    const result = await callApi<{ deleted?: number; missing?: number }>(
+      "POST",
+      "/documents/delete",
+      { ids: chosen.map((r) => r.documentId) },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      setNotice({ text: result.message, error: true, path: listPath });
+      return;
+    }
+    tick(new Set());
+    setNotice({
+      text: deletedNotice(result.data.deleted ?? 0, result.data.missing ?? 0),
+      error: false,
+      path: listPath,
+    });
+    reload();
+  }
+
+  async function approveChosen() {
+    if (toApprove.length === 0) return;
+    setBusy(true);
+    setNotice(null);
+    let approved = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const row of toApprove) {
+      const result = await callApi<unknown>(
+        "POST",
+        `/invoices/${encodeURIComponent(row.id)}/approve`,
+      );
+      if (result.ok) approved += 1;
+      else if (result.status === 404 || result.status === 409) skipped += 1;
+      else failed += 1;
+    }
+    setBusy(false);
+    tick(new Set());
+    setNotice({
+      text: approvedNotice(approved, skipped, failed),
+      error: failed > 0,
+      path: listPath,
+    });
+    reload();
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -218,7 +303,7 @@ export function InvoiceList() {
           label="Status"
           value={filters.status}
           onChange={(status) => go(withFilter(filters, { status }))}
-          options={INVOICE_STATUSES.map((s) => ({ value: s, label: invoiceStatusLabel(s) }))}
+          options={statusChoices(!!viewAs).map((s) => ({ value: s, label: invoiceStatusLabel(s) }))}
         />
         {isFiltered(filters) && (
           <div className="flex items-end">
@@ -243,10 +328,56 @@ export function InvoiceList() {
         </p>
       )}
 
+      {canAct && rows.length > 0 && (
+        <div className="flex items-center gap-3 rounded-md bg-muted/50 px-3 py-1.5">
+          <p className="flex-1 text-sm" data-testid="selected-count">
+            {chosen.length} selected
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              tick(allSelected(rows, ticked) ? new Set() : new Set(rows.map((r) => r.id)))
+            }
+          >
+            {allSelected(rows, ticked) ? "Clear all" : "Select all"}
+          </Button>
+        </div>
+      )}
+
+      {notice && notice.path === listPath && (
+        <p
+          role={notice.error ? "alert" : "status"}
+          className={cn(
+            "rounded-md border px-3 py-1.5 text-sm",
+            notice.error && "border-destructive/50 text-destructive",
+          )}
+          data-testid="invoice-notice"
+        >
+          {notice.text}
+        </p>
+      )}
+
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" aria-busy={loading}>
           <thead className="bg-muted/50 text-left">
             <tr>
+              {canAct && (
+                <th scope="col" className="w-10 px-3 py-2">
+                  <input
+                    type="checkbox"
+                    className="size-4 align-middle accent-primary"
+                    checked={allSelected(rows, ticked)}
+                    disabled={rows.length === 0 || busy}
+                    onChange={(e) =>
+                      tick(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())
+                    }
+                    aria-label="Select all on this page"
+                    data-testid="select-page"
+                  />
+                </th>
+              )}
               {COLUMNS.map((col) => {
                 const active = filters.sort === col.key;
                 const Arrow = filters.order === "asc" ? ArrowUp : ArrowDown;
@@ -274,18 +405,49 @@ export function InvoiceList() {
           </thead>
           <tbody>
             {page?.items.map((row) => (
-              <tr key={row.id} data-testid="invoice-row" className="border-t">
+              <tr
+                key={row.id}
+                data-testid="invoice-row"
+                data-kind={row.kind}
+                className={cn("border-t", ticked.has(row.id) && "bg-muted/40")}
+              >
+                {canAct && (
+                  <td className="w-10 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      className="size-4 align-middle accent-primary"
+                      checked={ticked.has(row.id)}
+                      disabled={busy}
+                      onChange={(e) => tick(toggled(ticked, row.id, e.target.checked))}
+                      aria-label={`Select ${rowTitle(row)}`}
+                      data-testid="row-select"
+                    />
+                  </td>
+                )}
                 <td className="px-3 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
-                <td className="px-3 py-2">
-                  <Link
-                    href={detailHref(row.id, searchParams.toString())}
-                    className="font-medium hover:underline"
-                    data-testid="invoice-link"
-                  >
-                    {row.merchant ?? "Unknown merchant"}
-                  </Link>
-                  {row.invoiceNo && (
-                    <div className="text-xs text-muted-foreground">{row.invoiceNo}</div>
+                <td className="min-w-40 px-3 py-2 [overflow-wrap:anywhere]">
+                  {row.kind === "document" ? (
+                    <button
+                      type="button"
+                      onClick={() => setOpenDocument(row.documentId)}
+                      className="text-left font-medium hover:underline"
+                      data-testid="document-link"
+                    >
+                      {rowTitle(row)}
+                    </button>
+                  ) : (
+                    <Link
+                      href={detailHref(row.id, searchParams.toString())}
+                      className="font-medium hover:underline"
+                      data-testid="invoice-link"
+                    >
+                      {rowTitle(row)}
+                    </Link>
+                  )}
+                  {(row.invoiceNo ?? row.labelNote) && (
+                    <div className="text-xs text-muted-foreground">
+                      {row.invoiceNo ?? row.labelNote}
+                    </div>
                   )}
                 </td>
                 <td className="px-3 py-2">{row.country ?? "—"}</td>
@@ -309,10 +471,7 @@ export function InvoiceList() {
             ))}
             {page && page.items.length === 0 && (
               <tr>
-                <td
-                  colSpan={COLUMNS.length}
-                  className="px-3 py-10 text-center text-muted-foreground"
-                >
+                <td colSpan={columnCount} className="px-3 py-10 text-center text-muted-foreground">
                   {isFiltered(filters)
                     ? "No invoices match these filters."
                     : "No invoices yet. Upload a bill to get started."}
@@ -321,10 +480,7 @@ export function InvoiceList() {
             )}
             {!page && !error && (
               <tr>
-                <td
-                  colSpan={COLUMNS.length}
-                  className="px-3 py-10 text-center text-muted-foreground"
-                >
+                <td colSpan={columnCount} className="px-3 py-10 text-center text-muted-foreground">
                   Loading…
                 </td>
               </tr>
@@ -336,7 +492,7 @@ export function InvoiceList() {
       {page && page.total > 0 && (
         <nav aria-label="Pages" className="flex items-center justify-between gap-3 text-sm">
           <span data-testid="invoice-count" className="text-muted-foreground">
-            {page.total} invoice{page.total === 1 ? "" : "s"}
+            {countLabel(page.total, filters.status)}
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -365,6 +521,38 @@ export function InvoiceList() {
           </div>
         </nav>
       )}
+
+      {/* Stays on screen while the rows scroll: above the phone's bottom navigation (3.5rem and
+          the safe area), at the bottom of the window from md up. Only while rows are ticked. */}
+      {canAct && chosen.length > 0 && (
+        <div
+          className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
+          data-testid="invoice-actions"
+        >
+          <Button
+            variant="outline"
+            className="text-destructive"
+            disabled={busy}
+            onClick={() => void deleteChosen()}
+          >
+            <Trash2 aria-hidden />
+            Delete {chosen.length} selected
+          </Button>
+          {toApprove.length > 0 && (
+            <Button disabled={busy} onClick={() => void approveChosen()}>
+              <Check aria-hidden />
+              Approve {toApprove.length} as is
+            </Button>
+          )}
+          {busy && <span className="text-sm text-muted-foreground">Working…</span>}
+        </div>
+      )}
+
+      <DocumentPanel
+        documentId={openDocument}
+        onClose={() => setOpenDocument(null)}
+        onChanged={reload}
+      />
     </div>
   );
 }

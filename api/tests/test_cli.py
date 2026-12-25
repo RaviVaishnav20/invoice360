@@ -199,6 +199,30 @@ def seeded_accounts(db: Session) -> list[str]:
     return sorted(a.nickname or "" for a in db.scalars(select(Account)))
 
 
+def test_seed_e2e_seeds_the_bulk_rows_once(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Invoices tab's bulk test (S-34.6): per project two invoices, a failed document and an
+    invoice in review, made again on every run, never added up."""
+    from app.db import user_session
+    from app.models import Document, Invoice
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    assert cli.main(["seed-e2e"]) == 0
+    assert cli.main(["seed-e2e"]) == 0
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    with user_session(user.id) as scoped:
+        numbers = scoped.scalars(
+            select(Invoice.invoice_no).where(Invoice.invoice_no.like("E2E-BULK-%"))
+        ).all()
+        assert sorted(n or "" for n in numbers) == sorted(
+            [f"E2E-BULK-{p}-{n}" for p in cli.E2E_BULK_PROJECTS for n in (1, 2)]
+            + [f"E2E-BULK-APPROVE-{p}" for p in cli.E2E_BULK_PROJECTS]
+        )
+        failed = scoped.scalars(
+            select(Document.status).where(Document.original_filename.like("e2e-bulk-%-failed.jpg"))
+        ).all()
+        assert failed == ["failed", "failed"]
+
+
 def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -341,11 +365,18 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     assert cli.main(["seed-e2e"]) == 0
     assert cli.main(["seed-e2e"]) == 0
     # E2E-D-*: one invoice per Playwright project for the delete test; E2E-Q-*: the same, in
-    # review, for deleting from the review queue (S-34.1).
+    # review, for deleting from the review queue (S-34.1); E2E-BULK-*: acting on several rows at
+    # once (S-34.6).
     assert invoice_nos("e2e-user@example.com") == [
         "E2E-1",
         "E2E-2",
         "E2E-3",
+        "E2E-BULK-APPROVE-DESKTOP",
+        "E2E-BULK-APPROVE-PHONE",
+        "E2E-BULK-DESKTOP-1",
+        "E2E-BULK-DESKTOP-2",
+        "E2E-BULK-PHONE-1",
+        "E2E-BULK-PHONE-2",
         "E2E-D-DESKTOP",
         "E2E-D-PHONE",
         "E2E-Q-DESKTOP",

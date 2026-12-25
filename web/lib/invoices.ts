@@ -14,9 +14,23 @@ export const SORT_KEYS = [
 export type SortKey = (typeof SORT_KEYS)[number];
 export type SortOrder = "asc" | "desc";
 
-/** Statuses a saved invoice's document can have; the others never reach this list. A `duplicate`
- * is a near-duplicate (S-17.4): kept, but not counted. */
+/** Statuses a saved invoice's document can have. A `duplicate` is a near-duplicate (S-17.4):
+ * kept, but not counted. */
 export const INVOICE_STATUSES = ["processed", "needs_review", "duplicate"] as const;
+
+/** Statuses a document stops at before an invoice is made (S-34.6): listed too, as documents. */
+export const STOPPED_STATUSES = [
+  "failed",
+  "password_needed",
+  "not_a_bill",
+  "unclear_image",
+  "paused",
+] as const;
+
+/** The Status filter's choices. During "view as" only invoices are listed (spending only, §13). */
+export function statusChoices(viewAs: boolean): readonly string[] {
+  return viewAs ? INVOICE_STATUSES : [...INVOICE_STATUSES, ...STOPPED_STATUSES];
+}
 
 /** The Overview's "possible duplicates" alert opens this list (S-17.4). */
 export const DUPLICATES_HREF = "/invoices?status=duplicate";
@@ -79,6 +93,8 @@ export const DEFAULT_FILTERS: InvoiceFilters = {
 };
 
 export type InvoiceRow = {
+  /** "document": a document that stopped before an invoice was made (S-34.6); `id` is its id. */
+  kind: "invoice" | "document";
   id: string;
   documentId: string;
   date: string | null;
@@ -97,6 +113,9 @@ export type InvoiceRow = {
   /** False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
    * the invoice it paid (S-18.2): not counted in spending. */
   countsInTotals: boolean;
+  /** Stopped documents only: the email's sender or the filename, and the email's subject. */
+  label: string | null;
+  labelNote: string | null;
 };
 
 export type InvoicePage = {
@@ -228,6 +247,7 @@ export function parseInvoicePage(body: unknown): InvoicePage {
       if (!id) return [];
       return [
         {
+          kind: r.kind === "document" ? "document" : "invoice",
           id,
           documentId: text(r.document_id) ?? "",
           date: text(r.date),
@@ -243,6 +263,8 @@ export function parseInvoicePage(body: unknown): InvoicePage {
           invoiceNo: text(r.invoice_no),
           docKind: text(r.doc_kind),
           countsInTotals: r.counts_in_totals !== false,
+          label: text(r.label),
+          labelNote: text(r.label_note),
         },
       ];
     }),
@@ -358,4 +380,67 @@ export function categoryLabel(category: string | null): string {
   if (!category) return "—";
   const words = category.replace(/[_-]+/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "—";
+}
+
+// --- Selecting rows and acting on them (S-34.6) ---
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "3 invoices" under the list, or "3 documents" when filtered to a stopped status. */
+export function countLabel(total: number, status: string): string {
+  const stopped = (STOPPED_STATUSES as readonly string[]).includes(status);
+  return plural(total, stopped ? "document" : "invoice");
+}
+
+/** What a row is called: the merchant, a stopped document's label, or "Unknown merchant". */
+export function rowTitle(row: Pick<InvoiceRow, "kind" | "merchant" | "label">): string {
+  if (row.kind === "document") return row.label ?? "Untitled document";
+  return row.merchant ?? "Unknown merchant";
+}
+
+/** `selected` with `id` ticked or unticked. */
+export function toggled(selected: ReadonlySet<string>, id: string, on: boolean): Set<string> {
+  const next = new Set(selected);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
+/** True when every row shown is ticked (and there is at least one). */
+export function allSelected(rows: readonly { id: string }[], selected: ReadonlySet<string>) {
+  return rows.length > 0 && rows.every((r) => selected.has(r.id));
+}
+
+/** The rows ticked, in the order shown; ticks for rows no longer shown are dropped. */
+export function selectedRows<T extends { id: string }>(
+  rows: readonly T[],
+  selected: ReadonlySet<string>,
+): T[] {
+  return rows.filter((r) => selected.has(r.id));
+}
+
+/** The ticked invoices waiting for review: the ones "Approve as is" applies to. */
+export function approvable(rows: readonly InvoiceRow[]): InvoiceRow[] {
+  return rows.filter((r) => r.kind === "invoice" && r.status === "needs_review");
+}
+
+/** The question asked before deleting the ticked rows. */
+export function bulkDeleteQuestion(count: number): string {
+  return count === 1
+    ? "Delete this document and its file? It stops counting in your spending. This can't be undone."
+    : `Delete ${count} documents and their files? They stop counting in your spending. This can't be undone.`;
+}
+
+/** The notice after a delete: `POST /documents/delete` answers `{deleted, missing}`. */
+export function deletedNotice(deleted: number, missing: number): string {
+  const done = `Deleted ${plural(deleted, "document")}.`;
+  return missing > 0 ? `${done} ${plural(missing, "was", "were")} already gone.` : done;
+}
+
+/** The notice after approving: how many were approved and how many had left review meanwhile. */
+export function approvedNotice(approved: number, skipped: number, failed: number): string {
+  const parts = [`Approved ${plural(approved, "invoice")}.`];
+  if (skipped > 0) parts.push(`${plural(skipped, "was", "were")} no longer waiting for review.`);
+  if (failed > 0) parts.push(`${failed} couldn't be approved. Try again.`);
+  return parts.join(" ");
 }

@@ -246,3 +246,82 @@ test("deletes an invoice from the review queue after asking", async ({ page }, t
   await page.reload();
   await expect(page.getByText("No invoices match these filters.")).toBeVisible();
 });
+
+// Stopped documents on the Invoices tab (S-34.6). `make e2e` seeds a Gmail statement waiting for
+// its password from "E2E Bank eStatements" (S-34.2); it has no invoice, but the Status filter finds
+// it, and it opens the document panel with its password prompt. Read only: both projects run it.
+test("filters stopped documents and opens one", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/invoices");
+  await page.getByLabel("Status").selectOption("password_needed");
+  await expect(page).toHaveURL(/status=password_needed/);
+  await page.getByLabel("Search").fill("E2E Bank");
+  await expect(page).toHaveURL(/q=E2E\+Bank/);
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(1);
+  const row = rows.first();
+  await expect(row).toHaveAttribute("data-kind", "document");
+  await expect(row).toContainText("E2E Bank eStatements");
+  await expect(row).toContainText("Your E2E Bank statement is ready");
+  await expect(row.getByTestId("status-chip")).toHaveText("Password needed");
+
+  await row.getByTestId("document-link").click();
+  const panel = page.getByTestId("document-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId("status-chip")).toHaveText("Password needed");
+});
+
+// Acting on several rows (S-34.6). `make e2e` seeds per project invoices E2E-BULK-<P>-1 and -2
+// and a failed document "e2e-bulk-<p>-failed.jpg" (one search finds all three), and
+// E2E-BULK-APPROVE-<P> in review, so the desktop and phone runs each change their own.
+test("deletes several rows at once after asking", async ({ page }, testInfo) => {
+  const mine = `bulk-${testInfo.project.name}`;
+  await signIn(page);
+  await page.goto(`/invoices?q=${mine}`);
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(3);
+  const failed = page.locator("[data-testid=invoice-row][data-kind=document]");
+  await expect(failed).toHaveCount(1);
+  await expect(failed).toContainText(`e2e-${mine}-failed.jpg`);
+  await expect(failed.getByTestId("status-chip")).toHaveText("Failed");
+  await expect(page.getByTestId("invoice-actions")).toHaveCount(0); // nothing ticked yet
+
+  // Tick one, then the whole page.
+  await rows.first().getByTestId("row-select").check();
+  await expect(page.getByTestId("selected-count")).toHaveText("1 selected");
+  await page.getByTestId("select-page").check();
+  await expect(page.getByTestId("selected-count")).toHaveText("3 selected");
+  const remove = page.getByRole("button", { name: "Delete 3 selected" });
+
+  // Cancelling the question keeps them, still ticked.
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toBe(
+      "Delete 3 documents and their files? They stop counting in your spending. This can't be undone.",
+    );
+    void dialog.dismiss();
+  });
+  await remove.click();
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByTestId("selected-count")).toHaveText("3 selected");
+
+  page.once("dialog", (dialog) => void dialog.accept());
+  await remove.click();
+  await expect(page.getByTestId("invoice-notice")).toHaveText("Deleted 3 documents.");
+  await expect(page.getByText("No invoices match these filters.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No invoices match these filters.")).toBeVisible();
+});
+
+test("approves invoices in review from the action bar", async ({ page }, testInfo) => {
+  const mine = `E2E-BULK-APPROVE-${testInfo.project.name.toUpperCase()}`;
+  await signIn(page);
+  await page.goto(`/invoices?q=${mine}`);
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByTestId("status-chip")).toHaveText("Needs review");
+  await rows.first().getByTestId("row-select").check();
+  await page.getByRole("button", { name: "Approve 1 as is" }).click();
+  await expect(page.getByTestId("invoice-notice")).toHaveText("Approved 1 invoice.");
+  await expect(rows.first().getByTestId("status-chip")).toHaveText("Processed");
+  await expect(page.getByTestId("invoice-actions")).toHaveCount(0); // ticks are cleared
+});

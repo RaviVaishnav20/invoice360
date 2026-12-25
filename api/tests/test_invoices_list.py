@@ -1,4 +1,5 @@
-"""The invoice list API: filters, search, sorting, pagination, the review count, isolation (S-8.1).
+"""The invoice list API: filters, search, sorting, pagination, the review count, isolation (S-8.1),
+and the documents that stopped before an invoice was made (S-34.6).
 
 Invoices are inserted directly as rows; no pipeline or AI service is involved.
 """
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.models import Document, DocumentStatus, Invoice, Merchant, User
+from app.models import Document, DocumentStatus, Invoice, Merchant, Statement, User
 from tests.helpers import make_user, signed_in
 
 S = DocumentStatus
@@ -307,3 +308,179 @@ def test_500_invoices_load_fast(db: Session, asha: User, client: TestClient) -> 
     assert response.json()["total"] == 167
     assert response.json()["needs_review_count"] == 50
     assert elapsed < 1.0, f"took {elapsed:.3f}s"
+
+
+# --- Stopped documents (S-34.6) ---
+
+
+def add_document(
+    user_id: uuid.UUID,
+    status: DocumentStatus,
+    filename: str = "scan.pdf",
+    *,
+    created: dt.datetime | None = None,
+    source_email: dict[str, Any] | None = None,
+    statement: bool = False,
+    merged_into: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """A document with no invoice, as the user."""
+    with user_session(user_id) as db:
+        document = Document(
+            user_id=user_id,
+            source_channel="gmail" if source_email else "upload",
+            original_filename=filename,
+            mime="application/pdf",
+            size_bytes=1,
+            sha256=uuid.uuid4().hex * 2,
+            status=status,
+            source_email=source_email,
+            paused_stage="triage" if status == S.PAUSED else None,
+            merged_into=merged_into,
+        )
+        if created is not None:
+            document.created_at = created
+        db.add(document)
+        db.flush()
+        if statement:
+            db.add(
+                Statement(
+                    user_id=user_id,
+                    document_id=document.id,
+                    account_type="bank_account",
+                    page_count=1,
+                )
+            )
+        db.commit()
+        return document.id
+
+
+@pytest.fixture
+def stopped(asha: User, sample: dict[str, uuid.UUID]) -> dict[str, uuid.UUID]:
+    """Next to the five invoices: stopped documents, and documents the list leaves out."""
+    at = dt.datetime(2026, 2, 15, 23, 30, tzinfo=dt.UTC)
+    failed = add_document(asha.id, S.FAILED, "receipt-feb.jpg", created=at)
+    return {
+        "failed": failed,
+        "locked": add_document(
+            asha.id,
+            S.PASSWORD_NEEDED,
+            "estatement.pdf",
+            created=at + dt.timedelta(days=30),
+            source_email={"from_name": "Emirates NBD", "subject": "Your card statement"},
+        ),
+        "unclear": add_document(asha.id, S.UNCLEAR_IMAGE, created=at - dt.timedelta(days=60)),
+        "not_a_bill": add_document(asha.id, S.NOT_A_BILL, created=at - dt.timedelta(days=61)),
+        "paused": add_document(asha.id, S.PAUSED, created=at - dt.timedelta(days=62)),
+        # Left out: still working, merged into another, or a statement's document.
+        "queued": add_document(asha.id, S.QUEUED),
+        "merged": add_document(asha.id, S.MERGED, merged_into=failed),
+        "statement": add_document(asha.id, S.PASSWORD_NEEDED, statement=True),
+    }
+
+
+def test_stopped_documents_are_listed(
+    client: TestClient, sample: dict[str, uuid.UUID], stopped: dict[str, uuid.UUID]
+) -> None:
+    body = client.get("/invoices").json()
+    assert body["total"] == 10
+    assert body["needs_review_count"] == 2  # invoices only
+    by_id = {row["id"]: row for row in body["items"]}
+    for left_out in ("queued", "merged", "statement"):
+        assert str(stopped[left_out]) not in by_id
+    locked = by_id[str(stopped["locked"])]
+    assert locked["kind"] == "document"
+    assert locked["document_id"] == locked["id"]
+    assert locked["status"] == "password_needed"
+    assert locked["date"] == "2026-03-17"  # the upload's date in UTC
+    assert locked["label"] == "Emirates NBD"
+    assert locked["label_note"] == "Your card statement"
+    assert locked["merchant"] is None
+    assert locked["grand_total"] is None
+    assert locked["source"] == "gmail"
+    failed = by_id[str(stopped["failed"])]
+    assert (failed["label"], failed["label_note"]) == ("receipt-feb.jpg", None)
+    invoice = by_id[str(sample["mar"])]
+    assert (invoice["kind"], invoice["label"]) == ("invoice", None)
+
+
+def test_newest_first_mixes_invoices_and_documents(
+    client: TestClient, sample: dict[str, uuid.UUID], stopped: dict[str, uuid.UUID]
+) -> None:
+    names = {str(v): k for k, v in (sample | stopped).items()}
+    assert [names[i] for i in ids_of(client.get("/invoices"))] == [
+        "locked",
+        "mar",
+        "inr",
+        "failed",
+        "feb",
+        "jan",
+        "unclear",
+        "not_a_bill",
+        "paused",
+        "blank",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"status": "failed"}, ["failed"]),
+        ({"status": "password_needed"}, ["locked"]),
+        (
+            {"status": ["unclear_image", "not_a_bill", "paused"]},
+            ["unclear", "not_a_bill", "paused"],
+        ),
+        ({"status": ["failed", "needs_review"]}, ["inr", "failed", "feb"]),
+        ({"status": "queued"}, []),
+        ({"status": "merged"}, []),
+        ({"q": "emirates"}, ["locked"]),
+        ({"q": "card statement"}, ["locked"]),
+        ({"q": "receipt-feb"}, ["failed"]),
+        ({"date_from": "2026-02-15", "date_to": "2026-02-28"}, ["inr", "failed"]),
+        # Merchant, country and category belong to invoices: documents drop out.
+        ({"country": "AE", "status": "failed"}, []),
+        ({"category": "grocery"}, ["inr", "feb", "jan"]),
+    ],
+)
+def test_filters_with_stopped_documents(
+    client: TestClient,
+    sample: dict[str, uuid.UUID],
+    stopped: dict[str, uuid.UUID],
+    params: dict[str, Any],
+    expected: list[str],
+) -> None:
+    names = {str(v): k for k, v in (sample | stopped).items()}
+    assert [names[i] for i in ids_of(client.get("/invoices", params=params))] == expected
+
+
+def test_merchant_filter_leaves_documents_out(
+    client: TestClient, sample: dict[str, uuid.UUID], stopped: dict[str, uuid.UUID]
+) -> None:
+    response = client.get("/invoices", params={"merchant_id": str(sample["carrefour"])})
+    assert ids_of(response) == [str(sample["feb"]), str(sample["jan"])]
+
+
+def test_sorting_puts_empty_totals_last(
+    client: TestClient, sample: dict[str, uuid.UUID], stopped: dict[str, uuid.UUID]
+) -> None:
+    for order in ("asc", "desc"):
+        items = client.get("/invoices", params={"sort": "total", "order": order}).json()["items"]
+        totals = [row["grand_total_aed"] for row in items]
+        assert totals[:4] == sorted(totals[:4], key=Decimal, reverse=order == "desc")
+        assert totals[4:] == [None] * 6
+    by_name = client.get("/invoices", params={"sort": "merchant", "order": "asc"}).json()
+    # A document sorts by its label among the merchants.
+    labels = [row["merchant"] or row["label"] for row in by_name["items"]]
+    assert labels[0] == "BigBasket"
+    assert labels.index("Emirates NBD") < labels.index("Lulu Hypermarket")
+
+
+def test_another_users_stopped_documents_are_invisible(
+    db: Session, client: TestClient, asha: User
+) -> None:
+    bilal = make_user(db, email="bilal@example.com", name="Bilal")
+    theirs = add_document(bilal.id, S.FAILED)
+    mine = add_document(asha.id, S.FAILED)
+    assert ids_of(client.get("/invoices")) == [str(mine)]
+    with signed_in(bilal.email) as bilal_client:
+        assert ids_of(bilal_client.get("/invoices")) == [str(theirs)]

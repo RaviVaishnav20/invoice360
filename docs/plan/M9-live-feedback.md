@@ -13,6 +13,8 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
   figure on the page changes to match.
 - A statement stuck at "Password needed" opens by itself once its bank's password is saved in
   Settings, or with a saved password picked from the upload row.
+- On the Invoices tab, filtering by Failed shows the stopped documents, and three ticked rows are
+  deleted at once.
 
 ---
 
@@ -139,3 +141,29 @@ to pick a password I already saved, or add a new one there, once.
 documents, and one the password opens moves on; opening with a saved password by id works for the
 owner only, never returns the password, and a wrong one leaves `password_attempts` unchanged.
 Playwright: a seeded password-needed PDF opens by picking a saved password from the dropdown.
+
+### S-34.6 Invoices: stopped documents, more status filters, select and act on many
+**Depends on:** none · **Size:** L · **Refs:** §4.1 (Invoices tab), §6.3 (stopped documents), §13
+
+**Story:** As a user, I want every bill in one list: invoices and the documents that stopped
+(failed, password needed, not a bill, unclear image, paused), filtered by any status, and I want
+to tick several and delete or approve them at once, instead of one at a time.
+
+**Tasks**
+- [x] `GET /invoices` also lists the user's stopped documents that have no invoice and no
+  statement (`kind: "document"`, labelled by the source email or the filename, dated by upload).
+  In-progress and merged documents stay on the Upload tab. Not in admin "view as" (§13).
+- [x] The Status filter offers Failed, Password needed, Not a bill, Unclear image and Paused too
+  (view as: only Processed, Needs review, Possible duplicate).
+- [x] A stopped row opens the document panel with its fixes (password, replace, process anyway).
+- [x] A checkbox on each row, "N selected" with Select all / Clear all for the page, and a sticky
+  action bar: **Delete N selected** (asks first) and **Approve N as is** (needs-review invoices
+  only). A notice says what was done. Not offered in admin "view as".
+- [x] `POST /documents/delete` deletes up to 100 of the user's documents with their files; ids
+  already gone are counted, not errors.
+
+**Acceptance criteria:** pytest: stopped documents are listed and filtered by status, in-progress,
+merged and statement documents are not, view as shows none; bulk delete removes only the user's
+own documents (user B can't delete user A's), counts missing ids, and is refused in view as.
+Playwright: filtering by Failed shows a stopped document; ticking two invoices and cancelling keeps
+them, confirming deletes both; approving a needs-review invoice from the bar clears the badge.
