@@ -2,6 +2,7 @@
 // not fetch, because only XHR reports upload progress.
 
 import { apiErrorMessage } from "@/lib/api";
+import { parseDocumentSource, type SourceEmail } from "@/lib/source-email";
 
 /** Same limits as the API (api/app/documents/service.py). */
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -241,6 +242,9 @@ export type RecentDocument = {
   mergedInto?: string | null;
   /** What triage said it is, e.g. `contract` (S-21.4). */
   docKind?: string | null;
+  /** The email it was imported from and its Gmail account (S-34.2); null for an upload. */
+  sourceEmail?: SourceEmail | null;
+  gmailAccount?: string | null;
 };
 
 /** `GET /documents` → its items; rows that don't fit are dropped. */
@@ -262,6 +266,7 @@ export function parseDocumentList(body: unknown): RecentDocument[] {
         createdAt: text(d.created_at) ?? "",
         reason: text(d.rejection_reason),
         version: fileVersion(d.sha256),
+        ...parseDocumentSource(d),
       },
     ];
   });

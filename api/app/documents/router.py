@@ -61,6 +61,7 @@ from app.documents.service import (
     delete_document,
     upload_documents,
 )
+from app.documents.source import SourceEmail, gmail_accounts
 from app.documents.states import InvalidTransition
 from app.models import (
     Contract,
@@ -130,6 +131,10 @@ class DocumentOut(BaseModel):
     # The document this one's pages were added to, when `merged` (S-17.3).
     merged_into: uuid.UUID | None
     rejection_reason: str | None
+    # For a document imported from Gmail (S-34.2): the email's sender, subject and date, and the
+    # Gmail account it came through. None for an upload. Never the email's body.
+    source_email: SourceEmail | None = None
+    gmail_account: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -186,9 +191,17 @@ class DocumentList(BaseModel):
     offset: int
 
 
-def _out(document: Document) -> DocumentOut:
+def _out(document: Document, gmail: dict[uuid.UUID, str]) -> DocumentOut:
+    columns = _columns(document)
     return DocumentOut.model_validate(
-        {**_columns(document), "has_file": document.original_key is not None}
+        {
+            **columns,
+            "has_file": document.original_key is not None,
+            "source_email": columns["source_email"] or None,
+            "gmail_account": gmail.get(document.connected_account_id)
+            if document.connected_account_id
+            else None,
+        }
     )
 
 
@@ -275,7 +288,10 @@ def list_documents(
     items = db.scalars(
         query.order_by(Document.created_at.desc(), Document.id.desc()).limit(limit).offset(offset)
     ).all()
-    return DocumentList(items=[_out(d) for d in items], total=total, limit=limit, offset=offset)
+    gmail = gmail_accounts(db, user.id, (d.connected_account_id for d in items))
+    return DocumentList(
+        items=[_out(d, gmail) for d in items], total=total, limit=limit, offset=offset
+    )
 
 
 def _failed_pages(document: Document) -> list[int]:
@@ -298,7 +314,9 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
     ).all()
     return DocumentDetail.model_validate(
         {
-            **_out(document).model_dump(),
+            **_out(
+                document, gmail_accounts(db, user_id, [document.connected_account_id])
+            ).model_dump(),
             "pages": [PageOut.model_validate(p) for p in pages],
             "events": [EventOut.model_validate(e) for e in events],
             "failed_pages": _failed_pages(document),

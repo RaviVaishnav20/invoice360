@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.documents.states import transition
 from app.models import Account, Document, DocumentPassword, DocumentStatus
 from app.passwords import one_time
-from app.passwords.banks import same_bank
+from app.passwords.banks import KNOWN_BANKS, bank_from_sender, same_bank
 from app.passwords.service import (
     ACCOUNT_OR_BANK,
     MAX_PASSWORD_LENGTH,
@@ -106,13 +106,20 @@ class Prompt:
     attempts_left: int
 
 
+def _sender_bank(document: Document) -> str | None:
+    """A well-known bank the email's sender names, for a file from Gmail whose bank isn't one of
+    the user's yet (S-34.2), so the prompt can suggest saving the password for it."""
+    source = document.source_email or {}
+    return bank_from_sender(source.get("from_email"), source.get("from_name"), KNOWN_BANKS)
+
+
 def prompt_for(db: Session, document: Document) -> Prompt | None:
     """The prompt for `document`, or None when it isn't waiting for a password. `db` must be
     scoped to the document's user."""
     if document.status != DocumentStatus.PASSWORD_NEEDED:
         return None
     attempts_left = max(0, MAX_ATTEMPTS - document.password_attempts)
-    bank = bank_for(db, document)
+    bank = bank_for(db, document) or _sender_bank(document)
     if bank is None:
         return Prompt(None, None, None, False, attempts_left)
     accounts = [

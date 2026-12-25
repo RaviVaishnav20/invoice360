@@ -44,13 +44,13 @@ the next one shows, and the deleted one is gone from the Invoices list; cancelli
 sender it came from, so I know which bank's password to save.
 
 **Tasks**
-- [ ] `GET /documents/{id}` returns the source email (sender, subject, date) and the Gmail
+- [x] `GET /documents/{id}` returns the source email (sender, subject, date) and the Gmail
   account for a document imported from Gmail; never the email body.
-- [ ] The upload row and the document panel show it for Gmail documents (all statuses, but most
+- [x] The upload row and the document panel show it for Gmail documents (all statuses, but most
   visible on "Password needed"); an upload shows its filename as today.
-- [ ] The password prompt (S-24.3) shows the same sender and subject, and suggests the bank when
+- [x] The password prompt (S-24.3) shows the same sender and subject, and suggests the bank when
   the sender's domain matches a known bank.
-- [ ] Not shown in admin "view as" (email contents are private, §13).
+- [x] Not shown in admin "view as" (email contents are private, §13).
 
 **Acceptance criteria:** pytest: the detail includes the source email for the owner only.
 Playwright: a seeded password-needed Gmail document shows its sender and subject.

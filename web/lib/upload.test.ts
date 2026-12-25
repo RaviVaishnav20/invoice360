@@ -198,7 +198,7 @@ describe("documents list", () => {
         { original_filename: "no id" },
       ],
     };
-    expect(parseDocumentList(body)).toEqual([doc()]);
+    expect(parseDocumentList(body)).toEqual([doc({ sourceEmail: null, gmailAccount: null })]);
     expect(parseDocumentList({})).toEqual([]);
   });
 

@@ -1,6 +1,7 @@
 // Invoice detail and editing (S-8.2): parsing `GET /invoices/{id}`, the form, and its problems.
 
 import { parsePaidWith, type PaidWith } from "@/lib/payments";
+import { parseSourceEmail, sourceEmailLine, type SourceEmail } from "@/lib/source-email";
 
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 const record = (value: unknown): Record<string, unknown> =>
@@ -115,40 +116,7 @@ export type InvoiceDetail = {
   sourceEmail: SourceEmail | null;
 };
 
-export type SourceEmail = {
-  fromName: string | null;
-  fromEmail: string | null;
-  subject: string | null;
-  sentAt: string | null;
-};
-
-function parseSourceEmail(value: unknown): SourceEmail | null {
-  if (value === null || typeof value !== "object") return null;
-  const r = record(value);
-  const email: SourceEmail = {
-    fromName: text(r.from_name),
-    fromEmail: text(r.from_email),
-    subject: text(r.subject),
-    sentAt: text(r.sent_at),
-  };
-  return email.fromName || email.fromEmail || email.subject || email.sentAt ? email : null;
-}
-
-/** "Amazon.ae · 12 Nov 2026": who sent the source email, and when. */
-export function sourceEmailLine(email: SourceEmail, timeZone?: string): string {
-  const sender = email.fromName ?? email.fromEmail;
-  const sent = email.sentAt ? new Date(email.sentAt) : null;
-  const date =
-    sent && !Number.isNaN(sent.getTime())
-      ? sent.toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          timeZone,
-        })
-      : null;
-  return [sender, date].filter(Boolean).join(" · ");
-}
+export { sourceEmailLine, type SourceEmail };
 
 function parseValidation(value: unknown): Validation | null {
   if (value === null || typeof value !== "object") return null;
