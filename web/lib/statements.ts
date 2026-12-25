@@ -1,6 +1,7 @@
 // A bank or card statement on its review screen (S-25.3): its printed totals, the balance checks
 // and every row, with the forms to fix a misread value. Each save runs the checks again.
 
+import type { Account } from "@/lib/accounts";
 import { formatDay } from "@/lib/fx-rates";
 import { formatMoney } from "@/lib/invoices";
 
@@ -104,6 +105,8 @@ export type Statement = {
   documentId: string;
   documentStatus: string;
   editable: boolean;
+  /** The account the statement is of. */
+  accountId: string | null;
   accountLabel: string | null;
   accountType: "bank_account" | "credit_card";
   currency: string | null;
@@ -127,6 +130,8 @@ export type TransferPrompt = {
   bank: string | null;
   last4: string | null;
   state: "ask" | "waiting";
+  /** Waiting: the user's account it went to (S-34.8). */
+  accountId: string | null;
   accountLabel: string | null;
 };
 
@@ -353,6 +358,7 @@ export function parseStatement(body: unknown): Statement | null {
     documentId,
     documentStatus: text(b.document_status) ?? "processed",
     editable: b.editable === true,
+    accountId: text(b.account_id),
     accountLabel: text(b.account_label),
     accountType: b.account_type === "credit_card" ? "credit_card" : "bank_account",
     currency: text(b.currency),
@@ -390,6 +396,7 @@ export function parseStatement(body: unknown): Statement | null {
             bank: text(r.bank),
             last4: text(r.last4),
             state: r.state === "waiting" ? "waiting" : "ask",
+            accountId: text(r.account_id),
             accountLabel: text(r.account_label),
           },
         ];
@@ -406,19 +413,40 @@ export function promptAccount(p: TransferPrompt): string | null {
   return number ? `an account ${number}` : null;
 }
 
-/** The prompt's question: "Looks like a transfer to your own account (HDFC Bank ••7788). Add it?"
- * Waiting: "Waiting for the statement of ADCB savings account ••7788 to match it." */
+/** The prompt's question: "Looks like a transfer to your own account (HDFC Bank ••7788). Add it?",
+ * "… (HDFC Bank). Which one?" when the description doesn't name it enough to add it (S-34.8).
+ * Waiting: "Looks like a transfer to your ADCB savings account ••7788. Upload its statement…" */
 export function promptQuestion(p: TransferPrompt): string {
   if (p.state === "waiting") {
     return `Looks like a transfer to your ${p.accountLabel ?? "own account"}. Upload its statement to match it.`;
   }
   const account = promptAccount(p);
-  return `Looks like a transfer to your own account${account ? ` (${account})` : ""}. Add it?`;
+  const ask = canAddAccount(p) ? "Add it?" : "Which one?";
+  return `Looks like a transfer to your own account${account ? ` (${account})` : ""}. ${ask}`;
 }
 
 /** "Yes" can add the account only when the description names its bank and last 4 digits. */
 export const canAddAccount = (p: TransferPrompt): boolean =>
   p.state === "ask" && p.bank !== null && p.last4 !== null;
+
+const folded = (s: string | null) => (s ?? "").trim().toLowerCase();
+
+/** The accounts "Which account?" offers (S-34.8): the user's active ones other than the
+ * statement's own, those of the bank the description names first ("HDFC" names "HDFC Bank"), then
+ * by bank and name. */
+export function pickableAccounts(
+  accounts: Account[],
+  prompt: TransferPrompt,
+  statementAccountId: string | null,
+): Account[] {
+  const bank = folded(prompt.bank);
+  const named = (a: Account) =>
+    bank !== "" && (folded(a.bank).includes(bank) || bank.includes(folded(a.bank))) ? 0 : 1;
+  const name = (a: Account) => `${a.bank} ${a.nickname ?? ""} ${a.last4 ?? ""}`;
+  return accounts
+    .filter((a) => a.status === "active" && a.id !== statementAccountId)
+    .sort((a, b) => named(a) - named(b) || name(a).localeCompare(name(b)));
+}
 
 const CHECK_LABELS: Record<string, string> = {
   closing_balance: "Opening + credits − debits = closing balance",

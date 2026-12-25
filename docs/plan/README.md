@@ -1,7 +1,7 @@
 # Invoice 360 — build plan
 
 This folder is the work plan for Claude Code. The plan has 10 milestones (M0–M9), made of 34 epics
-(E1–E34), made of 120 stories (S-1.1 … S-34.7). Each story is small enough to build, test and push
+(E1–E34), made of 123 stories (S-1.1 … S-34.10). Each story is small enough to build, test and push
 on its own.
 
 - Design and decisions: [`../architecture.md`](../architecture.md)
@@ -232,3 +232,6 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.5 | [Open "password needed" documents with a saved password](M9-live-feedback.md) | E34 | none | M | Done |
 | S-34.6 | [Invoices: stopped documents, more status filters, select and act on many](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.7 | [Long statements: up to 200 pages, split by period](M9-live-feedback.md) | E34 | none | L | Done |
+| S-34.8 | [Transfers to check: pick the account it went to](M9-live-feedback.md) | E34 | none | M | Ready for test |
+| S-34.9 | [Overview: every row opens the invoices behind it](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.10 | [Back takes you where you came from](M9-live-feedback.md) | E34 | none | L | To do |

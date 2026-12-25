@@ -835,7 +835,10 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   and the bank by name, short name or IFSC code (the user's banks first, then a list of UAE and
   Indian banks). When the user already has that account, the row just waits for its statement.
   "Yes" adds a savings account at that bank, in its country's currency (editable in Settings);
-  without a bank and last 4 the user adds it in Settings. "Not mine" types the row
+  "Which account?" (S-34.8) lists the user's active accounts other than the
+  statement's own (the named bank's first) and "A new account…", which opens the add-account form
+  in the prompt; the answer is kept (`status` added, `account_id`) and the row waits for that
+  account's statement, as after "Yes". A waiting prompt can be changed. "Not mine" types the row
   `sent_to_others` from the user (`txn_type_source` `user`: never typed again, never paired),
   counts it under "Transfers to others", and adds its payee (a friend who counts) when the row
   names one. A payee's pattern finds rows by VPA, or by its words in the merchant or description;

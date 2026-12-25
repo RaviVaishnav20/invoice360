@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Account } from "@/lib/accounts";
 import {
   checkDetail,
   checkLabel,
@@ -11,6 +12,7 @@ import {
   isDirty,
   merchantPlace,
   parseStatement,
+  pickableAccounts,
   promptAccount,
   promptQuestion,
   rowForm,
@@ -418,6 +420,7 @@ describe("transfer prompts", () => {
     bank: "HDFC Bank",
     last4: "7788",
     state: "ask",
+    accountId: null,
     accountLabel: null,
     ...p,
   });
@@ -433,6 +436,7 @@ describe("transfer prompts", () => {
           bank: null,
           last4: "1234",
           state: "waiting",
+          account_id: "a1",
           account_label: "ADCB savings account ••1234",
         },
         { id: "p3" },
@@ -446,6 +450,7 @@ describe("transfer prompts", () => {
         bank: null,
         last4: "1234",
         state: "waiting",
+        accountId: "a1",
         accountLabel: "ADCB savings account ••1234",
       }),
     ]);
@@ -464,7 +469,10 @@ describe("transfer prompts", () => {
       "Looks like a transfer to your own account (HDFC Bank ••7788). Add it?",
     );
     expect(promptQuestion(prompt({ bank: null, last4: null }))).toBe(
-      "Looks like a transfer to your own account. Add it?",
+      "Looks like a transfer to your own account. Which one?",
+    );
+    expect(promptQuestion(prompt({ last4: null }))).toBe(
+      "Looks like a transfer to your own account (HDFC Bank). Which one?",
     );
     expect(
       promptQuestion(prompt({ state: "waiting", accountLabel: "ADCB savings account ••7788" })),
@@ -478,5 +486,31 @@ describe("transfer prompts", () => {
     expect(canAddAccount(prompt({ bank: null }))).toBe(false);
     expect(canAddAccount(prompt({ last4: null }))).toBe(false);
     expect(canAddAccount(prompt({ state: "waiting" }))).toBe(false);
+  });
+
+  it("offers the user's other active accounts, the named bank's first", () => {
+    const account = (id: string, bank: string, last4: string, p: Partial<Account> = {}) => ({
+      id,
+      bank,
+      country: "IN",
+      type: "savings" as const,
+      last4,
+      currency: "INR",
+      nickname: null,
+      cardMember: null,
+      status: "active" as const,
+      ...p,
+    });
+    const accounts = [
+      account("own", "ADCB", "3301"),
+      account("icici", "ICICI Bank", "5521"),
+      account("nre", "HDFC Bank", "4410", { nickname: "HDFC NRE" }),
+      account("old", "HDFC Bank", "9999", { status: "archived" }),
+      account("adcb", "ADCB", "7788"),
+      account("nro", "HDFC Bank", "4420", { nickname: "HDFC NRO" }),
+    ];
+    const ids = (p: TransferPrompt) => pickableAccounts(accounts, p, "own").map((a) => a.id);
+    expect(ids(prompt({ bank: "HDFC", last4: null }))).toEqual(["nre", "nro", "adcb", "icici"]);
+    expect(ids(prompt({ bank: null, last4: null }))).toEqual(["adcb", "nre", "nro", "icici"]);
   });
 });

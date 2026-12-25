@@ -253,7 +253,98 @@ def test_yes_needs_the_bank_and_the_digits(asha: User) -> None:
             f"/statements/{statement_of(asha.id, sent)}/transfer-prompts/{prompt.id}/add-account"
         )
     assert response.status_code == 400
-    assert "Settings" in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "The description doesn't say which account. Pick it, or add a new one."
+    )
+    assert state(asha.id, sent) == PROBABLE
+
+
+def test_which_account_names_the_users_account_and_its_statement_pairs_the_row(
+    asha: User,
+) -> None:
+    """S-34.8: the description names no account, so the user picks it."""
+    book = Book(asha.id)
+    current = book.account("current", "3301")
+    nre = book.account("savings", "4410", bank="HDFC Bank")
+    (sent,) = book.statement(current, [("OWN ACCOUNT TRANSFER", "5000.00", DEBIT, NOV)])
+    statement_id = statement_of(asha.id, sent)
+    (prompt,) = prompts(asha.id)
+    with signed_in("asha@example.com") as client:
+        body = client.get(f"/statements/{statement_id}").json()
+        assert body["account_id"] == str(current)
+        (out,) = body["transfer_prompts"]
+        assert (out["state"], out["account_id"]) == ("ask", None)
+        response = client.post(
+            f"/statements/{statement_id}/transfer-prompts/{prompt.id}/account",
+            json={"account_id": str(nre)},
+        )
+        assert response.status_code == 200, response.text
+        (out,) = response.json()["transfer_prompts"]
+        assert (out["state"], out["account_id"], out["account_label"]) == (
+            "waiting",
+            str(nre),
+            "HDFC Bank savings account ••4410",
+        )
+    # Left out of spend until its statement confirms it, and a refresh keeps the answer.
+    assert state(asha.id, sent) == PROBABLE
+    with user_session(asha.id) as db:
+        refresh_pairs(db, asha.id)
+        db.commit()
+    (kept,) = prompts(asha.id)
+    assert (kept.status, kept.account_id) == ("added", nre)
+
+    (got,) = book.statement(
+        nre, [("FUNDS TRANSFER CREDIT", "5000.00", CREDIT, NOV + dt.timedelta(days=1))]
+    )
+    assert pairs(asha.id) == {(sent, got, "own_transfer")}
+    assert state(asha.id, sent) == MOVED
+    assert prompts(asha.id) == []
+
+
+def test_which_account_can_be_changed_while_waiting(asha: User) -> None:
+    book = Book(asha.id)
+    current = book.account("current", "3301")
+    first = book.account("savings", "7788", bank="ADCB")
+    second = book.account("savings", "4410", bank="HDFC Bank")
+    (sent,) = book.statement(current, [("OWN ACCOUNT TRANSFER TO XXXX7788", "50.00", DEBIT, NOV)])
+    (prompt,) = prompts(asha.id)
+    assert prompt.account_id == first  # the description names it: waiting already
+    with signed_in("asha@example.com") as client:
+        response = client.post(
+            f"/statements/{statement_of(asha.id, sent)}/transfer-prompts/{prompt.id}/account",
+            json={"account_id": str(second)},
+        )
+        assert response.status_code == 200, response.text
+    with user_session(asha.id) as db:
+        refresh_pairs(db, asha.id)
+        db.commit()
+    (kept,) = prompts(asha.id)
+    assert (kept.status, kept.account_id) == ("added", second)
+
+
+def test_which_account_refuses_the_rows_own_account_and_another_users(
+    asha: User, ben: User
+) -> None:
+    book = Book(asha.id)
+    current = book.account("current", "3301")
+    (sent,) = book.statement(current, [("OWN ACCOUNT TRANSFER", "50.00", DEBIT, NOV)])
+    bens = Book(ben.id).account("savings", "9911")
+    (prompt,) = prompts(asha.id)
+    path = f"/statements/{statement_of(asha.id, sent)}/transfer-prompts/{prompt.id}/account"
+    with signed_in("asha@example.com") as client:
+        own = client.post(path, json={"account_id": str(current)})
+        assert own.status_code == 400
+        assert own.json()["detail"] == (
+            "That's the account the money left. Pick the one it went to."
+        )
+        theirs = client.post(path, json={"account_id": str(bens)})
+        assert theirs.status_code == 404
+        nothing = client.post(path, json={"account_id": str(uuid.uuid4())})
+        assert nothing.status_code == 404
+    with signed_in("ben@example.com") as client:
+        assert client.post(path, json={"account_id": str(bens)}).status_code == 404
+    (kept,) = prompts(asha.id)
+    assert (kept.status, kept.account_id) == ("open", None)
     assert state(asha.id, sent) == PROBABLE
 
 

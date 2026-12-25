@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import cli
 from app.auth.passwords import verify_password
 from app.config import get_settings
-from app.models import User, UserRole
+from app.models import TransferPrompt, User, UserRole
 from tests.test_spend_ledger import tree  # noqa: F401 - fixture
 
 PASSWORD = "a long enough password"  # noqa: S105 - test value
@@ -189,7 +189,14 @@ def test_seed_e2e_removes_accounts(db: Session, monkeypatch: pytest.MonkeyPatch)
 
 
 # The Accounts tab's (S-29.2) and the Overview filters test's (S-34.4).
-SEEDED_ACCOUNTS = ["E2E Card", "E2E Current", "E2E Filters Bank", "E2E Filters Card"]
+SEEDED_ACCOUNTS = [
+    "E2E Card",
+    "E2E Current",
+    "E2E Filters Bank",
+    "E2E Filters Card",
+    "E2E Prompt current",
+    "E2E Prompt savings",
+]
 FILTER_ROWS = sum(len(rows) for *_, rows in cli.E2E_FILTER_ACCOUNTS)
 
 
@@ -238,13 +245,16 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
         assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
         statements = scoped.scalars(select(Statement)).all()
         # The yearly PDF's two statements (S-34.7) have no account.
-        assert len(statements) == 2 + len(cli.E2E_FILTER_ACCOUNTS) + len(cli.E2E_YEARLY_PARTS)
+        # The yearly PDF's two statements (S-34.7) and the prompts' one (S-34.8).
+        assert len(statements) == 3 + len(cli.E2E_FILTER_ACCOUNTS) + len(cli.E2E_YEARLY_PARTS)
         assert sorted(s.part_no for s in statements if s.account_id is None) == [1, 2]
         [card] = [s for s in statements if s.due_date is not None]
         today = dt.datetime.now(dt.UTC).date()
         assert card.due_date == today + dt.timedelta(days=cli.E2E_DUE_IN_DAYS)
         rows = scoped.scalars(select(Transaction)).all()
-        assert len(rows) == 2 + len(cli.E2E_TRANSFERS) + FILTER_ROWS
+        assert len(rows) == 2 + len(cli.E2E_TRANSFERS) + FILTER_ROWS + len(cli.E2E_PROMPT_ROWS)
+        prompts = scoped.scalars(select(TransferPrompt)).all()
+        assert sorted(p.status for p in prompts) == ["open", "open"]
         filtered = [r for r in rows if r.txn_date and r.txn_date.year == 2025]
         assert all(r.category_id is not None for r in filtered)  # each in a category
     admin = db.scalars(select(User).where(User.email == "e2e-admin@example.com")).one()

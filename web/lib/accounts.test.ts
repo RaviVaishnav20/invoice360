@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  bankCountry,
   accountBody,
   accountDetail,
   accountName,
@@ -105,5 +106,15 @@ describe("accountProblem", () => {
   it("needs a bank", () => {
     expect(accountProblem({ ...input, bank: "  " })).toBe("Enter the bank.");
     expect(accountProblem(input)).toBeNull();
+  });
+});
+
+describe("bankCountry", () => {
+  it("finds the country of a bank a description names", () => {
+    expect(bankCountry("HDFC Bank")).toBe("IN");
+    expect(bankCountry("ICICI")).toBe("IN");
+    expect(bankCountry("Emirates NBD")).toBe("AE");
+    expect(bankCountry("Some Other Bank")).toBeNull();
+    expect(bankCountry(null)).toBeNull();
   });
 });
