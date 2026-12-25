@@ -230,4 +230,4 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.3 | [Prices for assets bought in India](M9-live-feedback.md) | E34 | none | M | Done |
 | S-34.4 | [Overview filters: leave out transfers, accounts, categories and merchants](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.5 | [Open "password needed" documents with a saved password](M9-live-feedback.md) | E34 | none | M | Done |
-| S-34.6 | [Invoices: stopped documents, more status filters, select and act on many](M9-live-feedback.md) | E34 | none | L | Ready for test |
+| S-34.6 | [Invoices: stopped documents, more status filters, select and act on many](M9-live-feedback.md) | E34 | none | L | Done |
