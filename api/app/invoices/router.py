@@ -8,6 +8,7 @@
     POST /invoices/{id}/reprocess   admins: read it again with a chosen provider (S-8.3)
     POST /invoices/{id}/not-duplicate   a near-duplicate isn't one: counted again (S-17.4)
     PUT /invoices/{id}/lines/{line_id}/category   recategorise one item; remembered (S-13.2)
+    PUT /invoices/{id}/paid-with   the account or card that paid it (S-34.9)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their invoices; the explicit `user_id` filters are a second layer.
@@ -68,6 +69,7 @@ from app.invoices.editing import EDITABLE, BadEdit, InvoiceEdit, NotEditable, ap
 from app.invoices.review import NotInReview, approve, reprocess
 from app.matching.paid_with import PaidWith, paid_with
 from app.models import (
+    Account,
     Category,
     Correction,
     Document,
@@ -78,6 +80,7 @@ from app.models import (
     PurchaseNature,
     Statement,
 )
+from app.overview.router import BehindRow, OverviewFilters, behind_row
 from app.registry import improve
 
 router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
@@ -137,6 +140,11 @@ class InvoiceList(BaseModel):
     offset: int
     # Across all the user's invoices, whatever the filters: drives the badge.
     needs_review_count: int
+    # With `behind` (S-34.9): the name of what the Overview row names by id (a category, a
+    # merchant, an account; None for unknown, uncategorised and countries), and how many bank
+    # and card rows the row also adds up (None during "view as", which has no Transactions tab).
+    behind_name: str | None = None
+    bank_rows: int | None = None
 
 
 class MerchantFacet(BaseModel):
@@ -228,6 +236,9 @@ class InvoiceDetail(BaseModel):
     # What paid for it (S-28.3): the accounts of its paying links, oldest first. Its line items
     # were paid the same way. Empty during "view as", which shows `payment_type` instead.
     paid_with: list[PaidWith] = []
+    # The account the user said paid it (S-34.9), used while no statement row is linked. Never
+    # during "view as".
+    paid_account_id: uuid.UUID | None = None
     # card, bank, wallet or cash: all the admin may see of a payment (§13). "View as" only.
     payment_type: str | None = None
     # The email it was imported from (S-32.1): sender, subject and date. Never during "view as".
@@ -239,7 +250,16 @@ NOT_EDITABLE = "This invoice can't be edited while its document is being process
 NOT_IN_REVIEW = "This invoice isn't waiting for review."
 NOT_DUPLICATE = "This invoice isn't marked as a duplicate."
 LINE_NOT_FOUND = "Line item not found."
+BAD_MERCHANT = "That merchant isn't valid."
+ACCOUNT_NOT_FOUND = "Account not found."
+UNKNOWN = "unknown"  # a missing merchant or country, in the list's filters (S-34.9)
 CATEGORY_NOT_FOUND = "Category not found."
+
+
+class PaidWithAccount(BaseModel):
+    """The account or card that paid an invoice (S-34.9); null clears it."""
+
+    account_id: uuid.UUID | None
 
 
 class ReprocessRequest(BaseModel):
@@ -445,35 +465,45 @@ def needs_review_count(db: Session, user_id: uuid.UUID, read_only: bool = False)
 def list_invoices(
     scope: Spending,
     db: UserDB,
+    filters: OverviewFilters,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
-    merchant_id: Annotated[list[uuid.UUID] | None, Query()] = None,
+    merchant_id: Annotated[list[str] | None, Query()] = None,
     country: Annotated[list[str] | None, Query()] = None,
     category: Annotated[list[str] | None, Query()] = None,
     status: Annotated[list[DocumentStatus] | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
+    behind: Annotated[str | None, Query(max_length=300)] = None,
     sort: SortKey = "date",
     order: Literal["asc", "desc"] = "desc",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> InvoiceList:
     """Filters combine with AND; a filter given more than once matches any of its values.
-    `q` searches merchant name, invoice number and order number, ignoring case."""
+    `q` searches merchant name, invoice number and order number, ignoring case. `merchant_id`
+    and `country` also take `unknown`: no merchant, no country (S-34.9).
+
+    `behind` (S-34.9, `app.overview.behind`) lists the invoices behind an Overview row, exactly
+    as the Overview counted them: `date_from`, `date_to` and `country` are then the Overview's
+    range (spend days, by default the last 12 months) and countries, and its `exclude_*` filters
+    apply. Stopped documents aren't listed then, and `bank_rows` says how many bank and card rows
+    the row also adds up (shown in the Transactions tab)."""
     cols = _columns(scope.read_only)
     rows_query: Any = _listed(cols, scope.user_id)
-    if not scope.read_only:  # "view as" shows spending only (§13): no stopped documents
+    if not scope.read_only and not behind:  # "view as" shows spending only (§13)
         rows_query = union_all(rows_query, _stopped_documents(scope.user_id))
     listing = rows_query.subquery("listing")
     c = listing.c
     query = select(listing)
-    if date_from is not None:
-        query = query.where(c.date >= date_from)
-    if date_to is not None:
-        query = query.where(c.date <= date_to)
+    if not behind:
+        if date_from is not None:
+            query = query.where(c.date >= date_from)
+        if date_to is not None:
+            query = query.where(c.date <= date_to)
+        if country:
+            query = query.where(_one_of(c.country, [x.upper() for x in country]))
     if merchant_id:
-        query = query.where(c.merchant_id.in_(merchant_id))
-    if country:
-        query = query.where(c.country.in_([x.upper() for x in country]))
+        query = query.where(_one_of(c.merchant_id, [_merchant_value(m) for m in merchant_id]))
     if category:
         query = query.where(c.category.in_(category))
     if status:
@@ -491,20 +521,33 @@ def list_invoices(
         "source": c.source,
     }[sort]
     ordered = column.asc().nulls_last() if order == "asc" else column.desc().nulls_last()
+    row: BehindRow | None = None
     with scope.reading(db):
+        if behind:
+            row = behind_row(
+                db,
+                scope.source,
+                scope.user_id,
+                behind,
+                filters,
+                date_from,
+                date_to,
+                [x.upper() for x in country or ()],
+            )
+            query = query.where(c.id.in_(row.found.invoice_ids))
         total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
         rows = db.execute(
             query.order_by(ordered, c.created_at.desc(), c.id.desc()).limit(limit).offset(offset)
         ).all()
         display = DisplayConverter(db, scope.display_currency, scope.source.fx_rates)
         items = []
-        for row in rows:
-            item = InvoiceRow.model_validate(row, from_attributes=True)
+        for found in rows:
+            item = InvoiceRow.model_validate(found, from_attributes=True)
             item.grand_total_display = display.total(
-                row.grand_total,
-                row.currency,
-                row.grand_total_aed,
-                conversion_date(row.date, row.uploaded_at),
+                found.grand_total,
+                found.currency,
+                found.grand_total_aed,
+                conversion_date(found.date, found.uploaded_at),
             )
             items.append(item)
         reviews = needs_review_count(db, scope.user_id, scope.read_only)
@@ -515,7 +558,31 @@ def list_invoices(
         limit=limit,
         offset=offset,
         needs_review_count=reviews,
+        behind_name=row.name if row else None,
+        bank_rows=len(row.found.txn_ids) if row and not scope.read_only else None,
     )
+
+
+def _merchant_value(value: str) -> uuid.UUID | None:
+    """A `merchant_id` value: a merchant's id, or None for `unknown` (no merchant)."""
+    if value.strip() == UNKNOWN:
+        return None
+    try:
+        return uuid.UUID(value.strip())
+    except ValueError:
+        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, BAD_MERCHANT) from None
+
+
+def _one_of(column: Any, values: list[Any]) -> ColumnElement[bool]:
+    """`column` is one of `values`, where None (or `UNKNOWN`) matches a null column."""
+    missing = None in values or UNKNOWN.upper() in values
+    known = [v for v in values if v is not None and v != UNKNOWN.upper()]
+    conditions: list[ColumnElement[bool]] = []
+    if known:
+        conditions.append(column.in_(known))
+    if missing:
+        conditions.append(column.is_(None))
+    return or_(*conditions)
 
 
 @router.get("/facets", response_model=InvoiceFacets)
@@ -652,6 +719,7 @@ def invoice_detail(
         counts_in_totals=invoice.counts_in_totals,
         linked_invoice_id=invoice.linked_invoice_id,
         paid_with=paid_with(db, user_id, [invoice.id]).get(invoice.id, []),
+        paid_account_id=invoice.paid_account_id,
         source_email=SourceEmail.model_validate(source_email) if source_email else None,
     )
 
@@ -842,6 +910,40 @@ def set_category(
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, CATEGORY_NOT_FOUND)
     set_line_category(db, user.id, line, body.category_id)
     refresh_invoice_natures(db, user.id, invoice_id)
+    db.commit()
+    return invoice_detail(db, user.id, invoice_id, user.display_currency)
+
+
+@router.put(
+    "/{invoice_id}/paid-with",
+    response_model=InvoiceDetail,
+    responses={404: {}, 422: {}},
+)
+def set_paid_with(
+    invoice_id: uuid.UUID, body: PaidWithAccount, user: CurrentUser, db: UserDB
+) -> InvoiceDetail:
+    """Say which of the user's accounts or cards paid the invoice (S-34.9); null clears it.
+    "Paid from" then counts what no statement row is linked to under that account, and payment
+    matching looks for its row in that account's statements only, so it runs again now."""
+    from app.matching.engine import refresh_links  # it imports the pipeline
+
+    invoice = db.scalar(
+        select(Invoice)
+        .where(Invoice.id == invoice_id, Invoice.user_id == user.id)
+        .with_for_update()
+    )
+    if invoice is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
+    if body.account_id is not None:
+        owned = db.scalar(
+            select(Account.id).where(Account.id == body.account_id, Account.user_id == user.id)
+        )
+        if owned is None:
+            raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, ACCOUNT_NOT_FOUND)
+    if invoice.paid_account_id != body.account_id:
+        invoice.paid_account_id = body.account_id
+        db.flush()
+        refresh_links(db, user.id)
     db.commit()
     return invoice_detail(db, user.id, invoice_id, user.display_currency)
 

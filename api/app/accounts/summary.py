@@ -24,7 +24,7 @@ Descriptions and merchant names are document content: never log them.
 import datetime as dt
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -64,6 +64,34 @@ class PaidFromSlice:
     name: str
     account_type: str | None  # None for cash and unlinked
     money: Money = field(default_factory=Money)
+    invoices: int = 0  # behind its amount (S-34.9)
+    bank_rows: int = 0
+
+
+def kept_shares(
+    db: Session,
+    user_id: uuid.UUID,
+    start: dt.date,
+    end: dt.date,
+    countries: Sequence[str] = (),
+    filters: Filters = NO_FILTERS,
+) -> Iterator[tuple[Key, Share, Decimal]]:
+    """The shares "Paid from" counts between `start` and `end`, with their payer's key (an
+    account that is gone is "Not linked to an account") and the part of the share the Overview's
+    filters keep (S-34.4). A left-out payer's shares, and lines the filters leave out, are
+    skipped."""
+    upper = [c.upper() for c in countries]
+    parts = kept_parts(db, USER_TABLES, user_id, upper, filters, start, end)
+    shares = [
+        s for s in attributed(db, user_id, start, end, countries) if s.key not in filters.accounts
+    ]
+    known = _accounts(db, user_id, {s.key for s in shares if isinstance(s.key, uuid.UUID)})
+    for share in shares:
+        part = parts.get(share.line) if share.line is not None else None
+        if part == 0:
+            continue
+        key = share.key if share.key in known or share.key == CASH else UNLINKED
+        yield key, share, share.aed if part is None else share.aed * part
 
 
 def paid_from(
@@ -77,25 +105,21 @@ def paid_from(
 ) -> list[PaidFromSlice]:
     """Spend between `start` and `end` by who paid it, largest first. Adds up to the
     Overview's spend in the same range, countries and filters (S-34.4): a left-out payer's
-    slice goes, and each line keeps the part the other filters keep."""
+    slice goes, and each line keeps the part the other filters keep. Each slice also counts the
+    invoices and bank rows behind it (S-34.9, `app.overview.behind`)."""
+    from app.overview.behind import account_counts  # it imports this module
+
     display = DisplayConverter(db, display_currency)
-    upper = [c.upper() for c in countries]
-    parts = kept_parts(db, USER_TABLES, user_id, upper, filters, start, end)
+    shares = list(kept_shares(db, user_id, start, end, countries, filters))
+    counts = account_counts(shares)
     per_day: dict[tuple[Key, dt.date], Decimal] = defaultdict(Decimal)
-    for share in attributed(db, user_id, start, end, countries):
-        if share.key in filters.accounts:
-            continue
-        part = parts.get(share.line) if share.line is not None else None
-        if part == 0:
-            continue
-        per_day[(share.key, share.day)] += share.aed if part is None else share.aed * part
+    for key, share, aed in shares:
+        per_day[(key, share.day)] += aed
     names = _accounts(db, user_id, {k for k, _ in per_day if isinstance(k, uuid.UUID)})
     slices: dict[Key, PaidFromSlice] = {}
     for (key, day), aed in per_day.items():
-        account = names.get(key)
-        if account is None and key != CASH:
-            key = UNLINKED
         if key not in slices:
+            account = names.get(key)
             if account is not None:
                 slices[key] = PaidFromSlice(key, account_name(account) or "", account.type)
             else:
@@ -104,7 +128,15 @@ def paid_from(
                 )
         slices[key].money.add(aed, display.total(None, None, aed, day))
     result = [
-        PaidFromSlice(s.key, s.name, s.account_type, s.money.rounded()) for s in slices.values()
+        PaidFromSlice(
+            s.key,
+            s.name,
+            s.account_type,
+            s.money.rounded(),
+            counts[s.key].invoices,
+            counts[s.key].bank_rows,
+        )
+        for s in slices.values()
     ]
     return sorted(result, key=lambda s: (-s.money.aed, s.name))
 

@@ -2,6 +2,15 @@
 // `GET /transactions/{id}`, and the words the screens use. Amounts stay decimal strings, never
 // floats.
 
+import { cleanSelector } from "@/lib/behind";
+import {
+  NO_EXCLUSIONS,
+  appendExclusionParams,
+  appendExclusions,
+  exclusionsFromParams,
+  hasExclusions,
+  type Exclusions,
+} from "@/lib/exclusions";
 import { formatMoney, formatOriginal } from "@/lib/invoices";
 import { TXN_TYPE_LABELS, type SpendStatus, type TxnType } from "@/lib/statements";
 
@@ -89,7 +98,7 @@ export const TRANSFER_KIND_LABELS: Record<string, string> = {
 
 // --- filters --------------------------------------------------------------------------------
 
-export type TxnFilters = {
+export type TxnFilters = Exclusions & {
   accountId: string;
   dateFrom: string;
   dateTo: string;
@@ -97,10 +106,17 @@ export type TxnFilters = {
   spendStatus: string;
   match: string;
   q: string;
+  /** The Overview row the list shows the bank and card rows behind (S-34.9); "" for none. Then
+   * the dates and country are the Overview's, and its exclusions apply. */
+  behind: string;
+  country: string; // the Overview's, with `behind`
   page: number;
 };
 
 export const DEFAULT_FILTERS: TxnFilters = {
+  ...NO_EXCLUSIONS,
+  behind: "",
+  country: "",
   accountId: "",
   dateFrom: "",
   dateTo: "",
@@ -112,7 +128,7 @@ export const DEFAULT_FILTERS: TxnFilters = {
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const KEYS: [keyof Omit<TxnFilters, "page">, string, string][] = [
+const KEYS: [keyof Omit<TxnFilters, "page" | keyof Exclusions>, string, string][] = [
   // filter, page URL key, API key
   ["accountId", "account", "account_id"],
   ["dateFrom", "from", "date_from"],
@@ -121,6 +137,8 @@ const KEYS: [keyof Omit<TxnFilters, "page">, string, string][] = [
   ["spendStatus", "status", "spend_status"],
   ["match", "match", "match"],
   ["q", "q", "q"],
+  ["behind", "behind", "behind"],
+  ["country", "country", "country"],
 ];
 
 /** Filters from the page URL; anything missing or invalid takes its default. */
@@ -130,7 +148,12 @@ export function filtersFromParams(params: URLSearchParams): TxnFilters {
   const one = (key: string, allowed: readonly string[]) =>
     allowed.includes(value(key)) ? value(key) : "";
   const page = Number.parseInt(params.get("page") ?? "", 10);
+  const behind = cleanSelector(params.get("behind"));
   return {
+    // The Overview's exclusions and country only go with the row they were carried with.
+    ...(behind ? exclusionsFromParams(params) : NO_EXCLUSIONS),
+    behind,
+    country: behind ? value("country").toUpperCase() : "",
     accountId: value("account"),
     dateFrom: date("from"),
     dateTo: date("to"),
@@ -149,6 +172,7 @@ export function filtersToParams(filters: TxnFilters): URLSearchParams {
     const value = filters[key].trim();
     if (value) params.set(urlKey, value);
   }
+  if (filters.behind) appendExclusionParams(params, filters);
   if (filters.page > 1) params.set("page", String(filters.page));
   return params;
 }
@@ -160,13 +184,19 @@ export function listPath(filters: TxnFilters): string {
     const value = filters[key].trim();
     if (value) params.set(apiKey, value);
   }
+  if (filters.behind) appendExclusions(params, filters);
   params.set("limit", String(PAGE_SIZE));
   params.set("offset", String((filters.page - 1) * PAGE_SIZE));
   return `/transactions?${params.toString()}`;
 }
 
 export function isFiltered(filters: TxnFilters): boolean {
-  return KEYS.some(([key]) => filters[key].trim() !== "");
+  return KEYS.some(([key]) => filters[key].trim() !== "") || hasExclusions(filters);
+}
+
+/** Clearing the Overview row's chip: the row, and the country and exclusions carried with it. */
+export function withoutBehind(filters: TxnFilters): TxnFilters {
+  return withFilter(filters, { ...NO_EXCLUSIONS, behind: "", country: "" });
 }
 
 /** A filter change goes back to page 1. */
@@ -223,7 +253,12 @@ export type TxnRow = {
   match: Match | null;
 };
 
-export type TxnPage = { items: TxnRow[]; total: number };
+export type TxnPage = {
+  items: TxnRow[];
+  total: number;
+  /** With `behind`: the name of the category, merchant or account the row names by id. */
+  behindName: string | null;
+};
 
 const TXN_TYPES = Object.keys(TXN_TYPE_LABELS) as TxnType[];
 
@@ -260,6 +295,7 @@ export function parseTxnPage(body: unknown): TxnPage {
   return {
     items: items.map(parseRow).filter((r): r is TxnRow => r !== null),
     total: count(b.total),
+    behindName: text(b.behind_name),
   };
 }
 

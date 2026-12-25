@@ -11,6 +11,7 @@ import datetime as dt
 import uuid
 from collections.abc import Iterator
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -280,7 +281,37 @@ def test_view_as_counts_statement_spend_as_the_user_does(
 ) -> None:
     own, seen = asha_client.get(path), viewing.get(path)
     assert own.status_code == seen.status_code == 200
+    if path.startswith("/overview"):
+        # A transfer's cost is a fee with no bank row for the admin (§13): only the counts behind
+        # the rows (S-34.9) may differ, and never by more for the admin.
+        mine, theirs = _counts(own.json()), _counts(seen.json())
+        assert all(theirs[k] <= mine[k] for k in mine), (theirs, mine)
+        assert _without_counts(seen.json()) == _without_counts(own.json())
+        return
     assert seen.json() == own.json()
+
+
+COUNTS = ("invoices", "bank_rows")
+
+
+def _without_counts(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _without_counts(v) for k, v in value.items() if k not in COUNTS}
+    if isinstance(value, list):
+        return [_without_counts(v) for v in value]
+    return value
+
+
+def _counts(body: dict[str, Any]) -> dict[tuple[str, str, str], int]:
+    rows = [
+        *(
+            ("category", r["id"] or ("cash" if r["cash_unaccounted"] else "none"), r)
+            for r in body["categories"]["items"]
+        ),
+        *(("merchant", str(r["id"] or r["name"]), r) for r in body["merchants"]),
+        *(("country", str(r["country"]), r) for r in body["countries"]),
+    ]
+    return {(kind, key, count): row[count] for kind, key, row in rows for count in COUNTS}
 
 
 def test_view_as_overview_includes_statement_only_spend_and_cash(

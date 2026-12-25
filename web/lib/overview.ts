@@ -1,28 +1,29 @@
 // The Overview tab (S-14.2): filters kept in the URL, the API query, and parsing its answer.
 
+import { parseRowCounts, type RowCounts } from "@/lib/behind";
+import {
+  NO_EXCLUSIONS,
+  appendExclusionParams,
+  appendExclusions,
+  exclusionsFromParams,
+  type Exclusions,
+} from "@/lib/exclusions";
 import { formatMoney, formatOriginal } from "@/lib/invoices";
 
-/** What the Overview leaves out (S-34.4). Each list holds what is left out, so anything new
- * (an account added later, a new category) counts until it's left out. */
-export type Exclusions = {
-  excludeTransfers: boolean; // money sent to others, wallet top-ups and transfer costs
-  excludeAccounts: string[]; // account ids, "cash" or "unlinked" (the "Paid from" keys)
-  excludeCategories: string[]; // category ids, "none" (uncategorised) or "cash" (unaccounted)
-  excludeMerchants: string[]; // merchant ids, or "name:<printed name>"
-};
+export { countryLabel, type RowCounts } from "@/lib/behind";
+export {
+  NO_EXCLUSIONS,
+  appendExclusions,
+  exclusionSummary,
+  hasExclusions,
+  type Exclusions,
+} from "@/lib/exclusions";
 
 export type OverviewFilters = Exclusions & {
   dateFrom: string; // YYYY-MM-DD or "" (the API's default: the last 12 months)
   dateTo: string;
   country: string;
   categoryId: string; // the category drilled into, or "" for the top level
-};
-
-export const NO_EXCLUSIONS: Exclusions = {
-  excludeTransfers: false,
-  excludeAccounts: [],
-  excludeCategories: [],
-  excludeMerchants: [],
 };
 
 export const DEFAULT_OVERVIEW_FILTERS: OverviewFilters = {
@@ -32,16 +33,6 @@ export const DEFAULT_OVERVIEW_FILTERS: OverviewFilters = {
   categoryId: "",
   ...NO_EXCLUSIONS,
 };
-
-/** Whether anything is left out. */
-export function hasExclusions(filters: Exclusions): boolean {
-  return (
-    filters.excludeTransfers ||
-    filters.excludeAccounts.length > 0 ||
-    filters.excludeCategories.length > 0 ||
-    filters.excludeMerchants.length > 0
-  );
-}
 
 /** An amount in AED and in the display currency (null when there's no rate for it). */
 export type Amount = { aed: string; display: string | null };
@@ -54,17 +45,22 @@ export type Overview = {
   trend: { month: string; amount: Amount }[];
   categories: {
     parent: { id: string; name: string } | null;
-    items: {
+    items: (RowCounts & {
       id: string | null;
       name: string | null;
       hasChildren: boolean;
       amount: Amount;
       // Cash withdrawn and not matched by cash receipts (S-27.4), top level only.
       cashUnaccounted: boolean;
-    }[];
+    })[];
   };
-  merchants: { id: string | null; name: string | null; country: string | null; amount: Amount }[];
-  countries: { country: string | null; amount: Amount }[];
+  merchants: (RowCounts & {
+    id: string | null;
+    name: string | null;
+    country: string | null;
+    amount: Amount;
+  })[];
+  countries: (RowCounts & { country: string | null; amount: Amount })[];
   // Purchases (S-29.1): invoices, and statement rows, which have no invoice to open.
   recent: {
     id: string;
@@ -94,18 +90,6 @@ const KEYS: ["dateFrom" | "dateTo" | "country" | "categoryId", string][] = [
   ["categoryId", "category"],
 ];
 
-// The page's URL names for the exclusions, and the API's.
-const PAGE_LISTS: [keyof Omit<Exclusions, "excludeTransfers">, string, string][] = [
-  ["excludeAccounts", "no-account", "exclude_account"],
-  ["excludeCategories", "no-category", "exclude_category"],
-  ["excludeMerchants", "no-merchant", "exclude_merchant"],
-];
-
-/** Distinct, non-empty values in their first order. */
-function distinct(values: string[]): string[] {
-  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
-}
-
 export function overviewFiltersFromParams(params: URLSearchParams): OverviewFilters {
   const value = (name: string) => params.get(name)?.trim() ?? "";
   const date = (name: string) => (ISO_DATE.test(value(name)) ? value(name) : "");
@@ -114,10 +98,7 @@ export function overviewFiltersFromParams(params: URLSearchParams): OverviewFilt
     dateTo: date("to"),
     country: value("country").toUpperCase(),
     categoryId: value("category"),
-    excludeTransfers: value("no-transfers") === "1",
-    excludeAccounts: distinct(params.getAll("no-account")),
-    excludeCategories: distinct(params.getAll("no-category")),
-    excludeMerchants: distinct(params.getAll("no-merchant")),
+    ...exclusionsFromParams(params),
   };
 }
 
@@ -125,15 +106,8 @@ export function overviewFiltersFromParams(params: URLSearchParams): OverviewFilt
 export function overviewFiltersToParams(filters: OverviewFilters): URLSearchParams {
   const params = new URLSearchParams();
   for (const [key, name] of KEYS) if (filters[key]) params.set(name, filters[key]);
-  if (filters.excludeTransfers) params.set("no-transfers", "1");
-  for (const [key, name] of PAGE_LISTS) for (const v of filters[key]) params.append(name, v);
+  appendExclusionParams(params, filters);
   return params;
-}
-
-/** Adds the API's `exclude_*` parameters for what is left out. */
-export function appendExclusions(params: URLSearchParams, filters: Exclusions): void {
-  if (filters.excludeTransfers) params.set("exclude_transfers", "true");
-  for (const [key, , api] of PAGE_LISTS) for (const v of filters[key]) params.append(api, v);
 }
 
 export function overviewPath(filters: OverviewFilters): string {
@@ -212,6 +186,7 @@ export function parseOverview(body: unknown): Overview {
           hasChildren: item.has_children === true,
           amount: amount(item.amount),
           cashUnaccounted: item.cash_unaccounted === true,
+          ...parseRowCounts(item),
         };
       }),
     },
@@ -222,11 +197,13 @@ export function parseOverview(body: unknown): Overview {
         name: str(item.name),
         country: str(item.country),
         amount: amount(item.amount),
+        ...parseRowCounts(item),
       };
     }),
     countries: list(b.countries).map((c) => ({
       country: str(obj(c).country),
       amount: amount(obj(c).amount),
+      ...parseRowCounts(obj(c)),
     })),
     recent: list(b.recent).map((r) => {
       const row = obj(r);
@@ -309,20 +286,6 @@ export function withDescendants(id: string, categories: OverviewOptions["categor
   return out;
 }
 
-/** "2 categories left out", one per kind of filter in use. */
-export function exclusionSummary(filters: Exclusions): string[] {
-  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many} left out`;
-  const out: string[] = [];
-  if (filters.excludeTransfers) out.push("Transfers left out");
-  if (filters.excludeAccounts.length)
-    out.push(count(filters.excludeAccounts.length, "account", "accounts"));
-  if (filters.excludeCategories.length)
-    out.push(count(filters.excludeCategories.length, "category", "categories"));
-  if (filters.excludeMerchants.length)
-    out.push(count(filters.excludeMerchants.length, "merchant", "merchants"));
-  return out;
-}
-
 // --- Display ---
 
 /** The amount to show: in the display currency when there's a rate, otherwise in AED. */
@@ -366,7 +329,7 @@ export function monthLabel(month: string): string {
 export function merchantLabel(
   name: string | null,
   country: string | null,
-  all: Overview["merchants"],
+  all: readonly { name: string | null; country: string | null }[],
 ): string {
   if (!name) return "Unknown merchant";
   const twin = all.some((m) => m.name === name && m.country !== country);
@@ -382,17 +345,4 @@ export function categoryName(name: string | null, cashUnaccounted = false): stri
 export function categoryKey(item: { id: string | null; cashUnaccounted: boolean }): string {
   if (item.cashUnaccounted) return "cash-unaccounted";
   return item.id ?? "uncategorised";
-}
-
-const SHORT_NAMES: Record<string, string> = { AE: "UAE" };
-
-/** "IN" → "India", "AE" → "UAE"; null → "Unknown". */
-export function countryLabel(country: string | null): string {
-  if (!country) return "Unknown";
-  if (SHORT_NAMES[country]) return SHORT_NAMES[country];
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(country) ?? country;
-  } catch {
-    return country;
-  }
 }

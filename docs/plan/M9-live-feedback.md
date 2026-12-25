@@ -229,18 +229,18 @@ an account it was paid from) and see the invoices behind that amount, already fi
 open them and fix what is missing, such as an unknown merchant or an uncategorized purchase.
 
 **Tasks**
-- [ ] Every row of Categories (leaf ones too, Uncategorized, Other, Transfers to others), Top
+- [x] Every row of Categories (leaf ones too, Uncategorized, Other, Transfers to others), Top
   merchants (Unknown merchant too), By country (Unknown too) and Paid from (Not linked to an
   account too) is a link, keeping the Overview's date range and filters.
-- [ ] The Invoices tab filters by these, including what is missing: merchant unknown,
+- [x] The Invoices tab filters by these, including what is missing: merchant unknown,
   uncategorized, country unknown, not linked to an account. The filter shows as a chip that can
   be cleared ("Merchant: Unknown ✕").
-- [ ] An amount made only of bank and card rows (such as Transfers to others) opens the
+- [x] An amount made only of bank and card rows (such as Transfers to others) opens the
   Transactions tab with the same filter; a mixed one opens Invoices with "Also N bank and card
   rows · View in Transactions".
-- [ ] An invoice can be linked to the card or account it was paid with ("Paid with"); the
+- [x] An invoice can be linked to the card or account it was paid with ("Paid with"); the
   payment matching then looks for its row in that account's statements.
-- [ ] The rows that need fixing show how many ("Unknown merchant · 12 to fix").
+- [x] The rows that need fixing show how many ("Unknown merchant · 12 to fix").
 
 **Acceptance criteria:** pytest: each new Invoices filter (merchant, category, country, account
 and their missing values) lists exactly the invoices the Overview counted for that row, in the same

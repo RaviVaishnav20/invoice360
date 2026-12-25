@@ -15,6 +15,7 @@ from app.matching.score import (
     amount_part,
     date_part,
     days_after,
+    late_score,
     merchant_similarity,
     name_similarity,
     score,
@@ -177,6 +178,23 @@ def test_the_card_printed_on_the_invoice() -> None:
     assert score(replace(INVOICE, card_last4="1111"), TXN, RULES) is None
     # No account last 4 on the row: the printed card says nothing either way.
     assert score(replace(INVOICE, card_last4="1111"), replace(TXN, account_last4=None), RULES)
+
+
+def test_the_account_it_was_paid_with() -> None:
+    """S-34.9: an invoice the user says an account paid matches only that account's rows, and
+    one of them scores as if the invoice printed the card."""
+    card, other = uuid.uuid4(), uuid.uuid4()
+    paid_with = replace(INVOICE, account_id=card)
+    unknown = replace(TXN, texts=frozenset({"pos 4821 txn"}), account_id=card)
+    assert score(paid_with, unknown, RULES) == Decimal("0.750")
+    # Printing the same card too doesn't add the bonus twice.
+    assert score(replace(paid_with, card_last4="4821"), unknown, RULES) == Decimal("0.750")
+    assert score(paid_with, replace(TXN, account_id=other), RULES) is None
+    # A row with no account says nothing either way.
+    assert score(paid_with, replace(TXN, account_id=None), RULES) == Decimal("1.000")
+    late = replace(TXN, txn_date=DAY + dt.timedelta(days=20), post_date=None, account_id=other)
+    assert late_score(paid_with, late, replace(RULES, late_days=30)) is None
+    assert late_score(paid_with, replace(late, account_id=card), replace(RULES, late_days=30))
 
 
 def test_outside_the_window_or_amount_no_score() -> None:

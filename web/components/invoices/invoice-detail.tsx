@@ -13,6 +13,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { InvoiceSummary } from "@/components/invoices/invoice-summary";
 import { InvoiceTrip } from "@/components/insights/invoice-trip";
+import { PaidWithPicker } from "@/components/invoices/paid-with-picker";
 import { PaymentLinks } from "@/components/payments/payment-links";
 import { paidWithLabel } from "@/lib/payments";
 import { useViewAs } from "@/components/shell/view-as";
@@ -115,6 +116,7 @@ export function InvoiceView({
   const [loadError, setLoadError] = useState<string | null>(null);
   // Bumped on every save, so the form starts again from the saved values.
   const [version, setVersion] = useState(0);
+  const [linksVersion, setLinksVersion] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const readOnly = useViewAs() !== null;
   // The latest callback, so a new one from the parent doesn't load the invoice again.
@@ -174,6 +176,7 @@ export function InvoiceView({
       <LinkBanner detail={detail} />
       <InvoiceTrip invoiceId={detail.id} readOnly={false} />
       <PaymentLinks
+        key={`links:${linksVersion}`}
         side="invoice"
         id={detail.id}
         onChanged={() => {
@@ -181,10 +184,26 @@ export function InvoiceView({
           void callApi<unknown>("GET", `/invoices/${encodeURIComponent(detail.id)}`).then(
             (result) => {
               const parsed = result.ok ? parseInvoiceDetail(result.data) : null;
-              if (parsed) setDetail((d) => (d ? { ...d, paidWith: parsed.paidWith } : d));
+              if (parsed) {
+                setDetail((d) =>
+                  d ? { ...d, paidWith: parsed.paidWith, paidAccountId: parsed.paidAccountId } : d,
+                );
+              }
             },
           );
         }}
+        unlinked={
+          <PaidWithPicker
+            detail={detail}
+            onChanged={(next) => {
+              // Matching ran again, so the links may have changed. The form keeps what is typed.
+              setDetail((d) =>
+                d ? { ...d, paidWith: next.paidWith, paidAccountId: next.paidAccountId } : d,
+              );
+              setLinksVersion((v) => v + 1);
+            }}
+          />
+        }
       />
       {detail.status === "duplicate" && (
         <DuplicateBanner

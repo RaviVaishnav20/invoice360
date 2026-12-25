@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { cn } from "cn";
 
+import { BehindChip } from "@/components/overview/behind-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +33,7 @@ import {
   statusLabel,
   typeLabel,
   withFilter,
+  withoutBehind,
   type Match,
   type TxnFilters,
   type TxnPage,
@@ -239,6 +241,15 @@ export function TransactionList() {
           </div>
         )}
       </form>
+
+      {filters.behind && (
+        <BehindChip
+          selector={filters.behind}
+          name={page?.behindName ?? null}
+          exclusions={filters}
+          onClear={() => go(withoutBehind(filters))}
+        />
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-destructive">

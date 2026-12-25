@@ -101,13 +101,24 @@ def account_payment_type(account_type: str) -> str:
 
 
 def refresh_payment_types(db: Session, user_id: uuid.UUID) -> int:
-    """Set every invoice's `paid_by_type` from its oldest paying link's account, and clear it on
-    invoices no longer paid that way. Only changed rows are written, so running it again changes
-    nothing. The caller commits. Returns how many invoices changed."""
+    """Set every invoice's `paid_by_type` from its oldest paying link's account (else the account
+    it was paid with, S-34.9), and clear it on invoices no longer paid that way. Only changed
+    rows are written, so running it again changes nothing. The caller commits. Returns how many
+    invoices changed."""
     wanted: dict[uuid.UUID, str] = {}
     for paid in _paid(db, user_id, _paid_invoice_ids(db, user_id)):
         if paid.account is not None and paid.invoice_id not in wanted:
             wanted[paid.invoice_id] = account_payment_type(paid.account.type)
+    # With no paying link, the account the user said paid it (S-34.9).
+    for invoice_id, account_type in db.execute(
+        select(Invoice.id, Account.type)
+        .join(
+            Account,
+            and_(Account.id == Invoice.paid_account_id, Account.user_id == Invoice.user_id),
+        )
+        .where(Invoice.user_id == user_id)
+    ):
+        wanted.setdefault(invoice_id, account_payment_type(account_type))
     rows = db.execute(
         select(Invoice.id, Invoice.paid_by_type).where(
             Invoice.user_id == user_id,

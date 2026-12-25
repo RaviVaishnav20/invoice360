@@ -120,6 +120,11 @@ E2E_FILTER_ACCOUNTS: tuple[
         ((dt.date(2025, 6, 15), "E2E Filter Fuel", Decimal("30.00"), "Fuel and transport"),),
     ),
 )
+# The Overview's rows open their invoices (S-34.9): per project, a month with two invoices whose
+# merchant is unknown (AED 20 and AED 35, numbered `E2E-U-<PROJECT>-<n>`); the test names one.
+E2E_BEHIND_MONTHS = {"DESKTOP": dt.date(2025, 3, 1), "PHONE": dt.date(2025, 4, 1)}
+E2E_BEHIND_TOTALS = (Decimal("20.00"), Decimal("35.00"))
+
 E2E_REVIEW_MERCHANT = "E2E Review Shop"
 E2E_REVIEW_INVOICE = "E2E-R1"
 # The delete test: one invoice per Playwright project, since the projects may run at the same time.
@@ -275,6 +280,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
                 _seed_e2e_statements(scoped, user.id)
                 _seed_e2e_filter_statements(scoped, user.id)
+                _seed_e2e_unknown_merchants(scoped, user.id)
                 _seed_e2e_locked_statement(scoped, user.id)
                 _seed_e2e_yearly_statement(scoped, user.id)
                 _seed_e2e_transfer_prompts(scoped, user.id)
@@ -857,6 +863,41 @@ def _seed_e2e_bulk(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
                     extras={"category": "grocery"},
                 )
             )
+
+
+def _seed_e2e_unknown_merchants(db: Session, user_id: uuid.UUID) -> None:
+    """The invoices with no merchant the Overview test opens (`E2E_BEHIND_MONTHS`). Their
+    documents carry `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier ones."""
+    for project, month in E2E_BEHIND_MONTHS.items():
+        for n, total in enumerate(E2E_BEHIND_TOTALS, start=1):
+            number = f"E2E-U-{project}-{n}"
+            document = Document(
+                user_id=user_id,
+                source_channel="upload",
+                original_filename=E2E_SEED_FILENAME,
+                mime="image/jpeg",
+                size_bytes=1,
+                sha256=hashlib.sha256(f"{user_id}:{number}".encode()).hexdigest(),
+                status=DocumentStatus.PROCESSED,
+                doc_kind="receipt",
+            )
+            db.add(document)
+            db.flush()
+            db.add(
+                Invoice(
+                    user_id=user_id,
+                    document_id=document.id,
+                    doc_kind="receipt",
+                    invoice_no=number,
+                    date=month.replace(day=10 + n),
+                    country="AE",
+                    currency="AED",
+                    grand_total=total,
+                    fx_rate=Decimal(1),
+                    grand_total_aed=total,
+                )
+            )
+    db.flush()
 
 
 def _seed_e2e_review_invoice(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:

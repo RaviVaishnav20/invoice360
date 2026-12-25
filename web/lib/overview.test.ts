@@ -173,6 +173,8 @@ describe("parseOverview", () => {
       hasChildren: false,
       amount: { aed: "1.00", display: null },
       cashUnaccounted: false,
+      invoices: 0,
+      bankRows: 0,
     });
     expect(data.merchants[0].amount).toEqual({ aed: "140.00", display: null });
     expect(data.recent[0].grandTotalDisplay).toBe("113.00");

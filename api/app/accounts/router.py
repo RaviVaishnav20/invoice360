@@ -204,6 +204,9 @@ class PaidFromSliceOut(BaseModel):
     name: str
     account_type: AccountType | None
     amount: Amount
+    # What is behind the amount (S-34.9): `GET /invoices?behind=account:<key>` lists them.
+    invoices: int
+    bank_rows: int
 
 
 class PaidFromOut(BaseModel):
@@ -238,6 +241,8 @@ def get_paid_from(
                 name=s.name,
                 account_type=AccountType(s.account_type) if s.account_type else None,
                 amount=Amount(aed=s.money.aed, display=s.money.display),
+                invoices=s.invoices,
+                bank_rows=s.bank_rows,
             )
             for s in items
         ],

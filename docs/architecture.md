@@ -885,6 +885,11 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   (split shipments) and one invoice can be paid several ways (gift card + card).
 - **Results:** invoices and their line items show "Paid with <nickname> ••last4 on <date>".
   Payment proofs are linked to transactions the same way.
+- **Paid with, set by hand (S-34.9):** while no row is linked, the invoice's payments panel lets
+  the user pick the card or account that paid it (`invoices.paid_account_id`,
+  `PUT /invoices/{id}/paid-with`). Matching then looks only in that account (a cash receipt with
+  one takes part too), and "Paid from" counts what the links don't cover under that account
+  instead of "Not linked to an account". The admin sees only its payment type.
 - **How a link is chosen (S-28.1, `app.matching`):** the invoices that count, with a date, a
   currency and a total, whose documents are finished, are matched. Cash receipts are left out,
   and so is a payment proof linked to its invoice (S-18.2): the invoice carries the link. A refund
@@ -896,7 +901,9 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   - it is dated (transaction or posting date) 0 to `MATCH_MAX_DAYS` (5) days after the invoice;
   - its amount is the invoice's exactly, in the invoice's currency or as the foreign amount the
     bank printed; otherwise the AED amounts are within `MATCH_FX_TOLERANCE` (4%);
-  - a card last 4 printed on the invoice isn't another card's.
+  - a card last 4 printed on the invoice isn't another card's, and the transaction isn't in
+    another account than the one the user said paid it ("Paid with", S-34.9). Such a pair also
+    earns the card bonus.
 
   The score is amount 0.45 (in full when exact or within half the FX tolerance, down to half at
   its edge), date 0.20 (in full at 0–1 days, 0.4 of it at 5), merchant 0.35 (the invoice
@@ -1079,6 +1086,21 @@ country (as before), and a near-duplicate in "view as" isn't filtered, because t
 has no invoice. `GET /overview/options` lists what can be left out: categories, merchants with
 spend in the range, and the user's accounts. Insights and Recurring don't follow the filters
 (backlog).
+
+**What is behind a row (S-34.9, `app.overview.behind`):** every row of Categories, Top
+merchants, By country and "Paid from" opens what its amount adds up, in the same range, country
+and filters: `GET /invoices?behind=<kind>:<value>` lists the invoices and
+`GET /transactions?behind=…` the bank and card rows (statement, cash and transfer-cost lines).
+Selectors: `category:<id>` (with its sub-categories), `category:<id>:own` (a drilled-into
+category's own line), `category:none`, `category:cash`, `merchant:<id>`, `merchant:name:<printed
+name>`, `merchant:unknown`, `country:<CC>`, `country:unknown`, `account:<id>|cash|unlinked` (the
+user only). The lists are read from the same `split_lines` the Overview sums and grouped by the
+same rules, so a row lists exactly what it counts; each row also carries `invoices` and
+`bank_rows` counts. A row with invoices opens the Invoices tab (with "Also N bank and card rows ·
+View in Transactions" when mixed), a row of bank rows only opens Transactions, and the rows of
+what is missing (unknown merchant, uncategorised, unknown country, not linked to an account) show
+"N to fix". The list shows the row as a chip that clears it. An undated invoice is listed by its
+upload day, as the Overview counts it.
 
 **Export (S-33.4, `app.export`, `GET /export.xlsx` and `GET /export.zip`):** the user's data as an
 Excel workbook, one sheet each, or the same sheets as CSV files in a ZIP (UTF-8 with a byte order

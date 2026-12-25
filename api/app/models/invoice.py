@@ -106,6 +106,13 @@ class Invoice(Base):
             name="fk_invoices_document_id_documents",
             ondelete="CASCADE",
         ),
+        # Deleting the account clears only this column, never `user_id` (migration 0079).
+        ForeignKeyConstraint(
+            ["paid_account_id", "user_id"],
+            ["accounts.id", "accounts.user_id"],
+            name="fk_invoices_paid_account_id_accounts",
+            ondelete="SET NULL (paid_account_id)",
+        ),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
         CheckConstraint("country ~ '^[A-Z]{2}$'", name="country"),
         CheckConstraint("card_last4 ~ '^[0-9]{4}$'", name="card_last4"),
@@ -118,6 +125,7 @@ class Invoice(Base):
         Index("ix_invoices_linked_invoice_id", "linked_invoice_id"),
         Index("ix_invoices_user_id_order_no", "user_id", "order_no"),
         Index("ix_invoices_booking_refs", "booking_refs", postgresql_using="gin"),
+        Index("ix_invoices_paid_account_id", "paid_account_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -156,6 +164,9 @@ class Invoice(Base):
     # oldest paying link; null when none. Kept by `app.matching.paid_with.refresh_payment_types`,
     # so the admin's view shows how it was paid without reading accounts or transactions (§13).
     paid_by_type: Mapped[str | None] = mapped_column(String(8))
+    # The account or card the user says paid it (S-34.9, "Paid with"), for an invoice no statement
+    # row is linked to yet: "Paid from" counts it there, and matching looks only in that account.
+    paid_account_id: Mapped[uuid.UUID | None] = mapped_column()
     # Category fields and type extras: {"category": …, "category_fields": {…}, "type_fields": {…}}.
     extras: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     # The extraction answer this invoice was saved from. Document content: never log it.

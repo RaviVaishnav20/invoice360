@@ -367,7 +367,16 @@ def test_view_as_uses_category_and_merchant_filters(
     ):
         own, seen = overview(client, **params), overview(viewing, **params)
         assert seen["cards"] == own["cards"], params
-        assert seen["categories"] == own["categories"], params
+        # Without the counts behind each row: the admin sees no transfer's bank row (S-34.9,
+        # `tests.test_overview_behind`).
+        assert _amounts(seen["categories"]) == _amounts(own["categories"]), params
+
+
+def _amounts(categories: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {k: v for k, v in item.items() if k not in ("invoices", "bank_rows")}
+        for item in categories["items"]
+    ]
 
 
 def test_view_as_refuses_account_and_transfer_filters(
