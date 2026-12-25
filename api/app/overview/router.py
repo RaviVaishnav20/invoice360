@@ -6,14 +6,22 @@
                     (unaccounted)", S-27.4), by merchant (top 10) and by country; recent
                     purchases (invoices and statement rows); alert counts
 
+    GET /overview/options   what the filters can leave out: categories, the merchants with
+                    spend in the range, and (the user only) accounts and cards (S-34.4)
+
 Filters: `date_from` and `date_to` (default: the last 12 calendar months) and `country`
 (repeatable).
 The country filter applies everywhere except the alerts; the date range applies to the range total,
 the breakdowns and the recent purchases, not to the this-month and year-to-date cards. The trend
 covers the 12 months ending with `date_to`'s month. How spend is counted: `app.overview.service`.
 
+What to leave out (S-34.4, repeatable, `app.overview.filters`): `exclude_transfers=true`,
+`exclude_account` (an account id, `cash` or `unlinked`), `exclude_category` (an id, `none` or
+`cash`) and `exclude_merchant` (an id or `name:<printed name>`). They apply to every figure,
+the alerts included (but not the country, as before).
+
 During an admin's "view as" (S-15.2) it shows the viewed user's Overview, read from the admin
-spending views as `app_admin`.
+spending views as `app_admin`. Account and transfer filters are refused there (403, §13).
 """
 
 import datetime as dt
@@ -21,12 +29,17 @@ import uuid
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
+from sqlalchemy import select
 
+from app.accounts.attribution import CASH, UNLINKED
 from app.admin.view_as import view_as_allowed
 from app.auth.deps import Spending, UserDB
+from app.matching.paid_with import account_name
+from app.models import Account
 from app.overview import service
+from app.overview.filters import BadFilter, Filters, PrivateFilter
 from app.overview.service import BadRange, CategoryNotFound, Money
 
 router = APIRouter(prefix="/overview", tags=["overview"], responses={401: {}})
@@ -34,6 +47,28 @@ router = APIRouter(prefix="/overview", tags=["overview"], responses={401: {}})
 BAD_RANGE = "The start date must be on or before the end date."
 CATEGORY_NOT_FOUND = "Category not found."
 CASH_UNACCOUNTED = "Cash (unaccounted)"
+BAD_FILTER = "One of the filters isn't valid."
+PRIVATE_FILTER = "Account and transfer filters aren't available when viewing as a user."
+CASH_LABEL = "Cash"
+UNLINKED_LABEL = "Not linked to an account"
+
+
+def overview_filters(
+    exclude_transfers: bool = False,
+    exclude_account: Annotated[list[str] | None, Query()] = None,
+    exclude_category: Annotated[list[str] | None, Query()] = None,
+    exclude_merchant: Annotated[list[str] | None, Query()] = None,
+) -> Filters:
+    """The Overview's `exclude_*` query parameters (S-34.4)."""
+    try:
+        return Filters.parse(
+            exclude_transfers, exclude_account or (), exclude_category or (), exclude_merchant or ()
+        )
+    except BadFilter:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_FILTER) from None
+
+
+OverviewFilters = Annotated[Filters, Depends(overview_filters)]
 
 
 class Amount(BaseModel):
@@ -126,11 +161,14 @@ def _amount(money: Money) -> Amount:
 def get_overview(
     scope: Spending,
     db: UserDB,
+    filters: OverviewFilters,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
     country: Annotated[list[str] | None, Query()] = None,
     category_id: uuid.UUID | None = None,
 ) -> OverviewOut:
+    if scope.source.views and filters.private:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_FILTER)
     try:
         with scope.reading(db):
             result = service.overview(
@@ -142,7 +180,10 @@ def get_overview(
                 country or (),
                 category_id,
                 scope.source,
+                filters,
             )
+    except PrivateFilter:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_FILTER) from None
     except BadRange:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_RANGE) from None
     except CategoryNotFound:
@@ -200,3 +241,87 @@ def get_overview(
             possible_double_counts=result.possible_double_counts,
         ),
     )
+
+
+# --- Filter options (S-34.4) ---
+
+
+class CategoryOption(BaseModel):
+    id: uuid.UUID
+    parent_id: uuid.UUID | None
+    name: str
+
+
+class MerchantOption(BaseModel):
+    key: str  # the merchant's id, or "name:<printed name>" for a statement-only merchant
+    name: str | None
+    country: str | None
+    amount: Amount
+
+
+class AccountOption(BaseModel):
+    key: str  # the account's id, "cash" or "unlinked"
+    name: str
+    account_type: str | None  # None for cash and unlinked
+
+
+class OptionsOut(BaseModel):
+    categories: list[CategoryOption]
+    merchants: list[MerchantOption]  # with spend in the range, most first
+    # None during "view as": accounts aren't the admin's to see (§13)
+    accounts: list[AccountOption] | None
+
+
+@router.get("/options", response_model=OptionsOut)
+@view_as_allowed
+def get_options(
+    scope: Spending,
+    db: UserDB,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    country: Annotated[list[str] | None, Query()] = None,
+) -> OptionsOut:
+    try:
+        with scope.reading(db):
+            categories, merchants = service.filter_options(
+                db,
+                scope.user_id,
+                scope.display_currency,
+                date_from,
+                date_to,
+                country or (),
+                scope.source,
+            )
+            accounts = None if scope.source.views else _account_options(db, scope.user_id)
+    except BadRange:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_RANGE) from None
+    return OptionsOut(
+        categories=[
+            CategoryOption(id=c.id, parent_id=c.parent_id, name=c.name) for c in categories
+        ],
+        merchants=[
+            MerchantOption(
+                key=str(key) if key is not None else f"name:{name}",
+                name=name,
+                country=merchant_country,
+                amount=_amount(money),
+            )
+            for key, name, merchant_country, money in merchants
+            if key is not None or name
+        ],
+        accounts=accounts,
+    )
+
+
+def _account_options(db: UserDB, user_id: uuid.UUID) -> list[AccountOption]:
+    accounts = db.scalars(
+        select(Account).where(Account.user_id == user_id).order_by(Account.created_at, Account.id)
+    ).all()
+    return [
+        *(
+            AccountOption(key=str(a.id), name=account_name(a) or "", account_type=a.type)
+            for a in accounts
+        ),
+        AccountOption(key=CASH, name=CASH_LABEL, account_type=None),
+        AccountOption(key=UNLINKED, name=UNLINKED_LABEL, account_type=None),
+    ]

@@ -2,11 +2,27 @@
 
 import { formatMoney, formatOriginal } from "@/lib/invoices";
 
-export type OverviewFilters = {
+/** What the Overview leaves out (S-34.4). Each list holds what is left out, so anything new
+ * (an account added later, a new category) counts until it's left out. */
+export type Exclusions = {
+  excludeTransfers: boolean; // money sent to others, wallet top-ups and transfer costs
+  excludeAccounts: string[]; // account ids, "cash" or "unlinked" (the "Paid from" keys)
+  excludeCategories: string[]; // category ids, "none" (uncategorised) or "cash" (unaccounted)
+  excludeMerchants: string[]; // merchant ids, or "name:<printed name>"
+};
+
+export type OverviewFilters = Exclusions & {
   dateFrom: string; // YYYY-MM-DD or "" (the API's default: the last 12 months)
   dateTo: string;
   country: string;
   categoryId: string; // the category drilled into, or "" for the top level
+};
+
+export const NO_EXCLUSIONS: Exclusions = {
+  excludeTransfers: false,
+  excludeAccounts: [],
+  excludeCategories: [],
+  excludeMerchants: [],
 };
 
 export const DEFAULT_OVERVIEW_FILTERS: OverviewFilters = {
@@ -14,7 +30,18 @@ export const DEFAULT_OVERVIEW_FILTERS: OverviewFilters = {
   dateTo: "",
   country: "",
   categoryId: "",
+  ...NO_EXCLUSIONS,
 };
+
+/** Whether anything is left out. */
+export function hasExclusions(filters: Exclusions): boolean {
+  return (
+    filters.excludeTransfers ||
+    filters.excludeAccounts.length > 0 ||
+    filters.excludeCategories.length > 0 ||
+    filters.excludeMerchants.length > 0
+  );
+}
 
 /** An amount in AED and in the display currency (null when there's no rate for it). */
 export type Amount = { aed: string; display: string | null };
@@ -60,12 +87,24 @@ export type Overview = {
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const KEYS: [keyof OverviewFilters, string][] = [
+const KEYS: ["dateFrom" | "dateTo" | "country" | "categoryId", string][] = [
   ["dateFrom", "from"],
   ["dateTo", "to"],
   ["country", "country"],
   ["categoryId", "category"],
 ];
+
+// The page's URL names for the exclusions, and the API's.
+const PAGE_LISTS: [keyof Omit<Exclusions, "excludeTransfers">, string, string][] = [
+  ["excludeAccounts", "no-account", "exclude_account"],
+  ["excludeCategories", "no-category", "exclude_category"],
+  ["excludeMerchants", "no-merchant", "exclude_merchant"],
+];
+
+/** Distinct, non-empty values in their first order. */
+function distinct(values: string[]): string[] {
+  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
+}
 
 export function overviewFiltersFromParams(params: URLSearchParams): OverviewFilters {
   const value = (name: string) => params.get(name)?.trim() ?? "";
@@ -75,6 +114,10 @@ export function overviewFiltersFromParams(params: URLSearchParams): OverviewFilt
     dateTo: date("to"),
     country: value("country").toUpperCase(),
     categoryId: value("category"),
+    excludeTransfers: value("no-transfers") === "1",
+    excludeAccounts: distinct(params.getAll("no-account")),
+    excludeCategories: distinct(params.getAll("no-category")),
+    excludeMerchants: distinct(params.getAll("no-merchant")),
   };
 }
 
@@ -82,7 +125,15 @@ export function overviewFiltersFromParams(params: URLSearchParams): OverviewFilt
 export function overviewFiltersToParams(filters: OverviewFilters): URLSearchParams {
   const params = new URLSearchParams();
   for (const [key, name] of KEYS) if (filters[key]) params.set(name, filters[key]);
+  if (filters.excludeTransfers) params.set("no-transfers", "1");
+  for (const [key, name] of PAGE_LISTS) for (const v of filters[key]) params.append(name, v);
   return params;
+}
+
+/** Adds the API's `exclude_*` parameters for what is left out. */
+export function appendExclusions(params: URLSearchParams, filters: Exclusions): void {
+  if (filters.excludeTransfers) params.set("exclude_transfers", "true");
+  for (const [key, , api] of PAGE_LISTS) for (const v of filters[key]) params.append(api, v);
 }
 
 export function overviewPath(filters: OverviewFilters): string {
@@ -91,9 +142,27 @@ export function overviewPath(filters: OverviewFilters): string {
   if (filters.dateTo) params.set("date_to", filters.dateTo);
   if (filters.country) params.set("country", filters.country);
   if (filters.categoryId) params.set("category_id", filters.categoryId);
+  appendExclusions(params, filters);
   const query = params.toString();
   return query ? `/overview?${query}` : "/overview";
 }
+
+/** What the filters can leave out, for the range and country shown. */
+export function overviewOptionsPath(filters: OverviewFilters): string {
+  const params = new URLSearchParams();
+  if (filters.dateFrom) params.set("date_from", filters.dateFrom);
+  if (filters.dateTo) params.set("date_to", filters.dateTo);
+  if (filters.country) params.set("country", filters.country);
+  const query = params.toString();
+  return query ? `/overview/options?${query}` : "/overview/options";
+}
+
+export type OverviewOptions = {
+  categories: { id: string; parentId: string | null; name: string }[];
+  merchants: { key: string; name: string | null; country: string | null; amount: Amount }[];
+  /** Null while viewing as a user: accounts aren't the admin's to see. */
+  accounts: { key: string; name: string; accountType: string | null }[] | null;
+};
 
 // --- Parsing: amounts stay decimal strings, never floats ---
 
@@ -180,6 +249,78 @@ export function parseOverview(body: unknown): Overview {
       possibleDoubleCounts: num(alerts.possible_double_counts),
     },
   };
+}
+
+export function parseOverviewOptions(body: unknown): OverviewOptions {
+  const b = obj(body);
+  return {
+    categories: list(b.categories).map((c) => ({
+      id: str(obj(c).id) ?? "",
+      parentId: str(obj(c).parent_id),
+      name: str(obj(c).name) ?? "",
+    })),
+    merchants: list(b.merchants).map((m) => ({
+      key: str(obj(m).key) ?? "",
+      name: str(obj(m).name),
+      country: str(obj(m).country),
+      amount: amount(obj(m).amount),
+    })),
+    accounts: Array.isArray(b.accounts)
+      ? b.accounts.map((a) => ({
+          key: str(obj(a).key) ?? "",
+          name: str(obj(a).name) ?? "",
+          accountType: str(obj(a).account_type),
+        }))
+      : null,
+  };
+}
+
+/** The categories as a tree, in order: each top-level category followed by its children, with
+ * their depth (0 or more). Children whose parent is missing show at the top level. */
+export function categoryTree(
+  categories: OverviewOptions["categories"],
+): { id: string; name: string; depth: number }[] {
+  const ids = new Set(categories.map((c) => c.id));
+  const children = new Map<string | null, OverviewOptions["categories"]>();
+  for (const c of categories) {
+    const parent = c.parentId && ids.has(c.parentId) ? c.parentId : null;
+    children.set(parent, [...(children.get(parent) ?? []), c]);
+  }
+  const out: { id: string; name: string; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (parent: string | null, depth: number) => {
+    for (const c of children.get(parent) ?? []) {
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      out.push({ id: c.id, name: c.name, depth });
+      walk(c.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+
+/** A category and every category under it. */
+export function withDescendants(id: string, categories: OverviewOptions["categories"]): string[] {
+  const out = [id];
+  for (let i = 0; i < out.length; i++) {
+    for (const c of categories) if (c.parentId === out[i] && !out.includes(c.id)) out.push(c.id);
+  }
+  return out;
+}
+
+/** "2 categories left out", one per kind of filter in use. */
+export function exclusionSummary(filters: Exclusions): string[] {
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many} left out`;
+  const out: string[] = [];
+  if (filters.excludeTransfers) out.push("Transfers left out");
+  if (filters.excludeAccounts.length)
+    out.push(count(filters.excludeAccounts.length, "account", "accounts"));
+  if (filters.excludeCategories.length)
+    out.push(count(filters.excludeCategories.length, "category", "categories"));
+  if (filters.excludeMerchants.length)
+    out.push(count(filters.excludeMerchants.length, "merchant", "merchants"));
+  return out;
 }
 
 // --- Display ---

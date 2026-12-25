@@ -132,6 +132,19 @@ describe("paidFromPath", () => {
     expect(paidFromPath({ dateFrom: "2026-01-01", dateTo: "2026-02-01", country: "IN" })).toBe(
       "/accounts/paid-from?date_from=2026-01-01&date_to=2026-02-01&country=IN",
     );
+    expect(
+      paidFromPath({
+        dateFrom: "",
+        dateTo: "",
+        country: "",
+        excludeTransfers: true,
+        excludeAccounts: ["unlinked"],
+        excludeCategories: [],
+        excludeMerchants: ["m1"],
+      }),
+    ).toBe(
+      "/accounts/paid-from?exclude_transfers=true&exclude_account=unlinked&exclude_merchant=m1",
+    );
   });
 });
 

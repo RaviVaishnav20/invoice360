@@ -8,6 +8,7 @@ import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { useViewAs } from "@/components/shell/view-as";
+import { OverviewFilterBar } from "@/components/overview/overview-filters";
 import { NumberCard, Panel } from "@/components/overview/panels";
 import { SpendTrend } from "@/components/overview/spend-trend";
 import { Button } from "@/components/ui/button";
@@ -26,20 +27,24 @@ import {
   merchantLabel,
   overviewFiltersFromParams,
   overviewFiltersToParams,
+  overviewOptionsPath,
   overviewPath,
   parseOverview,
+  parseOverviewOptions,
   shownAmount,
   type Amount,
   type Overview as OverviewData,
   type OverviewFilters,
+  type OverviewOptions,
 } from "@/lib/overview";
 import { COUNTRIES } from "@/lib/profile";
 import { REVIEW_HREF } from "@/lib/review";
 import { DOUBLE_COUNTS_HREF } from "@/lib/transactions";
 
 /**
- * The Overview tab (S-14.2): where the money goes. Filters (date range, country) and the category
- * being drilled into live in the URL. Every sum is worked out by the API; the page only shows it.
+ * The Overview tab (S-14.2): where the money goes. Filters (date range, country, and what to
+ * leave out, S-34.4) and the category being drilled into live in the URL. Every sum is worked out
+ * by the API; the page only shows it.
  */
 export function Overview() {
   const router = useRouter();
@@ -47,6 +52,7 @@ export function Overview() {
   const searchParams = useSearchParams();
   const filters = overviewFiltersFromParams(new URLSearchParams(searchParams.toString()));
   const path = overviewPath(filters);
+  const optionsPath = overviewOptionsPath(filters);
 
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +79,20 @@ export function Overview() {
       live = false;
     };
   }, [path]);
+
+  const [options, setOptions] = useState<OverviewOptions | null>(null);
+  const [optionsFailed, setOptionsFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void callApi<unknown>("GET", optionsPath).then((result) => {
+      if (!live) return;
+      setOptionsFailed(!result.ok);
+      if (result.ok) setOptions(parseOverviewOptions(result.data));
+    });
+    return () => {
+      live = false;
+    };
+  }, [optionsPath]);
 
   const viewing = useViewAs() !== null;
   const loading = loadedPath !== path;
@@ -130,13 +150,29 @@ export function Overview() {
             <Button
               type="button"
               variant="ghost"
-              onClick={() => go({ ...DEFAULT_OVERVIEW_FILTERS, categoryId: filters.categoryId })}
+              onClick={() =>
+                go({
+                  ...filters,
+                  dateFrom: DEFAULT_OVERVIEW_FILTERS.dateFrom,
+                  dateTo: DEFAULT_OVERVIEW_FILTERS.dateTo,
+                  country: DEFAULT_OVERVIEW_FILTERS.country,
+                })
+              }
             >
               Last 12 months
             </Button>
           </div>
         )}
       </form>
+
+      <OverviewFilterBar
+        filters={filters}
+        options={options}
+        optionsFailed={optionsFailed}
+        currency={currency}
+        viewing={viewing}
+        onChange={(next) => go({ ...filters, ...next })}
+      />
 
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -339,8 +375,8 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
 }
 
 /**
- * "Paid from" (S-29.2): spend in the same range and countries by the account or card that paid
- * it, plus cash and what no statement shows. The user's own: never asked for during "view as",
+ * "Paid from" (S-29.2): spend in the same range, countries and filters (S-34.4) by the account
+ * or card that paid it, plus cash and what no statement shows. The user's own: never asked for during "view as",
  * when the API refuses it anyway (§13).
  */
 function PaidFromPanel({ filters, currency }: { filters: OverviewFilters; currency: string }) {

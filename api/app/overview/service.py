@@ -35,16 +35,25 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import CTE, and_, case, func, select
+from sqlalchemy import CTE, String, and_, case, cast, distinct, exists, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app import ledger
+from app.accounts.attribution import UNLINKED
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
 from app.fx.convert import FILS, DisplayConverter
 from app.models import Document, DocumentStatus, Invoice, PaymentLink, Transaction
 from app.models.payment_link import LinkStatus
 from app.models.statement import SpendStatus
+from app.overview.filters import (
+    NO_FILTERS,
+    TRANSFER_TYPES,
+    Filters,
+    left_out_categories,
+    left_out_merchant_names,
+    split_lines,
+)
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
 TREND_MONTHS = 12
@@ -147,13 +156,18 @@ class Aggregator:
         display_currency: str,
         countries: Sequence[str],
         source: Source = USER_TABLES,
+        filters: Filters = NO_FILTERS,
+        window: tuple[dt.date, dt.date] | None = None,
     ) -> None:
         self.db = db
         self.user_id = user_id
         self.source = source
+        self.filters = filters
+        self.window = window
         self.display = DisplayConverter(db, display_currency, source.fx_rates)
         self.countries = [c.upper() for c in countries]
         self.base = self._included()
+        self._split: CTE | None = None
 
     # --- Building blocks ---
 
@@ -161,8 +175,18 @@ class Aggregator:
         """The ledger lines that count as spend (`app.ledger.lines`), with their spend day."""
         return ledger.lines(self.source, self.user_id, self.countries)
 
+    @property
+    def split(self) -> CTE:
+        """The lines the Overview's filters keep, an invoice split over its line items
+        (`app.overview.filters.split_lines`). The Overview's figures all read it."""
+        if self._split is None:
+            self._split = split_lines(
+                self.db, self.source, self.user_id, self.countries, self.filters, self.window
+            )
+        return self._split
+
     def _between(self, start: dt.date, end: dt.date) -> Any:
-        return and_(self.base.c.day >= start, self.base.c.day <= end)
+        return and_(self.split.c.day >= start, self.split.c.day <= end)
 
     def _buckets(self, rows: Iterable[Any]) -> dict[Any, Bucket]:
         """Rows of (key, day, aed, count) summed per key, with display amounts per day."""
@@ -176,15 +200,12 @@ class Aggregator:
     # --- Totals ---
 
     def daily(self, start: dt.date, end: dt.date) -> dict[dt.date, Bucket]:
+        split = self.split.c
+        purchase = case((split.kind.in_(ledger.PURCHASES), split.line_id))
         rows = self.db.execute(
-            select(
-                self.base.c.day,
-                self.base.c.day,
-                func.sum(self.base.c.aed),
-                func.count().filter(self.base.c.kind.in_(ledger.PURCHASES)),
-            )
+            select(split.day, split.day, func.sum(split.aed), func.count(distinct(purchase)))
             .where(self._between(start, end))
-            .group_by(self.base.c.day)
+            .group_by(split.day)
         ).all()
         return self._buckets(rows)
 
@@ -208,11 +229,12 @@ class Aggregator:
     # --- Breakdowns ---
 
     def by_merchant(
-        self, start: dt.date, end: dt.date
+        self, start: dt.date, end: dt.date, limit: int | None = TOP_MERCHANTS
     ) -> list[tuple[Any, str | None, str | None, Money]]:
-        """The top merchants: (id, name, country, amount). A statement row's merchant has no id;
-        it joins an invoice merchant of the same name (case aside)."""
-        base = self.base.c
+        """The top merchants (all of them when `limit` is None): (id, name, country, amount). A
+        statement row's merchant has no id; it joins an invoice merchant of the same name (case
+        aside)."""
+        base = self.split.c
         rows = self.db.execute(
             select(base.merchant_id, base.merchant, base.day, func.sum(base.aed), func.count())
             .where(self._between(start, end))
@@ -239,7 +261,7 @@ class Aggregator:
 
         buckets = self._buckets((key(r[0], r[1]), r[2], r[3], r[4]) for r in rows)
         result: list[tuple[Any, str | None, str | None, Money]] = []
-        for b in sorted(buckets.values(), key=_largest)[:TOP_MERCHANTS]:
+        for b in sorted(buckets.values(), key=_largest)[:limit]:
             if isinstance(b.key, tuple):
                 result.append((None, b.key[1], None, b.money.rounded()))
                 continue
@@ -250,10 +272,11 @@ class Aggregator:
 
     def by_country(self, start: dt.date, end: dt.date) -> list[tuple[Any, Money]]:
         """Spend per country."""
+        split = self.split.c
         rows = self.db.execute(
-            select(self.base.c.country, self.base.c.day, func.sum(self.base.c.aed), func.count())
+            select(split.country, split.day, func.sum(split.aed), func.count())
             .where(self._between(start, end))
-            .group_by(self.base.c.country, self.base.c.day)
+            .group_by(split.country, split.day)
         ).all()
         return [
             (b.key, b.money.rounded()) for b in sorted(self._buckets(rows).values(), key=_largest)
@@ -276,40 +299,12 @@ class Aggregator:
                 raise CategoryNotFound(parent_id)
         has_children = {node.parent_id for node in nodes.values()}
 
-        # Each line's share of its invoice: line_total / the invoice's line totals of the same sign
-        # as its total. A purchase's discount lines are left out; a refund (S-22.2), stored
-        # negative, is shared by its negative lines, so it reduces the categories it refunds.
-        li = self.source.line_items.c
-        sign = func.sign(li.line_total)
-        lines = (
-            select(
-                li.invoice_id,
-                li.category_id,
-                li.line_total,
-                sign.label("sign"),
-                func.sum(li.line_total)
-                .over(partition_by=(li.invoice_id, sign))
-                .label("lines_total"),
-            )
-            .where(li.user_id == self.user_id, li.line_total != 0)
-            .cte("lines")
-        )
-        amount = case(
-            (lines.c.invoice_id.is_(None), self.base.c.aed),
-            else_=self.base.c.aed * lines.c.line_total / lines.c.lines_total,
-        )
-        # Only an invoice line has an `id`: other lines (fees, statement rows) keep their own
-        # category.
-        joined = and_(
-            lines.c.invoice_id == self.base.c.id, lines.c.sign == func.sign(self.base.c.aed)
-        )
-        is_cash = self.base.c.kind == ledger.Kind.CASH.value
-        category = func.coalesce(lines.c.category_id, self.base.c.category_id)
+        # Each invoice is already shared out over its lines (`split_lines`).
+        split = self.split.c
         rows = self.db.execute(
-            select(is_cash, category, self.base.c.day, func.sum(amount))
-            .select_from(self.base.outerjoin(lines, joined))
+            select(split.is_cash, split.category_id, split.day, func.sum(split.aed))
             .where(self._between(start, end))
-            .group_by(is_cash, category, self.base.c.day)
+            .group_by(split.is_cash, split.category_id, split.day)
         ).all()
 
         cash = [(day, day, aed, 0) for unaccounted, _, day, aed in rows if unaccounted]
@@ -335,8 +330,9 @@ class Aggregator:
     def recent(self, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
         """The latest purchases: invoices (`invoice_id` set) and statement rows."""
         merchants = self.source.merchants
-        base = self.base.c
-        rows = self.db.execute(
+        base = self.split.c
+        # A purchase the filters keep part of, shown whole; one row per line.
+        lines = (
             select(
                 base.kind,
                 base.line_id,
@@ -344,12 +340,29 @@ class Aggregator:
                 base.day,
                 base.currency,
                 base.grand_total,
-                base.aed,
-                func.coalesce(merchants.c.name, base.merchant).label("merchant"),
+                base.line_aed.label("aed"),
+                base.created_at,
+                base.merchant_id,
+                base.merchant,
             )
-            .outerjoin(merchants, merchants.c.id == base.merchant_id)
             .where(self._between(start, end), base.kind.in_(ledger.PURCHASES))
-            .order_by(base.day.desc(), base.created_at.desc(), base.line_id.desc())
+            .distinct()
+            .subquery("purchases")
+        )
+        p = lines.c
+        rows = self.db.execute(
+            select(
+                p.kind,
+                p.line_id,
+                p.id,
+                p.day,
+                p.currency,
+                p.grand_total,
+                p.aed,
+                func.coalesce(merchants.c.name, p.merchant).label("merchant"),
+            )
+            .outerjoin(merchants, merchants.c.id == p.merchant_id)
+            .order_by(p.day.desc(), p.created_at.desc(), p.line_id.desc())
             .limit(RECENT)
         ).all()
         return [
@@ -367,7 +380,77 @@ class Aggregator:
             for row in rows
         ]
 
-    # --- Alerts (all time, whatever the filters) ---
+    # --- Alerts (all time and every country, but the other filters apply) ---
+
+    def _invoice_kept(self, invoice_id: Any, merchant_id: Any, payment_method: Any) -> list[Any]:
+        """Conditions keeping an invoice the filters don't leave out: its merchant isn't left
+        out; some of its lines are in a category that counts (uncategorised when it has none);
+        and, for the user, a payer that counts paid it (`payment_method` None in "view as")."""
+        f = self.filters
+        out: list[Any] = []
+        if f.merchant_ids:
+            out.append(or_(merchant_id.is_(None), merchant_id.not_in(f.merchant_ids)))
+        ids, uncategorised, _ = left_out_categories(self.db, self.source, f)
+        if ids or uncategorised:
+            li = self.source.line_items.c
+            line = and_(li.invoice_id == invoice_id, li.user_id == self.user_id, li.line_total != 0)
+            named: Any = li.category_id.is_not(None)
+            if ids:
+                named = and_(named, li.category_id.not_in(ids))
+            kept_line = named if uncategorised else or_(named, li.category_id.is_(None))
+            has_kept = exists(select(li.invoice_id).where(line, kept_line))
+            if uncategorised:
+                out.append(has_kept)
+            else:
+                out.append(or_(has_kept, ~exists(select(li.invoice_id).where(line))))
+        if f.accounts and payment_method is not None:
+            wanted = [str(a) for a in f.accounts]
+            payers = (
+                select(PaymentLink.id)
+                .join(
+                    Transaction,
+                    and_(
+                        Transaction.id == PaymentLink.txn_id,
+                        Transaction.user_id == PaymentLink.user_id,
+                    ),
+                )
+                .where(
+                    PaymentLink.user_id == self.user_id,
+                    PaymentLink.invoice_id == invoice_id,
+                    PaymentLink.status.in_([LinkStatus.AUTO.value, LinkStatus.USER.value]),
+                )
+            )
+            fallback = case((payment_method == "cash", "cash"), else_="unlinked")
+            out.append(
+                or_(
+                    exists(payers.where(_account_key(Transaction.account_id).not_in(wanted))),
+                    and_(~exists(payers), fallback.not_in(wanted)),
+                )
+            )
+        return out
+
+    def _txn_kept(self) -> list[Any]:
+        """Conditions keeping a statement row the filters don't leave out (user only)."""
+        f = self.filters
+        out: list[Any] = []
+        if f.accounts:
+            wanted = [str(a) for a in f.accounts]
+            out.append(_account_key(Transaction.account_id).not_in(wanted))
+        if f.transfers:
+            out.append(
+                or_(Transaction.txn_type.is_(None), Transaction.txn_type.not_in(TRANSFER_TYPES))
+            )
+        ids, uncategorised, _ = left_out_categories(self.db, self.source, f)
+        if ids:
+            out.append(or_(Transaction.category_id.is_(None), Transaction.category_id.not_in(ids)))
+        if uncategorised:
+            out.append(Transaction.category_id.is_not(None))
+        names = left_out_merchant_names(self.db, self.source, f)
+        if names:
+            out.append(
+                or_(Transaction.merchant.is_(None), func.lower(Transaction.merchant).not_in(names))
+            )
+        return out
 
     def possible_double_counts(self) -> int:
         """Charges that count as spend, with a suggested invoice that counts too: neither side is
@@ -412,6 +495,7 @@ class Aggregator:
                 Invoice.counts_in_totals.is_(True),
                 Invoice.grand_total_aed.is_not(None),
                 ~invoice_paid,
+                *self._invoice_kept(Invoice.id, Invoice.merchant_id, None),
             )
             .exists()
         )
@@ -424,6 +508,7 @@ class Aggregator:
                 Transaction.amount_aed.is_not(None),
                 ~txn_paid,
                 suggested,
+                *self._txn_kept(),
             )
         )
         return found or 0
@@ -431,6 +516,7 @@ class Aggregator:
     def alerts(self) -> tuple[int, int, int]:
         if self.source.views:
             return self._alerts_from_views()
+        kept = self._invoice_kept(Invoice.id, Invoice.merchant_id, Invoice.payment_method)
         needs_review = self.db.scalar(
             select(func.count())
             .select_from(Invoice)
@@ -441,6 +527,7 @@ class Aggregator:
             .where(
                 Invoice.user_id == self.user_id,
                 Document.status == DocumentStatus.NEEDS_REVIEW.value,
+                *kept,
             )
         )
         not_converted = (
@@ -457,6 +544,7 @@ class Aggregator:
                     Invoice.counts_in_totals.is_(True),
                     Invoice.grand_total.is_not(None),
                     Invoice.grand_total_aed.is_(None),
+                    *kept,
                 )
             )
             or 0
@@ -469,6 +557,7 @@ class Aggregator:
                     Transaction.user_id == self.user_id,
                     Transaction.spend_status.in_([SpendStatus.SPEND, SpendStatus.REFUND]),
                     Transaction.amount_aed.is_(None),
+                    *self._txn_kept(),
                 )
             )
             or 0
@@ -485,6 +574,7 @@ class Aggregator:
             .where(
                 Invoice.user_id == self.user_id,
                 Document.status == DocumentStatus.DUPLICATE.value,
+                *kept,
             )
         )
         return needs_review or 0, duplicates or 0, not_converted or 0
@@ -493,10 +583,12 @@ class Aggregator:
         """`alerts` from the admin spending views (the invoices view holds only invoices whose
         document is `processed` or `needs_review`)."""
         v = views.INVOICES.c
+        kept = self._invoice_kept(v.id, v.merchant_id, None)
         needs_review = self.db.scalar(
             select(func.count()).where(
                 v.user_id == self.user_id,
                 v.document_status == DocumentStatus.NEEDS_REVIEW.value,
+                *kept,
             )
         )
         not_converted = self.db.scalar(
@@ -505,13 +597,20 @@ class Aggregator:
                 v.counts_in_totals.is_(True),
                 v.grand_total.is_not(None),
                 v.grand_total_aed.is_(None),
+                *kept,
             )
         )
+        # The documents view has no invoice, so near-duplicates aren't filtered.
         d = views.DOCUMENTS.c
         duplicates = self.db.scalar(
             select(func.count()).where(d.user_id == self.user_id, d.near_duplicate.is_(True))
         )
         return needs_review or 0, duplicates or 0, not_converted or 0
+
+
+def _account_key(account_id: Any) -> Any:
+    """The "Paid from" key of a transaction's account (`app.accounts.attribution`)."""
+    return func.coalesce(cast(account_id, String), UNLINKED)
 
 
 class _Outside:
@@ -557,6 +656,7 @@ def overview(
     countries: Sequence[str] = (),
     category_id: uuid.UUID | None = None,
     source: Source = USER_TABLES,
+    filters: Filters = NO_FILTERS,
 ) -> Overview:
     now = today()
     default_from, default_to = default_range(now)
@@ -564,12 +664,13 @@ def overview(
     end = date_to or default_to
     if start > end:
         raise BadRange(start, end)
-    agg = Aggregator(db, user_id, display_currency, countries, source)
-
+    filters.check(source)
     # One per-day query covers the cards, the trend and the chosen range.
     trend_start = add_months(end, -(TREND_MONTHS - 1))
     window_start = min(start, trend_start, dt.date(now.year, 1, 1))
     window_end = max(end, now, add_months(end, 1) - dt.timedelta(days=1))
+    window = (window_start, window_end)
+    agg = Aggregator(db, user_id, display_currency, countries, source, filters, window)
     days = agg.daily(window_start, window_end)
 
     in_range, count = agg.total(days, start, end)
@@ -594,3 +695,30 @@ def overview(
         not_converted=not_converted,
         possible_double_counts=agg.possible_double_counts(),
     )
+
+
+def filter_options(
+    db: Session,
+    user_id: uuid.UUID,
+    display_currency: str,
+    date_from: dt.date | None,
+    date_to: dt.date | None,
+    countries: Sequence[str] = (),
+    source: Source = USER_TABLES,
+) -> tuple[list[CategoryNode], list[tuple[Any, str | None, str | None, Money]]]:
+    """What the Overview's filters can leave out (S-34.4): every category, in the tree's order
+    (as `GET /categories` gives it), and the merchants with spend in the range, unfiltered, most
+    spend first."""
+    default_from, default_to = default_range(today())
+    start, end = date_from or default_from, date_to or default_to
+    if start > end:
+        raise BadRange(start, end)
+    c = source.categories.c
+    categories = [
+        CategoryNode(row.id, row.parent_id, row.name)
+        for row in db.execute(
+            select(c.id, c.parent_id, c.name).order_by(c.position, func.lower(c.name), c.id)
+        )
+    ]
+    agg = Aggregator(db, user_id, display_currency, countries, source)
+    return categories, agg.by_merchant(start, end, limit=None)

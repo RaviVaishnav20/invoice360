@@ -3,7 +3,7 @@
 // floats; every sum is worked out by the API.
 
 import { formatMoney, formatOriginal } from "@/lib/invoices";
-import type { Amount } from "@/lib/overview";
+import { NO_EXCLUSIONS, appendExclusions, type Amount, type Exclusions } from "@/lib/overview";
 
 export const SUMMARY_PATH = "/accounts/summary";
 
@@ -184,15 +184,14 @@ export function parsePaidFrom(body: unknown): PaidFrom {
 }
 
 /** The Overview's filters, sent to `GET /accounts/paid-from`. */
-export function paidFromPath(filters: {
-  dateFrom: string;
-  dateTo: string;
-  country: string;
-}): string {
+export function paidFromPath(
+  filters: { dateFrom: string; dateTo: string; country: string } & Partial<Exclusions>,
+): string {
   const params = new URLSearchParams();
   if (filters.dateFrom) params.set("date_from", filters.dateFrom);
   if (filters.dateTo) params.set("date_to", filters.dateTo);
   if (filters.country) params.set("country", filters.country);
+  appendExclusions(params, { ...NO_EXCLUSIONS, ...filters }); // the Overview's (S-34.4)
   const query = params.toString();
   return query ? `/accounts/paid-from?${query}` : "/accounts/paid-from";
 }

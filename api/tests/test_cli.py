@@ -12,8 +12,14 @@ from app import cli
 from app.auth.passwords import verify_password
 from app.config import get_settings
 from app.models import User, UserRole
+from tests.test_spend_ledger import tree  # noqa: F401 - fixture
 
 PASSWORD = "a long enough password"  # noqa: S105 - test value
+
+
+@pytest.fixture(autouse=True)
+def categories(tree: None) -> None:  # noqa: F811
+    """The seeded category tree, which `seed-e2e` files the Overview filter rows under."""
 
 
 @pytest.fixture(autouse=True)
@@ -182,7 +188,9 @@ def test_seed_e2e_removes_accounts(db: Session, monkeypatch: pytest.MonkeyPatch)
         assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
 
 
-SEEDED_ACCOUNTS = ["E2E Card", "E2E Current"]
+# The Accounts tab's (S-29.2) and the Overview filters test's (S-34.4).
+SEEDED_ACCOUNTS = ["E2E Card", "E2E Current", "E2E Filters Bank", "E2E Filters Card"]
+FILTER_ROWS = sum(len(rows) for *_, rows in cli.E2E_FILTER_ACCOUNTS)
 
 
 def seeded_accounts(db: Session) -> list[str]:
@@ -205,11 +213,14 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
     with user_session(user.id) as scoped:
         assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
         statements = scoped.scalars(select(Statement)).all()
-        assert len(statements) == 2
-        [card] = [s for s in statements if s.account_type == "credit_card"]
+        assert len(statements) == 2 + len(cli.E2E_FILTER_ACCOUNTS)
+        [card] = [s for s in statements if s.due_date is not None]
         today = dt.datetime.now(dt.UTC).date()
         assert card.due_date == today + dt.timedelta(days=cli.E2E_DUE_IN_DAYS)
-        assert len(scoped.scalars(select(Transaction)).all()) == 2 + len(cli.E2E_TRANSFERS)
+        rows = scoped.scalars(select(Transaction)).all()
+        assert len(rows) == 2 + len(cli.E2E_TRANSFERS) + FILTER_ROWS
+        filtered = [r for r in rows if r.txn_date and r.txn_date.year == 2025]
+        assert all(r.category_id is not None for r in filtered)  # each in a category
     admin = db.scalars(select(User).where(User.email == "e2e-admin@example.com")).one()
     with user_session(admin.id) as scoped:
         assert seeded_accounts(scoped) == []

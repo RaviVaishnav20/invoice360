@@ -129,7 +129,7 @@ def test_a_bills_panel_is_not_a_refund(asha: User) -> None:
 
 
 def test_the_refund_comes_off_the_card_it_went_back_to(asha: User) -> None:
-    from app.accounts.summary import attributed
+    from app.accounts.attribution import attributed
 
     bill(asha.id, "Noon", "200.00")
     credit_note(asha.id)

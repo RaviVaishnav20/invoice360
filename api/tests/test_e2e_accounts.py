@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.main import app
 from app.models import User, UserRole, UserStatus
 from tests.helpers import PASSWORD, login, make_user
+from tests.test_spend_ledger import tree  # noqa: F401 - fixture
 
 E2E_PASSWORD = "a long enough password"  # noqa: S105 - test value
 
@@ -81,7 +82,10 @@ def test_other_example_accounts_still_sign_in(
 
 
 def test_remove_e2e_users_deletes_the_test_accounts_and_nothing_else(
-    db: Session, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    db: Session,
+    tree: None,  # noqa: F811 - the seed files its Overview filter rows under categories
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     e2e_stack(monkeypatch, on=True)
     monkeypatch.setenv(cli.E2E_PASSWORD_ENV, E2E_PASSWORD)
