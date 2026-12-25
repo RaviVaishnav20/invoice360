@@ -83,25 +83,29 @@ moved to myself, one bank account or card, some categories or merchants, so the 
 answers the question I have right now.
 
 **Tasks**
-- [ ] Ask when the story starts:
+- [x] Ask when the story starts:
   - which transfers to myself still count today (to an account that isn't in the app, or ones
     not paired)
   - whether the choices are kept between visits or only in the link
   - whether the other tabs follow the same filters
-- [ ] Filters next to the date range and country:
+
+  Answers: "transfers" leaves out what still counts (sent to others, wallet top-ups, transfer
+  costs), since own transfers and card payments never count; the filters live only in the URL;
+  only the Overview (and its "Paid from") follows them, the other tabs are in the backlog.
+- [x] Filters next to the date range and country:
   - include or leave out own transfers and card bill payments
   - accounts and cards: tick which count
   - categories: tick which count
   - merchants: leave out chosen ones
-- [ ] Every figure on the Overview follows the filters:
+- [x] Every figure on the Overview follows the filters:
   - totals
   - trend
   - by category / merchant / country
   - paid from
   - alerts
-- [ ] The filters live in the URL, like the date range, so a filtered view can be reloaded and
+- [x] The filters live in the URL, like the date range, so a filtered view can be reloaded and
   shared with yourself; **Clear filters** resets them.
-- [ ] `GET /overview` takes the filters and applies them in the database. An admin "view as" can
+- [x] `GET /overview` takes the filters and applies them in the database. An admin "view as" can
   use category and merchant filters, never account ones (§13).
 
 **Acceptance criteria:** pytest: each filter changes the totals by exactly the left-out amounts,

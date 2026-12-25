@@ -4,6 +4,12 @@ import {
   DEFAULT_OVERVIEW_FILTERS,
   categoryKey,
   categoryName,
+  categoryTree,
+  exclusionSummary,
+  hasExclusions,
+  overviewOptionsPath,
+  parseOverviewOptions,
+  withDescendants,
   chartValue,
   countryLabel,
   merchantLabel,
@@ -59,6 +65,10 @@ describe("overview filters", () => {
       dateTo: "",
       country: "IN",
       categoryId: "abc",
+      excludeTransfers: false,
+      excludeAccounts: [],
+      excludeCategories: [],
+      excludeMerchants: [],
     });
     expect(overviewFiltersFromParams(new URLSearchParams())).toEqual(DEFAULT_OVERVIEW_FILTERS);
   });
@@ -68,6 +78,84 @@ describe("overview filters", () => {
     expect(overviewFiltersToParams(filters).toString()).toBe("to=2026-06-30&category=c1");
     expect(overviewPath(filters)).toBe("/overview?date_to=2026-06-30&category_id=c1");
     expect(overviewPath(DEFAULT_OVERVIEW_FILTERS)).toBe("/overview");
+  });
+
+  it("keeps what is left out in the URL and sends it to the API (S-34.4)", () => {
+    const params = new URLSearchParams(
+      "no-transfers=1&no-account=a1&no-account=cash&no-account=a1&no-category=c1&no-merchant=name%3AEmarat&no-merchant=",
+    );
+    const filters = overviewFiltersFromParams(params);
+    expect(filters.excludeTransfers).toBe(true);
+    expect(filters.excludeAccounts).toEqual(["a1", "cash"]);
+    expect(filters.excludeCategories).toEqual(["c1"]);
+    expect(filters.excludeMerchants).toEqual(["name:Emarat"]);
+    expect(hasExclusions(filters)).toBe(true);
+    expect(hasExclusions(DEFAULT_OVERVIEW_FILTERS)).toBe(false);
+
+    // A round trip gives the same filters back.
+    expect(overviewFiltersFromParams(overviewFiltersToParams(filters))).toEqual(filters);
+    expect(overviewPath(filters)).toBe(
+      "/overview?exclude_transfers=true&exclude_account=a1&exclude_account=cash" +
+        "&exclude_category=c1&exclude_merchant=name%3AEmarat",
+    );
+    // Options are for the range and country only, never the exclusions.
+    expect(overviewOptionsPath({ ...filters, dateFrom: "2026-01-01" })).toBe(
+      "/overview/options?date_from=2026-01-01",
+    );
+    expect(
+      overviewFiltersFromParams(new URLSearchParams("no-transfers=yes")).excludeTransfers,
+    ).toBe(false);
+  });
+
+  it("summarises what is left out", () => {
+    expect(
+      exclusionSummary({
+        excludeTransfers: true,
+        excludeAccounts: ["a"],
+        excludeCategories: ["c1", "c2"],
+        excludeMerchants: [],
+      }),
+    ).toEqual(["Transfers left out", "1 account left out", "2 categories left out"]);
+  });
+});
+
+describe("filter options", () => {
+  const categories = [
+    { id: "g", parentId: null, name: "Groceries" },
+    { id: "d", parentId: "g", name: "Dairy" },
+    { id: "m", parentId: "d", name: "Milk" },
+    { id: "e", parentId: null, name: "Electronics" },
+    { id: "o", parentId: "gone", name: "Orphan" },
+  ];
+
+  it("orders categories as a tree, children after their parent", () => {
+    expect(categoryTree(categories)).toEqual([
+      { id: "g", name: "Groceries", depth: 0 },
+      { id: "d", name: "Dairy", depth: 1 },
+      { id: "m", name: "Milk", depth: 2 },
+      { id: "e", name: "Electronics", depth: 0 },
+      { id: "o", name: "Orphan", depth: 0 },
+    ]);
+    expect(withDescendants("g", categories)).toEqual(["g", "d", "m"]);
+    expect(withDescendants("e", categories)).toEqual(["e"]);
+  });
+
+  it("parses the options; no accounts while viewing as a user", () => {
+    const body = {
+      categories: [{ id: "g", parent_id: null, name: "Groceries" }],
+      merchants: [{ key: "name:Emarat", name: "Emarat", country: null, amount: { aed: "40.00" } }],
+      accounts: [{ key: "cash", name: "Cash", account_type: null }],
+    };
+    const options = parseOverviewOptions(body);
+    expect(options.categories).toEqual([{ id: "g", parentId: null, name: "Groceries" }]);
+    expect(options.merchants[0]).toEqual({
+      key: "name:Emarat",
+      name: "Emarat",
+      country: null,
+      amount: { aed: "40.00", display: null },
+    });
+    expect(options.accounts).toEqual([{ key: "cash", name: "Cash", accountType: null }]);
+    expect(parseOverviewOptions({ ...body, accounts: null }).accounts).toBeNull();
   });
 });
 

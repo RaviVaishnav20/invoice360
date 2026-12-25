@@ -1004,7 +1004,7 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 
 | Tab | Contents | Admin view |
 |---|---|---|
-| Overview | Spend this month and year to date (AED), trend, by category / merchant / country, paid-from breakdown (user only), alerts | Yes (without paid-from details) |
+| Overview | Spend this month and year to date (AED), trend, by category / merchant / country, paid-from breakdown (user only), alerts; filters to leave out transfers, accounts, categories and merchants (S-34.4) | Yes (without paid-from details, and only the category and merchant filters) |
 | Invoices | List, filters, detail with viewer, editing, review queue | Yes, read-only |
 | Upload and queue | Upload, phone scan, batches, rejected files with reasons | No |
 | Assets and warranties | Durables, warranty status, invoice download, paid with | Yes (payment type only) |
@@ -1015,6 +1015,32 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 | Invoice types (admin) | Registry, versions, test on sample, proposals | Admin only |
 | Admin | Users, stats, view as user, audit log, AI cost | Admin only |
 | Settings | Profile, display currency, accounts and cards, passwords, payees, warranty defaults, notifications, export | Own only |
+
+**Overview filters (S-34.4, `app.overview.filters`):** besides the date range and country, the
+Overview can leave out:
+
+- **transfers**: rows typed `sent_to_others` or `wallet_topup`, and the cost of transfers between
+  own accounts (`transfer_cost`). Own transfers and card bill payments never count anyway (§10.1).
+- **accounts and cards**: the "Paid from" keys (an account, `cash`, `unlinked`). A statement, cash
+  or transfer-cost line goes with its transaction's account. An invoice and its FX fee keep the part
+  the other payers paid, as "Paid from" splits them (`app.accounts.attribution`).
+- **categories**: a category goes with its sub-categories. `none` is uncategorised and `cash` is
+  "Cash (unaccounted)". An invoice keeps its lines in the other categories (it is shared out over
+  its lines as the category chart does).
+- **merchants**: an invoice merchant (by id), or a statement-only name. A statement row printing a
+  left-out merchant's name (case aside) goes too.
+
+Each filter lists what is left out (`exclude_*` on `GET /overview` and `GET /accounts/paid-from`;
+`no-*` in the page's URL), so a new account or category counts until it's left out. The filters
+live only in the URL, so a filtered view survives a reload and can be bookmarked. Nothing is
+stored. They are applied in the database (`split_lines`: the ledger with each invoice split over
+its line items). The only part worked out in Python is an invoice's split between payers, which is
+the same code as "Paid from", so the two always agree. Every figure follows the filters: the
+cards, trend, breakdowns, recent purchases, "Paid from" and the alerts. The alerts don't follow the
+country (as before), and a near-duplicate in "view as" isn't filtered, because the documents view
+has no invoice. `GET /overview/options` lists what can be left out: categories, merchants with
+spend in the range, and the user's accounts. Insights and Recurring don't follow the filters
+(backlog).
 
 **Export (S-33.4, `app.export`, `GET /export.xlsx` and `GET /export.zip`):** the user's data as an
 Excel workbook, one sheet each, or the same sheets as CSV files in a ZIP (UTF-8 with a byte order
@@ -1134,7 +1160,9 @@ written to the audit log (`export.spending`).
     tokens and cost. Never a prompt, an output or an error message. AI cost is what running the
     app costs, not a user's spending, so it shows no amount a user paid.
   - "View as" belongs to one admin session and is kept in Redis next to it. While it's open, only
-    endpoints marked `@view_as_allowed` answer: `GET /overview`, `GET /invoices`,
+    endpoints marked `@view_as_allowed` answer: `GET /overview` (with the category and merchant
+    filters only: an account or transfer filter returns 403, S-34.4), `GET /overview/options`
+    (no accounts), `GET /invoices`,
     `GET /invoices/facets`, `GET /invoices/{id}`, `GET /recurring`,
     `GET /recurring/products/{id}/prices`, `GET /auth/me`, `DELETE /admin/view-as`, and the
     spending-only export (`GET /export.xlsx`, `GET /export.zip`, S-33.4).

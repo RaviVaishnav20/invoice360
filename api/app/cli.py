@@ -36,6 +36,7 @@ from app.models import (
     AccountType,
     AuditLog,
     Batch,
+    Category,
     Document,
     DocumentPassword,
     DocumentStatus,
@@ -86,6 +87,28 @@ E2E_DUE_IN_DAYS = 10
 # The transactions test (S-29.3): an own transfer out of the current account per Playwright project,
 # so the desktop and phone runs each reclassify their own.
 E2E_TRANSFERS = ("E2E TRANSFER DESKTOP", "E2E TRANSFER PHONE")
+# The Overview filters test (S-34.4): two accounts with categorised spend in June 2025, a month no
+# other test touches: (nickname, last 4, type, [(day, merchant, AED, category)]).
+E2E_FILTER_MONTH = (dt.date(2025, 6, 1), dt.date(2025, 6, 30))
+E2E_FILTER_ACCOUNTS: tuple[
+    tuple[str, str, AccountType, tuple[tuple[dt.date, str, Decimal, str], ...]], ...
+] = (
+    (
+        "E2E Filters Card",
+        "9292",
+        AccountType.CREDIT_CARD,
+        (
+            (dt.date(2025, 6, 10), "E2E Filter Grocer", Decimal("80.00"), "Groceries"),
+            (dt.date(2025, 6, 12), "E2E Filter Cinema", Decimal("45.00"), "Other"),
+        ),
+    ),
+    (
+        "E2E Filters Bank",
+        "9393",
+        AccountType.CURRENT,
+        ((dt.date(2025, 6, 15), "E2E Filter Fuel", Decimal("30.00"), "Fuel and transport"),),
+    ),
+)
 E2E_REVIEW_MERCHANT = "E2E Review Shop"
 E2E_REVIEW_INVOICE = "E2E-R1"
 # The delete test: one invoice per Playwright project, since the projects may run at the same time.
@@ -212,6 +235,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_delete_invoices(scoped, user.id, _e2e_merchant(db, E2E_DELETE_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
                 _seed_e2e_statements(scoped, user.id)
+                _seed_e2e_filter_statements(scoped, user.id)
                 _seed_e2e_locked_statement(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
@@ -322,6 +346,75 @@ def _seed_e2e_statements(db: Session, user_id: uuid.UUID) -> None:
                     fx_rate=Decimal(1),
                     amount_aed=values["amount"],
                     **({"txn_type_source": "rule"} | values),
+                )
+            )
+
+
+def _seed_e2e_filter_statements(db: Session, user_id: uuid.UUID) -> None:
+    """The Overview filters test's accounts and statement rows (`E2E_FILTER_ACCOUNTS`). Rows
+    only: the documents have no file, and carry `E2E_STATEMENT_FILENAME`, so the next seed
+    removes them."""
+    start, end = E2E_FILTER_MONTH
+    for nickname, last4, account_type, rows in E2E_FILTER_ACCOUNTS:
+        card = account_type == AccountType.CREDIT_CARD
+        account = Account(
+            user_id=user_id,
+            bank="Emirates NBD",
+            country="AE",
+            type=account_type.value,
+            last4=last4,
+            currency="AED",
+            nickname=nickname,
+        )
+        document = Document(
+            user_id=user_id,
+            source_channel="upload",
+            original_filename=E2E_STATEMENT_FILENAME,
+            mime="application/pdf",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:statement:{last4}".encode()).hexdigest(),
+            status=DocumentStatus.PROCESSED,
+            doc_kind="card_statement" if card else "bank_statement",
+            page_count=1,
+        )
+        db.add_all([account, document])
+        db.flush()
+        statement = Statement(
+            user_id=user_id,
+            document_id=document.id,
+            account_id=account.id,
+            account_type="credit_card" if card else "bank_account",
+            currency="AED",
+            period_start=start,
+            period_end=end,
+            page_count=1,
+        )
+        db.add(statement)
+        db.flush()
+        for row_no, (day, merchant, amount, category) in enumerate(rows, start=1):
+            category_id = db.scalar(select(Category.id).where(Category.name == category))
+            if category_id is None:
+                raise CliError(f'The category "{category}" is missing. Run the migrations first.')
+            db.add(
+                Transaction(
+                    user_id=user_id,
+                    statement_id=statement.id,
+                    account_id=account.id,
+                    row_no=row_no,
+                    page_no=1,
+                    amount_page_no=1,
+                    txn_date=day,
+                    currency="AED",
+                    fx_rate=Decimal(1),
+                    amount=amount,
+                    amount_aed=amount,
+                    direction="debit",
+                    txn_type="purchase",
+                    txn_type_source="rule",
+                    spend_status="spend",
+                    description_raw=merchant.upper(),
+                    merchant=merchant,
+                    category_id=category_id,
                 )
             )
 

@@ -34,6 +34,7 @@ from app.auth.deps import CurrentUser, UserDB
 from app.fx.convert import FILS
 from app.models import AccountStatus, AccountType
 from app.overview import service as overview_service
+from app.overview.router import OverviewFilters
 from app.profile import DisplayCurrency, HomeCountry
 from app.statements.coverage import MonthStatus, coverage
 
@@ -216,13 +217,17 @@ class PaidFromOut(BaseModel):
 def get_paid_from(
     user: CurrentUser,
     db: UserDB,
+    filters: OverviewFilters,
     date_from: date | None = None,
     date_to: date | None = None,
     country: Annotated[list[str] | None, Query()] = None,
 ) -> PaidFromOut:
-    """Spend in the range by who paid it; adds up to the Overview's spend for the same filters."""
+    """Spend in the range by who paid it; adds up to the Overview's spend for the same filters
+    (S-34.4 `exclude_*` included)."""
     start, end = _range(date_from, date_to)
-    items = summary.paid_from(db, user.id, user.display_currency, start, end, country or ())
+    items = summary.paid_from(
+        db, user.id, user.display_currency, start, end, country or (), filters
+    )
     return PaidFromOut(
         date_from=start,
         date_to=end,
