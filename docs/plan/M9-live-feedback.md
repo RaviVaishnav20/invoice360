@@ -17,6 +17,8 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
   deleted at once.
 - A yearly card statement of 60 pages, twelve months joined, becomes twelve statements with their
   own balances.
+- A noon PDF with four invoices, one per page, becomes four invoices; a photo of three receipts
+  becomes three.
 
 ---
 
@@ -269,3 +271,85 @@ again, so I don't waste clicks and scrolling.
 tab without one. Playwright: Upload → Open statement → Back returns to Upload with the same
 document panel open; Invoices filtered and scrolled → invoice → Back keeps both; Next to fix opens
 the next invoice to review.
+
+### S-34.11 One upload, several invoices on separate pages: split by page
+**Depends on:** none · **Size:** L · **Refs:** §4.1 (triage), §4.2 (statuses), §7 (bulk: merge and split)
+
+**User task:** before planning, ask the user for the noon PDF (four pages, one invoice per item,
+each with its own invoice number) and any other samples; they go in `evals/private/`. Reproduce
+the bug with it first: today it stops at the "Several receipts in one photo" message.
+
+**Story:** As a user, when I upload a PDF or a phone scan that holds several invoices (a noon order
+with one invoice per item, each on its own page with its own invoice number), I want each invoice
+read and counted on its own, without doing anything, instead of being told to photograph them
+separately.
+
+**Why it happens today:** triage counts separate bills across the whole document
+(`receipts_in_image`), and any count above 1 is routed to `needs_review` with the photo message.
+An invoice belongs to exactly one document (`uq_invoices_document_id`), so the document has to be
+split, not read as several invoices.
+
+**Scenarios**
+| Upload | Result |
+|---|---|
+| PDF, one invoice per page (noon, 4 items) | 4 invoices |
+| PDF, invoices of different lengths (pages 1-2, 3, 4-6) | 3 invoices, by page range |
+| PDF, one invoice over several pages | not split, as today |
+| Phone scan of several pages holding different receipts | same as the PDF cases |
+| A page with several receipts on it, alone or inside a longer PDF | that page becomes one part in `needs_review` until S-34.12 crops it |
+
+**Tasks**
+- [ ] Triage v4 (`schemas/triage/v4/`; v3 stays for the evaluation comparison): for each separate
+  bill, its page range, and for each page how many receipts are on it.
+- [ ] Bills on separate pages split the document: each becomes a new document in the same batch
+  with only its pages, and goes on through extraction, validation and enrichment on its own.
+- [ ] New status `split` for the original: it points at its parts (`split_from` on each part), is
+  never counted, and shows in the batch list and document panel as "Split into 4 invoices" with a
+  link to each part. Each part's panel links back to the original.
+- [ ] Running triage or the split again never makes more parts; an exact re-upload of the same PDF
+  is still caught as a re-upload.
+- [ ] Parts of one split are never auto-merged or suggested as a merge with each other (S-17.3),
+  and are not near-duplicates of each other when their invoice numbers differ.
+- [ ] The "several receipts" message no longer says "photo" for a PDF.
+- [ ] New columns and statuses get RLS where they hold user data, and an isolation test.
+- [ ] Add the noon-style case to the triage evaluation (`make eval`).
+
+**Acceptance criteria:** pytest: a recorded 4-page triage result with 4 ranges gives 4 documents of
+one page each, and still 4 after a second run; ranges 1-2, 3, 4-6 give 3 parts with the right
+pages; a 3-page single invoice is not split; one page with 2 receipts stays `needs_review`; parts
+of one split are neither merged nor marked duplicates of each other; user B can't see user A's
+parts. Playwright: a seeded split document shows "Split into 4 invoices" in Upload, and each link
+opens its part.
+
+**Test it:** upload the noon PDF. Upload shows one "Split into 4 invoices" row; Invoices shows 4
+invoices, each with its own number and amount. Upload the same PDF again: it is a re-upload, and no
+new parts appear.
+
+### S-34.12 Several receipts in one photo or page: crop each one
+**Depends on:** S-34.11 · **Size:** L · **Refs:** §4.1 (quality, triage), §5 (preprocessing)
+
+**User task:** before planning, ask the user for 2-3 photos of several receipts together (and a PDF
+page with more than one receipt, if they have one); they go in `evals/private/`.
+
+**Story:** As a user, when I photograph several receipts together on a table, or a PDF page has
+more than one receipt on it, I want each one read on its own, not a request to take the photo
+again.
+
+**Tasks**
+- [ ] Find each receipt's box with OpenCV (paper outlines against the background) and check the
+  count against triage's; when they disagree, use the boxes from the model (a v4 triage field).
+- [ ] Crop and deskew each box; each becomes a part (`split_from` plus its box) that goes through
+  the quality gate and the normal pipeline. Works on a page handed over by S-34.11 too.
+- [ ] When boxes overlap, the counts still disagree, or a crop fails the quality gate, the document
+  is `needs_review` with "Mark the receipts": draw or adjust a box on the image; saving the boxes
+  makes the split.
+- [ ] The same boxes never make new parts; changed boxes replace the parts.
+- [ ] The "photograph separately" message is gone.
+
+**Acceptance criteria:** pytest: fixture photos of 2 and 3 receipts give 2 and 3 crops; disagreeing
+counts give `needs_review`; saved boxes replace earlier parts without duplicates; isolation of the
+parts. Playwright: drawing 2 boxes on a seeded photo makes 2 parts.
+
+**Test it:** photograph three receipts on a table and upload it: Upload shows "Split into 3
+invoices" and each opens its own crop. For a photo where one receipt isn't found, "Mark the
+receipts" lets you draw it.
