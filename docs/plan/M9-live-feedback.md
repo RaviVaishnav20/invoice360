@@ -15,6 +15,8 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
   Settings, or with a saved password picked from the upload row.
 - On the Invoices tab, filtering by Failed shows the stopped documents, and three ticked rows are
   deleted at once.
+- A yearly card statement of 60 pages, twelve months joined, becomes twelve statements with their
+  own balances.
 
 ---
 
@@ -167,3 +169,27 @@ merged and statement documents are not, view as shows none; bulk delete removes 
 own documents (user B can't delete user A's), counts missing ids, and is refused in view as.
 Playwright: filtering by Failed shows a stopped document; ticking two invoices and cancelling keeps
 them, confirming deletes both; approving a needs-review invoice from the bar clears the badge.
+
+### S-34.7 Long statements: up to 200 pages, split by period
+**Depends on:** none · **Size:** L · **Refs:** §4 (preprocess limits), §9.3 (reading statements)
+
+**Story:** As a user, I want to upload a whole year's bank or card statement in one PDF, even one
+with many pages, and get its transactions; when the PDF is twelve monthly statements joined
+together, I want twelve statements, each with its own balances and checks.
+
+**Tasks**
+- [x] `STATEMENT_MAX_PAGES` (default 200): a PDF passes preprocessing up to it. After triage, a
+  document over `PDF_MAX_PAGES` that isn't a bank or card statement still fails with "PDF has too
+  many pages", before any extraction call.
+- [x] Triage reads only the first 5 pages (images and text), and is told the full page count.
+- [x] After the pages are read, a page printing a period different from the one before (and not
+  inside it) starts a new statement; each part is joined, saved and checked on its own.
+- [x] A document can hold several statements (`statements.part_no`); reading it again replaces
+  them without duplicates. The document is `needs_review` when any part fails a check, and its
+  note says how many statements and months were read.
+- [x] The document panel links to each statement of the document.
+
+**Acceptance criteria:** pytest: a 40-page invoice fails without an extraction call; a 3-month
+joined PDF saves 3 statements with their own balances, again 3 after a second run; a month
+already uploaded is marked as repeated rows in the yearly copy; isolation of the parts.
+Playwright: the document panel of a seeded 2-part statement links to both.

@@ -20,6 +20,8 @@ import {
   zoomIn,
   zoomLabel,
   zoomOut,
+  parseStatementParts,
+  partLabel,
   type ViewerDocument,
 } from "@/lib/viewer";
 
@@ -35,6 +37,7 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   version: "",
   contractId: null,
   statementId: null,
+  statements: [],
   password: null,
   sourceEmail: null,
   gmailAccount: null,
@@ -71,6 +74,7 @@ describe("parseDocumentDetail", () => {
       version: "",
       contractId: null,
       statementId: null,
+      statements: [],
       password: null,
       sourceEmail: null,
       gmailAccount: null,
@@ -83,6 +87,32 @@ describe("parseDocumentDetail", () => {
 
   it("reads the statement read from a statement document (S-25.3)", () => {
     expect(parseDocumentDetail({ id: "d1", statement_id: "s1" })?.statementId).toBe("s1");
+  });
+
+  it("reads the statements joined in one PDF, and names each by its month (S-34.7)", () => {
+    const parts = parseDocumentDetail({
+      id: "d1",
+      statement_id: "s1",
+      statements: [
+        { id: "s1", part_no: 1, period_start: "2025-01-01", period_end: "2025-01-31" },
+        {
+          id: "s2",
+          part_no: 2,
+          period_start: "2025-02-01",
+          period_end: null,
+          check_status: "failed",
+        },
+        { id: "s3", part_no: 3 },
+        { part_no: 4 },
+      ],
+    })?.statements;
+    expect(parts?.map((p) => [p.id, p.partNo, p.checkStatus])).toEqual([
+      ["s1", 1, null],
+      ["s2", 2, "failed"],
+      ["s3", 3, null],
+    ]);
+    expect(parts?.map(partLabel)).toEqual(["Jan 2025", "Feb 2025", "Statement 3"]);
+    expect(parseStatementParts("x")).toEqual([]);
   });
 
   it("reads the reason, the failed pages and the file's version", () => {

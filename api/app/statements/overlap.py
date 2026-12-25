@@ -126,7 +126,7 @@ def refresh_overlaps(
                 (Document.id == Statement.document_id) & (Document.user_id == Statement.user_id),
             )
             .where(Transaction.user_id == user_id, Transaction.account_id == account_id)
-            .order_by(Document.seq, Statement.created_at, Transaction.row_no)
+            .order_by(Document.seq, Statement.created_at, Statement.part_no, Transaction.row_no)
             .execution_options(populate_existing=True)  # a deleted original nulled some links
         ).all()
         by_statement: dict[uuid.UUID, list[Transaction]] = {}

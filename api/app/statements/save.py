@@ -1,10 +1,12 @@
 """Save a read statement and its transactions (S-25.2, architecture §9.3, §16).
 
-The statement row is created once per document and updated when the document is read again; its
-transactions are then deleted and written again, so running the stage twice never leaves
-duplicate rows. Everything happens in the stage's own transaction. Rows an earlier statement of
-the account already printed are then marked (`app.statements.overlap`, S-25.5), and instalments
-and reversals linked (`app.statements.special`, S-25.6).
+The statement row is created once per document and part (a PDF joining several statements has
+one row per statement, `part_no` 1, 2, … in page order, S-34.7) and updated when the document is
+read again; its transactions are then deleted and written again, so running the stage twice never
+leaves duplicate rows. Parts an earlier reading had beyond the new count are deleted
+(`drop_parts_after`). Everything happens in the stage's own transaction. Rows an earlier
+statement of the account already printed are then marked (`app.statements.overlap`, S-25.5),
+and instalments and reversals linked (`app.statements.special`, S-25.6).
 
 A row charged in another currency keeps the original amount, currency, the bank's rate and the fee
 printed with it (an original "currency" that is the statement's own is not foreign, and is
@@ -33,14 +35,29 @@ def drop_statement(db: Session, document: Document) -> None:
     """Delete the statement (and its transactions) an earlier reading of this document saved, if
     any: it is being read as something else now, or its type can't be told any more. Rows of other
     statements that repeated its rows count again (S-25.5)."""
-    account_id = statement_account(db, document.id)
-    db.execute(delete(Statement).where(Statement.document_id == document.id))
-    refresh_accounts(db, document.user_id, [account_id])
+    drop_parts_after(db, document, 0)
+
+
+def drop_parts_after(db: Session, document: Document, count: int) -> None:
+    """Delete the document's statements numbered above `count` (all of them for 0), with their
+    transactions: an earlier reading found more statements in it than this one."""
+    gone = db.scalars(
+        delete(Statement)
+        .where(Statement.document_id == document.id, Statement.part_no > count)
+        .returning(Statement.account_id)
+    ).all()
+    if gone:
+        refresh_accounts(db, document.user_id, list(set(gone)))
 
 
 def statement_account(db: Session, document_id: uuid.UUID) -> uuid.UUID | None:
-    """The account of the statement saved for `document_id`, if any."""
-    return db.scalar(select(Statement.account_id).where(Statement.document_id == document_id))
+    """The account of the statements saved for `document_id`, if any (every part of a document
+    has the same one)."""
+    return db.scalars(
+        select(Statement.account_id)
+        .where(Statement.document_id == document_id)
+        .order_by(Statement.part_no)
+    ).first()
 
 
 # The account-type fields with a column of their own on `statements`.
@@ -67,12 +84,16 @@ def save_statement(
     account_type: str,
     type_key: str | None,
     type_version_id: uuid.UUID | None,
+    part_no: int = 1,
 ) -> Statement:
-    """Write `merged` as `document`'s statement and transactions, replacing any earlier ones."""
-    statement = db.scalar(select(Statement).where(Statement.document_id == document.id))
+    """Write `merged` as `document`'s statement number `part_no` and its transactions, replacing
+    any earlier ones."""
+    statement = db.scalar(
+        select(Statement).where(Statement.document_id == document.id, Statement.part_no == part_no)
+    )
     earlier_account = statement.account_id if statement is not None else None
     if statement is None:
-        statement = Statement(user_id=document.user_id, document_id=document.id)
+        statement = Statement(user_id=document.user_id, document_id=document.id, part_no=part_no)
         db.add(statement)
     header = merged.header
     fields = merged.account_fields

@@ -19,10 +19,11 @@ from app.db import user_session
 from app.llm.base import LLMProvider, LLMProviderError, Usage, check_request
 from app.llm.router import StageRouter
 from app.llm.schema_adapter import to_strict
-from app.models import Document, DocumentPage, DocumentStatus, User
+from app.models import Document, DocumentEvent, DocumentPage, DocumentStatus, User
 from app.pipeline import tasks, triage
-from app.pipeline.preprocess import DIGITAL, SCANNED
+from app.pipeline.preprocess import DIGITAL, REASONS, SCANNED, TOO_MANY_PAGES
 from app.pipeline.triage import (
+    LONG_PDF_PAGES,
     PAGE_TEXT_LIMIT,
     PROMPT_VERSION,
     SEVERAL_RECEIPTS,
@@ -389,3 +390,77 @@ def test_the_call_is_logged_in_llm_calls(
     )
     assert row.user_id == asha.id
     assert "Al Mallah" not in json.dumps([str(v) for v in row])  # never holds the answer
+
+
+# --- Long PDFs (S-34.7) ---
+
+
+def long_pdf(pages: int) -> bytes:
+    return digital_pdf(
+        [[f"Page {n} of a long document", f"TEXT-OF-PAGE-{n}-END"] for n in range(1, pages + 1)]
+    )
+
+
+def test_a_pdf_longer_than_an_invoice_may_be_is_sorted_by_its_first_pages(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    skip_quality_gate(monkeypatch)
+    router = fake_triage(monkeypatch, "amazon_invoice")
+    document_id = upload_pdf(asha_client, long_pdf(31))
+
+    [request] = router.requests
+    assert len(request["images"]) == LONG_PDF_PAGES == 5
+    content = request["messages"][-1]["content"]
+    assert "31 page(s)" in content
+    assert "Only its first 5 pages are attached, out of 31." in content
+    assert "TEXT-OF-PAGE-5-END" in content and "TEXT-OF-PAGE-6-END" not in content
+
+    # Only a statement may be that long: an invoice fails before any extraction call.
+    assert path_of(asha.id, document_id)[-1] == ("triage", "failed")
+    document = document_of(asha.id, document_id)
+    assert document.rejection_reason == REASONS[TOO_MANY_PAGES]
+    assert document.doc_kind == "tax_invoice"
+    with user_session(asha.id) as db:
+        last = db.scalars(
+            select(DocumentEvent)
+            .where(DocumentEvent.document_id == document_id)
+            .order_by(DocumentEvent.at.desc(), DocumentEvent.id.desc())
+        ).first()
+        assert last is not None
+        assert last.details == {
+            "stage": "triage",
+            "doc_kind": "tax_invoice",
+            "reason": TOO_MANY_PAGES,
+        }
+
+
+def test_a_long_statement_goes_on_to_the_statement_route(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    skip_quality_gate(monkeypatch)
+    fake_triage(monkeypatch, "card_statement")
+    document_id = upload_pdf(asha_client, long_pdf(31))
+    assert path_of(asha.id, document_id)[-2:] == [
+        ("triage", "extracting"),
+        ("extracting", "processed"),
+    ]
+
+
+def test_a_long_pdf_that_isnt_a_bill_stays_not_a_bill(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    skip_quality_gate(monkeypatch)
+    fake_triage(monkeypatch, "menu")
+    document_id = upload_pdf(asha_client, long_pdf(31))
+    assert path_of(asha.id, document_id)[-1] == ("triage", "not_a_bill")
+
+
+def test_a_pdf_within_the_invoice_limit_sends_every_page(
+    monkeypatch: pytest.MonkeyPatch, asha_client: TestClient
+) -> None:
+    skip_quality_gate(monkeypatch)
+    router = fake_triage(monkeypatch, "amazon_invoice")
+    upload_pdf(asha_client, long_pdf(6))
+    [request] = router.requests
+    assert len(request["images"]) == 6
+    assert "Only its first" not in request["messages"][-1]["content"]

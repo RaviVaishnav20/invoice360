@@ -22,7 +22,7 @@ document is a 404, never a 403, so its existence isn't revealed.
 
 import uuid
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -176,6 +176,19 @@ class PasswordPromptOut(BaseModel):
     attempts_left: int
 
 
+class StatementPartOut(BaseModel):
+    """One statement read from the document; a PDF can join several (S-34.7)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    part_no: int
+    period_start: date | None
+    period_end: date | None
+    # ok, failed or none: its balance checks (S-25.3); None until they ran.
+    check_status: str | None
+
+
 class DocumentDetail(DocumentOut):
     pages: list[PageOut]
     events: list[EventOut]
@@ -183,8 +196,10 @@ class DocumentDetail(DocumentOut):
     failed_pages: list[int]
     # The contract whose terms were read from it, for a `contract` document (S-21.4).
     contract_id: uuid.UUID | None
-    # The statement read from it, for a bank or card statement (S-25.3).
+    # The statement read from it, for a bank or card statement (S-25.3): the first one, when the
+    # PDF joins several; all of them, in page order, in `statements` (S-34.7).
     statement_id: uuid.UUID | None = None
+    statements: list[StatementPartOut] = []
     # The password prompt, while the document is `password_needed` (S-24.3).
     password: PasswordPromptOut | None = None
 
@@ -317,6 +332,11 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
         .where(DocumentEvent.document_id == document.id, DocumentEvent.user_id == user_id)
         .order_by(DocumentEvent.at, DocumentEvent.id)
     ).all()
+    statements = db.scalars(
+        select(Statement)
+        .where(Statement.document_id == document.id, Statement.user_id == user_id)
+        .order_by(Statement.part_no)
+    ).all()
     return DocumentDetail.model_validate(
         {
             **_out(
@@ -330,11 +350,8 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
                     Contract.document_id == document.id, Contract.user_id == user_id
                 )
             ),
-            "statement_id": db.scalar(
-                select(Statement.id).where(
-                    Statement.document_id == document.id, Statement.user_id == user_id
-                )
-            ),
+            "statement_id": statements[0].id if statements else None,
+            "statements": [StatementPartOut.model_validate(s) for s in statements],
             "password": _prompt(db, document),
         }
     )

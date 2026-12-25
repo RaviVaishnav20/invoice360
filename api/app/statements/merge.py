@@ -24,6 +24,10 @@ The header is the first value any page prints, page 1 first. Each page's printed
 compared with its rows (`check_page`): the debit and credit sums, and brought forward ± the rows =
 carried forward. The result is recorded per page; the balance checks of S-25.3 act on it.
 
+A PDF can join several statements (a yearly download of twelve monthly ones, S-34.7).
+`split_parts` cuts the pages where the printed period moves on, and each part is merged on its own,
+so the rules above never cross from one statement into the next.
+
 Pure functions: nothing here reads or writes the database.
 """
 
@@ -188,12 +192,17 @@ class MergedStatement:
         return sum(p.dropped + p.repeated for p in self.pages)
 
 
-def join_rows(pages: list[StatementPage]) -> tuple[list[Row], list[PageSummary]]:
-    """Every page's rows, joined and repaired, and what each page gave."""
+def join_rows(
+    pages: list[StatementPage], first_page: int = 1
+) -> tuple[list[Row], list[PageSummary]]:
+    """Every page's rows, joined and repaired, and what each page gave. The pages are numbered
+    from `first_page`, their number in the document."""
     rows: list[Row] = []
-    summaries = [PageSummary(page_no=n, totals=p.page_totals) for n, p in enumerate(pages, 1)]
-    for page_no, page in enumerate(pages, 1):
-        summary = summaries[page_no - 1]
+    summaries = [
+        PageSummary(page_no=n, totals=p.page_totals) for n, p in enumerate(pages, first_page)
+    ]
+    for page_no, page in enumerate(pages, first_page):
+        summary = summaries[page_no - first_page]
         for index, piece in enumerate(page.transactions):
             previous = rows[-1] if rows else None
             has_amount = piece.debit is not None or piece.credit is not None
@@ -217,9 +226,9 @@ def join_rows(pages: list[StatementPage]) -> tuple[list[Row], list[PageSummary]]
     for row in rows:
         if row.has_amount:
             kept.append(row)
-            summaries[row.page_no - 1].rows += 1
+            summaries[row.page_no - first_page].rows += 1
         else:
-            summaries[row.page_no - 1].dropped += 1
+            summaries[row.page_no - first_page].dropped += 1
     return kept, summaries
 
 
@@ -282,12 +291,61 @@ def merge_header(
     return header, AccountFields.model_validate(fields), extras
 
 
-def merge_pages(pages: list[StatementPage], account_type: str) -> MergedStatement:
-    """A statement's pages, in page order, as one statement."""
-    rows, summaries = join_rows(pages)
+def merge_pages(
+    pages: list[StatementPage], account_type: str, first_page: int = 1
+) -> MergedStatement:
+    """A statement's pages, in page order, as one statement. `first_page` is the number of the
+    first of them in the document (a later part of a joined PDF starts after page 1)."""
+    rows, summaries = join_rows(pages, first_page)
     for summary in summaries:
         summary.check = check_page(summary, rows, account_type)
     header, fields, extras = merge_header(pages)
     return MergedStatement(
         header=header, account_fields=fields, extras=extras, rows=rows, pages=summaries
     )
+
+
+# Statements joined in one PDF (S-34.7) ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Part:
+    """One statement of a document: its pages, and the number of the first in the document."""
+
+    first_page: int
+    pages: list[StatementPage]
+
+
+def _after(
+    start: dt.date | None, end: dt.date | None, since: dt.date | None, until: dt.date | None
+) -> bool:
+    """True when the period start..end lies wholly outside since..until: it can't be the same
+    statement. A period overlapping the current one (a misread date, or a page printing the year
+    while another prints a month of it) is taken as the same statement."""
+    if start is not None and until is not None and start > until:
+        return True
+    return end is not None and since is not None and end < since
+
+
+def split_parts(pages: list[StatementPage]) -> list[Part]:
+    """The statements in a document's pages, in page order.
+
+    A page printing a period that doesn't overlap the current statement's starts the next
+    statement; a page printing no period belongs to the statement before it. A document whose
+    pages print one period (or none) is one part.
+    """
+    parts: list[Part] = []
+    since: dt.date | None = None
+    until: dt.date | None = None
+    for page_no, page in enumerate(pages, 1):
+        start, end = page.period_start, page.period_end
+        if parts and _after(start, end, since, until):
+            parts.append(Part(first_page=page_no, pages=[page]))
+            since, until = start, end
+            continue
+        if not parts:
+            parts.append(Part(first_page=page_no, pages=[]))
+        parts[-1].pages.append(page)
+        since = since or start
+        until = until or end
+    return parts

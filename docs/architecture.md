@@ -65,7 +65,8 @@ ingest → preprocess → quality gate → triage → route
 2. **Preprocess:**
    - Fix EXIF rotation, convert HEIC to JPEG, strip GPS data, and shrink to a long edge of
      2000px.
-   - PDFs are rendered to page images, and their text layer is extracted.
+   - PDFs are rendered to page images, and their text layer is extracted. A PDF may have up to
+     `STATEMENT_MAX_PAGES` (200) pages; above it, it fails (S-34.7).
    - Encrypted PDFs go to `password_needed`.
    - Very tall screenshots are cut into overlapping tiles.
 3. **Quality gate (no AI):**
@@ -75,7 +76,10 @@ ingest → preprocess → quality gate → triage → route
      dark mode is dark on purpose); only their size is checked. For a screenshot, triage's
      `missing_parts` takes the blur check's place: one that doesn't show the total becomes
      `unclear_image` ("Total not visible").
-4. **Triage (small model):** returns:
+4. **Triage (small model):** sees every page, or only the first 5 of a PDF longer than
+   `PDF_MAX_PAGES` (30), and is told how many there are. Only a bank or card statement may be
+   longer than that: anything else that long becomes `failed` ("PDF has too many pages") before
+   any extraction call (S-34.7). It returns:
    - whether it's a bill, and its `doc_kind`
    - legibility and missing parts
    - merchant, platform, country, currency, language and category
@@ -609,6 +613,15 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     its rows and the result (ok, mismatch, none) is kept per page in `statements.pages`
   - the statement and its transactions are saved with their AED amounts and rates; reading again
     replaces the transactions
+  - a PDF can join several statements, such as a year of monthly card statements downloaded as
+    one file (S-34.7). After the pages are read, a page printing a period that doesn't overlap the
+    current statement's starts the next one, and a page printing no period stays with the one
+    before. Each part is joined, saved (`statements.part_no` 1, 2, … in page order), named,
+    classified and checked on its own, so page-break repairs never cross from one month into the
+    next. The document is `needs_review` when any part fails a check; its note counts the
+    statements and names the months that don't add up, and its panel links to each month.
+    Reading it again keeps the parts it finds again and deletes the others. Overlap with
+    statements uploaded before (S-25.5) works per part, in page order
 - **CSV/XLSX (S-25.4):**
   - uploaded like any file, told by content: an Excel workbook, or text whose first lines split
     into the same columns. No pages are rendered, the quality gate has nothing to grade, and
@@ -1291,7 +1304,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice or transaction (statement-only spend, S-29.1; exactly one, each in one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user) (S-22.3) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
-| `statements` | document, account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
+| `statements` | document and part_no (several statements joined in one PDF, S-34.7), account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2) |
 | `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.2: what a cross-currency move cost) |
 | `transfer_prompts` | txn (unique), bank and last4 as the description names them, account (the user's account with them), status (open / added) (S-27.3) |

@@ -3,7 +3,9 @@
 `check_saved` runs the balance checks (`app.statements.checks`) on a statement's saved rows and
 stores the result: each row's `check` and `expected_balance`, the statement's `check_status` and
 `checks`, and each page's `check` in `statements.pages`. `settle` then moves the document to
-`needs_review` when any check failed, or `processed` when none did, and writes its note.
+`needs_review` when any check failed, or `processed` when none did, and writes its note. A document
+joining several statements (S-34.7) is `needs_review` when a check of any of them failed, and its
+note counts the statements and names the months that don't add up.
 
 The pipeline runs both right after saving the rows (`app.pipeline.statement`). On the review
 screen the user fixes the totals (`apply_header_edit`) or one row (`apply_row_edit`); each value
@@ -34,7 +36,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.documents.states import transition
@@ -153,14 +155,62 @@ def rows_read(count: int | None) -> str:
     return f"{count} transaction{'' if count == 1 else 's'} read."
 
 
+def lead(how: MatchedHow, label: str | None) -> str:
+    """The note's first sentence: which account the statement was matched to."""
+    if how == MatchedHow.MATCHED and label:
+        return f"Matched to {label}."
+    if how == MatchedHow.ADDED and label:
+        return f"Added {label} from this statement."
+    return UNKNOWN_ACCOUNT
+
+
 def note(how: MatchedHow, label: str | None, count: int | None) -> str:
     """What the user sees with the processed statement. `count` is None when the rows weren't
     read."""
-    if how == MatchedHow.MATCHED and label:
-        return f"Matched to {label}. {rows_read(count)}"
-    if how == MatchedHow.ADDED and label:
-        return f"Added {label} from this statement. {rows_read(count)}"
-    return f"{UNKNOWN_ACCOUNT} {rows_read(count)}"
+    return f"{lead(how, label)} {rows_read(count)}"
+
+
+def month_label(statement: Statement) -> str:
+    """ "Mar 2025" for a statement's period (its end, else its start), else "statement 3"."""
+    day = statement.period_end or statement.period_start
+    return day.strftime("%b %Y") if day is not None else f"statement {statement.part_no}"
+
+
+def joined(labels: list[str]) -> str:
+    """ "Jan 2025", "Jan 2025 and Mar 2025", "Jan 2025, Mar 2025 and Jun 2025"."""
+    return labels[0] if len(labels) == 1 else f"{', '.join(labels[:-1])} and {labels[-1]}"
+
+
+def parts_note(db: Session, document: Document, parts: list[Statement]) -> str:
+    """The note of a document joining several statements (S-34.7): "Matched to Card 1234. 12
+    statements read, Jan 2025 - Dec 2025, 1,840 transactions. Mar 2025 doesn't add up."."""
+    earlier: dict[str, Any] = (document.extraction or {}).get("statement") or {}
+    how = MatchedHow(earlier.get("account_match", MatchedHow.UNKNOWN.value))
+    account_id = parts[0].account_id
+    account = db.get(Account, account_id) if account_id else None
+    count = (
+        db.scalar(
+            select(func.count())
+            .select_from(Transaction)
+            .where(
+                Transaction.user_id == document.user_id,
+                Transaction.statement_id.in_([p.id for p in parts]),
+            )
+        )
+        or 0
+    )
+    first, last = month_label(parts[0]), month_label(parts[-1])
+    span = first if first == last else f"{first} - {last}"
+    rows = f"{count:,} transaction{'' if count == 1 else 's'}"
+    text = (
+        f"{lead(how, account_label(account) if account else None)} "
+        f"{len(parts)} statements read, {span}, {rows}."
+    )
+    failed = [month_label(p) for p in parts if p.check_status == Check.FAILED.value]
+    if failed:
+        verb = "doesn't" if len(failed) == 1 else "don't"
+        text = f"{text} {joined(failed)} {verb} add up."
+    return text
 
 
 def checks_note(results: Results) -> str | None:
@@ -248,22 +298,37 @@ def settle(
     event: dict[str, Any],
 ) -> None:
     """Move the document to `needs_review` when a check failed, else `processed`, and write its
-    note."""
-    target = S.NEEDS_REVIEW if results.status == Check.FAILED else S.PROCESSED
-    document.rejection_reason = statement_note(db, document, statement, results)
+    note. `statement` is the one just checked; with several in the document (S-34.7), a check of
+    any of them that failed counts, as stored on each (`check_status`)."""
+    parts = parts_of(db, document)
+    details: dict[str, Any] = {
+        **event,
+        "checks": results.status.value,
+        "failed_rows": results.failed_rows,
+        "failed_totals": results.failed_totals,
+    }
+    if len(parts) > 1:
+        failed = sum(1 for p in parts if p.check_status == Check.FAILED.value)
+        target = S.NEEDS_REVIEW if failed else S.PROCESSED
+        document.rejection_reason = parts_note(db, document, parts)
+        details |= {"parts": len(parts), "failed_parts": failed}
+    else:
+        target = S.NEEDS_REVIEW if results.status == Check.FAILED else S.PROCESSED
+        document.rejection_reason = statement_note(db, document, statement, results)
     if document.status != target.value:
-        transition(
-            db,
-            document,
-            target,
-            {
-                **event,
-                "checks": results.status.value,
-                "failed_rows": results.failed_rows,
-                "failed_totals": results.failed_totals,
-            },
-        )
+        transition(db, document, target, details)
     db.flush()
+
+
+def parts_of(db: Session, document: Document) -> list[Statement]:
+    """The document's statements in page order: one, or several joined in one PDF (S-34.7)."""
+    return list(
+        db.scalars(
+            select(Statement)
+            .where(Statement.document_id == document.id, Statement.user_id == document.user_id)
+            .order_by(Statement.part_no)
+        )
+    )
 
 
 # Edits ------------------------------------------------------------------------------------------

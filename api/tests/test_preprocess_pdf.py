@@ -16,15 +16,16 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import user_session
 from app.models import Document, DocumentPage, DocumentStatus, User
 from app.pipeline.preprocess import (
     DIGITAL,
     PASSWORD_PROTECTED,
+    PDF_TOO_LONG,
     PDF_UNREADABLE,
     REASONS,
     SCANNED,
-    TOO_MANY_PAGES,
     PdfLocked,
     PdfRejected,
     prepare_pdf,
@@ -180,8 +181,17 @@ def test_a_pdf_with_only_an_owner_password_opens() -> None:
 def test_too_many_pages_are_refused() -> None:
     with pytest.raises(PdfRejected) as refused:
         prepare_pdf(blank_pdf(31), **LIMITS)
-    assert refused.value.code == TOO_MANY_PAGES
+    assert refused.value.code == PDF_TOO_LONG
     assert len(prepare_pdf(blank_pdf(30), **{**LIMITS, "dpi": 10})) == 30
+
+
+def test_a_200_page_statement_passes_and_201_pages_dont() -> None:
+    """The limit preprocessing applies is the statement one (S-34.7)."""
+    limits = {**LIMITS, "dpi": 10, "max_pages": 200}
+    assert len(prepare_pdf(blank_pdf(200), **limits)) == 200
+    with pytest.raises(PdfRejected) as refused:
+        prepare_pdf(blank_pdf(201), **limits)
+    assert refused.value.code == PDF_TOO_LONG
 
 
 def test_the_page_limit_is_a_setting() -> None:
@@ -292,13 +302,26 @@ def test_a_protected_pdf_stops_at_password_needed(asha: User, asha_client: TestC
     assert stored_files() == {f"{asha.id}/{document_id}/original.pdf"}  # kept as uploaded
 
 
-def test_a_pdf_over_the_page_limit_fails_with_a_reason(asha: User, asha_client: TestClient) -> None:
-    document_id = upload(asha_client, blank_pdf(31), "long.pdf")
+def test_a_pdf_over_the_statement_page_limit_fails_with_a_reason(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    """A PDF may be as long as a statement may be (S-34.7); triage refuses a long invoice
+    (tests/test_triage.py)."""
+    monkeypatch.setenv("STATEMENT_MAX_PAGES", "3")
+    get_settings.cache_clear()
+    try:
+        document_id = upload(asha_client, blank_pdf(4), "long.pdf")
+    finally:
+        monkeypatch.delenv("STATEMENT_MAX_PAGES")
+        get_settings.cache_clear()
     assert status_of(asha.id, document_id) == DocumentStatus.FAILED
     detail = asha_client.get(f"/documents/{document_id}").json()
-    assert detail["rejection_reason"] == REASONS[TOO_MANY_PAGES]
+    assert detail["rejection_reason"] == REASONS[PDF_TOO_LONG]
+    assert detail["rejection_reason"] == (
+        "PDF has too many pages even for a statement - upload it in parts"
+    )
     last = events_of(asha.id, document_id)[-1]
-    assert last.details == {"stage": "preprocess", "error": "PdfRejected", "reason": TOO_MANY_PAGES}
+    assert last.details == {"stage": "preprocess", "error": "PdfRejected", "reason": PDF_TOO_LONG}
     assert pages_of(asha.id, document_id) == []
 
 
