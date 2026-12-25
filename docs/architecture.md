@@ -1168,6 +1168,25 @@ written to the audit log (`export.spending`).
   deadlocked.
 - **Admin:** never during "view as" (§13).
 
+**Back and coming back (S-34.10, `web/lib/origin.ts`):**
+
+- **Where Back goes:** a link into a detail page (statement, invoice, trip, product, contract,
+  transaction, asset, invoice type, review queue) carries the page it was on, path and query, as
+  `from`. Back returns there and is named by it ("Back to upload", "Back to statement"); links
+  chain, so invoice → statement → upload goes back step by step. Without `from` (a notification,
+  an email, a new tab) Back goes to the page's home tab. Only `/`-rooted paths of the app's own
+  pages are followed, capped in length; the older form (`from` = a list's bare query) still works.
+- **Where it was left:** the document open in a list's side panel is in the URL (`?doc=` on Upload
+  and Invoices, `?document=` on Scan), so it reopens. The scroll (and Upload's open batches) is
+  kept in `sessionStorage` per URL and put back only on a return (a Back link or the browser's
+  Back) once the list has loaded; a visit from the menu starts at the top. Next.js keeps a page
+  left behind alive but hidden (`cacheComponents`), so each time it is shown counts as an arrival.
+- **A statement that doesn't add up** opens at its first failing row, chosen, open to edit and
+  in view, with its page shown; with no failing row but a failing printed total, at that check.
+- **Next to fix:** an invoice opened from the Invoices list, once a save leaves it out of review,
+  offers the next invoice of that list (its filters and sort, from its first pages) still in
+  review, in the order the list showed; none left says so, with Back.
+
 ## 13. Users, roles and admin visibility
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.

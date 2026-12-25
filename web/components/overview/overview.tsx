@@ -6,6 +6,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 
+import { useRestoreOnReturn } from "@/components/shell/return-place";
+import { FromLink } from "@/components/shell/back-link";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { useViewAs } from "@/components/shell/view-as";
 import { OverviewFilterBar } from "@/components/overview/overview-filters";
@@ -106,6 +108,8 @@ export function Overview() {
 
   const viewing = useViewAs() !== null;
   const loading = loadedPath !== path;
+  // Coming back from a detail page opens the list where it was left (S-34.10).
+  useRestoreOnReturn(!loading && (data !== null || error !== null));
   const currency = data?.displayCurrency ?? "AED";
   // What every row's link keeps (S-34.9): the range as the API answered it, so the default
   // last 12 months stays the same range on the other tab.
@@ -316,12 +320,12 @@ export function Overview() {
                     return (
                       <li key={`${r.kind}:${r.id}`}>
                         {r.invoiceId ? (
-                          <Link
+                          <FromLink
                             href={detailHref(r.invoiceId, "")}
                             className={`${row} hover:bg-muted/50`}
                           >
                             {content}
-                          </Link>
+                          </FromLink>
                         ) : (
                           <div className={row}>{content}</div>
                         )}

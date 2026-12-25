@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { Link2, Pencil, Search } from "lucide-react";
 
+import { FromLink } from "@/components/shell/back-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { callApi } from "@/lib/api";
@@ -224,22 +224,22 @@ const otherId = (side: Side, link: PaymentLink): string =>
 function Other({ side, link }: { side: Side; link: PaymentLink }) {
   return side === "invoice" ? (
     <span className="min-w-0 flex-1">
-      <Link
+      <FromLink
         href={`/statements/${encodeURIComponent(link.txn.statementId)}`}
         className="break-words font-medium underline-offset-2 hover:underline"
       >
         {txnTitle(link.txn)}
-      </Link>
+      </FromLink>
       <span className="block text-xs text-muted-foreground">{txnAmount(link.txn)}</span>
     </span>
   ) : (
     <span className="min-w-0 flex-1">
-      <Link
+      <FromLink
         href={`/invoices/${encodeURIComponent(link.invoice.id)}`}
         className="break-words font-medium underline-offset-2 hover:underline"
       >
         {invoiceTitle(link.invoice)}
-      </Link>
+      </FromLink>
       <span className="block text-xs text-muted-foreground">{invoiceAmount(link.invoice)}</span>
     </span>
   );

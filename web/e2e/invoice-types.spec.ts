@@ -28,7 +28,9 @@ test("admin sees the invoice types and opens one", async ({ page }) => {
   await expect(row).toBeVisible();
 
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(new RegExp(`/invoice-types/${KEY.replaceAll(".", "\\.")}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/invoice-types/${KEY.replaceAll(".", "\\.")}\\?from=%2Finvoice-types$`),
+  );
   await expect(page.getByTestId("type-key")).toHaveText(KEY);
   await expect(page.getByTestId("version-row").filter({ hasText: "Active" })).toHaveCount(1);
   await expect(page.getByLabel("Prompt", { exact: true })).toContainText("{region_rules}");

@@ -2,16 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
-import { ChevronLeft, Download, FileText, ImagePlus, Trash2 } from "lucide-react";
+import { useParams } from "next/navigation";
+import { Download, FileText, ImagePlus, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 import { WarrantyChip } from "@/components/assets/warranty-chip";
+import { BackLink, useBackTarget, useOrigin } from "@/components/shell/back-link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { callApi } from "@/lib/api";
+import { withFrom } from "@/lib/origin";
 import {
   PHOTO_TYPES,
   assetPrice,
@@ -41,8 +43,7 @@ import { formatInvoiceDate } from "@/lib/invoices";
  */
 export function AssetDetail() {
   const { id } = useParams<{ id: string }>();
-  const searchParams = useSearchParams();
-  const back = assetsBackHref(searchParams.get("from"));
+  const back = useBackTarget("/assets", assetsBackHref);
 
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,13 +62,7 @@ export function AssetDetail() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Link
-        href={back}
-        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronLeft className="size-4" aria-hidden />
-        Back to assets
-      </Link>
+      <BackLink target={back} />
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -80,6 +75,7 @@ export function AssetDetail() {
 }
 
 function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail) => void }) {
+  const origin = useOrigin();
   const standard = detail.warranties.find((w) => w.kind === "standard");
   const extended = detail.warranties.find((w) => w.kind === "extended");
   return (
@@ -121,7 +117,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
                 Download invoice
               </a>
               <Link
-                href={`/invoices/${encodeURIComponent(detail.invoiceId)}`}
+                href={withFrom(`/invoices/${encodeURIComponent(detail.invoiceId)}`, origin)}
                 className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
               >
                 <FileText aria-hidden />

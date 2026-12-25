@@ -128,7 +128,8 @@ test("an admin approves the last invoice in review", async ({ page }, testInfo) 
 
   await page.goto("/invoices");
   await page.getByTestId("needs-review-badge").click();
-  await expect(page).toHaveURL(/\/invoices\/review$/);
+  // It carries the list as `from`, so its Back returns there (S-34.10).
+  await expect(page).toHaveURL(/\/invoices\/review\?from=%2Finvoices$/);
   await expect(page.getByRole("heading", { name: "Review", exact: true })).toBeVisible();
   await expect(page.getByTestId("review-position")).toHaveText("1 of 1");
   await expect(page.getByTestId("invoice-title")).toHaveText("E2E Review Shop");

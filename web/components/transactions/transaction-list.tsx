@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { cn } from "cn";
 
+import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { BehindChip } from "@/components/overview/behind-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -133,6 +134,8 @@ export function TransactionList() {
   }, [search, urlQuery]);
 
   const loading = loadedPath !== path;
+  // Coming back from a detail page opens the list where it was left (S-34.10).
+  useRestoreOnReturn(!loading && (page !== null || error !== null));
   const pages = pageCount(page?.total ?? 0);
 
   return (

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "cn";
 
+import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { WarrantyChip } from "@/components/assets/warranty-chip";
 import { callApi } from "@/lib/api";
 import {
@@ -38,6 +39,8 @@ export function AssetList() {
 
   const [data, setData] = useState<List | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Coming back from a detail page opens the list where it was left (S-34.10).
+  useRestoreOnReturn(data !== null || error !== null);
 
   useEffect(() => {
     let live = true;

@@ -8,6 +8,8 @@ import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { BehindChip } from "@/components/overview/behind-chip";
+import { useOrigin } from "@/components/shell/back-link";
+import { useDocParam, useRestoreOnReturn } from "@/components/shell/return-place";
 import { useViewAs } from "@/components/shell/view-as";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +20,8 @@ import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
 import { transactionsHref } from "@/lib/behind";
 import { detailHref } from "@/lib/invoice-detail";
+import { rememberList } from "@/lib/next-to-fix";
+import { withFrom } from "@/lib/origin";
 import { REVIEW_HREF } from "@/lib/review";
 import {
   DEFAULT_FILTERS,
@@ -92,7 +96,9 @@ export function InvoiceList() {
   });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean; path: string } | null>(null);
-  const [openDocument, setOpenDocument] = useState<string | null>(null);
+  // The open document panel lives in the URL, so coming back reopens it (S-34.10).
+  const [openDocument, setOpenDocument] = useDocParam();
+  const origin = useOrigin();
   const [search, setSearch] = useState(filters.q);
   // Only typing starts the search timer. Clear filters empties the box too, but its own change of
   // the URL lands a moment later: a timer started by it would put the old filters back.
@@ -144,6 +150,7 @@ export function InvoiceList() {
   }, [search, urlQuery]);
 
   const loading = loadedPath !== listPath;
+  useRestoreOnReturn(!loading && (page !== null || error !== null));
   const pages = pageCount(page?.total ?? 0);
   const needsReview = page?.needsReviewCount ?? 0;
   const viewAs = useViewAs(); // the review queue isn't open while viewing as a user (S-15.2)
@@ -226,7 +233,7 @@ export function InvoiceList() {
         )}
         {needsReview > 0 && !viewAs && (
           <Link
-            href={REVIEW_HREF}
+            href={withFrom(REVIEW_HREF, origin)}
             data-testid="needs-review-badge"
             className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200"
           >
@@ -468,7 +475,14 @@ export function InvoiceList() {
                     </button>
                   ) : (
                     <Link
-                      href={detailHref(row.id, searchParams.toString())}
+                      href={withFrom(detailHref(row.id, ""), origin)}
+                      onClick={() =>
+                        rememberList(
+                          window.sessionStorage,
+                          origin,
+                          rows.map((r) => r.id),
+                        )
+                      }
                       className="font-medium hover:underline"
                       data-testid="invoice-link"
                     >

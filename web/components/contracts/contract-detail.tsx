@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { BackLink, useBackTarget } from "@/components/shell/back-link";
 import { useViewAs } from "@/components/shell/view-as";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
@@ -36,17 +35,12 @@ import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@
  * and fix. Saving records each change. A contract is never counted as spending.
  */
 export function ContractDetail() {
+  const back = useBackTarget("/recurring");
   const { id: contractId } = useParams<{ id: string }>();
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
-        <Link
-          href="/recurring"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ChevronLeft className="size-4" aria-hidden />
-          Back to recurring
-        </Link>
+        <BackLink target={back} />
       </div>
       <ContractView contractId={contractId} />
     </div>
@@ -102,7 +96,7 @@ function ContractView({ contractId }: { contractId: string }) {
   }
   if (!contract) return <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <section
         aria-label="Document"
         className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"

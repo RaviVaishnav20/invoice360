@@ -3,35 +3,39 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { DocumentRow } from "@/components/upload/document-row";
+import { useDocParam } from "@/components/shell/return-place";
 import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
-import type { ScanLink } from "@/lib/capture";
+import { SCAN_DOC_PARAM, type ScanLink } from "@/lib/capture";
 import { applyStatusEvent, type StatusEvent } from "@/lib/events";
 import { hasReason, parseDocumentList, type RecentDocument } from "@/lib/upload";
 import { useDocumentEvents } from "@/lib/use-document-events";
 
 export const RECENT_SCANS = 10;
 
+/** A notification's "Retake page N" belongs to its document only. */
+const SCAN_DROP = ["retake"];
+
 /**
  * The user's latest documents, newest first, with live statuses. A document opens in the side
  * panel, where a stopped one can be fixed (S-6.3). Loads again when `refreshKey` changes.
- * `initialOpen` opens a document straight away, with its "Retake page N" ready (S-16.3);
- * `onClosed` is called when that panel closes.
+ * `initialOpen` opens a document straight away, with its "Retake page N" ready (S-16.3).
+ * Closing the panel drops the link's `document` and `retake` from the URL.
  */
 export function RecentScans({
   refreshKey,
   initialOpen = null,
-  onClosed,
 }: {
   refreshKey: number;
   initialOpen?: ScanLink | null;
-  onClosed?: () => void;
 }) {
   const [docs, setDocs] = useState<RecentDocument[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [reloads, setReloads] = useState(0);
-  const [openId, setOpenId] = useState<string | null>(initialOpen?.documentId ?? null);
+  // The open panel lives in the URL, in the same `document` a notification's link uses, so coming
+  // back from a statement reopens it (S-34.10).
+  const [openId, setOpenId] = useDocParam(SCAN_DOC_PARAM, SCAN_DROP);
   const reload = useCallback(() => setReloads((n) => n + 1), []);
 
   useEffect(() => {
@@ -97,11 +101,7 @@ export function RecentScans({
         documentId={openId}
         liveStatus={open?.status}
         retakePage={openId === initialOpen?.documentId ? initialOpen.retakePage : null}
-        onClose={() => {
-          const linked = openId === initialOpen?.documentId;
-          setOpenId(null);
-          if (linked) onClosed?.();
-        }}
+        onClose={() => setOpenId(null)}
         onChanged={reload}
       />
     </section>

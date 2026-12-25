@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
+import { FromLink } from "@/components/shell/back-link";
 import { Panel } from "@/components/overview/panels";
 import { useViewAs } from "@/components/shell/view-as";
 import { Button } from "@/components/ui/button";
@@ -209,7 +209,7 @@ export function TripsPanel() {
                     <span className="flex min-w-0 flex-1 flex-col gap-3">{body}</span>
                   </label>
                 ) : (
-                  <Link
+                  <FromLink
                     href={tripHref(trip.id)}
                     className="group flex gap-2 rounded-lg border p-3 hover:bg-muted/50"
                   >
@@ -218,7 +218,7 @@ export function TripsPanel() {
                       className="mt-0.5 size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
                       aria-hidden
                     />
-                  </Link>
+                  </FromLink>
                 )}
               </li>
             );

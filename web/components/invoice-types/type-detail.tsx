@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronLeft, FlaskConical, Loader2, Pencil, Plus, RotateCcw, X } from "lucide-react";
+import { FlaskConical, Loader2, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import { cn } from "cn";
 
+import { BackLink as SharedBackLink, useBackTarget } from "@/components/shell/back-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -382,15 +382,8 @@ export function TypeDetailView() {
 }
 
 function BackLink() {
-  return (
-    <Link
-      href="/invoice-types"
-      className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-    >
-      <ChevronLeft aria-hidden className="size-4" />
-      Invoice types
-    </Link>
-  );
+  const target = useBackTarget("/invoice-types");
+  return <SharedBackLink target={target} />;
 }
 
 function Pre({ children, label }: { children: string; label: string }) {
