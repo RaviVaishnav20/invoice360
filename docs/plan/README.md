@@ -227,6 +227,6 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 |---|---|---|---|---|---|
 | S-34.1 | [Delete an invoice from the review queue](M9-live-feedback.md) | E34 | none | S | Done |
 | S-34.2 | [Show where a "password needed" document came from](M9-live-feedback.md) | E34 | none | S | Done |
-| S-34.3 | [Prices for assets bought in India](M9-live-feedback.md) | E34 | none | M | Ready for test |
+| S-34.3 | [Prices for assets bought in India](M9-live-feedback.md) | E34 | none | M | Done |
 | S-34.4 | [Overview filters: leave out transfers, accounts, categories and merchants](M9-live-feedback.md) | E34 | none | L | To do |
 | S-34.5 | [Open "password needed" documents with a saved password](M9-live-feedback.md) | E34 | none | M | To do |
