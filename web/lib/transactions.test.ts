@@ -18,6 +18,7 @@ import {
   statusLabel,
   typeHasCategory,
   withFilter,
+  withoutBehind,
 } from "@/lib/transactions";
 
 const ROW = {
@@ -85,6 +86,43 @@ describe("filters", () => {
     expect(backHref(null)).toBe(TRANSACTIONS_HREF);
     // Only the list's own filters come back.
     expect(backHref("next=//evil.example&q=noon")).toBe(`${TRANSACTIONS_HREF}?q=noon`);
+  });
+});
+
+describe("the Overview row behind the list (S-34.9)", () => {
+  const url = "behind=category%3Anone&from=2026-01-01&to=2026-12-31&country=ae&no-merchant=m1";
+
+  it("round-trips the row, the Overview's country and exclusions, and back keeps them", () => {
+    const filters = filtersFromParams(new URLSearchParams(url));
+    expect(filters).toMatchObject({
+      behind: "category:none",
+      dateFrom: "2026-01-01",
+      country: "AE",
+      excludeMerchants: ["m1"],
+    });
+    expect(filtersFromParams(filtersToParams(filters))).toEqual(filters);
+    expect(isFiltered(filters)).toBe(true);
+    const back = backHref(filtersToParams(filters).toString());
+    expect(filtersFromParams(new URL(back, "http://x").searchParams)).toEqual(filters);
+  });
+
+  it("sends them to the API", () => {
+    const params = new URL(listPath(filtersFromParams(new URLSearchParams(url))), "http://x")
+      .searchParams;
+    expect(params.get("behind")).toBe("category:none");
+    expect(params.get("country")).toBe("AE");
+    expect(params.getAll("exclude_merchant")).toEqual(["m1"]);
+  });
+
+  it("drops the country and exclusions without a row, and when the chip is cleared", () => {
+    const plain = filtersFromParams(new URLSearchParams("country=AE&no-merchant=m1"));
+    expect(plain).toEqual(DEFAULT_FILTERS);
+    const cleared = withoutBehind(filtersFromParams(new URLSearchParams(url)));
+    expect(cleared).toMatchObject({ behind: "", country: "", excludeMerchants: [] });
+  });
+
+  it("reads the row's name", () => {
+    expect(parseTxnPage({ items: [], behind_name: "Groceries" }).behindName).toBe("Groceries");
   });
 });
 

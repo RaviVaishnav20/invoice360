@@ -30,7 +30,7 @@ the payment type only.
 import datetime as dt
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -237,28 +237,11 @@ class Aggregator:
         base = self.split.c
         rows = self.db.execute(
             select(base.merchant_id, base.merchant, base.day, func.sum(base.aed), func.count())
-            .where(self._between(start, end))
-            # Purchases (an unknown merchant among them) and an invoice's fees; not cash or
-            # transfer costs.
-            .where(base.kind.in_(ledger.PURCHASES) | base.merchant_id.is_not(None))
+            .where(self._between(start, end), has_merchant(self.split))
             .group_by(base.merchant_id, base.merchant, base.day)
         ).all()
-        m = self.source.merchants.c
         ids = {row.merchant_id for row in rows if row.merchant_id is not None}
-        found = {
-            row.id: row
-            for row in self.db.execute(select(m.id, m.name, m.country).where(m.id.in_(ids)))
-        }
-        by_name: dict[str, list[uuid.UUID]] = defaultdict(list)
-        for row in found.values():
-            by_name[row.name.casefold()].append(row.id)
-
-        def key(merchant_id: uuid.UUID | None, name: str | None) -> Any:
-            if merchant_id is not None:
-                return merchant_id
-            same = by_name.get((name or "").casefold(), [])
-            return same[0] if len(same) == 1 else ("name", name)
-
+        found, key = merchant_keys(self.db, self.source, ids)
         buckets = self._buckets((key(r[0], r[1]), r[2], r[3], r[4]) for r in rows)
         result: list[tuple[Any, str | None, str | None, Money]] = []
         for b in sorted(buckets.values(), key=_largest)[:limit]:
@@ -313,8 +296,8 @@ class Aggregator:
             (leaf, day, aed, 0) for unaccounted, leaf, day, aed in rows if not unaccounted
         )
         for leaf, money in ((b.key, b.money) for b in leaves.values()):
-            bucket = _bucket_under(nodes, leaf, parent_id)
-            if not isinstance(bucket, _Outside):
+            bucket = bucket_under(nodes, leaf, parent_id)
+            if not isinstance(bucket, Outside):
                 rolled[bucket].add(money.aed, money.display)
         items = []
         for key, money in sorted(rolled.items(), key=lambda kv: (-kv[1].aed, str(kv[0]))):
@@ -382,10 +365,14 @@ class Aggregator:
 
     # --- Alerts (all time and every country, but the other filters apply) ---
 
-    def _invoice_kept(self, invoice_id: Any, merchant_id: Any, payment_method: Any) -> list[Any]:
+    def _invoice_kept(
+        self, invoice_id: Any, merchant_id: Any, payment_method: Any, paid_account: Any = None
+    ) -> list[Any]:
         """Conditions keeping an invoice the filters don't leave out: its merchant isn't left
         out; some of its lines are in a category that counts (uncategorised when it has none);
-        and, for the user, a payer that counts paid it (`payment_method` None in "view as")."""
+        and, for the user, a payer that counts paid it (`payment_method` None in "view as"). With
+        no paying link, the payer is the account it was paid with (`paid_account`), else cash or
+        "not linked", as `app.accounts.attribution` gives it."""
         f = self.filters
         out: list[Any] = []
         if f.merchant_ids:
@@ -420,7 +407,9 @@ class Aggregator:
                     PaymentLink.status.in_([LinkStatus.AUTO.value, LinkStatus.USER.value]),
                 )
             )
-            fallback = case((payment_method == "cash", "cash"), else_="unlinked")
+            fallback: Any = case((payment_method == "cash", "cash"), else_="unlinked")
+            if paid_account is not None:
+                fallback = func.coalesce(cast(paid_account, String), fallback)
             out.append(
                 or_(
                     exists(payers.where(_account_key(Transaction.account_id).not_in(wanted))),
@@ -516,7 +505,9 @@ class Aggregator:
     def alerts(self) -> tuple[int, int, int]:
         if self.source.views:
             return self._alerts_from_views()
-        kept = self._invoice_kept(Invoice.id, Invoice.merchant_id, Invoice.payment_method)
+        kept = self._invoice_kept(
+            Invoice.id, Invoice.merchant_id, Invoice.payment_method, Invoice.paid_account_id
+        )
         needs_review = self.db.scalar(
             select(func.count())
             .select_from(Invoice)
@@ -608,27 +599,60 @@ class Aggregator:
         return needs_review or 0, duplicates or 0, not_converted or 0
 
 
+def has_merchant(split: CTE) -> Any:
+    """The lines "Top merchants" counts: purchases (an unknown merchant among them) and an
+    invoice's fees; not cash or transfer costs."""
+    return split.c.kind.in_(ledger.PURCHASES) | split.c.merchant_id.is_not(None)
+
+
+MerchantKey = uuid.UUID | tuple[str, str | None]
+
+
+def merchant_keys(
+    db: Session, source: Source, ids: Iterable[uuid.UUID]
+) -> tuple[dict[uuid.UUID, Any], Callable[[uuid.UUID | None, str | None], MerchantKey]]:
+    """The invoice merchants among `ids` (rows of id, name, country), and the key "Top
+    merchants" groups a line by: its merchant's id; for a statement row, the id of the one found
+    merchant of the same name (case aside), else ("name", the printed name). An unknown merchant
+    is ("name", None)."""
+    m = source.merchants.c
+    found = {
+        row.id: row for row in db.execute(select(m.id, m.name, m.country).where(m.id.in_(set(ids))))
+    }
+    by_name: dict[str, list[uuid.UUID]] = defaultdict(list)
+    for row in found.values():
+        by_name[row.name.casefold()].append(row.id)
+
+    def key(merchant_id: uuid.UUID | None, name: str | None) -> MerchantKey:
+        if merchant_id is not None:
+            return merchant_id
+        same = by_name.get((name or "").casefold(), [])
+        return same[0] if len(same) == 1 else ("name", name)
+
+    return found, key
+
+
 def _account_key(account_id: Any) -> Any:
     """The "Paid from" key of a transaction's account (`app.accounts.attribution`)."""
     return func.coalesce(cast(account_id, String), UNLINKED)
 
 
-class _Outside:
+class Outside:
     """A line that isn't under the category being drilled into."""
 
 
-_OUTSIDE = _Outside()
+OUTSIDE = Outside()
 
 
-def _bucket_under(
+def bucket_under(
     nodes: dict[uuid.UUID, CategoryNode], leaf: uuid.UUID | None, parent_id: uuid.UUID | None
-) -> uuid.UUID | _Outside | None:
+) -> uuid.UUID | Outside | None:
     """Where a line in category `leaf` is counted when showing the children of `parent_id` (top
     level when None): the ancestor of `leaf` (or `leaf`) that is a direct child of `parent_id`,
     `parent_id` itself for a line sitting on it, None for uncategorised at the top level, and
-    `_OUTSIDE` when the line isn't under `parent_id`."""
+    `OUTSIDE` when the line isn't under `parent_id`."""
     if leaf is None or leaf not in nodes:  # uncategorised, or its category was just removed
-        return None if parent_id is None else _OUTSIDE
+        return None if parent_id is None else OUTSIDE
     if leaf == parent_id:
         return parent_id
     seen: set[uuid.UUID] = set()
@@ -638,9 +662,9 @@ def _bucket_under(
         if current.parent_id == parent_id:
             return current.id
         if current.parent_id is None or current.parent_id not in nodes:
-            return _OUTSIDE
+            return OUTSIDE
         current = nodes[current.parent_id]
-    return _OUTSIDE
+    return OUTSIDE
 
 
 def _largest(bucket: Bucket) -> tuple[Decimal, str]:

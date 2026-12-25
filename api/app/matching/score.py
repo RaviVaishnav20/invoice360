@@ -7,7 +7,8 @@ A transaction is a **candidate** for an invoice when:
   or the foreign amount the bank printed next to it. Otherwise the two AED amounts are within
   `fx_tolerance` of the invoice's (the card's FX markup).
 - **Card.** When the invoice prints a card's last 4 and the transaction's account has a different
-  one, another card paid: never a candidate.
+  one, another card paid: never a candidate. The same when the user said which account paid it
+  ("Paid with", S-34.9) and the transaction is in another account.
 
 Its **score**, 0 to 1, adds:
 
@@ -16,7 +17,8 @@ Its **score**, 0 to 1, adds:
 - date (`W_DATE`): 0 or 1 day apart scores in full, falling linearly to 0.4 at `max_days`;
 - merchant (`W_MERCHANT`): how close the invoice merchant's names (its name, aliases and platform)
   are to the transaction's merchant or description (`merchant_similarity`);
-- card (`W_CARD`): a bonus when the invoice's card last 4 is the transaction's account's.
+- card (`W_CARD`): a bonus when the invoice's card last 4 is the transaction's account's, or the
+  transaction is in the account the invoice was paid with.
 
 Exact amount, next day and the same merchant: 0.45 + 0.20 + 0.35 = 1.0. Exact amount and date
 with an unknown merchant: 0.65 (0.75 with the card's last 4): a suggestion, never a link.
@@ -61,6 +63,8 @@ class InvoiceSide:
     card_last4: str | None
     # The merchant's names (normalised name, aliases, platform), normalised.
     names: frozenset[str]
+    # The account the user said paid it ("Paid with", S-34.9); None when not set.
+    account_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,7 @@ class TxnSide:
     account_last4: str | None
     # The merchant name and the description, normalised.
     texts: frozenset[str]
+    account_id: uuid.UUID | None = None  # the account whose statement it is on
 
 
 @dataclass(frozen=True)
@@ -163,11 +168,22 @@ def merchant_similarity(names: Iterable[str], texts: Iterable[str]) -> Decimal:
 
 
 def _other_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
+    """The transaction is on another card than the invoice prints, or in another account than
+    the one the user said paid it (S-34.9): it can't be the payment."""
+    if invoice.account_id is not None and txn.account_id not in (None, invoice.account_id):
+        return True
     return (
         invoice.card_last4 is not None
         and txn.account_last4 is not None
         and invoice.card_last4 != txn.account_last4
     )
+
+
+def _same_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
+    """The transaction is on the card the invoice prints, or in the account it was paid with."""
+    if invoice.account_id is not None and invoice.account_id == txn.account_id:
+        return True
+    return invoice.card_last4 is not None and invoice.card_last4 == txn.account_last4
 
 
 def late_score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
@@ -186,7 +202,7 @@ def late_score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | No
     if merchant_similarity(invoice.names, txn.texts) < 1:
         return None
     total = W_AMOUNT + W_MERCHANT
-    if invoice.card_last4 is not None and invoice.card_last4 == txn.account_last4:
+    if _same_card(invoice, txn):
         total += W_CARD
     return min(Decimal(1), total).quantize(SCORE_PLACES)
 
@@ -206,6 +222,6 @@ def score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
         + W_DATE * date_part(gap, rules.max_days)
         + W_MERCHANT * merchant_similarity(invoice.names, txn.texts)
     )
-    if invoice.card_last4 is not None and invoice.card_last4 == txn.account_last4:
+    if _same_card(invoice, txn):
         total += W_CARD
     return min(Decimal(1), total).quantize(SCORE_PLACES)

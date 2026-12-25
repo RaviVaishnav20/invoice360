@@ -1,6 +1,7 @@
 """Transactions: browse them and fix how they were understood (S-29.3, architecture §12).
 
-    GET  /transactions              the user's statement transactions, newest first, filtered
+    GET  /transactions              the user's statement transactions, newest first, filtered;
+                                    `behind` lists those behind an Overview row (S-34.9)
     GET  /transactions/{id}         one: descriptions, links, its transfer pair, payee and rule
     PUT  /transactions/{id}         reclassify: what it is (its spend status follows) and category
     POST /transactions/{id}/rule    "Always treat this merchant (or payee) as…"
@@ -19,11 +20,13 @@ from fastapi import status as http
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.admin.views import USER_TABLES
 from app.auth.deps import CurrentUser, UserDB
 from app.categorise.service import category_labels
 from app.matching import views as payment_views
 from app.matching.paid_with import account_name
 from app.models import PayeeKind, SpendStatus, Transaction
+from app.overview.router import OverviewFilters, behind_row
 from app.statements import reclassify as service
 from app.statements.classify import has_category
 from app.statements.reclassify import Filters, Match
@@ -57,6 +60,8 @@ class TxnList(BaseModel):
     total: int
     limit: int
     offset: int
+    # With `behind` (S-34.9): the name of what the Overview row names by id, as `GET /invoices`.
+    behind_name: str | None = None
 
 
 class PairSide(BaseModel):
@@ -240,6 +245,7 @@ def _found(db: Session, user_id: uuid.UUID, txn_id: uuid.UUID) -> Transaction:
 def list_transactions(
     user: CurrentUser,
     db: UserDB,
+    filters: OverviewFilters,
     account_id: uuid.UUID | None = None,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
@@ -247,22 +253,47 @@ def list_transactions(
     spend_status: SpendStatus | None = None,
     match: Match | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    behind: Annotated[str | None, Query(max_length=300)] = None,
+    country: Annotated[list[str] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> TxnList:
     """Filters combine with AND. `q` searches the merchant and the description, ignoring case,
-    or matches an amount exactly (as printed, or in AED)."""
-    filters = Filters(
+    or matches an amount exactly (as printed, or in AED).
+
+    `behind` (S-34.9, `app.overview.behind`) lists the bank and card rows behind an Overview row,
+    exactly as the Overview counted them: `date_from`, `date_to` and `country` are then the
+    Overview's range and countries, and its `exclude_*` filters apply."""
+    row = None
+    if behind:
+        row = behind_row(
+            db,
+            USER_TABLES,
+            user.id,
+            behind,
+            filters,
+            date_from,
+            date_to,
+            [c.upper() for c in country or ()],
+        )
+    found = Filters(
         account_id=account_id,
-        date_from=date_from,
-        date_to=date_to,
+        date_from=None if row else date_from,
+        date_to=None if row else date_to,
         category_id=category_id,
         spend_status=spend_status,
         match=match,
         q=q,
+        txn_ids=frozenset(row.found.txn_ids) if row else None,
     )
-    rows, total = service.list_transactions(db, user.id, filters, limit=limit, offset=offset)
-    return TxnList(items=_rows_out(db, rows), total=total, limit=limit, offset=offset)
+    rows, total = service.list_transactions(db, user.id, found, limit=limit, offset=offset)
+    return TxnList(
+        items=_rows_out(db, rows),
+        total=total,
+        limit=limit,
+        offset=offset,
+        behind_name=row.name if row else None,
+    )
 
 
 @router.get("/{txn_id}", response_model=TxnDetail, responses={404: {}})

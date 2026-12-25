@@ -378,7 +378,7 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     assert cli.main(["seed-e2e"]) == 0
     # E2E-D-*: one invoice per Playwright project for the delete test; E2E-Q-*: the same, in
     # review, for deleting from the review queue (S-34.1); E2E-BULK-*: acting on several rows at
-    # once (S-34.6).
+    # once (S-34.6); E2E-U-*: invoices with no merchant, opened from the Overview (S-34.9).
     assert invoice_nos("e2e-user@example.com") == [
         "E2E-1",
         "E2E-2",
@@ -394,6 +394,10 @@ def test_seed_e2e_invoices_replace_earlier_ones(
         "E2E-Q-DESKTOP",
         "E2E-Q-PHONE",
         "E2E-R1",
+        "E2E-U-DESKTOP-1",
+        "E2E-U-DESKTOP-2",
+        "E2E-U-PHONE-1",
+        "E2E-U-PHONE-2",
     ]
     assert invoice_nos("e2e-admin@example.com") == ["E2E-R1"]  # the review queue test (S-8.3)
 

@@ -129,7 +129,12 @@ def invoices_of(db: Session, user_id: uuid.UUID) -> list[InvoiceSide]:
             Invoice.currency.is_not(None),
             Invoice.grand_total > 0,
             or_(Invoice.doc_kind.is_(None), Invoice.doc_kind != REFUND),
-            or_(Invoice.payment_method.is_(None), Invoice.payment_method != CASH),
+            # A cash receipt never takes part, unless the user said an account paid it (S-34.9).
+            or_(
+                Invoice.payment_method.is_(None),
+                Invoice.payment_method != CASH,
+                Invoice.paid_account_id.is_not(None),
+            ),
             Document.status.in_(FINISHED),
         )
         .order_by(Invoice.date, Invoice.id)
@@ -180,6 +185,7 @@ def invoice_side(invoice: Invoice, merchant: Merchant | None) -> InvoiceSide | N
         total_aed=_in_aed(invoice.grand_total_aed, invoice.grand_total, invoice.currency),
         card_last4=invoice.card_last4,
         names=frozenset(merchant_names(merchant)) if merchant else frozenset(),
+        account_id=invoice.paid_account_id,
     )
 
 
@@ -250,6 +256,7 @@ def txn_side(txn: Transaction, account_last4: str | None) -> TxnSide:
         foreign_currency=txn.foreign_currency,
         account_last4=account_last4,
         texts=frozenset(texts),
+        account_id=txn.account_id,
     )
 
 

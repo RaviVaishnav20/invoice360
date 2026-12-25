@@ -104,6 +104,8 @@ describe("parsePaidFrom", () => {
           name: "Demo Visa ••4242",
           account_type: "credit_card",
           amount: { aed: "500.00", display: null },
+          invoices: 3,
+          bank_rows: 1,
         },
         {
           key: "cash",
@@ -120,8 +122,17 @@ describe("parsePaidFrom", () => {
         name: "Demo Visa ••4242",
         accountType: "credit_card",
         amount: { aed: "500.00", display: null },
+        invoices: 3,
+        bankRows: 1,
       },
-      { key: "cash", name: "Cash", accountType: null, amount: { aed: "20.00", display: "5.45" } },
+      {
+        key: "cash",
+        name: "Cash",
+        accountType: null,
+        amount: { aed: "20.00", display: "5.45" },
+        invoices: 0,
+        bankRows: 0,
+      },
     ]);
   });
 });

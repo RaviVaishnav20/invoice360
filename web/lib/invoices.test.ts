@@ -33,6 +33,7 @@ import {
   toggled,
   sourceLabel,
   withFilter,
+  withoutBehind,
 } from "./invoices";
 
 describe("filters in the URL", () => {
@@ -42,6 +43,7 @@ describe("filters in the URL", () => {
 
   it("round-trips every filter", () => {
     const filters = {
+      ...DEFAULT_FILTERS,
       dateFrom: "2026-01-01",
       dateTo: "2026-01-31",
       merchantId: "m1",
@@ -89,6 +91,59 @@ describe("invoiceListPath", () => {
     expect(params.get("offset")).toBe(String(PAGE_SIZE));
     expect(params.has("date_to")).toBe(false);
     expect(params.has("status")).toBe(false);
+  });
+});
+
+describe("the Overview row behind the list (S-34.9)", () => {
+  const url =
+    "behind=merchant%3Aunknown&from=2026-01-01&to=2026-12-31&country=AE&no-transfers=1&no-account=a1";
+
+  it("round-trips the row with the Overview's range, country and exclusions", () => {
+    const filters = filtersFromParams(new URLSearchParams(url));
+    expect(filters).toMatchObject({
+      behind: "merchant:unknown",
+      dateFrom: "2026-01-01",
+      dateTo: "2026-12-31",
+      country: "AE",
+      excludeTransfers: true,
+      excludeAccounts: ["a1"],
+    });
+    expect(filtersFromParams(filtersToParams(filters))).toEqual(filters);
+    expect(isFiltered(filters)).toBe(true);
+  });
+
+  it("sends the row and the exclusions to the API", () => {
+    const params = new URL(invoiceListPath(filtersFromParams(new URLSearchParams(url))), "http://x")
+      .searchParams;
+    expect(params.get("behind")).toBe("merchant:unknown");
+    expect(params.get("date_from")).toBe("2026-01-01");
+    expect(params.get("country")).toBe("AE");
+    expect(params.get("exclude_transfers")).toBe("true");
+    expect(params.getAll("exclude_account")).toEqual(["a1"]);
+  });
+
+  it("ignores exclusions and bad rows without a row", () => {
+    const filters = filtersFromParams(new URLSearchParams("behind=planet%3Ax&no-account=a1"));
+    expect(filters.behind).toBe("");
+    expect(filters.excludeAccounts).toEqual([]);
+  });
+
+  it("clearing the chip drops the row and its exclusions, not the dates", () => {
+    const cleared = withoutBehind({ ...filtersFromParams(new URLSearchParams(url)), page: 2 });
+    expect(cleared).toMatchObject({
+      behind: "",
+      excludeTransfers: false,
+      excludeAccounts: [],
+      dateFrom: "2026-01-01",
+      page: 1,
+    });
+  });
+
+  it("reads the row's name and bank rows", () => {
+    const page = parseInvoicePage({ items: [], behind_name: "Carrefour", bank_rows: 2 });
+    expect(page.behindName).toBe("Carrefour");
+    expect(page.bankRows).toBe(2);
+    expect(parseInvoicePage({ items: [] }).bankRows).toBeNull();
   });
 });
 
@@ -207,6 +262,8 @@ describe("parsing", () => {
       total: 0,
       needsReviewCount: 0,
       displayCurrency: "AED",
+      behindName: null,
+      bankRows: null,
     });
     expect(parseFacets("x")).toEqual({ merchants: [], countries: [], categories: [] });
   });

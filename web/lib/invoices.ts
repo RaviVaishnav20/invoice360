@@ -1,5 +1,14 @@
 // The invoice list (S-8.1): filters kept in the URL, the API query, and parsing its answers.
 
+import { cleanSelector } from "@/lib/behind";
+import {
+  NO_EXCLUSIONS,
+  appendExclusionParams,
+  appendExclusions,
+  exclusionsFromParams,
+  hasExclusions,
+  type Exclusions,
+} from "@/lib/exclusions";
 import { statusChip } from "@/lib/upload";
 
 export const SORT_KEYS = [
@@ -66,11 +75,17 @@ export function linkNote(invoice: {
 
 export const PAGE_SIZE = 50;
 
-export type InvoiceFilters = {
+/** A missing merchant or country, in the merchant and country filters (S-34.9). */
+export const UNKNOWN = "unknown";
+
+export type InvoiceFilters = Exclusions & {
   dateFrom: string; // YYYY-MM-DD or ""
   dateTo: string;
-  merchantId: string;
-  country: string;
+  merchantId: string; // a merchant's id, or UNKNOWN
+  country: string; // a country code, or UNKNOWN
+  /** The Overview row the list shows the invoices behind (S-34.9), as `category:<id>`; "" for
+   * none. Then the dates and country are the Overview's, and its exclusions apply. */
+  behind: string;
   category: string;
   status: string;
   q: string;
@@ -80,10 +95,12 @@ export type InvoiceFilters = {
 };
 
 export const DEFAULT_FILTERS: InvoiceFilters = {
+  ...NO_EXCLUSIONS,
   dateFrom: "",
   dateTo: "",
   merchantId: "",
   country: "",
+  behind: "",
   category: "",
   status: "",
   q: "",
@@ -124,6 +141,10 @@ export type InvoicePage = {
   needsReviewCount: number;
   /** The user's display currency (S-12.3); "AED" unless they chose another. */
   displayCurrency: string;
+  /** With `behind`: the name of the category, merchant or account the row names by id. */
+  behindName: string | null;
+  /** With `behind`: the bank and card rows the row also adds up; null while viewing as a user. */
+  bankRows: number | null;
 };
 
 export type InvoiceFacets = {
@@ -148,7 +169,11 @@ export function filtersFromParams(params: URLSearchParams): InvoiceFilters {
   };
   const sort = params.get("sort") ?? "";
   const page = Number.parseInt(params.get("page") ?? "", 10);
+  const behind = cleanSelector(params.get("behind"));
   return {
+    // The Overview's exclusions only go with the row they were carried with.
+    ...(behind ? exclusionsFromParams(params) : NO_EXCLUSIONS),
+    behind,
     dateFrom: date("from"),
     dateTo: date("to"),
     merchantId: params.get("merchant") ?? "",
@@ -175,6 +200,10 @@ export function filtersToParams(filters: InvoiceFilters): URLSearchParams {
   put("category", filters.category);
   put("status", filters.status);
   put("q", filters.q.trim());
+  if (filters.behind) {
+    params.set("behind", filters.behind);
+    appendExclusionParams(params, filters);
+  }
   if (filters.sort !== "date") params.set("sort", filters.sort);
   if (filters.order !== "desc") params.set("order", filters.order);
   if (filters.page > 1) params.set("page", String(filters.page));
@@ -194,6 +223,10 @@ export function invoiceListPath(filters: InvoiceFilters): string {
   put("category", filters.category);
   put("status", filters.status);
   put("q", filters.q.trim());
+  if (filters.behind) {
+    params.set("behind", filters.behind);
+    appendExclusions(params, filters);
+  }
   params.set("sort", filters.sort);
   params.set("order", filters.order);
   params.set("limit", String(PAGE_SIZE));
@@ -210,8 +243,15 @@ export function isFiltered(filters: InvoiceFilters): boolean {
     filters.country ||
     filters.category ||
     filters.status ||
+    filters.behind ||
+    hasExclusions(filters) ||
     filters.q.trim(),
   );
+}
+
+/** Clearing the Overview row's chip: the row and the exclusions carried with it go. */
+export function withoutBehind(filters: InvoiceFilters): InvoiceFilters {
+  return withFilter(filters, { ...NO_EXCLUSIONS, behind: "" });
 }
 
 /** A filter change goes back to page 1; paging keeps everything else. */
@@ -271,6 +311,8 @@ export function parseInvoicePage(body: unknown): InvoicePage {
     total: count(b.total),
     needsReviewCount: count(b.needs_review_count),
     displayCurrency: text(b.display_currency) ?? "AED",
+    behindName: text(b.behind_name),
+    bankRows: typeof b.bank_rows === "number" ? count(b.bank_rows) : null,
   };
 }
 

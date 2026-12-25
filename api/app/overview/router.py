@@ -9,6 +9,10 @@
     GET /overview/options   what the filters can leave out: categories, the merchants with
                     spend in the range, and (the user only) accounts and cards (S-34.4)
 
+Every category, merchant and country row also says how many invoices and bank and card rows are
+behind its amount (S-34.9): `GET /invoices?behind=...` and `GET /transactions?behind=...` list
+them (`app.overview.behind`).
+
 Filters: `date_from` and `date_to` (default: the last 12 calendar months) and `country`
 (repeatable).
 The country filter applies everywhere except the alerts; the date range applies to the range total,
@@ -26,20 +30,25 @@ spending views as `app_admin`. Account and transfer filters are refused there (4
 
 import datetime as dt
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.accounts.attribution import CASH, UNLINKED
 from app.admin.view_as import view_as_allowed
+from app.admin.views import Source
 from app.auth.deps import Spending, UserDB
 from app.matching.paid_with import account_name
 from app.models import Account
-from app.overview import service
-from app.overview.filters import BadFilter, Filters, PrivateFilter
+from app.overview import behind, service
+from app.overview.behind import NAME
+from app.overview.filters import CASH_CATEGORY, BadFilter, Filters, PrivateFilter
 from app.overview.service import BadRange, CategoryNotFound, Money
 
 router = APIRouter(prefix="/overview", tags=["overview"], responses={401: {}})
@@ -70,6 +79,45 @@ def overview_filters(
 
 OverviewFilters = Annotated[Filters, Depends(overview_filters)]
 
+BAD_ROW = "That Overview row isn't valid."
+
+
+@dataclass(frozen=True)
+class BehindRow:
+    """What a list's `behind` parameter asked for (S-34.9): what is behind the row, and the
+    name of what the row names by id."""
+
+    found: behind.Behind
+    name: str | None
+
+
+def behind_row(
+    db: Session,
+    source: Source,
+    user_id: uuid.UUID,
+    selector: str,
+    filters: Filters,
+    date_from: dt.date | None,
+    date_to: dt.date | None,
+    countries: Sequence[str],
+) -> BehindRow:
+    """For `GET /invoices` and `GET /transactions`: the Overview row named by `selector`, in the
+    Overview's range (by default the last 12 months), countries and `exclude_*` filters. Run in
+    the caller's reading scope. 422 for a bad selector, 403 for an account row or filter during
+    "view as", 400 for a bad range."""
+    try:
+        row = behind.Row.parse(selector)
+    except BadFilter:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_ROW) from None
+    if source.views and (row.private or filters.private):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_FILTER)
+    default_from, default_to = service.default_range(service.today())
+    start, end = date_from or default_from, date_to or default_to
+    if start > end:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_RANGE)
+    found = behind.behind(db, source, user_id, countries, filters, start, end, row)
+    return BehindRow(found, behind.row_name(db, source, user_id, row))
+
 
 class Amount(BaseModel):
     aed: Decimal
@@ -94,7 +142,14 @@ class CategoryRef(BaseModel):
     name: str
 
 
-class CategorySlice(BaseModel):
+class RowCounts(BaseModel):
+    """What is behind a row's amount (S-34.9, `app.overview.behind`): the row's link opens these."""
+
+    invoices: int = 0
+    bank_rows: int = 0  # bank and card rows (statement, cash and transfer-cost lines)
+
+
+class CategorySlice(RowCounts):
     id: uuid.UUID | None  # None: uncategorised, or unaccounted cash
     name: str | None
     # Cash withdrawn and not matched by cash receipts (S-27.4): "Cash (unaccounted)", top level only
@@ -108,14 +163,14 @@ class Categories(BaseModel):
     items: list[CategorySlice]
 
 
-class MerchantSlice(BaseModel):
+class MerchantSlice(RowCounts):
     id: uuid.UUID | None
     name: str | None  # None: unknown merchant
     country: str | None  # tells apart merchants of the same name
     amount: Amount
 
 
-class CountrySlice(BaseModel):
+class CountrySlice(RowCounts):
     country: str | None
     amount: Amount
 
@@ -156,6 +211,11 @@ def _amount(money: Money) -> Amount:
     return Amount(aed=money.aed, display=money.display)
 
 
+def _counts(found: dict[Any, behind.Counts], key: Any) -> dict[str, int]:
+    counts = found.get(key, behind.NO_COUNTS)
+    return {"invoices": counts.invoices, "bank_rows": counts.bank_rows}
+
+
 @router.get("", response_model=OverviewOut)
 @view_as_allowed
 def get_overview(
@@ -181,6 +241,16 @@ def get_overview(
                 category_id,
                 scope.source,
                 filters,
+            )
+            counts = behind.row_counts(
+                db,
+                scope.source,
+                scope.user_id,
+                country or (),
+                filters,
+                result.date_from,
+                result.date_to,
+                category_id,
             )
     except PrivateFilter:
         raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_FILTER) from None
@@ -209,16 +279,27 @@ def get_overview(
                     cash_unaccounted=is_cash,
                     has_children=drill,
                     amount=_amount(money),
+                    **_counts(
+                        counts.categories,
+                        CASH_CATEGORY if is_cash else node.id if node else None,
+                    ),
                 )
                 for node, drill, money, is_cash in result.categories
             ],
         ),
         merchants=[
-            MerchantSlice(id=key, name=name, country=country, amount=_amount(money))
+            MerchantSlice(
+                id=key,
+                name=name,
+                country=country,
+                amount=_amount(money),
+                **_counts(counts.merchants, key if key is not None else (NAME, name)),
+            )
             for key, name, country, money in result.merchants
         ],
         countries=[
-            CountrySlice(country=key, amount=_amount(money)) for key, money in result.countries
+            CountrySlice(country=key, amount=_amount(money), **_counts(counts.countries, key))
+            for key, money in result.countries
         ],
         recent=[
             RecentPurchase(

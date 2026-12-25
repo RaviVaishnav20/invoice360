@@ -2,6 +2,7 @@
 // `GET /accounts/summary` and `GET /accounts/paid-from`. Amounts stay decimal strings, never
 // floats; every sum is worked out by the API.
 
+import { parseRowCounts, type RowCounts } from "@/lib/behind";
 import { formatMoney, formatOriginal } from "@/lib/invoices";
 import { NO_EXCLUSIONS, appendExclusions, type Amount, type Exclusions } from "@/lib/overview";
 
@@ -66,7 +67,7 @@ export type PaidFromSlice = {
   name: string;
   accountType: string | null;
   amount: Amount;
-};
+} & RowCounts;
 
 export type PaidFrom = { dateFrom: string; dateTo: string; items: PaidFromSlice[] };
 
@@ -177,6 +178,7 @@ export function parsePaidFrom(body: unknown): PaidFrom {
           name,
           accountType: str(x.account_type),
           amount: { aed, display: str(amount.display) },
+          ...parseRowCounts(x),
         },
       ];
     }),

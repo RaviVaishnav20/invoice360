@@ -141,6 +141,8 @@ class Filters:
     spend_status: SpendStatus | None = None
     match: Match | None = None
     q: str | None = None
+    # Only these rows: the bank and card rows behind an Overview row (S-34.9).
+    txn_ids: frozenset[uuid.UUID] | None = None
 
 
 def _filtered(
@@ -148,6 +150,8 @@ def _filtered(
 ) -> Select[Transaction, Any]:
     query = select(Transaction, match.label("match")).where(Transaction.user_id == user_id)
     day = _day()
+    if filters.txn_ids is not None:
+        query = query.where(Transaction.id.in_(filters.txn_ids))
     if filters.account_id is not None:
         query = query.where(Transaction.account_id == filters.account_id)
     if filters.date_from is not None:

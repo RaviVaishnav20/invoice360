@@ -138,6 +138,17 @@ export function accountName(account: Account): string {
   return account.nickname ?? `${account.bank} ${typeLabel(account.type).toLowerCase()}`;
 }
 
+/** "ENBD Visa ••4821": how a menu of accounts names one. */
+export function accountChoice(account: Account): string {
+  return account.last4 ? `${accountName(account)} ••${account.last4}` : accountName(account);
+}
+
+/** The accounts a menu offers: the active ones, and `keep` (the one already chosen) even if
+ * archived. */
+export function accountChoices(accounts: Account[], keep: string | null): Account[] {
+  return accounts.filter((a) => a.status === "active" || a.id === keep);
+}
+
 /** "••4821 · AED", or just the currency for a wallet without a number. */
 export function accountDetail(account: Account): string {
   return account.last4 ? `••${account.last4} · ${account.currency}` : account.currency;

@@ -110,6 +110,8 @@ export type InvoiceDetail = {
   linkedInvoiceId: string | null;
   /** What paid for it (S-28.3), oldest first; its line items were paid the same way. */
   paidWith: PaidWith[];
+  /** The account the user said paid it (S-34.9), used while no statement row is linked. */
+  paidAccountId: string | null;
   /** card, bank, wallet or cash: all an admin sees of a payment, during "view as" only. */
   paymentType: string | null;
   /** The Gmail email it was imported from (S-32.1). Never during "view as". */
@@ -182,6 +184,7 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     countsInTotals: b.counts_in_totals !== false,
     linkedInvoiceId: text(b.linked_invoice_id),
     paidWith: parsePaidWith(b.paid_with),
+    paidAccountId: text(b.paid_account_id),
     paymentType: text(b.payment_type),
     sourceEmail: parseSourceEmail(b.source_email),
   };
@@ -443,4 +446,14 @@ export function deleteQuestion(detail: { header: { merchant: string | null } }):
 export function backHref(from: string | null): string {
   const query = from ? new URLSearchParams(from).toString() : "";
   return query ? `/invoices?${query}` : "/invoices";
+}
+
+/** `PUT /invoices/{id}/paid-with` (S-34.9). */
+export function paidWithPath(invoiceId: string): string {
+  return `/invoices/${encodeURIComponent(invoiceId)}/paid-with`;
+}
+
+/** The body of that `PUT`: an account's id, or "" to clear it. */
+export function paidWithBody(accountId: string): { account_id: string | null } {
+  return { account_id: accountId || null };
 }

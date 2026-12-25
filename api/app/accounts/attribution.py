@@ -7,7 +7,8 @@ to the Overview's total spend and an account's spend is its slice of it:
 - `statement`, `cash` and `transfer_cost` lines: the account of the transaction they come from.
 - `invoice` lines, with their `fx_fee` line: the accounts of the invoice's paying links (`auto` and
   `user`), each getting what its transaction was charged for the invoice (in AED, as the ledger
-  works it out). What the links don't cover goes to "Cash" for an invoice paid in cash, else to
+  works it out). What the links don't cover goes to the account the user said paid it ("Paid
+  with", `invoices.paid_account_id`, S-34.9), else to "Cash" for an invoice paid in cash, else to
   "Not linked to an account". A remainder under a fil goes to the link that paid most.
 - A transaction with no account (a statement whose account was never chosen) is "Not linked to
   an account" too.
@@ -50,6 +51,8 @@ class Share:
     aed: Decimal
     kind: str  # the ledger line's kind
     line: LineKey | None = None
+    # The transaction a statement, cash or transfer-cost line comes from; None for an invoice.
+    txn_id: uuid.UUID | None = None
 
 
 def attributed(
@@ -96,7 +99,9 @@ def attributed(
             invoices.setdefault(r.invoice_id, {"fee": ZERO})["fee"] += r.aed
         else:
             account = accounts.get(r.txn_id) if r.txn_id else None
-            out.append(Share(account or UNLINKED, r.day, r.aed, r.kind, (r.kind, r.line_id)))
+            out.append(
+                Share(account or UNLINKED, r.day, r.aed, r.kind, (r.kind, r.line_id), r.txn_id)
+            )
     out.extend(_invoice_shares(db, user_id, invoices))
     return out
 
@@ -107,13 +112,16 @@ def _invoice_shares(
     ids = [i for i, inv in invoices.items() if "aed" in inv]
     if not ids:
         return []
-    methods = dict(
-        db.execute(
-            select(Invoice.id, Invoice.payment_method).where(
-                Invoice.user_id == user_id, Invoice.id.in_(ids)
-            )
-        ).all()
-    )
+    methods: dict[uuid.UUID, str | None] = {}
+    paid_with: dict[uuid.UUID, uuid.UUID] = {}
+    for invoice_id, method, account_id in db.execute(
+        select(Invoice.id, Invoice.payment_method, Invoice.paid_account_id).where(
+            Invoice.user_id == user_id, Invoice.id.in_(ids)
+        )
+    ):
+        methods[invoice_id] = method
+        if account_id is not None:
+            paid_with[invoice_id] = account_id
     links: dict[uuid.UUID, list[tuple[uuid.UUID | None, Decimal, str | None, Decimal, Decimal]]]
     links = defaultdict(list)
     # The links the ledger counts as paying (migration 0062, `paying`), and those linking a refund
@@ -179,11 +187,19 @@ def _invoice_shares(
         if rest != 0:
             out.append(
                 Share(
-                    CASH if methods.get(invoice_id) == "cash" else UNLINKED,
-                    day,
-                    rest,
-                    kind,
-                    (kind, invoice_id),
+                    _fallback(invoice_id, methods, paid_with), day, rest, kind, (kind, invoice_id)
                 )
             )
     return out
+
+
+def _fallback(
+    invoice_id: uuid.UUID,
+    methods: dict[uuid.UUID, str | None],
+    paid_with: dict[uuid.UUID, uuid.UUID],
+) -> Key:
+    """Who paid what an invoice's links don't cover: the account the user named, else cash for an
+    invoice paid in cash, else "Not linked to an account"."""
+    if invoice_id in paid_with:
+        return paid_with[invoice_id]
+    return CASH if methods.get(invoice_id) == "cash" else UNLINKED

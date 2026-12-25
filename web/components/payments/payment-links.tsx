@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Link2, Pencil, Search } from "lucide-react";
 
@@ -44,11 +44,14 @@ export function PaymentLinks({
   side,
   id,
   onChanged,
+  unlinked,
 }: {
   side: Side;
   id: string;
   /** Called after a change, so the screen around it can refresh. */
   onChanged?: () => void;
+  /** Shown while nothing is linked: the invoice's "Paid with" account (S-34.9). */
+  unlinked?: ReactNode;
 }) {
   const [payments, setPayments] = useState<Payments | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +130,8 @@ export function PaymentLinks({
           {side === "invoice" ? "No payment linked yet." : "No invoice linked yet."}
         </p>
       )}
+
+      {payments.links.length === 0 && unlinked}
 
       {payments.links.length > 0 && (
         <ul className="flex flex-col divide-y" aria-label="Linked">

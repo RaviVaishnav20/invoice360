@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Search, Trash2 } 
 import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { BehindChip } from "@/components/overview/behind-chip";
 import { useViewAs } from "@/components/shell/view-as";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +16,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
+import { transactionsHref } from "@/lib/behind";
 import { detailHref } from "@/lib/invoice-detail";
 import { REVIEW_HREF } from "@/lib/review";
 import {
@@ -43,7 +45,9 @@ import {
   sourceLabel,
   statusChoices,
   toggled,
+  UNKNOWN,
   withFilter,
+  withoutBehind,
   type InvoiceFacets,
   type InvoiceFilters,
   type InvoicePage,
@@ -278,28 +282,34 @@ export function InvoiceList() {
           />
         </div>
         <FilterSelect
-          id="invoice-merchant"
+          id="invoices-filter-merchant"
           label="Merchant"
           value={filters.merchantId}
           onChange={(merchantId) => go(withFilter(filters, { merchantId }))}
-          options={(facets?.merchants ?? []).map((m) => ({ value: m.id, label: m.name }))}
+          options={[
+            { value: UNKNOWN, label: "Unknown" },
+            ...(facets?.merchants ?? []).map((m) => ({ value: m.id, label: m.name })),
+          ]}
         />
         <FilterSelect
-          id="invoice-country"
+          id="invoices-filter-country"
           label="Country"
           value={filters.country}
           onChange={(country) => go(withFilter(filters, { country }))}
-          options={(facets?.countries ?? []).map((c) => ({ value: c, label: c }))}
+          options={[
+            { value: UNKNOWN, label: "Unknown" },
+            ...(facets?.countries ?? []).map((c) => ({ value: c, label: c })),
+          ]}
         />
         <FilterSelect
-          id="invoice-category"
+          id="invoices-filter-category"
           label="Category"
           value={filters.category}
           onChange={(category) => go(withFilter(filters, { category }))}
           options={(facets?.categories ?? []).map((c) => ({ value: c, label: categoryLabel(c) }))}
         />
         <FilterSelect
-          id="invoice-status"
+          id="invoices-filter-status"
           label="Status"
           value={filters.status}
           onChange={(status) => go(withFilter(filters, { status }))}
@@ -321,6 +331,27 @@ export function InvoiceList() {
           </div>
         )}
       </form>
+
+      {filters.behind && (
+        <BehindChip
+          selector={filters.behind}
+          name={page?.behindName ?? null}
+          exclusions={filters}
+          onClear={() => go(withoutBehind(filters))}
+        >
+          {!viewAs && page?.bankRows ? (
+            <span className="text-muted-foreground" data-testid="behind-bank-rows">
+              Also {page.bankRows} bank and card row{page.bankRows === 1 ? "" : "s"} ·{" "}
+              <Link
+                href={transactionsHref(filters.behind, filters)}
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                View in Transactions
+              </Link>
+            </span>
+          ) : null}
+        </BehindChip>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-destructive">

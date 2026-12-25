@@ -17,6 +17,16 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { paidFromPath, parsePaidFrom, type PaidFromSlice } from "@/lib/accounts-summary";
 import { callApi } from "@/lib/api";
+import {
+  accountSelector,
+  behindHref,
+  categorySelector,
+  countrySelector,
+  fixLabel,
+  merchantSelector,
+  type BehindContext,
+  type RowCounts,
+} from "@/lib/behind";
 import { detailHref } from "@/lib/invoice-detail";
 import { DUPLICATES_HREF, formatInvoiceDate, formatTotal } from "@/lib/invoices";
 import {
@@ -97,6 +107,17 @@ export function Overview() {
   const viewing = useViewAs() !== null;
   const loading = loadedPath !== path;
   const currency = data?.displayCurrency ?? "AED";
+  // What every row's link keeps (S-34.9): the range as the API answered it, so the default
+  // last 12 months stays the same range on the other tab.
+  const context: BehindContext = {
+    ...filters,
+    dateFrom: data?.dateFrom ?? filters.dateFrom,
+    dateTo: data?.dateTo ?? filters.dateTo,
+  };
+  const link = (selector: string, counts: RowCounts) => ({
+    href: behindHref(selector, counts, context, viewing),
+    note: fixLabel(selector, counts, viewing),
+  });
   const isFiltered = Boolean(filters.dateFrom || filters.dateTo || filters.country);
 
   return (
@@ -228,7 +249,8 @@ export function Overview() {
                   key: categoryKey(item),
                   label: categoryName(item.name, item.cashUnaccounted),
                   amount: item.amount,
-                  onClick:
+                  ...link(categorySelector(item, data.categories.parent?.id ?? null), item),
+                  onDrill:
                     item.hasChildren && item.id
                       ? () => go({ ...filters, categoryId: item.id as string })
                       : undefined,
@@ -242,6 +264,7 @@ export function Overview() {
                   key: m.id ?? `name:${m.name ?? "unknown"}`,
                   label: merchantLabel(m.name, m.country, data.merchants),
                   amount: m.amount,
+                  ...link(merchantSelector(m), m),
                 }))}
               />
             </Panel>
@@ -255,10 +278,11 @@ export function Overview() {
                   key: c.country ?? "unknown",
                   label: countryLabel(c.country),
                   amount: c.amount,
+                  ...link(countrySelector(c.country), c),
                 }))}
               />
             </Panel>
-            {!viewing && <PaidFromPanel filters={filters} currency={currency} />}
+            {!viewing && <PaidFromPanel filters={filters} currency={currency} context={context} />}
             <Panel
               title="Recent purchases"
               testId="recent"
@@ -379,7 +403,15 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
  * or card that paid it, plus cash and what no statement shows. The user's own: never asked for during "view as",
  * when the API refuses it anyway (§13).
  */
-function PaidFromPanel({ filters, currency }: { filters: OverviewFilters; currency: string }) {
+function PaidFromPanel({
+  filters,
+  currency,
+  context,
+}: {
+  filters: OverviewFilters;
+  currency: string;
+  context: BehindContext;
+}) {
   const path = paidFromPath(filters);
   const [items, setItems] = useState<PaidFromSlice[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -405,7 +437,16 @@ function PaidFromPanel({ filters, currency }: { filters: OverviewFilters; curren
       ) : (
         <BarList
           currency={currency}
-          rows={items.map((item) => ({ key: item.key, label: item.name, amount: item.amount }))}
+          rows={items.map((item) => {
+            const selector = accountSelector(item.key);
+            return {
+              key: item.key,
+              label: item.name,
+              amount: item.amount,
+              href: behindHref(selector, item, context, false),
+              note: fixLabel(selector, item, false),
+            };
+          })}
         />
       )}
     </Panel>
@@ -416,22 +457,35 @@ function Empty() {
   return <p className="text-sm text-muted-foreground">No spending in this range.</p>;
 }
 
-type BarRow = { key: string; label: string; amount: Amount; onClick?: () => void };
+type BarRow = {
+  key: string;
+  label: string;
+  amount: Amount;
+  /** The invoices or bank rows behind the amount (S-34.9); null when nothing is behind it. */
+  href?: string | null;
+  /** "12 to fix", on a row of what is missing. */
+  note?: string | null;
+  /** A category with sub-categories: the chevron shows them. */
+  onDrill?: () => void;
+};
 
-/** Horizontal bars, widest first; a row you can drill into is a button. */
+/** Horizontal bars, widest first. A row opens what is behind it; a category with
+ * sub-categories also has a chevron that shows them. */
 function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
   if (rows.length === 0) return <Empty />;
   const largest = Math.max(...rows.map((r) => Number(r.amount.aed)), 0);
   return (
-    <ul className="flex flex-col gap-2 text-sm">
+    <ul className="flex flex-col gap-1 text-sm">
       {rows.map((row) => {
         const width = largest > 0 ? (Number(row.amount.aed) / largest) * 100 : 0;
         const content = (
           <>
             <span className="flex items-baseline justify-between gap-3">
-              <span className="flex min-w-0 items-center gap-1 truncate">
+              <span className="min-w-0 truncate">
                 {row.label}
-                {row.onClick && <ChevronRight className="size-3.5 shrink-0" aria-hidden />}
+                {row.note && (
+                  <span className="text-amber-700 dark:text-amber-300"> · {row.note}</span>
+                )}
               </span>
               <span className="shrink-0 tabular-nums">{shownAmount(row.amount, currency)}</span>
             </span>
@@ -443,19 +497,26 @@ function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
             </span>
           </>
         );
+        const box = "block min-w-0 flex-1 rounded-md px-1.5 py-1";
         return (
-          <li key={row.key}>
-            {row.onClick ? (
+          <li key={row.key} className="flex items-center gap-1" data-testid="bar-row">
+            {row.href ? (
+              <Link href={row.href} className={cn(box, "hover:bg-muted/50")}>
+                {content}
+              </Link>
+            ) : (
+              <div className={box}>{content}</div>
+            )}
+            {row.onDrill && (
               <button
                 type="button"
-                onClick={row.onClick}
-                className="w-full rounded-md text-left hover:bg-muted/50"
+                onClick={row.onDrill}
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                 aria-label={`${row.label}: show sub-categories`}
+                title="Show sub-categories"
               >
-                {content}
+                <ChevronRight className="size-4" aria-hidden />
               </button>
-            ) : (
-              <div>{content}</div>
             )}
           </li>
         );
