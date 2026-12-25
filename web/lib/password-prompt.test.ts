@@ -10,9 +10,13 @@ import {
   passwordUrl,
   promptBody,
   promptProblem,
+  saveForBanks,
+  savedBody,
+  savedChoices,
   triesLeft,
   type PasswordPrompt,
 } from "@/lib/password-prompt";
+import type { SavedPassword } from "@/lib/passwords";
 
 const account = (over: Partial<Account>): Account => ({
   id: "a1",
@@ -149,5 +153,66 @@ describe("tries", () => {
 
   it("posts to the document's password endpoint", () => {
     expect(passwordUrl("d 1")).toBe("/documents/d%201/password");
+  });
+});
+
+const savedPw = (over: Partial<SavedPassword>): SavedPassword => ({
+  id: "p1",
+  accountId: null,
+  bank: "FAB",
+  hint: null,
+  askEveryTime: false,
+  lastUsedAt: null,
+  ...over,
+});
+
+describe("savedChoices (S-34.5)", () => {
+  const passwords = [
+    savedPw({ id: "fab", bank: "FAB", hint: "PIN", lastUsedAt: "2026-12-01T00:00:00Z" }),
+    savedPw({ id: "hdfc", bank: "HDFC", lastUsedAt: "2026-12-20T00:00:00Z" }),
+    savedPw({ id: "enbd", bank: "Emirates NBD" }),
+    savedPw({ id: "ask", bank: "ADCB", askEveryTime: true }),
+  ];
+
+  it("puts the file's bank first, then the most recently used, and leaves out ask every time", () => {
+    const choices = savedChoices(prompt({ bank: "emirates nbd" }), passwords, []);
+    expect(choices.map((c) => c.id)).toEqual(["enbd", "hdfc", "fab"]);
+  });
+
+  it("labels each by account or bank and hint, never anything else", () => {
+    const enbd = account({ id: "a1", nickname: "ENBD Visa" });
+    const choices = savedChoices(
+      prompt(),
+      [savedPw({ id: "x", accountId: "a1", bank: "Emirates NBD", hint: "DOB" }), passwords[0]],
+      [enbd],
+    );
+    // FAB's was used more recently, and no bank is known for the file.
+    expect(choices).toEqual([
+      { id: "fab", label: "FAB (all accounts) · Hint: PIN" },
+      { id: "x", label: "ENBD Visa · Hint: DOB" },
+    ]);
+  });
+
+  it("is empty when nothing usable is saved", () => {
+    expect(savedChoices(prompt(), [passwords[3]], [])).toEqual([]);
+  });
+
+  it("sends only the id", () => {
+    expect(savedBody("p1")).toEqual({ password_id: "p1" });
+  });
+});
+
+describe("saveForBanks (S-34.5)", () => {
+  it("lists the banks of accounts and of saved passwords, each once", () => {
+    const banks = saveForBanks(
+      [account({ bank: "Emirates NBD" }), account({ id: "a2", bank: "ADCB", status: "archived" })],
+      [savedPw({ bank: "emirates nbd" }), savedPw({ bank: "HDFC" })],
+    );
+    expect(banks).toEqual(["Emirates NBD", "HDFC"]);
+  });
+
+  it("lets the starting choice be a saved password's bank", () => {
+    const start = initialChoice(prompt({ bank: "HDFC" }), [], [savedPw({ bank: "HDFC" })]);
+    expect(start.choice).toBe("bank:HDFC");
   });
 });

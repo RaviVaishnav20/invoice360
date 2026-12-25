@@ -9,19 +9,23 @@
   `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed, and
   one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2), and
   `E2E_DELETE_INVOICES` and `E2E_QUEUE_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the
-  delete tests.
+  delete tests. The admin gets two statements waiting for a password it has saved
+  (`E2E_SAVED_PW_FILENAMES`, S-34.5).
 """
 
 import argparse
 import datetime as dt
 import getpass
 import hashlib
+import io
 import os
+import secrets
 import sys
 import uuid
 from decimal import Decimal
 from typing import Any
 
+import pymupdf
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -30,7 +34,9 @@ from app.auth.lockout import LoginLockout
 from app.auth.passwords import MIN_PASSWORD_LENGTH, hash_password
 from app.auth.router import normalize_email
 from app.config import get_settings
+from app.crypto import encrypt
 from app.db import get_sessionmaker, user_session
+from app.documents.keys import document_prefix, original_key
 from app.models import (
     Account,
     AccountType,
@@ -129,6 +135,15 @@ E2E_LOCKED_EMAIL = {
     "subject": "Your E2E Bank statement is ready",
     "sent_at": "2026-11-12T08:30:00+00:00",
 }
+
+
+# Opening "password needed" documents with a saved password (S-34.5): the admin's own statements,
+# one per Playwright project, locked with a password made up for each seed and saved for
+# `E2E_SAVED_BANK`, plus a saved password for `E2E_WRONG_BANK` that doesn't open them. Seeded for
+# the admin because no other test saves a password for it, which would queue them again.
+E2E_SAVED_PW_FILENAMES = ("E2ESavedBank_Statement_desktop.pdf", "E2ESavedBank_Statement_phone.pdf")
+E2E_SAVED_BANK = "E2E Saved Bank"
+E2E_WRONG_BANK = "E2E Other Bank"
 
 
 class CliError(Exception):
@@ -241,6 +256,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
                 _delete_e2e_seed(scoped, user.id)
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
+                _seed_e2e_saved_password_statements(scoped, user.id)
             scoped.commit()
     return users
 
@@ -450,6 +466,72 @@ def _seed_e2e_locked_statement(db: Session, user_id: uuid.UUID) -> None:
             source_email=E2E_LOCKED_EMAIL,
         )
     )
+
+
+def _locked_pdf(password: str) -> bytes:
+    pdf = pymupdf.open()
+    page = pdf.new_page()
+    page.insert_text((72, 100), "E2E Saved Bank statement", fontsize=14)
+    page.insert_text((72, 124), "Total AED 40.95", fontsize=14)
+    out = io.BytesIO()
+    aes_256: int = pymupdf.PDF_ENCRYPT_AES_256  # type: ignore[attr-defined]  # set at import time
+    pdf.save(out, encryption=aes_256, user_pw=password, owner_pw=password + "!")
+    pdf.close()
+    return out.getvalue()
+
+
+def _seed_e2e_saved_password_statements(
+    db: Session, user_id: uuid.UUID, storage: Storage | None = None
+) -> None:
+    """Replace the statements waiting for a saved password (S-34.5), with their files. The saved
+    passwords were deleted by `seed_e2e` just before."""
+    storage = storage or get_storage()
+    old = db.scalars(
+        select(Document).where(
+            Document.user_id == user_id, Document.original_filename.in_(E2E_SAVED_PW_FILENAMES)
+        )
+    ).all()
+    for document in old:
+        storage.delete_prefix(document_prefix(user_id, document.id))
+    db.execute(
+        delete(Batch).where(Batch.id.in_({d.batch_id for d in old if d.batch_id is not None}))
+    )
+    db.execute(delete(Document).where(Document.id.in_([d.id for d in old])))
+    password = secrets.token_hex(8)
+    for bank, saved in ((E2E_SAVED_BANK, password), (E2E_WRONG_BANK, secrets.token_hex(8))):
+        db.add(
+            DocumentPassword(
+                user_id=user_id,
+                bank=bank,
+                encrypted_password=encrypt(saved),
+                hint="Made up for this test run",
+                ask_every_time=False,
+            )
+        )
+    data = _locked_pdf(password)
+    batch = Batch(user_id=user_id, source_channel="upload")
+    db.add(batch)
+    db.flush()
+    for filename in E2E_SAVED_PW_FILENAMES:
+        document_id = uuid.uuid4()
+        key = original_key(user_id, document_id, "pdf")
+        storage.save(key, io.BytesIO(data))
+        db.add(
+            Document(
+                id=document_id,
+                user_id=user_id,
+                batch_id=batch.id,
+                source_channel="upload",
+                original_filename=filename,
+                original_key=key,
+                mime="application/pdf",
+                size_bytes=len(data),
+                sha256=hashlib.sha256(f"{document_id}".encode()).hexdigest(),
+                status=DocumentStatus.PASSWORD_NEEDED,
+                rejection_reason=PASSWORD_PROTECTED,
+            )
+        )
+    db.flush()
 
 
 def _e2e_merchant(db: Session, name: str) -> Merchant:

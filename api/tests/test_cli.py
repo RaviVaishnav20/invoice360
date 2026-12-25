@@ -360,3 +360,37 @@ def test_seed_e2e_invoices_replace_earlier_ones(
         review = scoped.scalars(select(Invoice).where(Invoice.invoice_no == "E2E-R1")).one()
         assert review.validation is not None
         assert list(review.validation["fields"]) == ["grand_total"]
+
+
+def test_seed_e2e_locks_the_admins_statements_with_a_saved_password(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S-34.5: the admin's statements wait for a password that is saved for `E2E_SAVED_BANK`,
+    and seeding again replaces them, files included."""
+    from app.db import user_session
+    from app.models import Document, DocumentPassword, DocumentStatus
+    from app.passwords.prompt import SavedDidntOpen, open_with_saved
+    from app.storage import get_storage
+
+    monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
+    monkeypatch.setattr("app.passwords.prompt.start_pipeline", lambda *_: None)
+    for _ in range(2):
+        assert cli.main(["seed-e2e"]) == 0
+    admin = db.scalars(select(User).where(User.email == "e2e-admin@example.com")).one()
+    storage = get_storage()
+
+    with user_session(admin.id) as scoped:
+        documents = scoped.scalars(
+            select(Document).where(Document.original_filename.in_(cli.E2E_SAVED_PW_FILENAMES))
+        ).all()
+        assert len(documents) == len(cli.E2E_SAVED_PW_FILENAMES)
+        rows = {r.bank: r for r in scoped.scalars(select(DocumentPassword))}
+        assert set(rows) == {cli.E2E_SAVED_BANK, cli.E2E_WRONG_BANK}
+        document = documents[0]
+        assert document.status == DocumentStatus.PASSWORD_NEEDED
+        assert document.original_key is not None and storage.exists(document.original_key)
+
+        with pytest.raises(SavedDidntOpen):
+            open_with_saved(scoped, storage, document, rows[cli.E2E_WRONG_BANK].id)
+        open_with_saved(scoped, storage, document, rows[cli.E2E_SAVED_BANK].id)
+        assert document.status == DocumentStatus.QUEUED

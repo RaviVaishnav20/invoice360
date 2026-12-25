@@ -11,7 +11,8 @@
     POST   /documents/{id}/process-anyway    a `not_a_bill` document is a bill after all (S-6.3)
     POST   /documents/{id}/is-contract       a `not_a_bill` document is a service contract (S-21.4)
     POST   /documents/{id}/split             undo the merges into this document (S-17.3)
-    POST   /documents/{id}/password          the password of a `password_needed` PDF (S-24.3)
+    POST   /documents/{id}/password          the password of a `password_needed` PDF (S-24.3), typed
+                                             or picked from the saved ones (S-34.5)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their documents; the explicit `user_id` filters are a second layer. Another user's
@@ -75,9 +76,12 @@ from app.passwords.prompt import (
     Invalid,
     NotNeeded,
     PromptError,
+    SavedDidntOpen,
+    SavedNotFound,
     Submission,
     TooManyTries,
     WrongPassword,
+    open_with_saved,
     prompt_for,
     submit_password,
 )
@@ -517,7 +521,10 @@ def split_document(
 
 
 class PasswordIn(BaseModel):
-    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+    """A typed password (`password`), or one of the user's saved ones (`password_id`, S-34.5)."""
+
+    password: str | None = Field(default=None, max_length=MAX_PASSWORD_LENGTH)
+    password_id: uuid.UUID | None = None
     save: bool = False
     account_id: uuid.UUID | None = None
     bank: str | None = Field(default=None, max_length=100)
@@ -525,7 +532,7 @@ class PasswordIn(BaseModel):
 
     def submission(self) -> Submission:
         return Submission(
-            password=self.password,
+            password=self.password or "",
             save=self.save,
             account_id=self.account_id,
             bank=self.bank,
@@ -538,11 +545,15 @@ class PasswordIn(BaseModel):
     __str__ = __repr__
 
 
+PASSWORD_OR_SAVED = "Enter the password or pick a saved one."  # noqa: S105 - a message
+
 PROMPT_ERRORS: dict[type[PromptError], int] = {
     Invalid: http.HTTP_400_BAD_REQUEST,
     WrongPassword: http.HTTP_400_BAD_REQUEST,
     NotNeeded: http.HTTP_409_CONFLICT,
     TooManyTries: http.HTTP_429_TOO_MANY_REQUESTS,
+    SavedNotFound: http.HTTP_404_NOT_FOUND,
+    SavedDidntOpen: http.HTTP_400_BAD_REQUEST,
 }
 
 
@@ -556,10 +567,18 @@ def give_document_password(
 ) -> DocumentDetail:
     """Open a `password_needed` PDF with the password the user typed, saving it for an account or
     bank when asked, and process it again. A wrong one is a 400 and counts as one of five tries;
-    after five, 429 until the file is replaced. No answer ever carries the password."""
+    after five, 429 until the file is replaced. With `password_id` instead, one of the user's saved
+    passwords is tried (S-34.5): one that doesn't open it is a 400 that costs no try. No answer
+    ever carries the password."""
+    if (body.password is None) == (body.password_id is None):
+        # A 400 with a message the prompt can show, rather than a 422.
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, PASSWORD_OR_SAVED)
     document = _get_document(db, user.id, document_id)
     try:
-        submit_password(db, storage, document, body.submission())
+        if body.password_id is not None:
+            open_with_saved(db, storage, document, body.password_id)
+        else:
+            submit_password(db, storage, document, body.submission())
     except (PromptError, InvalidTransition) as exc:
         db.rollback()
         if isinstance(exc, InvalidTransition):

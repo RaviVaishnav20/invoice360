@@ -120,20 +120,20 @@ bank's password in Settings, I want them to open without typing it again. When I
 to pick a password I already saved, or add a new one there, once.
 
 **Tasks**
-- [ ] Reproduce first: a Gmail statement at `password_needed`, its bank's password saved in
+- [x] Reproduce first: a Gmail statement at `password_needed`, its bank's password saved in
   Settings afterwards; the document stays stopped and its prompt only offers typing a password.
-- [ ] Saving or replacing a password (Settings, `POST`/`PUT /passwords`) queues the user's
+- [x] Saving or replacing a password (Settings, `POST`/`PUT /passwords`) queues the user's
   `password_needed` documents again, so the saved passwords are tried (no AI call before
   unlocking). One that still doesn't open goes back to `password_needed`, without counting a try.
   Never twice at once for the same document.
-- [ ] The password prompt starts with **Use a saved password**: a dropdown of the user's saved
+- [x] The password prompt starts with **Use a saved password**: a dropdown of the user's saved
   passwords (account or bank, and hint; never the password; none of those set to "ask every
   time"), with the bank the file seems to be from picked first. **Open** tries it on the server;
   a saved password that doesn't open the file says so and doesn't use up one of the five tries.
-- [ ] The last option, **Enter a new password**, shows today's form. It is the only choice when
+- [x] The last option, **Enter a new password**, shows today's form. It is the only choice when
   nothing is saved.
-- [ ] "Save for" lists the banks of saved passwords too, not only the banks of accounts.
-- [ ] Not offered in admin "view as" (passwords are private, §13).
+- [x] "Save for" lists the banks of saved passwords too, not only the banks of accounts.
+- [x] Not offered in admin "view as" (passwords are private, §13).
 
 **Acceptance criteria:** pytest: saving a password re-queues only that user's `password_needed`
 documents, and one the password opens moves on; opening with a saved password by id works for the
