@@ -18,9 +18,13 @@ extras or corrections), and only invoices whose document is `processed` or `need
 other endpoint here returns 403 then (`app.auth.deps`).
 
 An invoice's status is its document's status (`processed` or `needs_review` once saved), and its
-source is the document's `source_channel`. Its category is `extras.category`, written by the save
-stage. Totals come in the original currency, in AED (S-12.2), and in the user's display currency
-(S-12.3, worked out when read, never stored).
+source is the document's `source_channel`. The list also holds the user's documents that stopped
+before an invoice was made (failed, password needed, not a bill, unclear image, paused; S-34.6),
+as rows of `kind` "document" with only a date, a label and a status; never during "view as".
+
+An invoice's category is `extras.category`, written by the save stage. Totals come in the original
+currency, in AED (S-12.2), and in the user's display currency (S-12.3, worked out when read, never
+stored).
 """
 
 import datetime as dt
@@ -32,7 +36,21 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from fastapi import status as http
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, Select, String, and_, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Date,
+    Select,
+    String,
+    and_,
+    cast,
+    exists,
+    func,
+    literal,
+    null,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql import FromClause
 
@@ -58,12 +76,24 @@ from app.models import (
     LineItem,
     Merchant,
     PurchaseNature,
+    Statement,
 )
 from app.registry import improve
 
 router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
 
 SortKey = Literal["date", "merchant", "country", "category", "total", "status", "source"]
+RowKind = Literal["invoice", "document"]
+
+# Statuses a document stops at before an invoice exists, which the user can fix or delete
+# (S-34.6). In-progress documents and merged ones stay on the Upload tab only.
+STOPPED = (
+    DocumentStatus.FAILED,
+    DocumentStatus.PASSWORD_NEEDED,
+    DocumentStatus.NOT_A_BILL,
+    DocumentStatus.UNCLEAR_IMAGE,
+    DocumentStatus.PAUSED,
+)
 
 CATEGORY = Invoice.extras["category"].astext
 
@@ -72,6 +102,9 @@ CATEGORY = Invoice.extras["category"].astext
 
 
 class InvoiceRow(BaseModel):
+    # "document": a document that stopped before an invoice was made (S-34.6). Its `id` is the
+    # document's id, it has a `label` (the email's sender, or the filename) and no amounts.
+    kind: RowKind = "invoice"
     id: uuid.UUID
     document_id: uuid.UUID
     date: dt.date | None
@@ -91,6 +124,9 @@ class InvoiceRow(BaseModel):
     # False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
     # the invoice it paid (S-18.2): not counted in spending.
     counts_in_totals: bool = True
+    # Stopped documents only: who sent it (or its filename), and the email's subject.
+    label: str | None = None
+    label_note: str | None = None
 
 
 class InvoiceList(BaseModel):
@@ -239,18 +275,6 @@ class _Columns:
     doc_kind: Any
     counts_in_totals: Any
 
-    def sort_column(self, key: str) -> Any:
-        """Sorting by a nullable column puts empty values last both ways, then the newest saved."""
-        return {
-            "date": self.date,
-            "merchant": func.lower(self.merchant),
-            "country": self.country,
-            "category": self.category,
-            "total": self.grand_total_aed,  # mixed currencies compare only in AED
-            "status": self.status,
-            "source": self.source_channel,
-        }[key]
-
 
 def _user_columns() -> _Columns:
     joined = Invoice.__table__.join(
@@ -312,7 +336,8 @@ def _columns(read_only: bool) -> _Columns:
     return _view_columns() if read_only else _user_columns()
 
 
-def _base(cols: _Columns, user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
+def _listed(cols: _Columns, user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
+    """The invoice rows with every column the list filters, sorts and shows."""
     return (
         select(
             cols.id.label("id"),
@@ -331,6 +356,11 @@ def _base(cols: _Columns, user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
             cols.uploaded_at.label("uploaded_at"),
             cols.doc_kind.label("doc_kind"),
             cols.counts_in_totals.label("counts_in_totals"),
+            literal("invoice", String).label("kind"),
+            cols.order_no.label("order_no"),
+            cols.created_at.label("created_at"),
+            null().cast(String).label("label"),
+            null().cast(String).label("label_note"),
         )
         .select_from(cols.source)
         .where(cols.user_id == user_id)
@@ -343,12 +373,57 @@ def _like(text: str) -> str:
     return f"%{escaped}%"
 
 
-def _search(cols: _Columns, q: str) -> ColumnElement[bool]:
+def _search(listing: Any, q: str) -> ColumnElement[bool]:
     pattern = _like(q)
     return or_(
-        cols.merchant.ilike(pattern, escape="\\"),
-        cols.invoice_no.ilike(pattern, escape="\\"),
-        cols.order_no.ilike(pattern, escape="\\"),
+        listing.c.merchant.ilike(pattern, escape="\\"),
+        listing.c.invoice_no.ilike(pattern, escape="\\"),
+        listing.c.order_no.ilike(pattern, escape="\\"),
+        listing.c.label.ilike(pattern, escape="\\"),
+        listing.c.label_note.ilike(pattern, escape="\\"),
+    )
+
+
+def _stopped_documents(user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
+    """The user's documents that stopped before an invoice was made (S-34.6), in the columns of
+    `_listed`. A statement's document is left out: the Statements tab shows it."""
+    email = Document.source_email
+    sender = func.coalesce(
+        func.nullif(email["from_name"].astext, ""), func.nullif(email["from_email"].astext, "")
+    )
+    no_invoice = ~exists().where(
+        Invoice.document_id == Document.id, Invoice.user_id == Document.user_id
+    )
+    no_statement = ~exists().where(
+        Statement.document_id == Document.id, Statement.user_id == Document.user_id
+    )
+    return select(
+        Document.id.label("id"),
+        Document.id.label("document_id"),
+        cast(func.timezone("UTC", Document.created_at), Date).label("date"),
+        null().cast(Merchant.id.type).label("merchant_id"),
+        null().cast(String).label("merchant"),
+        null().cast(Invoice.country.type).label("country"),
+        null().cast(String).label("category"),
+        null().cast(Invoice.currency.type).label("currency"),
+        null().cast(Invoice.grand_total.type).label("grand_total"),
+        null().cast(Invoice.grand_total_aed.type).label("grand_total_aed"),
+        Document.status.label("status"),
+        Document.source_channel.label("source"),
+        null().cast(Invoice.invoice_no.type).label("invoice_no"),
+        Document.created_at.label("uploaded_at"),
+        Document.doc_kind.label("doc_kind"),
+        literal(True).label("counts_in_totals"),
+        literal("document", String).label("kind"),
+        null().cast(Invoice.order_no.type).label("order_no"),
+        Document.created_at.label("created_at"),
+        func.coalesce(sender, Document.original_filename).label("label"),
+        email["subject"].astext.label("label_note"),
+    ).where(
+        Document.user_id == user_id,
+        Document.status.in_([s.value for s in STOPPED]),
+        no_invoice,
+        no_statement,
     )
 
 
@@ -385,30 +460,41 @@ def list_invoices(
     """Filters combine with AND; a filter given more than once matches any of its values.
     `q` searches merchant name, invoice number and order number, ignoring case."""
     cols = _columns(scope.read_only)
-    query = _base(cols, scope.user_id)
+    rows_query: Any = _listed(cols, scope.user_id)
+    if not scope.read_only:  # "view as" shows spending only (§13): no stopped documents
+        rows_query = union_all(rows_query, _stopped_documents(scope.user_id))
+    listing = rows_query.subquery("listing")
+    c = listing.c
+    query = select(listing)
     if date_from is not None:
-        query = query.where(cols.date >= date_from)
+        query = query.where(c.date >= date_from)
     if date_to is not None:
-        query = query.where(cols.date <= date_to)
+        query = query.where(c.date <= date_to)
     if merchant_id:
-        query = query.where(cols.merchant_id.in_(merchant_id))
+        query = query.where(c.merchant_id.in_(merchant_id))
     if country:
-        query = query.where(cols.country.in_([c.upper() for c in country]))
+        query = query.where(c.country.in_([x.upper() for x in country]))
     if category:
-        query = query.where(cols.category.in_(category))
+        query = query.where(c.category.in_(category))
     if status:
-        query = query.where(cols.status.in_([s.value for s in status]))
+        query = query.where(c.status.in_([s.value for s in status]))
     if q and q.strip():
-        query = query.where(_search(cols, q.strip()))
+        query = query.where(_search(listing, q.strip()))
 
-    column = cols.sort_column(sort)
+    column = {
+        "date": c.date,
+        "merchant": func.lower(func.coalesce(c.merchant, c.label)),
+        "country": c.country,
+        "category": c.category,
+        "total": c.grand_total_aed,  # mixed currencies compare only in AED
+        "status": c.status,
+        "source": c.source,
+    }[sort]
     ordered = column.asc().nulls_last() if order == "asc" else column.desc().nulls_last()
     with scope.reading(db):
         total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
         rows = db.execute(
-            query.order_by(ordered, cols.created_at.desc(), cols.id.desc())
-            .limit(limit)
-            .offset(offset)
+            query.order_by(ordered, c.created_at.desc(), c.id.desc()).limit(limit).offset(offset)
         ).all()
         display = DisplayConverter(db, scope.display_currency, scope.source.fx_rates)
         items = []

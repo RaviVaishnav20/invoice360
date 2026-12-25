@@ -546,6 +546,43 @@ def test_deleting_the_original_keeps_its_duplicates(asha_client: TestClient) -> 
     assert asha_client.get(f"/documents/{copy}/file").content == data
 
 
+# --- Delete several (S-34.6) ---
+
+
+def test_bulk_delete_removes_each_and_counts_the_missing(
+    asha: User, asha_client: TestClient, owner_engine: Engine
+) -> None:
+    ids = [
+        post(asha_client, files((f"{n}.jpg", jpeg()))).json()["results"][0]["document_id"]
+        for n in range(3)
+    ]
+    gone = str(uuid.uuid4())
+    response = asha_client.post("/documents/delete", json={"ids": [ids[0], ids[1], ids[0], gone]})
+    assert response.status_code == 200
+    assert response.json() == {"deleted": 2, "missing": 1}  # each id counted once
+    assert count(owner_engine, "documents") == 1
+    assert stored_files() == {f"{asha.id}/{ids[2]}/original.jpg"}
+    again = asha_client.post("/documents/delete", json={"ids": [ids[0]]})
+    assert again.json() == {"deleted": 0, "missing": 1}
+
+
+def test_bulk_delete_never_touches_another_users_documents(
+    asha_client: TestClient, ben_client: TestClient, owner_engine: Engine
+) -> None:
+    hers = post(asha_client, files(("a.jpg", jpeg()))).json()["results"][0]["document_id"]
+    response = ben_client.post("/documents/delete", json={"ids": [hers]})
+    assert response.json() == {"deleted": 0, "missing": 1}
+    assert count(owner_engine, "documents") == 1
+    assert asha_client.get(f"/documents/{hers}").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "body", [{"ids": []}, {"ids": [str(uuid.uuid4()) for _ in range(101)]}, {"ids": ["x"]}, {}]
+)
+def test_bulk_delete_rejects_bad_requests(asha_client: TestClient, body: dict[str, Any]) -> None:
+    assert asha_client.post("/documents/delete", json=body).status_code == 422
+
+
 # --- Failure cleanup ---
 
 

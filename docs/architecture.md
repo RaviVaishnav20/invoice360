@@ -144,6 +144,14 @@ pick (Claude or GPT): the document goes back to `triage`, the pick is kept in
 **Delete invoice** asks the detail page's question and deletes it the same way (for example a card
 bill payment, or a bill imported twice); the queue then shows the next one.
 
+The Invoices list also shows the user's documents that stopped before an invoice was made
+(`failed`, `password_needed`, `not_a_bill`, `unclear_image`, `paused`; not a statement's document),
+labelled by the email's sender or the filename and dated by upload; one opens the document panel
+with its fixes. Rows can be ticked: **Delete N selected** asks once and deletes their documents
+(`POST /documents/delete`, up to 100), and **Approve N as is** approves the ticked `needs_review`
+invoices. In-progress and merged documents stay on the Upload tab only. During "view as" neither
+the stopped documents nor the ticks show (S-34.6).
+
 A user can fix a stopped document (`unclear_image`, `not_a_bill`, `failed`, `password_needed`)
 without making a new one: **Replace file**, or **Retake page N** on a document combined from
 several photos, puts it back to `queued` with the same ID. **It is a bill — process anyway** moves a
@@ -1019,7 +1027,7 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 | Tab | Contents | Admin view |
 |---|---|---|
 | Overview | Spend this month and year to date (AED), trend, by category / merchant / country, paid-from breakdown (user only), alerts; filters to leave out transfers, accounts, categories and merchants (S-34.4) | Yes (without paid-from details, and only the category and merchant filters) |
-| Invoices | List, filters, detail with viewer, editing, review queue | Yes, read-only |
+| Invoices | List with stopped documents, filters, select and delete or approve several, detail with viewer, editing, review queue | Yes, read-only (invoices only) |
 | Upload and queue | Upload, phone scan, batches, rejected files with reasons | No |
 | Assets and warranties | Durables, warranty status, invoice download, paid with | Yes (payment type only) |
 | Recurring spend | Consumables, price trends, store comparison, subscriptions | Yes |
