@@ -1,6 +1,7 @@
 // The Assets and warranties tab (S-20.2): parsing the API's answers, status chips, filters and
 // the warranty form.
 
+import { formatTotal } from "@/lib/invoices";
 import { paidWithLabel, parsePaidWith } from "@/lib/payments";
 import type { ChipTone } from "@/lib/upload";
 
@@ -191,6 +192,12 @@ export function kindLabel(kind: WarrantyKind): string {
 
 /** "Apple MacBook Air" from brand and model, else the matched product's name when it says more
  * than the item's own name (not "Washing Machine" for "WASHING MACHINE 8KG"), else "". */
+/** The item's price, AED first with the original next to it: "AED 2,019.50 · ₹45,502". With no
+ * AED rate yet, the original amount alone rather than a blank (S-34.3). */
+export function assetPrice(row: Pick<AssetRow, "price" | "currency" | "priceAed">): string {
+  return formatTotal(row.price, row.currency, row.priceAed);
+}
+
 export function brandModel(row: Pick<AssetRow, "item" | "brand" | "model" | "product">): string {
   const named = [row.brand, row.model].filter(Boolean).join(" ");
   if (named) return named;

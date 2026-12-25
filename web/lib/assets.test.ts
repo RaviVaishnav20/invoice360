@@ -5,6 +5,7 @@ import {
   assetFiltersFromParams,
   assetFiltersToParams,
   assetHref,
+  assetPrice,
   assetsBackHref,
   brandModel,
   filterAssets,
@@ -151,6 +152,22 @@ describe("labels", () => {
     expect(periodLabel(24)).toBe("2 years");
     expect(periodLabel(18)).toBe("18 months");
     expect(periodLabel(1)).toBe("1 month");
+  });
+});
+
+describe("price", () => {
+  it("shows AED first and the original next to it (S-34.3)", () => {
+    expect(assetPrice(row({ currency: "INR", price: "45502.00", priceAed: "2019.53" }))).toBe(
+      "AED 2,019.53 · ₹45,502",
+    );
+    expect(assetPrice(row({}))).toBe("AED 4,999.00");
+  });
+
+  it("shows the original amount when there is no AED rate yet, and a dash with no price", () => {
+    expect(assetPrice(row({ currency: "INR", price: "45502.00", priceAed: null }))).toBe(
+      "INR 45,502.00",
+    );
+    expect(assetPrice(row({ currency: "INR", price: null, priceAed: null }))).toBe("—");
   });
 });
 

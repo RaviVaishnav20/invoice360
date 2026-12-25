@@ -167,6 +167,23 @@ def test_the_threshold_is_a_setting(monkeypatch: pytest.MonkeyPatch, asha: User)
     assert natures(asha.id, invoice_id) == {"USB-C cable": "durable"}
 
 
+def test_the_only_item_without_a_price_is_worth_the_invoice_total(asha: User) -> None:
+    # S-34.3: an order confirmation prints only the order's total. USD 130 is AED 477.43.
+    cache_put(airpods=ACCESSORIES)
+    unpriced = {**line("AirPods", "0"), "unit_price": None, "line_total": None}
+    data = {**extract_fixture("grocery_ae"), "currency": "USD", "subtotal": None, "tax_total": None}
+    invoice_id = saved(asha.id, {**data, "grand_total": "130.00", "line_items": [unpriced]})
+    run(asha.id, invoice_id, use_ai=False)
+    assert natures(asha.id, invoice_id) == {"AirPods": "consumable"}  # under the AED threshold
+
+    two = [unpriced, {**unpriced, "description": "AirPods case"}]  # the total is never split
+    data = {**data, "invoice_no": "INV-2", "grand_total": "130.00", "line_items": two}
+    invoice_id = saved(asha.id, data)
+    cache_put(airpods_case=ACCESSORIES)
+    run(asha.id, invoice_id, use_ai=False)
+    assert natures(asha.id, invoice_id) == {"AirPods": "durable", "AirPods case": "durable"}
+
+
 def test_recategorising_an_item_changes_its_nature(asha: User, asha_client: TestClient) -> None:
     invoice_id = invoice(asha.id, "AED", line("MILK 1L", "1200.00"))
     run(asha.id, invoice_id, use_ai=False)

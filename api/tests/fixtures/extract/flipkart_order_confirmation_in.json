@@ -1,0 +1,32 @@
+{
+  "merchant": "Flipkart",
+  "invoice_no": null,
+  "order_no": "OD100000000000000001",
+  "date": "2024-03-08",
+  "currency": "INR",
+  "subtotal": null,
+  "tax_total": null,
+  "discount": null,
+  "shipping": null,
+  "grand_total": "45502.00",
+  "payment_method": null,
+  "card_last4": null,
+  "line_items": [
+    {
+      "description": "Example 5G smartphone (8 GB RAM, 256 GB)",
+      "qty": "1",
+      "unit": null,
+      "unit_price": null,
+      "line_total": null,
+      "tax_rate": null,
+      "tax_amount": null
+    }
+  ],
+  "category_fields": {
+    "seller": "Example Retail Private Limited",
+    "delivery_date": "2024-03-12",
+    "warranty": null,
+    "serial_no": null,
+    "imei": null
+  }
+}

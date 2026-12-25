@@ -151,6 +151,11 @@ def latest_ecb_date(db: Session, before: dt.date | None = None) -> dt.date | Non
     return db.scalar(query)
 
 
+def oldest_ecb_date(db: Session) -> dt.date | None:
+    """The oldest date with ECB rates."""
+    return db.scalar(select(func.min(FxRate.rate_date)).where(FxRate.source == FxSource.ECB.value))
+
+
 # --- Reads ---
 
 

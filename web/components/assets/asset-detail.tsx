@@ -14,6 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { callApi } from "@/lib/api";
 import {
   PHOTO_TYPES,
+  assetPrice,
   assetsBackHref,
   brandModel,
   invoiceFileUrl,
@@ -32,7 +33,7 @@ import {
   type WarrantyForm,
   type WarrantyKind,
 } from "@/lib/assets";
-import { formatInvoiceDate, formatTotal } from "@/lib/invoices";
+import { formatInvoiceDate } from "@/lib/invoices";
 
 /**
  * One asset (S-20.2): what was bought and where, its warranties (editable: the source becomes
@@ -97,7 +98,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
         <div className="flex flex-col gap-4">
           <Section title="Purchase">
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-              <Row label="Price">{formatTotal(detail.price, detail.currency, detail.priceAed)}</Row>
+              <Row label="Price">{assetPrice(detail)}</Row>
               <Row label="Merchant">{detail.merchant ?? "Unknown merchant"}</Row>
               <Row label="Date">{formatInvoiceDate(detail.date)}</Row>
               {detail.category && <Row label="Category">{detail.category}</Row>}

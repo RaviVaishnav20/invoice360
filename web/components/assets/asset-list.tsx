@@ -9,6 +9,7 @@ import { WarrantyChip } from "@/components/assets/warranty-chip";
 import { callApi } from "@/lib/api";
 import {
   assetFiltersFromParams,
+  assetPrice,
   assetFiltersToParams,
   assetHref,
   brandModel,
@@ -18,10 +19,9 @@ import {
   warrantyChip,
   type AssetFilters,
   type AssetList as List,
-  type AssetRow,
   type WarrantyStatus,
 } from "@/lib/assets";
-import { formatInvoiceDate, formatTotal } from "@/lib/invoices";
+import { formatInvoiceDate } from "@/lib/invoices";
 
 const STATUSES: WarrantyStatus[] = ["active", "expiring", "expired", "none"];
 
@@ -139,7 +139,7 @@ export function AssetList() {
                   {brandModel(row) && (
                     <span className="text-xs text-muted-foreground">{brandModel(row)}</span>
                   )}
-                  <span className="text-sm tabular-nums">{price(row)}</span>
+                  <span className="text-sm tabular-nums">{assetPrice(row)}</span>
                   <span className="text-xs text-muted-foreground">
                     {[row.merchant, formatInvoiceDate(row.date)].filter(Boolean).join(" · ")}
                     {row.warrantyEndsOn && ` · until ${formatInvoiceDate(row.warrantyEndsOn)}`}
@@ -210,7 +210,7 @@ export function AssetList() {
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
                     <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                      {price(row)}
+                      {assetPrice(row)}
                     </td>
                     <td className="px-3 py-2">
                       <WarrantyChip row={row} />
@@ -233,8 +233,4 @@ export function AssetList() {
       )}
     </div>
   );
-}
-
-function price(row: AssetRow): string {
-  return formatTotal(row.price, row.currency, row.priceAed);
 }

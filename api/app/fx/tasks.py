@@ -2,9 +2,11 @@
 
 - `update_rates` (Celery task `fx.update`, `maintenance` queue) runs each day after the ECB
   publishes (`app.worker` beat_schedule). It loads the latest day's file. If the newest rates stored
-  before that day are more than `CATCH_UP_AFTER_DAYS` older (the worker was down, or this is a fresh
-  install), it also loads the history file from that date, or from `FX_MAX_AGE_DAYS` back when
-  nothing is stored, so no business day is missed. Network errors are retried with backoff.
+  before that day are more than `CATCH_UP_AFTER_DAYS` older (the worker was down), it also loads the
+  history file from that date, so no business day is missed. On a fresh install, or when the stored
+  rates start more than `CATCH_UP_AFTER_DAYS` after `FX_HISTORY_FROM` (an install that kept only
+  the last month, S-34.3), it loads the history from `FX_HISTORY_FROM`, so invoices older than the
+  install get an AED amount too. Network errors are retried with backoff.
 - `backfill(since)` loads the history file from `since` (`make fx-backfill FROM=2015-01-01`).
 
 Both are safe to repeat: rates are upserted on (currency, date, source). After loading, both
@@ -17,11 +19,13 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from sqlalchemy.orm import Session
+
 from app.config import get_settings
 from app.fx import ecb
 from app.fx.convert import recompute_all
 from app.fx.ecb import EcbRates
-from app.fx.rates import latest_ecb_date, store_ecb
+from app.fx.rates import latest_ecb_date, oldest_ecb_date, store_ecb
 from app.registry.admin import system_session
 from app.worker import celery_app
 
@@ -32,6 +36,9 @@ TASK_NAME = "fx.update"  # scheduled in `app.worker` (beat_schedule)
 RECOMPUTE_TASK_NAME = "fx.recompute"
 # Longest normal gap between two ECB days (e.g. Thursday to Tuesday over Easter is 5).
 CATCH_UP_AFTER_DAYS = 5
+# The first day of the ECB history file: an earlier FX_HISTORY_FROM means this day, so the history
+# is not loaded again every day for days that can't exist.
+ECB_FIRST_DAY = dt.date(1999, 1, 4)
 
 FetchFn = Callable[[str], EcbRates]  # url -> rates; tests pass a fake
 
@@ -52,12 +59,7 @@ def update(fetch: FetchFn | None = None) -> UpdateResult:
         return UpdateResult(latest=None, stored=0, caught_up_from=None)
     newest = max(daily)
     with system_session() as db:
-        previous = latest_ecb_date(db, before=newest)
-        since: dt.date | None = None
-        if previous is None:
-            since = newest - dt.timedelta(days=settings.fx_max_age_days)
-        elif (newest - previous).days > CATCH_UP_AFTER_DAYS:
-            since = previous
+        since = _catch_up_from(db, newest, settings.fx_history_from)
         stored = 0
         if since is not None:
             history = get(str(settings.fx_ecb_history_url))
@@ -67,6 +69,19 @@ def update(fetch: FetchFn | None = None) -> UpdateResult:
     log.info("fx: ECB rates for %s stored (%d rates)", newest, stored)
     recompute_all()
     return UpdateResult(latest=newest, stored=stored, caught_up_from=since)
+
+
+def _catch_up_from(db: Session, newest: dt.date, history_from: dt.date) -> dt.date | None:
+    """The date to load the history file from before storing `newest`, or None when the stored
+    rates already cover every business day from `history_from`."""
+    history_from = max(history_from, ECB_FIRST_DAY)
+    oldest = oldest_ecb_date(db)
+    if oldest is None or (oldest - history_from).days > CATCH_UP_AFTER_DAYS:
+        return history_from
+    previous = latest_ecb_date(db, before=newest)
+    if previous is None or (newest - previous).days > CATCH_UP_AFTER_DAYS:
+        return previous or history_from
+    return None
 
 
 def backfill(since: dt.date, fetch: FetchFn | None = None) -> int:
