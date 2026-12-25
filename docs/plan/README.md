@@ -233,5 +233,5 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.6 | [Invoices: stopped documents, more status filters, select and act on many](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.7 | [Long statements: up to 200 pages, split by period](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.8 | [Transfers to check: pick the account it went to](M9-live-feedback.md) | E34 | none | M | Done |
-| S-34.9 | [Overview: every row opens the invoices behind it](M9-live-feedback.md) | E34 | none | L | Ready for test |
+| S-34.9 | [Overview: every row opens the invoices behind it](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.10 | [Back takes you where you came from](M9-live-feedback.md) | E34 | none | L | To do |
