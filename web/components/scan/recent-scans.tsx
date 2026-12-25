@@ -103,6 +103,7 @@ export function RecentScans({
         retakePage={openId === initialOpen?.documentId ? initialOpen.retakePage : null}
         onClose={() => setOpenId(null)}
         onChanged={reload}
+        onOpenDocument={setOpenId}
       />
     </section>
   );

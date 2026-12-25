@@ -161,8 +161,9 @@ def test_a_boarding_pass_is_not_a_bill(
     assert response.json()["rejection_reason"] == "Boarding pass, no purchase"
 
 
-def test_triage_v3_says_boarding_passes_are_not_bills_and_v2_is_kept() -> None:
-    assert TRIAGE_VERSION == "triage/v3"
+def test_triage_says_boarding_passes_are_not_bills_and_v2_is_kept() -> None:
+    # v3's rule (S-22.1), carried into v4 (S-34.11).
+    assert TRIAGE_VERSION == "triage/v4"
     prompt = load_triage_prompt(SCHEMAS)
     assert "boarding pass" in prompt.system and "check-in reminder" in prompt.system
     assert "boarding pass" in str(prompt.schema["properties"]["doc_kind"]["description"])

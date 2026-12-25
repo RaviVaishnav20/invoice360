@@ -6,6 +6,7 @@ import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { DocumentRow } from "@/components/upload/document-row";
+import { PartLinks } from "@/components/upload/part-links";
 import { CHIP_TONES } from "@/components/upload/status-chip";
 import { useDocParam, useRestoreOnReturn } from "@/components/shell/return-place";
 import { DocumentPanel } from "@/components/viewer/document-panel";
@@ -14,6 +15,7 @@ import {
   BATCH_LIMIT,
   applyEventToBatches,
   changesMerges,
+  changesSplits,
   countChips,
   deleteQuestion,
   documentCount,
@@ -37,6 +39,7 @@ import {
 } from "@/lib/batches";
 import { applyStatusEvent, type StatusEvent } from "@/lib/events";
 import { timeAgo } from "@/lib/notifications";
+import { partsOf } from "@/lib/splits";
 import { hasReason } from "@/lib/upload";
 import { useDocumentEvents } from "@/lib/use-document-events";
 
@@ -153,7 +156,8 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
         if (
           !applyStatusEvent(detail.documents, event).known ||
           hasReason(event.toStatus) ||
-          changesMerges(event)
+          changesMerges(event) ||
+          changesSplits(event)
         ) {
           void loadDetail(batchId);
         } else {
@@ -299,6 +303,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
         liveStatus={liveStatus}
         onClose={() => setOpenId(null)}
         onChanged={reload}
+        onOpenDocument={setOpenId}
       />
     </section>
   );
@@ -531,6 +536,14 @@ function BatchCard({
                         now={now}
                         onOpen={() => onOpenDocument(doc.id)}
                         note={documentNote(doc, detail.documents)}
+                        footer={
+                          doc.status === "split" && (
+                            <PartLinks
+                              parts={partsOf(doc.id, detail.documents)}
+                              onOpen={onOpenDocument}
+                            />
+                          )
+                        }
                         action={
                           targets.has(doc.id) && (
                             <Button

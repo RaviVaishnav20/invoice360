@@ -84,7 +84,24 @@ ingest → preprocess → quality gate → triage → route
    - legibility and missing parts
    - merchant, platform, country, currency, language and category
    - how many receipts are in the image, and the source kind
+   - each separate bill's pages (`bills`) and the receipts starting on each page
+     (`receipts_per_page`), from triage v4 (S-34.11). Invoices with different invoice numbers are
+     separate bills, even when they share an order or source document number.
 5. **Route:** by `doc_kind`.
+   - **Several bills on separate pages** (a noon order with one tax invoice per item, a phone scan
+     of several receipts) split the document, unless it is a statement, a contract, not a bill,
+     a part already, or longer than `PDF_MAX_PAGES` (S-34.11, `app.documents.splitting`). The
+     pages each bill starts on are the cuts; each part runs to the page before the next cut, so
+     one invoice over several pages is never cut; outside a PDF a part starts only at a new photo,
+     so the overlapping tiles of one tall screenshot are never cut either. Each part becomes a new document in the same
+     batch holding copies of its pages, starts at `quality` (its pages were checked as the
+     original's), and is triaged, extracted, validated and enriched on its own; the original
+     becomes `split`. A part's id and hash come from the original's and its pages, so running the
+     split again adds no parts, and an exact re-upload of the original is still a re-upload. Parts
+     of one split are never merged or suggested as a merge with each other (§7), and are
+     near-duplicates of each other only when they show the same invoice number.
+   - Several receipts on one page or in one photo (not split) go to `needs_review`, saying so in
+     the words of a page or a photo; S-34.12 crops them.
    - Invoices, receipts, tickets, bookings, refunds and payment proofs go to the invoice route.
    - Bank and card statements go to the statement route (S-25.1, `app.pipeline.statement`), run by
      the extract stage. A small call on the first 2 pages (`schemas/statements/identify/v1/`)
@@ -112,10 +129,15 @@ ingest → preprocess → quality gate → triage → route
 ### 4.2 Document statuses
 
 `queued, preprocessing, quality, triage, extracting, validating, processed, needs_review,
-not_a_bill, unclear_image, duplicate, password_needed, failed, merged, paused`
+not_a_bill, unclear_image, duplicate, password_needed, failed, merged, paused, split`
 
 `merged`: the document's pages were added to the document before it in its batch (§7), which it
 points at (`merged_into`). Splitting moves it back to `triage` to be read on its own.
+
+`split` (S-34.11): the document's pages held several bills, each cut into a document of its own
+(§4.1, stage 5). It is final and never counted; its parts point at it (`split_from`, with the
+pages they hold in `split_first_page` and `split_last_page`) and are deleted with it. Upload shows
+it as "Split into N invoices" with a link to each part; each part's panel links back to it.
 
 `paused` (S-33.2): a bulk or Gmail document waiting before an AI stage because its user's monthly
 AI budget is reached (§14). It moves there from `quality` (before triage) or `triage` (before
@@ -1325,7 +1347,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `audit_log` | actor, action, target_user, details, at |
 | `notifications` | type, title, body, link, read_at |
 | `batches` | source_channel, created_at, counts by status, mail_session_id and mail_page (one batch per Gmail review page, S-32.1) |
-| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, account_id (a statement's account, S-25.1), connected_account_id (the Gmail account it was imported from; disconnect deletes these or keeps them unlinked, S-30.3), mail_message_id, mail_part and source_email (the email and part it was imported from, unique per email and part; sender, subject and date, S-32.1), paused_stage (the AI stage a `paused` document waits before, S-33.2) |
+| `documents` | batch, source_channel, original_filename, mime, size, sha256, status, doc_kind, triage (JSONB), quality, extraction (JSONB: raw answer, prompt version, layers, repaired), rejection_reason, type_version, duplicate_of, not_duplicate_of, seq (upload order), merged_into, split_from, split_first_page and split_last_page (a part cut from a `split` document and the pages it holds, S-34.11), account_id (a statement's account, S-25.1), connected_account_id (the Gmail account it was imported from; disconnect deletes these or keeps them unlinked, S-30.3), mail_message_id, mail_part and source_email (the email and part it was imported from, unique per email and part; sender, subject and date, S-32.1), paused_stage (the AI stage a `paused` document waits before, S-33.2) |
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |

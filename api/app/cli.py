@@ -12,7 +12,8 @@
   delete tests, and per Playwright project two invoices, a failed document and an invoice in
   review for acting on several rows at once (`E2E_BULK_*`, S-34.6), and a yearly PDF holding two
   statements (`E2E_YEARLY_FILENAME`, S-34.7), and a statement whose transfers ask which account
-  they went to (`E2E_PROMPT_*`, S-34.8). The admin gets two
+  they went to (`E2E_PROMPT_*`, S-34.8), and an order PDF split into four invoices
+  (`E2E_SPLIT_FILENAME`, S-34.11). The admin gets two
   statements waiting for a password it has saved (`E2E_SAVED_PW_FILENAMES`, S-34.5).
 """
 
@@ -40,6 +41,7 @@ from app.config import get_settings
 from app.crypto import encrypt
 from app.db import get_sessionmaker, user_session
 from app.documents.keys import document_prefix, original_key
+from app.documents.splitting import part_id, part_sha256
 from app.models import (
     Account,
     AccountType,
@@ -156,6 +158,10 @@ E2E_YEARLY_PARTS = (
     (dt.date(2025, 1, 1), dt.date(2025, 1, 31), "ok"),
     (dt.date(2025, 2, 1), dt.date(2025, 2, 28), "failed"),
 )
+# An order PDF holding four invoices on four pages, split into one part per page (S-34.11), in an
+# upload batch of its own. Rows only: no files, and its parts have no invoices.
+E2E_SPLIT_FILENAME = "e2e-split-order.pdf"
+E2E_SPLIT_PAGES = 4
 # A current account's statement with a probable own transfer per e2e project whose description
 # names no account (S-34.8), and a savings account it can be said to have gone to.
 E2E_PROMPT_FILENAME = "e2e-prompt-statement.pdf"
@@ -297,6 +303,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_locked_statement(scoped, user.id)
                 _seed_e2e_yearly_statement(scoped, user.id)
                 _seed_e2e_transfer_prompts(scoped, user.id)
+                _seed_e2e_split_order(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
                 _delete_e2e_seed(scoped, user.id)
@@ -564,6 +571,59 @@ def _seed_e2e_yearly_statement(db: Session, user_id: uuid.UUID) -> None:
                 check_status=check,
             )
         )
+
+
+def _seed_e2e_split_order(db: Session, user_id: uuid.UUID) -> None:
+    """Replace the order PDF split into one part per page (S-34.11), in an upload batch of its
+    own. Deleting the original deletes its parts."""
+    db.execute(
+        delete(Batch).where(
+            Batch.user_id == user_id,
+            Batch.id.in_(
+                select(Document.batch_id).where(
+                    Document.user_id == user_id,
+                    Document.original_filename == E2E_SPLIT_FILENAME,
+                )
+            ),
+        )
+    )
+    batch = Batch(user_id=user_id, source_channel="upload")
+    db.add(batch)
+    db.flush()
+    original = Document(
+        user_id=user_id,
+        batch_id=batch.id,
+        source_channel="upload",
+        original_filename=E2E_SPLIT_FILENAME,
+        mime="application/pdf",
+        size_bytes=1,
+        sha256=hashlib.sha256(f"{user_id}:split".encode()).hexdigest(),
+        status=DocumentStatus.SPLIT,
+        doc_kind="tax_invoice",
+        page_count=E2E_SPLIT_PAGES,
+    )
+    db.add(original)
+    db.flush()
+    for page in range(1, E2E_SPLIT_PAGES + 1):
+        db.add(
+            Document(
+                id=part_id(original.id, page),
+                user_id=user_id,
+                batch_id=batch.id,
+                source_channel="upload",
+                original_filename=E2E_SPLIT_FILENAME,
+                mime="application/pdf",
+                size_bytes=0,
+                sha256=part_sha256(original, (page, page)),
+                status=DocumentStatus.PROCESSED,
+                doc_kind="tax_invoice",
+                page_count=1,
+                split_from=original.id,
+                split_first_page=page,
+                split_last_page=page,
+            )
+        )
+    db.flush()
 
 
 def _seed_e2e_transfer_prompts(db: Session, user_id: uuid.UUID) -> None:

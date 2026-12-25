@@ -6,11 +6,13 @@ import { cn } from "cn";
 import { FromLink } from "@/components/shell/back-link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { PartLinks } from "@/components/upload/part-links";
 import { SourceEmailLines } from "@/components/upload/source-email-lines";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { PasswordPromptForm } from "@/components/viewer/password-prompt";
 import { callApi } from "@/lib/api";
+import { partOfLabel, splitIntoLabel } from "@/lib/splits";
 import { statementHref } from "@/lib/statements";
 import { ACCEPT_ATTR, TABLE_ACCEPT_ATTR } from "@/lib/upload";
 import {
@@ -38,7 +40,8 @@ const PHOTO_ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif,image/*";
  * given, is the document's latest status, newer than the one loaded with it: the panel loads the
  * document again when it changes, for its reason and pages. A stopped document shows why, with
  * its fixes (S-6.3); `onChanged` is called after one is made. `retakePage`, from a failed quality
- * check's notification, puts the focus on that page's Retake button (S-16.3).
+ * check's notification, puts the focus on that page's Retake button (S-16.3). `onOpenDocument`
+ * opens another document in the panel: the parts of a split document and its original (S-34.11).
  */
 export function DocumentPanel({
   documentId,
@@ -46,12 +49,14 @@ export function DocumentPanel({
   retakePage = null,
   onClose,
   onChanged,
+  onOpenDocument,
 }: {
   documentId: string | null;
   liveStatus?: string;
   retakePage?: number | null;
   onClose: () => void;
   onChanged?: () => void;
+  onOpenDocument?: (id: string) => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
 
@@ -108,6 +113,7 @@ export function DocumentPanel({
                 />
               </div>
             )}
+            <SplitBar doc={doc} onOpen={onOpenDocument} />
             <ContractBar doc={doc} />
             <StatementBar doc={doc} />
             <FixBar
@@ -127,6 +133,40 @@ export function DocumentPanel({
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** For a split document: what it became, with a link to each part; for a part: which part it is,
+ * with a link back to the original (S-34.11). Links only where the panel can open another
+ * document. */
+function SplitBar({ doc, onOpen }: { doc: ViewerDocument; onOpen?: (id: string) => void }) {
+  if (doc.status === "split") {
+    return (
+      <div data-testid="split-bar" className="flex flex-col gap-2 border-b px-4 py-3">
+        <p className="text-sm text-muted-foreground">
+          {splitIntoLabel(doc.splitParts.length)}. Each one is read and counted on its own.
+        </p>
+        {onOpen && <PartLinks parts={doc.splitParts} onOpen={onOpen} />}
+      </div>
+    );
+  }
+  if (!doc.splitFrom) return null;
+  const original = doc.splitFrom;
+  const part = partOfLabel(doc.id, doc.splitParts);
+  return (
+    <div
+      data-testid="split-bar"
+      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+    >
+      <p className="min-w-0 text-sm text-muted-foreground">
+        {part ?? "A part"} of {doc.splitFromFilename ?? "an upload"}
+      </p>
+      {onOpen && (
+        <Button type="button" size="sm" variant="outline" onClick={() => onOpen(original)}>
+          View original
+        </Button>
+      )}
+    </div>
   );
 }
 

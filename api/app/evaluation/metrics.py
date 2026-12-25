@@ -2,7 +2,8 @@
 
 - **Status**: the document's final status against `expected_status` (full runs only).
 - **Triage**: `doc_kind` accuracy, per-field accuracy of the other labelled triage fields, and
-  `not_a_bill` precision and recall.
+  `not_a_bill` precision and recall. `bill_pages` (S-34.11) is the parts the document is cut into,
+  as `[first, last]` page ranges, against the parts triage's `bills` give (`part_ranges`).
 - **Fields**: exact for IDs, dates, currency, payment method and card digits; within ±0.01 for
   amounts; fuzzy for the merchant. A field labelled `null` must come back `null`. Keys labelled
   in `extras` and `category_fields` are scored too.
@@ -19,6 +20,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from app.documents.splitting import part_ranges
 
 TOLERANCE = Decimal("0.01")
 FUZZY_THRESHOLD = 0.85
@@ -256,8 +259,22 @@ def score_fields(expected: dict[str, Any], actual: dict[str, Any] | None) -> dic
     return scores
 
 
+def bill_pages(triage: dict[str, Any]) -> list[list[int]]:
+    """The parts a triage answer cuts its document into, as `[first, last]` page ranges. The page
+    count is the number of pages triage saw (one `receipts_per_page` entry each)."""
+    bills = triage.get("bills") or []
+    pages = len(triage.get("receipts_per_page") or []) or max(
+        (int(b.get("last_page") or 0) for b in bills if isinstance(b, dict)), default=0
+    )
+    return [[first, last] for first, last in part_ranges(bills, pages)]
+
+
 def score_triage(expected: dict[str, Any], actual: dict[str, Any] | None) -> dict[str, bool]:
     scores: dict[str, bool] = {}
+    if "bill_pages" in expected:
+        scores["bill_pages"] = actual is not None and bill_pages(actual) == [
+            list(r) for r in expected["bill_pages"]
+        ]
     for label, (key, how) in TRIAGE_FIELDS.items():
         if label not in expected:
             continue

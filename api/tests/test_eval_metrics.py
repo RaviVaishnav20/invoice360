@@ -8,6 +8,7 @@ import pytest
 from app.evaluation.metrics import (
     LineCounts,
     Outcome,
+    bill_pages,
     f1,
     match_lines,
     same_amount,
@@ -169,6 +170,23 @@ def test_triage_fields_use_the_labels_words() -> None:
         "source_kind": True,
         "country": True,
     }  # `reason` is not scored
+
+
+def test_bill_pages_score_the_parts_triage_cuts_the_document_into() -> None:
+    four = {"bill_pages": [[1, 1], [2, 2], [3, 3], [4, 4]]}
+    answer = {
+        "bills": [{"first_page": n, "last_page": n} for n in (1, 2, 3, 4)],
+        "receipts_per_page": [1, 1, 1, 1],
+    }
+    assert score_triage(four, answer) == {"bill_pages": True}
+    # Read as one invoice over four pages: not split.
+    whole = {"bills": [{"first_page": 1, "last_page": 4}], "receipts_per_page": [1, 0, 0, 0]}
+    assert score_triage(four, whole) == {"bill_pages": False}
+    assert score_triage({"bill_pages": [[1, 4]]}, whole) == {"bill_pages": True}
+    assert score_triage(four, None) == {"bill_pages": False}
+    assert bill_pages(
+        {"bills": [{"first_page": 1, "last_page": 2}, {"first_page": 3, "last_page": 3}]}
+    ) == [[1, 2], [3, 3]]
 
 
 def test_a_good_sample_scores_full_marks() -> None:

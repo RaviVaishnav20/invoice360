@@ -6,6 +6,10 @@
   "platform": null,
   "language": "en",
   "receipts_in_image": 0,
+  "bills": [],
+  "receipts_per_page": [
+    0
+  ],
   "source_kind": "digital_pdf",
   "doc_kind": "not_a_bill",
   "merchant_name": "du",

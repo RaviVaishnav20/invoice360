@@ -5,6 +5,7 @@ import {
   changesMerges,
   countChips,
   deleteQuestion,
+  changesSplits,
   documentNote,
   failedReason,
   finishedCount,
@@ -336,6 +337,33 @@ describe("documentNote", () => {
       documents: [{ id: "c1", status: "processed", doc_kind: "contract" }],
     });
     expect(detail?.documents[0].docKind).toBe("contract");
+  });
+
+  it("says what a split document became, and which part each part is (S-34.11)", () => {
+    const detail = parseBatchDetail({
+      id: "b1",
+      documents: [
+        { id: "o", status: "split", original_filename: "order.pdf", page_count: 4 },
+        { id: "p2", status: "processed", split_from: "o", split_first_page: 2, split_last_page: 3 },
+        { id: "p1", status: "processed", split_from: "o", split_first_page: 1, split_last_page: 1 },
+        {
+          id: "p4",
+          status: "needs_review",
+          split_from: "o",
+          split_first_page: 4,
+          split_last_page: 4,
+        },
+      ],
+    });
+    const docs = detail?.documents ?? [];
+    expect(docs.map((d) => documentNote(d, docs))).toEqual([
+      "Split into 3 invoices",
+      "Part 2 of 3 · pages 2-3",
+      "Part 1 of 3 · page 1",
+      "Part 3 of 3 · page 4",
+    ]);
+    expect(changesSplits({ toStatus: "split" })).toBe(true);
+    expect(changesSplits({ toStatus: "processed" })).toBe(false);
   });
 });
 

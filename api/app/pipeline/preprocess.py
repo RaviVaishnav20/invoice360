@@ -405,8 +405,13 @@ def _table_pages(storage: Storage, document: Document) -> list[tuple[str, PageIm
 def preprocess_document(db: Session, document: Document, storage: Storage | None = None) -> None:
     """The preprocess stage's work for one document. A refused file makes the document `failed`,
     and a password-protected PDF `password_needed`, each with a reason the user can read; its
-    pages are then left as uploaded."""
+    pages are then left as uploaded.
+
+    A part cut from a PDF (S-34.11) has no file of its own: it keeps the pages copied from its
+    original, so a retry goes on with them."""
     storage = storage or get_storage()
+    if document.split_from is not None and document.mime == PDF.mime:
+        return
     try:
         if document.mime in TABLE_MIMES:
             pages = _table_pages(storage, document)

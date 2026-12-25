@@ -221,7 +221,7 @@ describe("documents list", () => {
   it("shows the model's reason for not a bill, and the note for several receipts", () => {
     const reason = "Restaurant menu, no purchase";
     expect(shownReason(doc({ status: "not_a_bill", reason }))).toBe(reason);
-    const several = "Several receipts in one photo — please photograph separately";
+    const several = "Several receipts on one page. Upload each one on its own";
     expect(shownReason(doc({ status: "needs_review", reason: several }))).toBe(several);
   });
 
@@ -269,6 +269,7 @@ describe("documents list", () => {
   it("labels statuses", () => {
     expect(statusChip("queued")).toEqual({ label: "Queued", tone: "neutral" });
     expect(statusChip("duplicate").label).toBe("Already uploaded");
+    expect(statusChip("split")).toEqual({ label: "Split", tone: "neutral" });
     expect(statusChip("triage")).toEqual({ label: "Classifying", tone: "info" });
     expect(statusChip("new_status")).toEqual({ label: "new_status", tone: "neutral" });
   });

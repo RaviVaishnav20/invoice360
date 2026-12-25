@@ -112,6 +112,10 @@ cp evals/templates/invoice.expected.json evals/private/amazon_in/2025-11-01/expe
     legal entity, unless only the legal name is printed.
 11. **Several receipts in one photo:** label `triage.receipt_count`, and label the extraction for
     the largest receipt. Note it in `sample.notes`.
+    **Several invoices on separate pages** (a PDF or scan the app splits, S-34.11): also label
+    `triage.bill_pages`, the parts it should be cut into as `[first, last]` page ranges, e.g.
+    `[[1, 1], [2, 2], [3, 3], [4, 4]]` for four one-page invoices, and `expected_status: "split"`.
+    Label the extraction for the first invoice. Leave `bill_pages` out for a single invoice.
 12. **Unsure?** Write why in `sample.notes` and label your best reading. Fix it later rather than
     leave the sample out.
 

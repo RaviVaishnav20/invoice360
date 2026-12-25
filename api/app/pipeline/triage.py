@@ -4,21 +4,25 @@ The call gets every page image in page order, plus the text layer of digital PDF
 and wrapped as document data so text in a PDF can't pose as instructions). A PDF longer than
 `PDF_MAX_PAGES` (only a statement may be, S-34.7) sends its first `LONG_PDF_PAGES` pages only, and
 the user message says so (`first_pages.md`). The prompt, the user
-message and the schema are the versioned files in `schemas/triage/v3/` (v2 adds the `contract`
-kind, S-21.4; v3 makes boarding passes and check-in reminders `not_a_bill`, S-22.1; v1 and v2
-stay for the evaluation comparison).
+message and the schema are the versioned files in `schemas/triage/v4/` (v2 adds the `contract`
+kind, S-21.4; v3 makes boarding passes and check-in reminders `not_a_bill`, S-22.1; v4 gives each
+bill's pages and the receipts on each page, S-34.11; v1 to v3 stay for the evaluation comparison).
 
 The answer is stored whole in `documents.triage`; `doc_kind` is copied to its column. Then the
 document is routed:
 
 - not a bill → `not_a_bill`, with the model's short reason as `rejection_reason`;
+- several bills on separate pages (not a statement or contract, not a part already, not longer
+  than `PDF_MAX_PAGES`) → `split`: each bill's pages become a document of their own, triaged and
+  read on its own (S-34.11, `app.documents.splitting`);
 - a bank or card statement → stays in `triage`; the extract stage matches its account and type
   instead of reading an invoice (S-25.1, `app.pipeline.statement`);
 - anything else longer than `PDF_MAX_PAGES` → `failed`, "PDF has too many pages", before any
   extraction call (S-34.7);
 - a screenshot that doesn't show the total → `unclear_image`, asking for one that does (S-18.1).
   Screenshots skip the quality gate's blur and lighting checks, so this is their legibility check;
-- several receipts in one image → `needs_review`, asking for one photo per receipt;
+- several receipts in one photo or on one page → `needs_review`, saying so in the words of a photo
+  or of a PDF;
 - a service contract → stays in `triage`; the extract stage reads its terms instead of an invoice
   (S-21.4, `app.pipeline.contract`);
 - anything else → stays in `triage`, and the pipeline goes on to extraction.
@@ -38,6 +42,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
+from app.documents.filetypes import PDF
+from app.documents.splitting import PageRange, part_ranges, split_document
 from app.documents.states import transition
 from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError
 from app.llm.router import CallContext, get_provider
@@ -50,8 +56,8 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("triage") / "v3"
-PROMPT_VERSION = "triage/v3"
+PROMPT_DIR = Path("triage") / "v4"
+PROMPT_VERSION = "triage/v4"
 SCHEMA_NAME = "triage"
 
 NOT_A_BILL = "not_a_bill"
@@ -67,7 +73,10 @@ TOTAL_TEXT_LIMIT = 16_000
 
 # What the user sees (rejection_reason) after each stopping route.
 NOT_A_BILL_DEFAULT = "This doesn't look like a bill"
-SEVERAL_RECEIPTS = "Several receipts in one photo — please photograph separately"
+SEVERAL_RECEIPTS = "Several receipts in one photo. Take one photo per receipt"
+SEVERAL_RECEIPTS_ON_PAGE = "Several receipts on one page. Upload each one on its own"
+# Sources that are pages rather than photos, for the several-receipts message.
+PAGE_SOURCES = frozenset({"scan", "digital_pdf"})
 SCREENSHOT_NO_TOTAL = "Total not visible — take a screenshot that shows the total"
 SCREENSHOT_UNCLEAR_TITLE = "Screenshot has no total — take it again"
 
@@ -83,7 +92,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The triage prompt files in `<schemas_path>/triage/v3/`."""
+    """The triage prompt files in `<schemas_path>/triage/v4/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(
@@ -130,11 +139,42 @@ def is_screenshot(result: dict[str, Any], pages: list[DocumentPage]) -> bool:
     )
 
 
+def is_paged(result: dict[str, Any], document: Document) -> bool:
+    """A PDF or a scan, not a photo: the several-receipts message speaks of a page."""
+    return document.mime == PDF.mime or result.get("source_kind") in PAGE_SOURCES
+
+
+def split_ranges(
+    result: dict[str, Any], document: Document, pages: list[DocumentPage]
+) -> list[PageRange]:
+    """The parts to cut the document into (S-34.11), or [] when it isn't split: it is not a bill,
+    a statement or a contract, it is a part already, it is too long to have been seen whole, or
+    its bills don't start on different pages. Outside a PDF, a bill can start a part only on a
+    page that starts a new photo: the tiles of one tall screenshot overlap, and are never cut."""
+    if not result["is_bill"] or result["doc_kind"] in (NOT_A_BILL, CONTRACT, *STATEMENT_KINDS):
+        return []
+    if document.split_from is not None or len(pages) > get_settings().pdf_max_pages:
+        return []
+    bills = [b for b in result.get("bills") or [] if isinstance(b, dict)]
+    if document.mime != PDF.mime:
+        bills = [b for b in bills if _starts_a_photo(pages, b.get("first_page"))]
+    ranges = part_ranges(bills, len(pages))
+    return ranges if len(ranges) > 1 else []
+
+
+def _starts_a_photo(pages: list[DocumentPage], first_page: Any) -> bool:
+    """Page `first_page` (from 1) is the first page made from its uploaded file."""
+    if not isinstance(first_page, int) or not 1 <= first_page <= len(pages):
+        return False
+    return first_page == 1 or pages[first_page - 1].source_key != pages[first_page - 2].source_key
+
+
 def route(
-    result: dict[str, Any], *, screenshot: bool = False
+    result: dict[str, Any], *, screenshot: bool = False, paged: bool = False
 ) -> tuple[DocumentStatus | None, str | None]:
     """Where a triage result sends the document: a status that ends the pipeline and the reason
-    shown with it, or (None, None) to go on to extraction."""
+    shown with it, or (None, None) to go on to extraction. `paged`: a PDF or a scan, whose
+    several-receipts message speaks of a page rather than a photo."""
     if not result["is_bill"] or result["doc_kind"] == NOT_A_BILL:
         return DocumentStatus.NOT_A_BILL, result.get("not_a_bill_reason") or NOT_A_BILL_DEFAULT
     if result["doc_kind"] in STATEMENT_KINDS:
@@ -144,7 +184,7 @@ def route(
     if screenshot and "total" in result.get("missing_parts", []):
         return DocumentStatus.UNCLEAR_IMAGE, SCREENSHOT_NO_TOTAL
     if result["receipts_in_image"] > 1:
-        return DocumentStatus.NEEDS_REVIEW, SEVERAL_RECEIPTS
+        return DocumentStatus.NEEDS_REVIEW, SEVERAL_RECEIPTS_ON_PAGE if paged else SEVERAL_RECEIPTS
     return None, None
 
 
@@ -167,13 +207,22 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
         ),
     )
 
-    status, reason = route(result, screenshot=is_screenshot(result, pages))
+    document.triage = {**result, "prompt_version": PROMPT_VERSION}
+    ranges = split_ranges(result, document, pages)
+    if ranges:
+        document.doc_kind = result["doc_kind"]
+        document.account_id = None
+        split_document(db, document, ranges, pages, storage)
+        return
+
+    status, reason = route(
+        result, screenshot=is_screenshot(result, pages), paged=is_paged(result, document)
+    )
     too_long = len(pages) > max_pages and result["doc_kind"] not in STATEMENT_KINDS
     if too_long and status != DocumentStatus.NOT_A_BILL:
         # Only a statement may be this long (S-34.7): an invoice would be read in one call.
         status, reason = DocumentStatus.FAILED, REASONS[TOO_MANY_PAGES]
     not_a_bill = status == DocumentStatus.NOT_A_BILL
-    document.triage = {**result, "prompt_version": PROMPT_VERSION}
     document.doc_kind = NOT_A_BILL if not_a_bill else result["doc_kind"]
     document.rejection_reason = reason
     if document.doc_kind not in STATEMENT_KINDS:

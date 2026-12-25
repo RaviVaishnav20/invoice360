@@ -64,6 +64,7 @@ from app.documents.service import (
     upload_documents,
 )
 from app.documents.source import SourceEmail, gmail_accounts
+from app.documents.splitting import parts_of
 from app.documents.states import InvalidTransition
 from app.models import (
     Contract,
@@ -135,6 +136,11 @@ class DocumentOut(BaseModel):
     duplicate_of: uuid.UUID | None
     # The document this one's pages were added to, when `merged` (S-17.3).
     merged_into: uuid.UUID | None
+    # On a part cut from a document holding several bills (S-34.11): that document, and the pages
+    # of it this part holds.
+    split_from: uuid.UUID | None = None
+    split_first_page: int | None = None
+    split_last_page: int | None = None
     rejection_reason: str | None
     # For a document imported from Gmail (S-34.2): the email's sender, subject and date, and the
     # Gmail account it came through. None for an upload. Never the email's body.
@@ -189,6 +195,17 @@ class StatementPartOut(BaseModel):
     check_status: str | None
 
 
+class SplitPartOut(BaseModel):
+    """One part cut from a document holding several bills (S-34.11)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    split_first_page: int
+    split_last_page: int
+    status: DocumentStatus
+
+
 class DocumentDetail(DocumentOut):
     pages: list[PageOut]
     events: list[EventOut]
@@ -202,6 +219,11 @@ class DocumentDetail(DocumentOut):
     statements: list[StatementPartOut] = []
     # The password prompt, while the document is `password_needed` (S-24.3).
     password: PasswordPromptOut | None = None
+    # The parts of the split it belongs to, in page order (S-34.11): its own when it is `split`,
+    # its original's (itself among them) when it is a part; empty otherwise.
+    split_parts: list[SplitPartOut] = []
+    # The file name of the original a part was cut from.
+    split_from_filename: str | None = None
 
 
 class DocumentList(BaseModel):
@@ -353,8 +375,26 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
             "statement_id": statements[0].id if statements else None,
             "statements": [StatementPartOut.model_validate(s) for s in statements],
             "password": _prompt(db, document),
+            **_split(db, document),
         }
     )
+
+
+def _split(db: Session, document: Document) -> dict[str, object]:
+    """The split fields of a document's detail (S-34.11)."""
+    original_id = document.id if document.status == DocumentStatus.SPLIT else document.split_from
+    if original_id is None:
+        return {}
+    parts = parts_of(db, original_id)
+    original = (
+        document
+        if original_id == document.id
+        else db.scalar(select(Document).where(Document.id == original_id))
+    )
+    return {
+        "split_parts": [SplitPartOut.model_validate(p) for p in parts],
+        "split_from_filename": original.original_filename if original is not None else None,
+    }
 
 
 def _prompt(db: Session, document: Document) -> PasswordPromptOut | None:

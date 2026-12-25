@@ -4,6 +4,7 @@
 import { apiErrorMessage, type ApiResult } from "@/lib/api";
 import { parsePasswordPrompt, type PasswordPrompt } from "@/lib/password-prompt";
 import { parseDocumentSource, type DocumentSource } from "@/lib/source-email";
+import { parseSplitFields, parseSplitParts, type SplitPart } from "@/lib/splits";
 import {
   TOO_LARGE,
   VIEWABLE_IMAGES,
@@ -37,6 +38,12 @@ export type ViewerDocument = {
   statements: StatementPart[];
   /** The password prompt, while it is `password_needed` (S-24.3); null otherwise. */
   password: PasswordPrompt | null;
+  /** On a part cut from a document holding several bills: that document (S-34.11). */
+  splitFrom: string | null;
+  /** The parts of its split in page order: its own when `split`, its original's when a part. */
+  splitParts: SplitPart[];
+  /** The file name of the original a part was cut from. */
+  splitFromFilename: string | null;
 } & DocumentSource;
 
 /**
@@ -91,6 +98,9 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     statementId: text(d.statement_id),
     statements: parseStatementParts(d.statements),
     password: d.status === "password_needed" ? parsePasswordPrompt(d.password) : null,
+    splitFrom: parseSplitFields(d).splitFrom,
+    splitParts: parseSplitParts(d.split_parts),
+    splitFromFilename: text(d.split_from_filename),
     ...parseDocumentSource(d),
   };
 }

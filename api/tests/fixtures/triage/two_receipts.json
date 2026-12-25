@@ -8,6 +8,19 @@
   "platform": null,
   "language": "en",
   "receipts_in_image": 2,
+  "bills": [
+    {
+      "first_page": 1,
+      "last_page": 1
+    },
+    {
+      "first_page": 1,
+      "last_page": 1
+    }
+  ],
+  "receipts_per_page": [
+    2
+  ],
   "source_kind": "photo",
   "doc_kind": "receipt",
   "merchant_name": "Carrefour",
