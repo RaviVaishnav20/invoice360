@@ -34,7 +34,14 @@ from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
 from app.extraction.statement_schema import compose_statement_schema, load_statement_region_rules
-from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError, SchemaValidationError
+from app.llm.base import (
+    ChatMessage,
+    ImageInput,
+    JsonSchema,
+    LLMConfigError,
+    LLMError,
+    SchemaValidationError,
+)
 from app.llm.router import CallContext, StageRouter, get_provider
 from app.models import Document
 from app.pipeline.extract import take_override
@@ -166,15 +173,25 @@ def read_page(
         return check_page(data)
 
     try:
-        return PageResult(request.page_no, ask(request.messages), False)
-    except SchemaValidationError as exc:
-        log.info(
-            "statement: document %s page %s failed the schema; repairing once",
+        try:
+            return PageResult(request.page_no, ask(request.messages), False)
+        except SchemaValidationError as exc:
+            log.info(
+                "statement: document %s page %s failed the schema; repairing once",
+                context.document_id,
+                request.page_no,
+            )
+            repaired = ask([*request.messages, repair_message(prompt, exc)])
+            return PageResult(request.page_no, repaired, True)
+    except LLMError as exc:
+        # Our own messages: the provider's codes, never the page's content.
+        log.warning(
+            "statement: document %s page %s could not be read: %s",
             context.document_id,
             request.page_no,
+            exc,
         )
-        repaired = ask([*request.messages, repair_message(prompt, exc)])
-        return PageResult(request.page_no, repaired, True)
+        raise
 
 
 def extract_pages(

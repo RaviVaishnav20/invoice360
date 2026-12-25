@@ -603,7 +603,9 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - each page is its own call (the type's prompt, the statement layers plus a page layer for the
     totals printed on that page, that page's image and text), `STATEMENT_PAGE_CONCURRENCY` at a
     time; a page that fails the model check gets one repair call, and a page that still fails
-    fails the document
+    fails the document. The log names the page and the provider's error code (never its
+    message, which may quote the page); a request Azure's content filter stops is a refusal, so
+    the stage's fallback model, if set, reads the page instead
   - the pages are joined in order and rows split across a page break are repaired: a row with no
     date and no amount continues the row before; a row with no date but an amount completes a row
     before it that has no amount; a page's first row equal to the previous page's last row,

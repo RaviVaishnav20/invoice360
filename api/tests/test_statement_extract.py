@@ -5,6 +5,7 @@ No test calls an AI service: page answers come from recorded fixtures, per page
 (`PageRouter`), whichever order the parallel calls come in.
 """
 
+import logging
 import uuid
 from collections.abc import Iterator
 from decimal import Decimal
@@ -231,14 +232,24 @@ def test_a_page_that_still_fails_fails_the_document_and_saves_nothing(
     assert transactions_of(asha.id) == []
 
 
-def test_an_ai_error_on_one_page_fails_the_document(
-    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+def test_an_ai_error_on_one_page_fails_the_document_and_names_the_page(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    seeded: Session,
+    asha: User,
+    asha_client: TestClient,
 ) -> None:
     good = ONE_PAGE[0]
-    fake_statement_pages(monkeypatch, [good, LLMProviderError("boom", status_code=500)])
-    document_id = upload_pdf(asha_client, monkeypatch, 2)
+    error = LLMProviderError("GPT returned HTTP 400 (context_length_exceeded)", status_code=400)
+    fake_statement_pages(monkeypatch, [good, error])
+    with caplog.at_level(logging.WARNING, logger="app.statements.extract"):
+        document_id = upload_pdf(asha_client, monkeypatch, 2)
     assert document_of(asha.id, document_id).status == "failed"
     assert statement_of(asha.id, document_id) is None
+    assert (
+        f"statement: document {document_id} page 2 could not be read: "
+        "GPT returned HTTP 400 (context_length_exceeded)"
+    ) in caplog.messages
 
 
 # --- Currency, other readings, the prompt files ---

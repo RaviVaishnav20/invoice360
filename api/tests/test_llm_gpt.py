@@ -18,7 +18,7 @@ from app.llm import (
     LLMRefusalError,
     SchemaValidationError,
 )
-from app.llm.openai_foundry import GptFoundryProvider
+from app.llm.openai_foundry import GptFoundryProvider, error_reason
 
 API_KEY = "test-foundry-gpt-key"
 ENDPOINT = "https://example-resource.openai.azure.com/openai/v1"
@@ -306,3 +306,48 @@ def test_bad_arguments_fail_before_any_request(settings: Settings) -> None:
     with pytest.raises(LLMConfigError, match="open object"):
         provider.complete_structured(Stage.EXTRACT, "s", MESSAGES, [], open_object, "x")
     assert mock.requests == []
+
+
+# --- Why Azure refused a request (S-34.7 bug) ---
+
+
+def test_a_400_names_azures_error_code(settings: Settings) -> None:
+    body = {"error": {"code": "context_length_exceeded", "message": "PAGE TEXT QUOTED HERE"}}
+    mock = Recorder(httpx2.Response(400, json=body))
+    with pytest.raises(LLMProviderError) as excinfo:
+        _call(_provider(settings, mock))
+    assert str(excinfo.value) == "GPT returned HTTP 400 (context_length_exceeded)"
+    assert excinfo.value.status_code == 400
+
+
+def test_a_request_stopped_by_the_content_filter_is_a_refusal(settings: Settings) -> None:
+    body = {
+        "error": {
+            "code": "content_filter",
+            "message": "The prompt was filtered: PAGE TEXT QUOTED HERE",
+            "innererror": {
+                "code": "ResponsibleAIPolicyViolation",
+                "content_filter_result": {
+                    "hate": {"filtered": False, "severity": "safe"},
+                    "jailbreak": {"filtered": True, "detected": True},
+                    "violence": {"filtered": True, "severity": "medium"},
+                },
+            },
+        }
+    }
+    mock = Recorder(httpx2.Response(400, json=body), json_reply(GOOD))
+    with pytest.raises(LLMRefusalError) as excinfo:
+        _call(_provider(settings, mock))
+    assert str(excinfo.value) == (
+        "GPT's content filter refused the request (content_filter: jailbreak, violence)"
+    )
+    assert "QUOTED" not in str(excinfo.value)
+    assert len(mock.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [None, "text", {}, {"code": 7}, {"code": "has spaces and text"}, {"innererror": "x"}],
+)
+def test_an_error_body_without_codes_gives_no_reason(body: object) -> None:
+    assert error_reason(body) == ""

@@ -14,6 +14,7 @@ bearer token, e.g. `azure.identity.get_bearer_token_provider(...)`); it is calle
 
 import base64
 import json
+import re
 import time
 from collections.abc import Callable, Sequence
 from typing import Any, Final, Literal
@@ -125,8 +126,15 @@ class GptFoundryProvider(LLMProvider):
                 sleep=self._sleep,
             )
         except openai.APIStatusError as exc:
+            reason = error_reason(exc.body)
+            if exc.status_code == 400 and reason.startswith("content_filter"):
+                # Azure's filter stopped the request itself: a refusal, like a filtered reply, so
+                # the stage's fallback model may still read it.
+                raise LLMRefusalError(
+                    f"GPT's content filter refused the request ({reason})"
+                ) from None
             raise LLMProviderError(
-                f"GPT returned HTTP {exc.status_code} ({type(exc).__name__})",
+                f"GPT returned HTTP {exc.status_code} ({reason or type(exc).__name__})",
                 status_code=exc.status_code,
                 retry_after=retry_after_seconds(exc.response.headers),
             ) from None
@@ -146,6 +154,30 @@ class GptFoundryProvider(LLMProvider):
         except (SchemaValidationError, LLMRefusalError) as exc:
             exc.usage = usage  # the model answered: its tokens still count
             raise
+
+
+_CODE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+def error_reason(body: object) -> str:
+    """Why Azure refused a request, from its error codes only (never its message, which may
+    quote the request): "context_length_exceeded", or "content_filter: jailbreak" naming the
+    categories its filter flagged. Empty when the body names none."""
+    if not isinstance(body, dict):
+        return ""
+    code = body.get("code")
+    reason = code if isinstance(code, str) and _CODE.fullmatch(code) else ""
+    inner = body.get("innererror")
+    results = inner.get("content_filter_result") if isinstance(inner, dict) else None
+    if isinstance(results, dict):
+        flagged = sorted(
+            name
+            for name, result in results.items()
+            if isinstance(result, dict) and result.get("filtered") and _CODE.fullmatch(name)
+        )
+        if flagged:
+            reason = f"{reason or 'content_filter'}: {', '.join(flagged)}"
+    return reason
 
 
 def _to_api_messages(
