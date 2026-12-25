@@ -10,7 +10,8 @@
   one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2), and
   `E2E_DELETE_INVOICES` and `E2E_QUEUE_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the
   delete tests, and per Playwright project two invoices, a failed document and an invoice in
-  review for acting on several rows at once (`E2E_BULK_*`, S-34.6). The admin gets two
+  review for acting on several rows at once (`E2E_BULK_*`, S-34.6), and a yearly PDF holding two
+  statements (`E2E_YEARLY_FILENAME`, S-34.7). The admin gets two
   statements waiting for a password it has saved (`E2E_SAVED_PW_FILENAMES`, S-34.5).
 """
 
@@ -133,6 +134,13 @@ E2E_QUEUE_DELETE_INVOICES = (
 E2E_BULK_MERCHANT = "E2E Bulk Shop"
 E2E_BULK_PROJECTS = ("DESKTOP", "PHONE")
 E2E_BULK_FAILED_FILENAME = "e2e-bulk-{project}-failed.jpg"
+# A yearly PDF joining two monthly card statements (S-34.7), in an upload batch of its own, with
+# no account (so the Accounts tab's figures don't change): January adds up, February doesn't.
+E2E_YEARLY_FILENAME = "e2e-yearly-statement.pdf"
+E2E_YEARLY_PARTS = (
+    (dt.date(2025, 1, 1), dt.date(2025, 1, 31), "ok"),
+    (dt.date(2025, 2, 1), dt.date(2025, 2, 28), "failed"),
+)
 # A statement from Gmail stopped at "Password needed" (S-34.2), its Gmail account since
 # disconnected with "keep documents": the email's sender and subject are still shown.
 E2E_LOCKED_FILENAME = "e2e-locked-statement.pdf"
@@ -260,6 +268,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_statements(scoped, user.id)
                 _seed_e2e_filter_statements(scoped, user.id)
                 _seed_e2e_locked_statement(scoped, user.id)
+                _seed_e2e_yearly_statement(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
                 _delete_e2e_seed(scoped, user.id)
@@ -474,6 +483,59 @@ def _seed_e2e_locked_statement(db: Session, user_id: uuid.UUID) -> None:
             source_email=E2E_LOCKED_EMAIL,
         )
     )
+
+
+def _seed_e2e_yearly_statement(db: Session, user_id: uuid.UUID) -> None:
+    """Replace the yearly PDF of two statements (S-34.7), in an upload batch of its own. Rows
+    only: it has no file and no transactions."""
+    db.execute(
+        delete(Batch).where(
+            Batch.user_id == user_id,
+            Batch.id.in_(
+                select(Document.batch_id).where(
+                    Document.user_id == user_id,
+                    Document.original_filename == E2E_YEARLY_FILENAME,
+                )
+            ),
+        )
+    )
+    db.execute(
+        delete(Document).where(
+            Document.user_id == user_id, Document.original_filename == E2E_YEARLY_FILENAME
+        )
+    )
+    batch = Batch(user_id=user_id, source_channel="upload")
+    db.add(batch)
+    db.flush()
+    document = Document(
+        user_id=user_id,
+        batch_id=batch.id,
+        source_channel="upload",
+        original_filename=E2E_YEARLY_FILENAME,
+        mime="application/pdf",
+        size_bytes=1,
+        sha256=hashlib.sha256(f"{user_id}:yearly".encode()).hexdigest(),
+        status=DocumentStatus.NEEDS_REVIEW,
+        doc_kind="card_statement",
+        page_count=2,
+    )
+    db.add(document)
+    db.flush()
+    for part_no, (start, end, check) in enumerate(E2E_YEARLY_PARTS, start=1):
+        db.add(
+            Statement(
+                user_id=user_id,
+                document_id=document.id,
+                part_no=part_no,
+                account_type="credit_card",
+                currency="AED",
+                period_start=start,
+                period_end=end,
+                page_count=1,
+                pages=[{"page_no": part_no, "rows": 0, "check": "none"}],
+                check_status=check,
+            )
+        )
 
 
 def _locked_pdf(password: str) -> bytes:

@@ -25,7 +25,9 @@ A PDF becomes one page per PDF page (S-5.3):
 - a password-protected PDF is opened, in memory only, with one of the user's saved passwords
   (S-24.2, `app.passwords.unlock`); when none works it stops at `password_needed` ("Password
   protected"), and the user is asked for it (S-24.3, `app.passwords.prompt`);
-- one with more than `PDF_MAX_PAGES` pages, or one that can't be read, becomes `failed`;
+- one with more than `STATEMENT_MAX_PAGES` pages, or one that can't be read, becomes `failed`.
+  One with more than `PDF_MAX_PAGES` goes on, and fails at triage unless it is a bank or card
+  statement (S-34.7);
 - each page is rendered at `PDF_RENDER_DPI` (fewer pixels when a huge page would pass
   `IMAGE_MAX_PIXELS`), and its built-in text layer is stored with the page;
 - a page with at least `PDF_TEXT_MIN_CHARS` characters of text is `digital` and saved as PNG, so
@@ -69,6 +71,7 @@ pymupdf.TOOLS.mupdf_display_warnings(False)
 TOO_LARGE = "too_large"
 UNREADABLE = "unreadable"
 TOO_MANY_PAGES = "too_many_pages"
+PDF_TOO_LONG = "pdf_too_long"
 PDF_UNREADABLE = "pdf_unreadable"
 TABLE_UNREADABLE = "table_unreadable"
 # What the user reads: the problem, then what to do (S-6.3).
@@ -76,6 +79,7 @@ REASONS = {
     TOO_LARGE: "Image is too large — upload a smaller photo or screenshot",
     UNREADABLE: "Image can't be opened — it may be damaged; replace the file",
     TOO_MANY_PAGES: "PDF has too many pages — upload only the pages of the bill",
+    PDF_TOO_LONG: "PDF has too many pages even for a statement - upload it in parts",
     PDF_UNREADABLE: "PDF can't be opened — it may be damaged; replace the file",
     TABLE_UNREADABLE: "Spreadsheet can't be read as a table - export the statement again",
 }
@@ -279,7 +283,7 @@ def prepare_pdf(
         if pdf.page_count == 0:
             raise PdfRejected(PDF_UNREADABLE)
         if pdf.page_count > max_pages:
-            raise PdfRejected(TOO_MANY_PAGES)
+            raise PdfRejected(PDF_TOO_LONG)
         pages: list[PageImage] = []
         try:
             for page_index in range(pdf.page_count):
@@ -377,7 +381,7 @@ def _pdf_pages(db: Session, storage: Storage, document: Document) -> list[tuple[
     pages = prepare_pdf(
         _read(storage, document.original_key),
         dpi=settings.pdf_render_dpi,
-        max_pages=settings.pdf_max_pages,
+        max_pages=settings.statement_max_pages,
         max_pixels=settings.image_max_pixels,
         text_min_chars=settings.pdf_text_min_chars,
         jpeg_quality=settings.image_jpeg_quality,

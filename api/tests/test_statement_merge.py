@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from app.statements.merge import PageCheck, merge_pages
+from app.statements.merge import PageCheck, merge_pages, split_parts
 from app.statements.models import StatementPage
 from tests.pipeline_helpers import statement_pages_fixture
 
@@ -193,3 +193,67 @@ def test_instalment_plans_printed_on_every_page_are_kept_once() -> None:
         CARD,
     )
     assert merged.account_fields.model_extra == {"instalment_plans": [plan]}
+
+
+# --- Statements joined in one PDF (S-34.7) ---
+
+
+def month(m: int, *rows: dict[str, Any], **fields: Any) -> StatementPage:
+    """A month's first page: it prints its period."""
+    start = dt.date(2025, m, 1)
+    end = (dt.date(2025, m + 1, 1) if m < 12 else dt.date(2026, 1, 1)) - dt.timedelta(days=1)
+    return page(*rows, period_start=start.isoformat(), period_end=end.isoformat(), **fields)
+
+
+def test_the_12_page_statement_is_one_part() -> None:
+    pages = [StatementPage.model_validate(p) for p in statement_pages_fixture("enbd_card_12")]
+    parts = split_parts(pages)
+    assert [(p.first_page, len(p.pages)) for p in parts] == [(1, 12)]
+
+
+def test_twelve_months_joined_are_twelve_parts_with_their_own_pages() -> None:
+    pages: list[StatementPage] = []
+    for m in range(1, 13):
+        pages += [month(m, row()), page(row())]  # the month's second page prints no period
+    parts = split_parts(pages)
+    assert [(p.first_page, len(p.pages)) for p in parts] == [(1 + 2 * i, 2) for i in range(12)]
+    assert [p.pages[0].period_start for p in parts] == [dt.date(2025, m, 1) for m in range(1, 13)]
+
+
+def test_a_period_printed_on_every_page_or_on_none_is_one_part() -> None:
+    year = {"period_start": "2025-01-01", "period_end": "2025-12-31"}
+    assert len(split_parts([page(row(), **year) for _ in range(40)])) == 1
+    assert len(split_parts([page(row()) for _ in range(40)])) == 1
+    assert len(split_parts([page(row()), month(3, row()), page(row())])) == 1
+
+
+def test_a_period_inside_or_overlapping_the_current_one_stays_in_it() -> None:
+    """A yearly summary, then its months; or one misread date: the same statement."""
+    year = page(row(), period_start="2025-01-01", period_end="2025-12-31")
+    assert len(split_parts([year, month(1, row()), month(6, row())])) == 1
+    misread = page(row(), period_start="2025-01-20", period_end="2025-02-27")
+    assert len(split_parts([month(1, row()), misread])) == 1
+
+
+def test_a_period_with_only_one_date_printed_still_starts_the_next_part() -> None:
+    parts = split_parts([month(1, row()), page(row(), period_start="2025-02-01")])
+    assert [p.first_page for p in parts] == [1, 2]
+
+
+def test_each_part_is_merged_on_its_own_with_its_page_numbers() -> None:
+    repeated = row(debit="40.00", balance="960.00")
+    pages = [
+        month(1, row(debit="5.00"), repeated, opening_balance="1000.00"),
+        month(2, repeated, row(), opening_balance="960.00"),
+    ]
+    first, second = (merge_pages(p.pages, ACCOUNT, p.first_page) for p in split_parts(pages))
+    # The row ending January and starting February is two transactions, not a page repeat.
+    assert len(first.rows) == 2
+    assert len(second.rows) == 2
+    assert [r.page_no for r in second.rows] == [2, 2]
+    assert [p.page_no for p in second.pages] == [2]
+    assert (first.header["opening_balance"], second.header["opening_balance"]) == (
+        Decimal("1000.00"),
+        Decimal("960.00"),
+    )
+    assert second.header["period_start"] == dt.date(2025, 2, 1)

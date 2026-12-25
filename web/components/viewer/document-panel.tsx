@@ -19,6 +19,7 @@ import {
   isContractUrl,
   openUrl,
   parseDocumentDetail,
+  partLabel,
   processAnywayUrl,
   replaceUrl,
   retakeUrl,
@@ -148,11 +149,41 @@ function ContractBar({ doc }: { doc: ViewerDocument }) {
   );
 }
 
-/** For a bank or card statement: a link to its rows and balance checks (S-25.3). */
+/** For a bank or card statement: a link to its rows and balance checks (S-25.3), or one per
+ * statement when the PDF joins several (S-34.7). */
 function StatementBar({ doc }: { doc: ViewerDocument }) {
   const href = statementHref(doc.statementId, doc.status);
   if (!href) return null;
   const review = doc.status === "needs_review";
+  if (doc.statements.length > 1) {
+    return (
+      <div data-testid="statement-bar" className="flex flex-col gap-2 border-b px-4 py-3">
+        <p className="text-sm text-muted-foreground">
+          {doc.statements.length} statements in this PDF.
+          {review && " Some balances don't add up. Check the marked months."}
+        </p>
+        <ul className="flex flex-wrap gap-2" aria-label="Statements">
+          {doc.statements.map((part) => {
+            const failed = part.checkStatus === "failed";
+            return (
+              <li key={part.id}>
+                <Link
+                  href={`/statements/${encodeURIComponent(part.id)}`}
+                  className={cn(
+                    buttonVariants({ variant: failed ? "default" : "outline", size: "sm" }),
+                  )}
+                  data-testid="statement-part"
+                  aria-label={failed ? `Review ${partLabel(part)}` : `View ${partLabel(part)}`}
+                >
+                  {partLabel(part)}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
   return (
     <div
       data-testid="statement-bar"

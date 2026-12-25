@@ -1,7 +1,9 @@
 """Triage: what a document is, from one small-model call (S-6.2, architecture §4.1 stages 4 and 5).
 
 The call gets every page image in page order, plus the text layer of digital PDF pages (capped,
-and wrapped as document data so text in a PDF can't pose as instructions). The prompt, the user
+and wrapped as document data so text in a PDF can't pose as instructions). A PDF longer than
+`PDF_MAX_PAGES` (only a statement may be, S-34.7) sends its first `LONG_PDF_PAGES` pages only, and
+the user message says so (`first_pages.md`). The prompt, the user
 message and the schema are the versioned files in `schemas/triage/v3/` (v2 adds the `contract`
 kind, S-21.4; v3 makes boarding passes and check-in reminders `not_a_bill`, S-22.1; v1 and v2
 stay for the evaluation comparison).
@@ -12,6 +14,8 @@ document is routed:
 - not a bill → `not_a_bill`, with the model's short reason as `rejection_reason`;
 - a bank or card statement → stays in `triage`; the extract stage matches its account and type
   instead of reading an invoice (S-25.1, `app.pipeline.statement`);
+- anything else longer than `PDF_MAX_PAGES` → `failed`, "PDF has too many pages", before any
+  extraction call (S-34.7);
 - a screenshot that doesn't show the total → `unclear_image`, asking for one that does (S-18.1).
   Screenshots skip the quality gate's blur and lighting checks, so this is their legibility check;
 - several receipts in one image → `needs_review`, asking for one photo per receipt;
@@ -40,7 +44,7 @@ from app.llm.router import CallContext, get_provider
 from app.models import Document, DocumentPage, DocumentStatus
 from app.pipeline.pages import document_text as pages_text
 from app.pipeline.pages import load_pages, page_images
-from app.pipeline.preprocess import SCREENSHOT
+from app.pipeline.preprocess import REASONS, SCREENSHOT, TOO_MANY_PAGES
 from app.pipeline.quality import notify_unclear
 from app.storage import Storage, get_storage
 
@@ -53,6 +57,9 @@ SCHEMA_NAME = "triage"
 NOT_A_BILL = "not_a_bill"
 STATEMENT_KINDS = frozenset({"bank_statement", "card_statement"})
 CONTRACT = "contract"
+
+# A PDF longer than PDF_MAX_PAGES is sorted by its first pages only (S-34.7).
+LONG_PDF_PAGES = 5
 
 # Text-layer caps, so a long PDF can't blow up the cost of a classification call.
 PAGE_TEXT_LIMIT = 4_000
@@ -69,6 +76,7 @@ SCREENSHOT_UNCLEAR_TITLE = "Screenshot has no total — take it again"
 class Prompt:
     system: str
     user: str
+    first_pages: str
     document_text: str
     schema: JsonSchema
 
@@ -81,6 +89,7 @@ def load_prompt(schemas_path: Path) -> Prompt:
         return Prompt(
             system=(folder / "prompt.md").read_text(encoding="utf-8").strip(),
             user=(folder / "user.md").read_text(encoding="utf-8").strip(),
+            first_pages=(folder / "first_pages.md").read_text(encoding="utf-8").strip(),
             document_text=(folder / "document_text.md").read_text(encoding="utf-8").strip(),
             schema=json.loads((folder / "schema.json").read_text(encoding="utf-8")),
         )
@@ -97,12 +106,17 @@ def document_text(pages: list[DocumentPage], template: str) -> str | None:
 
 
 def build_request(
-    prompt: Prompt, pages: list[DocumentPage], storage: Storage
+    prompt: Prompt, pages: list[DocumentPage], storage: Storage, *, max_pages: int | None = None
 ) -> tuple[list[ChatMessage], list[ImageInput]]:
-    """The user message and page images for one document."""
-    images = page_images(pages, storage)
+    """The user message and page images for one document. With more than `max_pages` pages, only
+    the first `LONG_PDF_PAGES` are sent (S-34.7)."""
+    shown = pages[:LONG_PDF_PAGES] if max_pages is not None and len(pages) > max_pages else pages
+    images = page_images(shown, storage)
     content = prompt.user.replace("{page_count}", str(len(pages)))
-    text = document_text(pages, prompt.document_text)
+    if len(shown) < len(pages):
+        note = prompt.first_pages.replace("{shown}", str(len(shown)))
+        content = f"{content}\n\n{note.replace('{page_count}', str(len(pages)))}"
+    text = document_text(shown, prompt.document_text)
     if text is not None:
         content = f"{content}\n\n{text}"
     return [{"role": "user", "content": content}], images
@@ -139,7 +153,8 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
     storage = storage or get_storage()
     prompt = load_prompt(get_settings().schemas_path)
     pages = load_pages(db, document)
-    messages, images = build_request(prompt, pages, storage)
+    max_pages = get_settings().pdf_max_pages
+    messages, images = build_request(prompt, pages, storage, max_pages=max_pages)
 
     result, _ = get_provider(Stage.TRIAGE).complete_structured(
         prompt.system,
@@ -153,6 +168,10 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
     )
 
     status, reason = route(result, screenshot=is_screenshot(result, pages))
+    too_long = len(pages) > max_pages and result["doc_kind"] not in STATEMENT_KINDS
+    if too_long and status != DocumentStatus.NOT_A_BILL:
+        # Only a statement may be this long (S-34.7): an invoice would be read in one call.
+        status, reason = DocumentStatus.FAILED, REASONS[TOO_MANY_PAGES]
     not_a_bill = status == DocumentStatus.NOT_A_BILL
     document.triage = {**result, "prompt_version": PROMPT_VERSION}
     document.doc_kind = NOT_A_BILL if not_a_bill else result["doc_kind"]
@@ -167,6 +186,8 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
     details = {"stage": "triage", "doc_kind": document.doc_kind}
     if status == DocumentStatus.UNCLEAR_IMAGE:
         details["reason"] = "total_not_visible"
+    if status == DocumentStatus.FAILED:
+        details["reason"] = TOO_MANY_PAGES
     transition(db, document, status, details)
     if status == DocumentStatus.UNCLEAR_IMAGE:
         notify_unclear(db, document, [], combined=False, title=SCREENSHOT_UNCLEAR_TITLE)

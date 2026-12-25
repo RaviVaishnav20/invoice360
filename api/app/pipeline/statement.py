@@ -15,7 +15,9 @@ Triage sends a bank or card statement on to the extract stage, which hands it he
    (`app.registry.proposals.record_statement_sample`).
 5. **Read the rows** (S-25.2): every page in parallel (`app.statements.extract`), joined and
    repaired across page breaks (`app.statements.merge`), and saved as the document's statement and
-   its transactions (`app.statements.save`).
+   its transactions (`app.statements.save`). A PDF joining several statements (a year of monthly
+   ones, S-34.7) is cut where the printed period moves on (`split_parts`): each part is joined,
+   saved, named, classified and checked as a statement of its own (`statements.part_no`).
 6. **Name the merchants** (S-26.1, `app.statements.merchants`): each row's channel and merchant
    from its description, by rules, the global cache, then one batched AI call for the rest.
 7. **Classify** (S-26.2, `app.statements.classify`): each row's type (rules, then one batched AI
@@ -44,6 +46,7 @@ finds the account it added the first time, so no second account or notification 
 """
 
 import logging
+from collections import Counter
 from typing import Any
 
 from sqlalchemy import delete
@@ -62,14 +65,14 @@ from app.statements.accounts import (
     match_account,
     only_account_at,
 )
-from app.statements.checks import Results
+from app.statements.checks import Check, Results
 from app.statements.classify import classify_statement
 from app.statements.extract import extract_pages
 from app.statements.identify import PROMPT_VERSION, identify_statement
 from app.statements.merchants import name_statement
-from app.statements.merge import PageCheck, merge_pages
+from app.statements.merge import PageCheck, merge_pages, split_parts
 from app.statements.review import check_saved, note, settle
-from app.statements.save import drop_statement, save_statement
+from app.statements.save import drop_parts_after, drop_statement, save_statement
 from app.statements.tables import TableStatement, is_table, read_table_statement, remember_layout
 from app.storage import Storage
 
@@ -147,6 +150,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
     checked: Results | None = None
     if resolution is not None and country is not None and table is not None:
         merged = merge_pages([table.read.page], statement_type)
+        drop_parts_after(db, document, 1)
         statement = save_statement(
             db,
             document,
@@ -174,31 +178,47 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
         results, page_prompt = extract_pages(
             db, document, resolution, statement_type, country, storage
         )
-        merged = merge_pages([r.page for r in results], statement_type)
-        statement = save_statement(
-            db,
-            document,
-            merged,
-            account=account,
-            account_type=statement_type,
-            type_key=resolution.key,
-            type_version_id=resolution.version_id,
-        )
+        parts = split_parts([r.page for r in results])
+        merges = [merge_pages(p.pages, statement_type, p.first_page) for p in parts]
+        drop_parts_after(db, document, len(parts))
+        merchants: Counter[str] = Counter()
+        types: Counter[str] = Counter()
+        statuses: list[str] = []
+        for part_no, merged in enumerate(merges, 1):
+            statement = save_statement(
+                db,
+                document,
+                merged,
+                account=account,
+                account_type=statement_type,
+                type_key=resolution.key,
+                type_version_id=resolution.version_id,
+                part_no=part_no,
+            )
+            merchants.update(name_statement(db, statement, document_id=document.id).by_source)
+            types.update(classify_statement(db, statement, document_id=document.id).by_source)
+            checked = check_saved(db, statement)
+            statuses.append(checked.status.value)
+        pages = [page for merged in merges for page in merged.pages]
         summary = {
             "pages": len(results),
-            "rows": len(merged.rows),
-            "repaired": merged.repaired,
-            "dropped": merged.dropped,
+            "statements": len(parts),
+            "rows": sum(len(m.rows) for m in merges),
+            "repaired": sum(m.repaired for m in merges),
+            "dropped": sum(m.dropped for m in merges),
             "pages_repaired_by_ai": sum(1 for r in results if r.repaired),
             "page_checks": {
-                check.value: sum(1 for p in merged.pages if p.check == check) for check in PageCheck
+                check.value: sum(1 for p in pages if p.check == check) for check in PageCheck
             },
             "prompt_version": page_prompt,
+            "merchants": dict(merchants),
+            "types": dict(types),
+            # The worst of the statements' checks: failed, else ok, else none.
+            "checks": next(
+                (c.value for c in (Check.FAILED, Check.OK) if c.value in statuses),
+                Check.NONE.value,
+            ),
         }
-        summary["merchants"] = name_statement(db, statement, document_id=document.id).by_source
-        summary["types"] = classify_statement(db, statement, document_id=document.id).by_source
-        checked = check_saved(db, statement)
-        summary["checks"] = checked.status.value
     else:
         drop_statement(db, document)
 

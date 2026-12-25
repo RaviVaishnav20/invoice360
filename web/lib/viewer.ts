@@ -31,8 +31,10 @@ export type ViewerDocument = {
   version: string;
   /** The contract read from it, for a service contract (S-21.4); null otherwise. */
   contractId: string | null;
-  /** The statement read from it, for a bank or card statement (S-25.3); null otherwise. */
+  /** The statement read from it, for a bank or card statement (S-25.3); null otherwise. The
+   * first one when the PDF joins several, all of which are in `statements` (S-34.7). */
   statementId: string | null;
+  statements: StatementPart[];
   /** The password prompt, while it is `password_needed` (S-24.3); null otherwise. */
   password: PasswordPrompt | null;
 } & DocumentSource;
@@ -87,6 +89,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     version: fileVersion(d.sha256),
     contractId: text(d.contract_id),
     statementId: text(d.statement_id),
+    statements: parseStatementParts(d.statements),
     password: d.status === "password_needed" ? parsePasswordPrompt(d.password) : null,
     ...parseDocumentSource(d),
   };
@@ -247,4 +250,44 @@ export async function sendFix(path: string, file?: File): Promise<ApiResult<View
     return { ok: false, status: 401, message: "Signed out." };
   }
   return readFixReply(res.status, await res.json().catch(() => null));
+}
+
+// --- Statements joined in one PDF (S-34.7) ---
+
+/** One statement read from a document. */
+export type StatementPart = {
+  id: string;
+  partNo: number;
+  periodStart: string | null;
+  periodEnd: string | null;
+  /** "failed" when its balances don't add up. */
+  checkStatus: string | null;
+};
+
+export function parseStatementParts(value: unknown): StatementPart[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown): StatementPart[] => {
+    const r = item !== null && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    const id = typeof r.id === "string" && r.id ? r.id : null;
+    if (!id) return [];
+    const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+    return [
+      {
+        id,
+        partNo: typeof r.part_no === "number" ? r.part_no : 1,
+        periodStart: str(r.period_start),
+        periodEnd: str(r.period_end),
+        checkStatus: str(r.check_status),
+      },
+    ];
+  });
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Mar 2025" for a part's period (its end, else its start), else "Statement 3". */
+export function partLabel(part: StatementPart): string {
+  const day = part.periodEnd ?? part.periodStart;
+  const match = day ? /^(\d{4})-(\d{2})-\d{2}$/.exec(day) : null;
+  return match ? `${MONTHS[Number(match[2]) - 1]} ${match[1]}` : `Statement ${part.partNo}`;
 }

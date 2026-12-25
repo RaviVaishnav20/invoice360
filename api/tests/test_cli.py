@@ -237,7 +237,9 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
     with user_session(user.id) as scoped:
         assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
         statements = scoped.scalars(select(Statement)).all()
-        assert len(statements) == 2 + len(cli.E2E_FILTER_ACCOUNTS)
+        # The yearly PDF's two statements (S-34.7) have no account.
+        assert len(statements) == 2 + len(cli.E2E_FILTER_ACCOUNTS) + len(cli.E2E_YEARLY_PARTS)
+        assert sorted(s.part_no for s in statements if s.account_id is None) == [1, 2]
         [card] = [s for s in statements if s.due_date is not None]
         today = dt.datetime.now(dt.UTC).date()
         assert card.due_date == today + dt.timedelta(days=cli.E2E_DUE_IN_DAYS)

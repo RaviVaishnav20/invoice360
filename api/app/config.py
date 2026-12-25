@@ -108,8 +108,11 @@ class Settings(BaseSettings):
 
     # --- PDF preprocessing (S-5.3, architecture §4.1) ---
     pdf_render_dpi: int = Field(default=200, ge=72, le=400)  # page images are rendered at this
-    # PDFs with more pages are refused (the invoice route; statements get their own in M6).
+    # A PDF with more pages is refused, unless triage finds a bank or card statement (S-34.7).
     pdf_max_pages: int = Field(default=30, ge=1)
+    # A statement may have up to this many pages; each is one AI call (S-34.7). A PDF with more is
+    # refused at preprocessing, whatever it is.
+    statement_max_pages: int = Field(default=200, ge=1)
     # A page with at least this many non-space characters of text is `digital`, else `scanned`.
     pdf_text_min_chars: int = Field(default=20, ge=1)
 

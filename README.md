@@ -365,8 +365,13 @@ A PDF gets one page image per page, rendered at `PDF_RENDER_DPI` (200), and each
 text is stored in `document_pages.text`. A page with at least `PDF_TEXT_MIN_CHARS` (20) characters
 of text is marked `digital` (saved as PNG), otherwise `scanned` (saved as JPEG), in
 `document_pages.pdf_kind`. A password-protected PDF stops at `password_needed` with the reason
-"Password protected — upload a copy without a password" (unlocking comes in M6). A PDF with more than `PDF_MAX_PAGES` (30) pages, or one
-that can't be read, becomes `failed` with a `rejection_reason`.
+"Password protected — upload a copy without a password" (unlocking comes in M6). A PDF with more
+than `STATEMENT_MAX_PAGES` (200) pages, or one that can't be read, becomes `failed` with a
+`rejection_reason`. Only a bank or card statement may have more than `PDF_MAX_PAGES` (30): triage
+fails anything else that long before any extraction call. Each statement page is one AI call (at
+`STATEMENT_PAGE_CONCURRENCY` at a time), so a 200-page statement makes about 200 calls and takes
+some minutes; a PDF joining several monthly statements is saved as one statement per month
+(S-34.7).
 
 **Quality** (`api/app/pipeline/quality.py`) checks every page without AI: size (shorter side),
 lighting (mean brightness and contrast) and blur (Laplacian variance at a 1000px long edge). Each

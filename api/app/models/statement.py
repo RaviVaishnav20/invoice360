@@ -58,6 +58,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -167,7 +168,8 @@ class Statement(Base):
     __tablename__ = "statements"
     __table_args__ = (
         UniqueConstraint("id", "user_id", name="uq_statements_id_user_id"),
-        UniqueConstraint("document_id", name="uq_statements_document_id"),
+        # A document holds one statement, or several joined in one PDF (S-34.7).
+        UniqueConstraint("document_id", "part_no", name="uq_statements_document_id_part_no"),
         ForeignKeyConstraint(
             ["document_id", "user_id"],
             ["documents.id", "documents.user_id"],
@@ -181,12 +183,15 @@ class Statement(Base):
         ),
         CheckConstraint("account_type IN ('bank_account', 'credit_card')", name="account_type"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
+        CheckConstraint("part_no >= 1", name="part_no"),
         Index("ix_statements_user_id_account_id_period_end", "user_id", "account_id", "period_end"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = _user_fk()
     document_id: Mapped[uuid.UUID] = mapped_column()
+    # Which statement of its document, in page order: 1 unless the PDF joins several (S-34.7).
+    part_no: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
     account_id: Mapped[uuid.UUID | None] = mapped_column()
     account_type: Mapped[str] = mapped_column(String(16))
     currency: Mapped[str | None] = mapped_column(String(3))
