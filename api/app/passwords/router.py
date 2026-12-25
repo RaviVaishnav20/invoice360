@@ -3,6 +3,9 @@
     GET    /passwords          what is saved: account or bank, hint, "ask every time", last used
     POST   /passwords          save one for an account or a bank
     PUT    /passwords/{id}     replace one
+
+Saving or replacing a password queues the user's "password needed" documents again, so they try
+it (S-34.5, `app.passwords.requeue`).
     DELETE /passwords/{id}     delete one
 
 Write-only: no answer ever carries a password, encrypted or not. Saving answers only "saved" and
@@ -16,9 +19,11 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Response
 from fastapi import status as http
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, UserDB
 from app.models import DocumentPassword
+from app.passwords.requeue import requeue_password_needed
 from app.passwords.service import (
     MAX_PASSWORD_LENGTH,
     PasswordError,
@@ -83,6 +88,12 @@ class PasswordIn(SecretIn):
     bank: str | None = Field(default=None, max_length=100)
 
 
+def _open_waiting(db: Session, user_id: uuid.UUID, row: DocumentPassword) -> None:
+    """A password was saved: the user's "password needed" documents try it (S-34.5)."""
+    if row.encrypted_password is not None:
+        requeue_password_needed(db, user_id)
+
+
 @router.get("/passwords", response_model=list[PasswordOut])
 def get_passwords(user: CurrentUser, db: UserDB) -> list[PasswordOut]:
     return [PasswordOut.of(row, bank) for row, bank in list_passwords(db, user.id)]
@@ -98,6 +109,7 @@ def save_password(body: PasswordIn, user: CurrentUser, db: UserDB) -> Saved:
         )
     except PasswordError as exc:
         raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    _open_waiting(db, user.id, row)
     return Saved(hint=row.hint)
 
 
@@ -110,6 +122,7 @@ def change_password(password_id: uuid.UUID, body: SecretIn, user: CurrentUser, d
         row = replace_password(db, row, body.secret())
     except PasswordError as exc:
         raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    _open_waiting(db, user.id, row)
     return Saved(hint=row.hint)
 
 

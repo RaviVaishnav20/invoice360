@@ -568,6 +568,20 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     file from that bank opens by itself. Without, it reaches the worker once: encrypted with the
     app key, in Redis for an hour, deleted when read.
   - The document then goes back to `queued` and the pipeline runs again from the start.
+- **Saved passwords for waiting documents (S-34.5):**
+  - Saving or replacing a password in Settings (`POST`/`PUT /passwords`, not "ask every time")
+    queues every one of the user's `password_needed` documents that has a file again
+    (`app.passwords.requeue`; rows locked with `SKIP LOCKED`, so never twice at once). Preprocess
+    tries the saved passwords before any AI call: one that opens moves on, one that doesn't stops
+    at `password_needed` again. Neither counts a try.
+  - The prompt starts with "Use a saved password": the user's saved passwords (account or bank and
+    hint, never "ask every time"), the file's bank first. Only the id is sent
+    (`POST /documents/{id}/password` with `password_id`); the API tries it in memory, and one that
+    doesn't open the file says so without counting a try. "Enter a new password" is the form
+    above, and the only choice when nothing is saved. "Save for" offers the banks of saved
+    passwords as well as those of accounts.
+  - Like the rest of the documents and passwords API, none of it answers during an admin's
+    view-as (§13).
 - **Files:** the original stays encrypted on disk and is unlocked only in memory. The viewer shows
   a protected PDF's rendered page images, since the browser can't open the file itself.
 

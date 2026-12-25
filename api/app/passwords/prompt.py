@@ -14,6 +14,9 @@ password (`submit_password`):
 4. The document goes back to `queued` and the pipeline runs again from the start. The file on disk
    stays encrypted; pages are rendered from it in memory.
 
+The user can also pick one of their saved passwords instead (S-34.5, `open_with_saved`): it is
+tried at once in the same way, but one that doesn't open the file costs no try.
+
 The password is never logged, put in an event, returned or sent to an AI. Error messages never
 repeat it.
 """
@@ -26,6 +29,7 @@ import pymupdf
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.crypto import DecryptionError, decrypt
 from app.documents.states import transition
 from app.models import Account, Document, DocumentPassword, DocumentStatus
 from app.passwords import one_time
@@ -37,6 +41,7 @@ from app.passwords.service import (
     Secret,
     checked_secret,
     create_password,
+    get_password,
     list_passwords,
     replace_password,
 )
@@ -54,6 +59,9 @@ TOO_MANY_TRIES = "Too many wrong passwords. Replace the file instead."
 ENTER_PASSWORD = "Enter the password."  # noqa: S105 - a message
 TOO_LONG = f"Use at most {MAX_PASSWORD_LENGTH} characters."
 FILE_UNREADABLE = "The file can't be opened. Replace it instead."
+SAVED_DIDNT_OPEN = "That saved password didn't open this file."
+SAVED_NOT_FOUND = "Saved password not found."
+SAVED_ASKS = 'This one is set to "Ask every time". Enter the password instead.'
 
 
 class PromptError(Exception):
@@ -76,6 +84,14 @@ class TooManyTries(PromptError):
 
 class Invalid(PromptError):
     """The request can't be acted on as it is (empty password, bad save choice)."""
+
+
+class SavedNotFound(PromptError):
+    """No saved password with that id for this user."""
+
+
+class SavedDidntOpen(PromptError):
+    """The saved password the user picked doesn't open the file. Costs no try (S-34.5)."""
 
 
 @dataclass(frozen=True)
@@ -248,4 +264,50 @@ def submit_password(
     transition(db, document, DocumentStatus.QUEUED, {"action": "password_given"})
     db.commit()
     log.info("password prompt: document %s opened, saved=%s", document.id, submission.save)
+    start_pipeline(document.user_id, document.id)
+
+
+# --- Picking a saved password (S-34.5) ---
+
+
+def open_with_saved(
+    db: Session, storage: Storage, document: Document, password_id: uuid.UUID
+) -> None:
+    """Try the user's saved password `password_id` on `document` and, when it opens it, run the
+    pipeline again. A saved password that doesn't open it costs none of the five tries. The
+    password is decrypted in memory only, and never returned, logged or repeated.
+    Raises `NotNeeded`, `TooManyTries`, `SavedNotFound`, `Invalid` or `SavedDidntOpen`."""
+    db.refresh(document, with_for_update=True)
+    if document.status != DocumentStatus.PASSWORD_NEEDED or document.original_key is None:
+        raise NotNeeded(NOT_NEEDED)
+    if document.password_attempts >= MAX_ATTEMPTS:
+        raise TooManyTries(TOO_MANY_TRIES)
+    row = get_password(db, document.user_id, password_id)
+    if row is None:
+        raise SavedNotFound(SAVED_NOT_FOUND)
+    if row.encrypted_password is None:
+        raise Invalid(SAVED_ASKS)
+
+    with storage.open(document.original_key) as handle:
+        data = handle.read()
+    try:
+        password = decrypt(row.encrypted_password)
+    except DecryptionError:  # made with another APP_ENCRYPTION_KEY; the user saves it again
+        log.warning("password prompt: saved password %s can't be decrypted", row.id)
+        raise SavedDidntOpen(SAVED_DIDNT_OPEN) from None
+    opened = _opens(data, password)
+    del password
+    if not opened:
+        log.info(
+            "password prompt: document %s: saved password %s didn't open it", document.id, row.id
+        )
+        raise SavedDidntOpen(SAVED_DIDNT_OPEN)
+
+    # Preprocess tries every saved password (`app.passwords.unlock`), so this one opens it there.
+    row.last_used_at = func.now()
+    document.password_attempts = 0
+    document.rejection_reason = None
+    transition(db, document, DocumentStatus.QUEUED, {"action": "saved_password_picked"})
+    db.commit()
+    log.info("password prompt: document %s opened with saved password %s", document.id, row.id)
     start_pipeline(document.user_id, document.id)
