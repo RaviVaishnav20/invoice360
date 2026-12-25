@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
+import { BackLink, useBackTarget } from "@/components/shell/back-link";
 import { NumberCard, Panel } from "@/components/overview/panels";
 import { PriceChart } from "@/components/recurring/price-chart";
 import { callApi } from "@/lib/api";
@@ -29,6 +28,7 @@ import {
  * which store sold it cheaper over the last 90 days. Every price is worked out by the API.
  */
 export function ProductPrices() {
+  const back = useBackTarget("/recurring");
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<Prices | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,13 +51,7 @@ export function ProductPrices() {
 
   return (
     <div className="flex flex-col gap-4" aria-busy={data === null && error === null}>
-      <Link
-        href="/recurring"
-        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronLeft className="size-4" aria-hidden />
-        Back to recurring
-      </Link>
+      <BackLink target={back} />
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

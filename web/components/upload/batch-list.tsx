@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Loader2, Merge, RotateCcw, Split, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { DocumentRow } from "@/components/upload/document-row";
 import { CHIP_TONES } from "@/components/upload/status-chip";
+import { useDocParam, useRestoreOnReturn } from "@/components/shell/return-place";
 import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
 import {
@@ -72,7 +73,8 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
   const [reloads, setReloads] = useState(0);
   const [details, setDetails] = useState<Record<string, BatchDetail>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The open document panel lives in the URL, so coming back reopens it (S-34.10).
+  const [openId, setOpenId] = useDocParam();
   const [tick, setTick] = useState(0);
   const anyRunning = batches?.some(isRunning) ?? false;
   useEffect(() => {
@@ -202,6 +204,19 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
       live = false;
     };
   }, [refreshKey, reloads, limit, loadDetail]);
+
+  // Coming back (S-34.10): the batches that were open, then the scroll.
+  const openBatches = useMemo(() => [...expanded].sort(), [expanded]);
+  useRestoreOnReturn<string[]>(batches !== null || error !== null, {
+    extra: openBatches,
+    onRestoreExtra: (ids) => {
+      if (!Array.isArray(ids)) return;
+      const known = new Set(batchesRef.current?.map((b) => b.id) ?? []);
+      const reopen = ids.filter((id) => typeof id === "string" && known.has(id));
+      setExpanded((current) => new Set([...current, ...reopen]));
+      for (const id of reopen) if (!detailsRef.current[id]) void loadDetail(id);
+    },
+  });
 
   function toggle(id: string) {
     const open = new Set(expanded);

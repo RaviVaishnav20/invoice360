@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 
+import { useRestoreOnReturn } from "@/components/shell/return-place";
+import { FromLink } from "@/components/shell/back-link";
 import { formatWhen } from "@/lib/admin";
 import { callApi } from "@/lib/api";
 import {
@@ -17,6 +18,8 @@ import {
 export function TypeList() {
   const [types, setTypes] = useState<TypeRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Coming back from a detail page opens the list where it was left (S-34.10).
+  useRestoreOnReturn(types !== null || error !== null);
 
   useEffect(() => {
     let live = true;
@@ -64,12 +67,12 @@ export function TypeList() {
             {types?.map((t) => (
               <tr key={t.key} data-testid="type-row" className="border-t">
                 <td className="px-3 py-2">
-                  <Link
+                  <FromLink
                     href={`/invoice-types/${encodeURIComponent(t.key)}`}
                     className="font-medium underline-offset-4 hover:underline"
                   >
                     {t.displayName}
-                  </Link>
+                  </FromLink>
                   <div className="font-mono text-xs text-muted-foreground">{t.key}</div>
                 </td>
                 <td className="px-3 py-2 capitalize">{t.family}</td>

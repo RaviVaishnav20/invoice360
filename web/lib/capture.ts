@@ -87,6 +87,10 @@ export function uploadPlan(pages: readonly CapturedPage[]): UploadPlan {
   };
 }
 
+/** The Scan page's query key for the document open in its panel: a notification's link sets it,
+ * and opening a scan sets it too, so coming back reopens the panel (S-34.10). */
+export const SCAN_DOC_PARAM = "document";
+
 /** What a `/scan?document=…&retake=…` link asks for (the notification of a failed check). */
 export type ScanLink = { documentId: string; retakePage: number | null };
 
@@ -94,7 +98,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The document and page a Scan link names; null when it names none or isn't well formed. */
 export function parseScanLink(params: { get(name: string): string | null }): ScanLink | null {
-  const documentId = params.get("document");
+  const documentId = params.get(SCAN_DOC_PARAM);
   if (!documentId || !UUID.test(documentId)) return null;
   const raw = params.get("retake");
   const page = raw !== null && /^[1-9]\d{0,3}$/.test(raw) ? Number(raw) : null;

@@ -56,5 +56,6 @@ test("a PDF holding two statements links to each month", async ({ page }) => {
   await expect(bar.getByRole("link", { name: "Review Feb 2025" })).toBeVisible();
 
   await bar.getByRole("link", { name: "View Jan 2025" }).click();
-  await expect(page).toHaveURL(/\/statements\/[0-9a-f-]+$/);
+  // Carrying the Upload tab with its open panel, for Back (S-34.10).
+  await expect(page).toHaveURL(/\/statements\/[0-9a-f-]+\?from=%2Fupload%3Fdoc%3D/);
 });

@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "cn";
 
+import { FromLink } from "@/components/shell/back-link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { SourceEmailLines } from "@/components/upload/source-email-lines";
@@ -142,9 +142,9 @@ function ContractBar({ doc }: { doc: ViewerDocument }) {
       <p className="text-sm text-muted-foreground">
         A contract. It isn&apos;t counted as spending.
       </p>
-      <Link href={href} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+      <FromLink href={href} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
         View contract
-      </Link>
+      </FromLink>
     </div>
   );
 }
@@ -167,7 +167,7 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
             const failed = part.checkStatus === "failed";
             return (
               <li key={part.id}>
-                <Link
+                <FromLink
                   href={`/statements/${encodeURIComponent(part.id)}`}
                   className={cn(
                     buttonVariants({ variant: failed ? "default" : "outline", size: "sm" }),
@@ -176,7 +176,7 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
                   aria-label={failed ? `Review ${partLabel(part)}` : `View ${partLabel(part)}`}
                 >
                   {partLabel(part)}
-                </Link>
+                </FromLink>
               </li>
             );
           })}
@@ -192,12 +192,12 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
       <p className="text-sm text-muted-foreground">
         {review ? "Some balances don't add up. Check the rows." : "A statement."}
       </p>
-      <Link
+      <FromLink
         href={href}
         className={cn(buttonVariants({ variant: review ? "default" : "outline", size: "sm" }))}
       >
         {review ? "Review statement" : "View statement"}
-      </Link>
+      </FromLink>
     </div>
   );
 }

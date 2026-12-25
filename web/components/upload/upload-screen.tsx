@@ -18,7 +18,10 @@ export function UploadScreen() {
         <SharedNotice />
       </Suspense>
       <UploadPanel onUploaded={refresh} />
-      <BatchList refreshKey={refreshKey} />
+      {/* The open document panel is kept in the URL (S-34.10). */}
+      <Suspense fallback={null}>
+        <BatchList refreshKey={refreshKey} />
+      </Suspense>
     </>
   );
 }

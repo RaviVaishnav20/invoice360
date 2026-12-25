@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Plane } from "lucide-react";
 
+import { FromLink } from "@/components/shell/back-link";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { callApi } from "@/lib/api";
@@ -76,13 +76,13 @@ export function InvoiceTrip({ invoiceId, readOnly }: { invoiceId: string; readOn
         <>
           <span className="min-w-0 flex-1">
             {removed ? "Taken out of the trip " : "Part of the trip "}
-            <Link
+            <FromLink
               href={tripHref(trip.id)}
               className="font-medium underline underline-offset-2"
               data-testid="invoice-trip-link"
             >
               {tripTitle(trip, year)}
-            </Link>
+            </FromLink>
             {removed ? ". It isn't counted in it." : "."}
           </span>
           {removed && !readOnly && (

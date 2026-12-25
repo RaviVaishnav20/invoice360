@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { ArrowLeftRight, ChevronLeft } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 
+import { BackLink, useBackTarget, useOrigin } from "@/components/shell/back-link";
 import { MatchChip } from "@/components/transactions/transaction-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,11 +14,13 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { callApi } from "@/lib/api";
 import { buildTree, flatten, parseCategories, type CategoryNode } from "@/lib/categories";
 import { formatInvoiceDate, formatMoney, formatOriginal } from "@/lib/invoices";
+import { withFrom } from "@/lib/origin";
 import { TXN_TYPE_LABELS } from "@/lib/statements";
 import {
   PAYEE_KINDS,
   PAYEE_KIND_LABELS,
   TRANSFER_KIND_LABELS,
+  TRANSACTIONS_HREF,
   USER_TYPES,
   backHref,
   detailHref,
@@ -41,6 +44,7 @@ export function TransactionDetail() {
   const { id } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const from = searchParams.get("from");
+  const back = useBackTarget(TRANSACTIONS_HREF, backHref);
   const [txn, setTxn] = useState<TxnDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<CategoryNode[]>([]);
@@ -66,13 +70,7 @@ export function TransactionDetail() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-4" data-testid="txn-detail">
-      <Link
-        href={backHref(from)}
-        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronLeft className="size-4" aria-hidden />
-        Transactions
-      </Link>
+      <BackLink target={back} />
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -97,6 +95,7 @@ function Loaded({
   categories: CategoryNode[];
   onChange: (txn: TxnDetail) => void;
 }) {
+  const origin = useOrigin();
   const place = [txn.merchantLocation, txn.merchantCity, txn.merchantCountry]
     .filter((p): p is string => !!p)
     .join(", ");
@@ -160,7 +159,7 @@ function Loaded({
             <dt className="text-muted-foreground">Statement</dt>
             <dd>
               <Link
-                href={`/statements/${txn.statementId}`}
+                href={withFrom(`/statements/${encodeURIComponent(txn.statementId)}`, origin)}
                 className="underline underline-offset-4"
               >
                 Open the statement
@@ -224,13 +223,17 @@ function Loaded({
 }
 
 function LinkList({ title, links, txn }: { title: string; links: InvoiceLink[]; txn: TxnDetail }) {
+  const origin = useOrigin();
   return (
     <div className="flex flex-col gap-1">
       <h3 className="text-xs font-medium text-muted-foreground uppercase">{title}</h3>
       <ul className="flex flex-col gap-1">
         {links.map((k) => (
           <li key={k.id} className="flex flex-wrap items-baseline justify-between gap-2">
-            <Link href={`/invoices/${k.invoiceId}`} className="underline underline-offset-4">
+            <Link
+              href={withFrom(`/invoices/${encodeURIComponent(k.invoiceId)}`, origin)}
+              className="underline underline-offset-4"
+            >
               {k.merchant ?? "Invoice"} · {formatInvoiceDate(k.date)}
             </Link>
             <span className="text-muted-foreground tabular-nums">

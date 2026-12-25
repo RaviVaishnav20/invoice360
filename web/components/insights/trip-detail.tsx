@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ChevronLeft, Pencil, Undo2, X } from "lucide-react";
+import { Pencil, Undo2, X } from "lucide-react";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { ROLE_COLOURS, TripSplit } from "@/components/insights/trips";
 import { NumberCard, Panel } from "@/components/overview/panels";
+import { BackLink, useBackTarget, useOrigin } from "@/components/shell/back-link";
+import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { useViewAs } from "@/components/shell/view-as";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +27,7 @@ import {
   type TripDetail as Detail,
   type TripItem,
 } from "@/lib/trips";
+import { withFrom } from "@/lib/origin";
 
 const NAME_MAX = 200;
 
@@ -33,11 +36,15 @@ const NAME_MAX = 200;
  * items out (and put them back), and move some items to a new trip. Read-only during view-as.
  */
 export function TripDetail() {
+  const back = useBackTarget("/insights");
+  const origin = useOrigin();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const readOnly = useViewAs() !== null;
   const [data, setData] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Back from an invoice opened here (S-34.10).
+  useRestoreOnReturn(data !== null || error !== null);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const [splitting, setSplitting] = useState(false);
@@ -93,7 +100,7 @@ export function TripDetail() {
 
   async function split() {
     const created = await change("POST", `${tripPath(id)}/split`, { item_ids: chosen });
-    if (created) router.push(tripHref(created.trip.id));
+    if (created) router.push(withFrom(tripHref(created.trip.id), back.href));
   }
 
   async function putBack(item: TripItem) {
@@ -121,7 +128,7 @@ export function TripDetail() {
         <span className="min-w-0 flex-1">
           {item.invoiceId ? (
             <Link
-              href={`/invoices/${encodeURIComponent(item.invoiceId)}`}
+              href={withFrom(`/invoices/${encodeURIComponent(item.invoiceId)}`, origin)}
               className="block truncate font-medium hover:underline"
             >
               {item.merchant ?? "Unknown merchant"}
@@ -188,13 +195,7 @@ export function TripDetail() {
 
   return (
     <div className="flex flex-col gap-4" aria-busy={data === null && error === null}>
-      <Link
-        href="/insights"
-        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ChevronLeft className="size-4" aria-hidden />
-        Back to insights
-      </Link>
+      <BackLink target={back} />
 
       {error && (
         <p role="alert" className="text-sm text-destructive">

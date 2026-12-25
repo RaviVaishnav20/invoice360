@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,12 @@ import { InvoiceSummary } from "@/components/invoices/invoice-summary";
 import { InvoiceTrip } from "@/components/insights/invoice-trip";
 import { PaidWithPicker } from "@/components/invoices/paid-with-picker";
 import { PaymentLinks } from "@/components/payments/payment-links";
+import { withFrom } from "@/lib/origin";
 import { paidWithLabel } from "@/lib/payments";
+import { BackLink, useBackTarget, useOrigin } from "@/components/shell/back-link";
+import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { useViewAs } from "@/components/shell/view-as";
+import { NextToFix } from "@/components/invoices/next-to-fix";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { callApi } from "@/lib/api";
@@ -74,21 +78,26 @@ const NUMERIC: ReadonlySet<string> = new Set([
 export function InvoiceDetail() {
   const { id: invoiceId } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const back = backHref(searchParams.get("from"));
+  const back = useBackTarget("/invoices", backHref);
   const router = useRouter();
+  const from = searchParams.get("from");
+  // Fixed here, so "Next to fix" is offered (S-34.10). Kept per invoice: the next one starts again.
+  const [fixed, setFixed] = useState<string | null>(null);
+  // Back from a statement or invoice opened here: the scroll is put back as the invoice loads.
+  useRestoreOnReturn(true);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <Link
-          href={back}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ChevronLeft className="size-4" aria-hidden />
-          Back to invoices
-        </Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <BackLink target={back} />
+        {fixed === invoiceId && <NextToFix currentId={invoiceId} from={from} className="ml-auto" />}
       </div>
-      <InvoiceView invoiceId={invoiceId} onDeleted={() => router.push(back)} />
+      <InvoiceView
+        key={invoiceId}
+        invoiceId={invoiceId}
+        onSaved={(next) => setFixed(next.status === "needs_review" ? null : next.id)}
+        onDeleted={() => router.push(back.href)}
+      />
     </div>
   );
 }
@@ -216,7 +225,7 @@ export function InvoiceView({
           }}
         />
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section
           aria-label="Document"
           className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
@@ -310,6 +319,7 @@ function DeleteInvoice({ detail, onDeleted }: { detail: Detail; onDeleted: () =>
  * linked to the purchase it refunds when that is found.
  */
 function LinkBanner({ detail }: { detail: Detail }) {
+  const origin = useOrigin();
   const note = linkNote(detail);
   if (!note) return null;
   const proof = detail.docKind === "payment_proof";
@@ -319,7 +329,7 @@ function LinkBanner({ detail }: { detail: Detail }) {
     <>
       {" "}
       <Link
-        href={`/invoices/${encodeURIComponent(detail.linkedInvoiceId)}`}
+        href={withFrom(`/invoices/${encodeURIComponent(detail.linkedInvoiceId)}`, origin)}
         className="font-medium underline underline-offset-2"
         data-testid="link-invoice"
       >
@@ -369,6 +379,7 @@ function LinkBanner({ detail }: { detail: Detail }) {
  * duplicate" counts it again, and the pair is never marked again.
  */
 function DuplicateBanner({ detail, onKept }: { detail: Detail; onKept: (next: Detail) => void }) {
+  const origin = useOrigin();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -398,7 +409,7 @@ function DuplicateBanner({ detail, onKept }: { detail: Detail; onKept: (next: De
         Possible duplicate of{" "}
         {detail.duplicateOf ? (
           <Link
-            href={`/invoices/${encodeURIComponent(detail.duplicateOf)}`}
+            href={withFrom(`/invoices/${encodeURIComponent(detail.duplicateOf)}`, origin)}
             className="font-medium underline underline-offset-2"
             data-testid="duplicate-original"
           >

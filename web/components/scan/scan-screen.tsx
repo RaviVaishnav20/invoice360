@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Camera, FolderOpen } from "lucide-react";
 
 import { CaptureTray } from "@/components/scan/capture-tray";
@@ -50,8 +50,6 @@ let nextKey = 0;
  */
 export function ScanScreen() {
   const hydrated = useHydrated();
-  const router = useRouter();
-  const pathname = usePathname();
   const link = parseScanLink(useSearchParams());
   const cameraRef = useRef<HTMLInputElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
@@ -344,11 +342,11 @@ export function ScanScreen() {
       )}
 
       <RecentScans
-        // A new link (another notification) opens its document afresh.
-        key={link ? `${link.documentId}:${link.retakePage ?? ""}` : "recent"}
+        // A new "Retake page N" link (another notification) opens its document afresh. The open
+        // panel itself follows the URL's `document` (S-34.10), so opening a scan doesn't reload.
+        key={link?.retakePage != null ? `${link.documentId}:${link.retakePage}` : "recent"}
         refreshKey={refreshKey}
         initialOpen={link}
-        onClosed={() => link && router.replace(pathname, { scroll: false })}
       />
     </div>
   );

@@ -127,6 +127,13 @@ E2E_BEHIND_TOTALS = (Decimal("20.00"), Decimal("35.00"))
 
 E2E_REVIEW_MERCHANT = "E2E Review Shop"
 E2E_REVIEW_INVOICE = "E2E-R1"
+# "Next to fix" (S-34.10), per Playwright project: two invoices in review with a wrong total, the
+# first newer, in a month no other test looks at.
+E2E_NEXT_MERCHANT = "E2E Next Shop"
+E2E_NEXT_INVOICES = (
+    ("E2E-NEXT-{project}-1", dt.date(2024, 11, 2)),
+    ("E2E-NEXT-{project}-2", dt.date(2024, 11, 1)),
+)
 # The delete test: one invoice per Playwright project, since the projects may run at the same time.
 E2E_DELETE_MERCHANT = "E2E Delete Shop"
 E2E_DELETE_INVOICES = ("E2E-D-DESKTOP", "E2E-D-PHONE")
@@ -278,6 +285,12 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_delete_invoices(scoped, user.id, _e2e_merchant(db, E2E_DELETE_MERCHANT))
                 _seed_e2e_bulk(scoped, user.id, _e2e_merchant(db, E2E_BULK_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
+                next_shop = _e2e_merchant(db, E2E_NEXT_MERCHANT)
+                for project in E2E_BULK_PROJECTS:
+                    for number, date in E2E_NEXT_INVOICES:
+                        _seed_e2e_review_invoice(
+                            scoped, user.id, next_shop, number.format(project=project), date
+                        )
                 _seed_e2e_statements(scoped, user.id)
                 _seed_e2e_filter_statements(scoped, user.id)
                 _seed_e2e_unknown_merchants(scoped, user.id)
@@ -900,7 +913,13 @@ def _seed_e2e_unknown_merchants(db: Session, user_id: uuid.UUID) -> None:
     db.flush()
 
 
-def _seed_e2e_review_invoice(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+def _seed_e2e_review_invoice(
+    db: Session,
+    user_id: uuid.UUID,
+    merchant: Merchant,
+    invoice_no: str = E2E_REVIEW_INVOICE,
+    date: dt.date = dt.date(2026, 4, 1),
+) -> None:
     """One `needs_review` invoice whose total is wrong, validated as the pipeline would. Its
     document carries `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier one."""
     document = Document(
@@ -909,7 +928,7 @@ def _seed_e2e_review_invoice(db: Session, user_id: uuid.UUID, merchant: Merchant
         original_filename=E2E_SEED_FILENAME,
         mime="image/jpeg",
         size_bytes=1,
-        sha256=hashlib.sha256(f"{user_id}:{E2E_REVIEW_INVOICE}".encode()).hexdigest(),
+        sha256=hashlib.sha256(f"{user_id}:{invoice_no}".encode()).hexdigest(),
         status=DocumentStatus.NEEDS_REVIEW,
         doc_kind="receipt",
     )
@@ -920,8 +939,8 @@ def _seed_e2e_review_invoice(db: Session, user_id: uuid.UUID, merchant: Merchant
         document_id=document.id,
         merchant_id=merchant.id,
         doc_kind="receipt",
-        invoice_no=E2E_REVIEW_INVOICE,
-        date=dt.date(2026, 4, 1),
+        invoice_no=invoice_no,
+        date=date,
         country="AE",
         currency="AED",
         subtotal=Decimal("100.00"),

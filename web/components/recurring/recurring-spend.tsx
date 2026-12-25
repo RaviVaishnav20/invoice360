@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
+import { useRestoreOnReturn } from "@/components/shell/return-place";
+import { FromLink } from "@/components/shell/back-link";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { NumberCard, Panel } from "@/components/overview/panels";
 import { ConsumablesChart } from "@/components/recurring/consumables-chart";
@@ -40,6 +41,8 @@ import {
 export function RecurringSpend() {
   const [data, setData] = useState<Recurring | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Coming back from a detail page opens the list where it was left (S-34.10).
+  useRestoreOnReturn(data !== null || error !== null);
 
   useEffect(() => {
     let live = true;
@@ -141,7 +144,7 @@ export function RecurringSpend() {
               <ul className="divide-y text-sm">
                 {data.products.map((p) => (
                   <li key={p.id} data-testid="product">
-                    <Link
+                    <FromLink
                       href={productHref(p.id)}
                       className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-muted"
                     >
@@ -165,7 +168,7 @@ export function RecurringSpend() {
                         )}
                       </span>
                       <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    </Link>
+                    </FromLink>
                   </li>
                 ))}
               </ul>
@@ -249,9 +252,9 @@ function SubscriptionsPanel({
               return (
                 <li key={s.key} data-testid="subscription">
                   {href ? (
-                    <Link href={href} className={className}>
+                    <FromLink href={href} className={className}>
                       {body}
-                    </Link>
+                    </FromLink>
                   ) : (
                     <div className={className}>{body}</div>
                   )}

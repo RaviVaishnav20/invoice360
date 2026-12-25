@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
 import { DiningPanel } from "@/components/insights/dining";
 import { PlatformsPanel, TopMerchantsPanel } from "@/components/insights/merchants";
@@ -46,6 +47,8 @@ export function Insights() {
 
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<{ path: string; message: string } | null>(null);
+  // Coming back from a detail page opens the list where it was left (S-34.10).
+  useRestoreOnReturn(data !== null || error !== null);
 
   function go(next: InsightsRange) {
     const query = insightsRangeToParams(next).toString();

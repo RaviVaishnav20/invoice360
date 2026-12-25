@@ -255,14 +255,14 @@ list page, scroll, open panel), and to go from one item to fix to the next witho
 again, so I don't waste clicks and scrolling.
 
 **Tasks**
-- [ ] Back on every detail page (statement, invoice, trip, recurring payment, invoice type)
+- [x] Back on every detail page (statement, invoice, trip, recurring payment, invoice type)
   returns to the page it was opened from, labelled by it ("Back to upload"); opened from outside
   the app (a notification, an email, a new tab), it goes to the page's home tab as today.
-- [ ] Coming back restores the list's filters, page, scroll position and open document panel.
-- [ ] "Open statement" from a check that doesn't add up opens the statement at that check and
+- [x] Coming back restores the list's filters, page, scroll position and open document panel.
+- [x] "Open statement" from a check that doesn't add up opens the statement at that check and
   its page.
-- [ ] After fixing an item opened from a list, **Next to fix** opens the next one in that list.
-- [ ] Similar issues found while building it (a fixed back link, a list that forgets its place)
+- [x] After fixing an item opened from a list, **Next to fix** opens the next one in that list.
+- [x] Similar issues found while building it (a fixed back link, a list that forgets its place)
   are fixed too and listed in the report.
 
 **Acceptance criteria:** Vitest: the back target and label from each kind of origin, and the home

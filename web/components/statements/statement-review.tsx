@@ -1,15 +1,16 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { Fragment, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Check, ChevronLeft, Link2, Loader2, Pencil, X } from "lucide-react";
+import { Check, Link2, Loader2, Pencil, X } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { BackLink, useBackTarget } from "@/components/shell/back-link";
+import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { useViewAs } from "@/components/shell/view-as";
 import { PaymentLinks } from "@/components/payments/payment-links";
 import { AccountForm } from "@/components/settings/accounts";
@@ -58,18 +59,27 @@ import { openUrl, parseDocumentDetail, viewSource, type ViewerDocument } from "@
  * the balance checks, the printed totals and every row. Rows whose balance doesn't add up are
  * highlighted; choosing a row shows its page. Each save runs the checks again.
  */
+/**
+ * Brings `target` into view when the statement first opens. Only once: Next.js shows a page left
+ * behind again on the way back (running its effects again), and then the place it was left at is
+ * put back instead (`useRestoreOnReturn`).
+ */
+function useScrollIntoViewOnce(target: RefObject<HTMLElement | null>) {
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    done.current = true;
+    target.current?.scrollIntoView({ block: "center" });
+  }, [target]);
+}
+
 export function StatementReview() {
   const { id: statementId } = useParams<{ id: string }>();
+  const back = useBackTarget("/accounts");
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
-        <Link
-          href="/accounts"
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ChevronLeft className="size-4" aria-hidden />
-          Back to accounts
-        </Link>
+        <BackLink target={back} />
       </div>
       <StatementView statementId={statementId} />
     </div>
@@ -82,6 +92,8 @@ function StatementView({ statementId }: { statementId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [jumpTo, setJumpTo] = useState<{ page: number; at: number } | null>(null);
   const viewingAs = useViewAs() !== null;
+  // Back from an invoice opened here (S-34.10).
+  useRestoreOnReturn(statement !== null || loadError !== null);
 
   useEffect(() => {
     if (viewingAs) return;
@@ -129,7 +141,7 @@ function StatementView({ statementId }: { statementId: string }) {
   if (!statement)
     return <div aria-busy="true" className="h-96 animate-pulse rounded-lg bg-muted" />;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <section
         aria-label="Document"
         className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
@@ -208,6 +220,14 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
   }
   const fields = headerFieldsFor(statement.accountType);
   const dirty = isDirty(form, saved);
+  // No row is flagged but a printed total doesn't add up: open at that check (S-34.10).
+  const [firstFailedCheck] = useState(() =>
+    statement.rows.some((r) => r.check === "failed")
+      ? null
+      : (statement.checks.find((c) => !c.ok)?.name ?? null),
+  );
+  const firstFailedCheckItem = useRef<HTMLLIElement>(null);
+  useScrollIntoViewOnce(firstFailedCheckItem);
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -244,7 +264,13 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
       {statement.checks.length > 0 && (
         <ul className="flex flex-col gap-1.5" aria-label="Checks">
           {statement.checks.map((c) => (
-            <li key={c.name} className="flex items-start gap-2 text-sm" data-testid="total-check">
+            <li
+              key={c.name}
+              ref={c.name === firstFailedCheck ? firstFailedCheckItem : undefined}
+              className="flex items-start gap-2 text-sm"
+              data-testid="total-check"
+              data-ok={c.ok}
+            >
               {c.ok ? (
                 <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Adds up" />
               ) : (
@@ -563,9 +589,16 @@ function Rows({
 }) {
   const failedCount = statement.rows.filter((r) => r.check === "failed").length;
   const [onlyFailed, setOnlyFailed] = useState(failedCount > 0);
-  const [editing, setEditing] = useState<string | null>(null);
+  // Opened at the first row that doesn't add up (S-34.10): chosen, open to edit, in view. Its page
+  // is shown by the viewer already (`StatementView`).
+  const [firstFailed] = useState(() => statement.rows.find((r) => r.check === "failed") ?? null);
+  const [editing, setEditing] = useState<string | null>(
+    statement.editable ? (firstFailed?.id ?? null) : null,
+  );
   const [paying, setPaying] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(firstFailed?.id ?? null);
+  const firstFailedRow = useRef<HTMLTableRowElement>(null);
+  useScrollIntoViewOnce(firstFailedRow);
   const rows =
     onlyFailed && failedCount > 0
       ? statement.rows.filter((r) => r.check === "failed" || r.id === editing)
@@ -620,6 +653,7 @@ function Rows({
               return (
                 <Fragment key={row.id}>
                   <tr
+                    ref={row.id === firstFailed?.id ? firstFailedRow : undefined}
                     data-testid="statement-row"
                     data-check={row.check ?? "none"}
                     data-duplicate={row.duplicate || undefined}
@@ -832,12 +866,13 @@ function RowEditor({
       data-testid="row-editor"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* By the table's width, not the screen's: beside the document it is half the screen. */}
+      <div className="grid grid-cols-2 gap-3 @lg:grid-cols-4">
         {field("date", "Date", false, "date")}
         {field("debit", currency ? `Debit (${currency})` : "Debit", true)}
         {field("credit", currency ? `Credit (${currency})` : "Credit", true)}
         {field("balance", "Balance", true)}
-        <div className="col-span-2 sm:col-span-4">{field("description", "Description")}</div>
+        <div className="col-span-2 @lg:col-span-4">{field("description", "Description")}</div>
       </div>
       <div className="flex items-center gap-2">
         <Button
