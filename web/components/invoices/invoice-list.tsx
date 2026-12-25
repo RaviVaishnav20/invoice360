@@ -597,6 +597,7 @@ export function InvoiceList() {
         documentId={openDocument}
         onClose={() => setOpenDocument(null)}
         onChanged={reload}
+        onOpenDocument={setOpenDocument}
       />
     </div>
   );

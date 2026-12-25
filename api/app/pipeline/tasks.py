@@ -13,19 +13,21 @@ Every task runs as the document's user: its database session is scoped to that u
 (`user_session`), so row-level security shows it only that user's rows.
 
 A stage only acts on a document in the status it expects (the previous stage's, or its own when a
-message is delivered again after a crash), so a repeated message never moves a document twice.
-When the last stage finishes, a document read with a generic fallback is read again if a type of
-its own switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`); otherwise it is compared
-with its neighbours in its batch, and merged with one that holds more pages of the same invoice
-(S-17.3, `app.documents.merging`). A service contract's terms are read by the extract stage
-instead of an invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`). A
-bank or card statement is matched to its account and type by the extract stage, and ends there as
-`processed` too (S-25.1, `app.pipeline.statement`). A CSV or Excel statement makes no triage call:
-triage finds its column layout instead (S-25.4, `app.statements.tables`). If it is still finished
-after that, an order screenshot and the real invoice of the same order are linked (S-18.1,
-`app.documents.screenshots`), and it is checked for being the same invoice as one uploaded
-before in another form (S-17.4, `app.documents.duplicates`). Before that, its booking is counted
-once (S-22.2) and the user's trips are grouped again (S-22.3, `app.trips.grouping`).
+message is delivered again after a crash), so a repeated message never moves a document twice. When
+the last stage finishes, a document read with a generic fallback is read again if a type of its own
+switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`); otherwise it is compared with its
+neighbours in its batch, and merged with one that holds more pages of the same invoice (S-17.3,
+`app.documents.merging`). A service contract's terms are read by the extract stage instead of an
+invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`). A bank or card
+statement is matched to its account and type by the extract stage, and ends there as `processed` too
+(S-25.1, `app.pipeline.statement`). A document whose pages hold several bills is cut into parts by
+triage and ends there as `split`; after the commit each part is queued for triage on its own
+(S-34.11, `app.documents.splitting`). A CSV or Excel statement makes no triage call: triage finds
+its column layout instead (S-25.4, `app.statements.tables`). If it is still finished after that, an
+order screenshot and the real invoice of the same order are linked (S-18.1,
+`app.documents.screenshots`), and it is checked for being the same invoice as one uploaded before in
+another form (S-17.4, `app.documents.duplicates`). Before that, its booking is counted once (S-22.2)
+and the user's trips are grouped again (S-22.3, `app.trips.grouping`).
 
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
 limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
@@ -54,6 +56,7 @@ from sqlalchemy.orm import Session
 from app.budget import service as budget
 from app.config import get_settings
 from app.db import user_session
+from app.documents.splitting import parts_of, queue_parts
 from app.documents.states import InvalidTransition, transition
 from app.llm.base import LLMProviderError
 from app.models import Document, DocumentStatus
@@ -228,6 +231,9 @@ def run_stage(stage: Stage, user_id: str, document_id: str, work: StageWork | No
             db.commit()
         (work or STAGE_WORK.get(stage.name) or _stub_work)(db, stage, document)
         db.commit()
+        if document.status == S.SPLIT:  # cut into parts (S-34.11): each goes on on its own
+            queue_parts(document.user_id, [p.id for p in parts_of(db, document.id)])
+            return True
         if document.status != stage.status:  # the work ended the pipeline (failed, …)
             if stage.next is None:
                 _finished(user_id, document_id)

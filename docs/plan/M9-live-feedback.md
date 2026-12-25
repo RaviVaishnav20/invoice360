@@ -299,20 +299,20 @@ split, not read as several invoices.
 | A page with several receipts on it, alone or inside a longer PDF | that page becomes one part in `needs_review` until S-34.12 crops it |
 
 **Tasks**
-- [ ] Triage v4 (`schemas/triage/v4/`; v3 stays for the evaluation comparison): for each separate
+- [x] Triage v4 (`schemas/triage/v4/`; v3 stays for the evaluation comparison): for each separate
   bill, its page range, and for each page how many receipts are on it.
-- [ ] Bills on separate pages split the document: each becomes a new document in the same batch
+- [x] Bills on separate pages split the document: each becomes a new document in the same batch
   with only its pages, and goes on through extraction, validation and enrichment on its own.
-- [ ] New status `split` for the original: it points at its parts (`split_from` on each part), is
+- [x] New status `split` for the original: it points at its parts (`split_from` on each part), is
   never counted, and shows in the batch list and document panel as "Split into 4 invoices" with a
   link to each part. Each part's panel links back to the original.
-- [ ] Running triage or the split again never makes more parts; an exact re-upload of the same PDF
+- [x] Running triage or the split again never makes more parts; an exact re-upload of the same PDF
   is still caught as a re-upload.
-- [ ] Parts of one split are never auto-merged or suggested as a merge with each other (S-17.3),
+- [x] Parts of one split are never auto-merged or suggested as a merge with each other (S-17.3),
   and are not near-duplicates of each other when their invoice numbers differ.
-- [ ] The "several receipts" message no longer says "photo" for a PDF.
-- [ ] New columns and statuses get RLS where they hold user data, and an isolation test.
-- [ ] Add the noon-style case to the triage evaluation (`make eval`).
+- [x] The "several receipts" message no longer says "photo" for a PDF.
+- [x] New columns and statuses get RLS where they hold user data, and an isolation test.
+- [x] Add the noon-style case to the triage evaluation (`make eval`).
 
 **Acceptance criteria:** pytest: a recorded 4-page triage result with 4 ranges gives 4 documents of
 one page each, and still 4 after a second run; ranges 1-2, 3, 4-6 give 3 parts with the right

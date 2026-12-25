@@ -39,6 +39,9 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   statementId: null,
   statements: [],
   password: null,
+  splitFrom: null,
+  splitParts: [],
+  splitFromFilename: null,
   sourceEmail: null,
   gmailAccount: null,
   ...over,
@@ -76,9 +79,33 @@ describe("parseDocumentDetail", () => {
       statementId: null,
       statements: [],
       password: null,
+      splitFrom: null,
+      splitParts: [],
+      splitFromFilename: null,
       sourceEmail: null,
       gmailAccount: null,
     });
+  });
+
+  it("reads the parts of a split and the original a part was cut from (S-34.11)", () => {
+    const parsed = parseDocumentDetail({
+      id: "p2",
+      split_from: "orig",
+      split_first_page: 2,
+      split_last_page: 2,
+      split_from_filename: "order.pdf",
+      split_parts: [
+        { id: "p2", split_first_page: 2, split_last_page: 2, status: "processed" },
+        { id: "p1", split_first_page: 1, split_last_page: 1, status: "processed" },
+        { id: "bad", split_first_page: 0, split_last_page: 1 },
+      ],
+    });
+    expect(parsed?.splitFrom).toBe("orig");
+    expect(parsed?.splitFromFilename).toBe("order.pdf");
+    expect(parsed?.splitParts).toEqual([
+      { id: "p1", firstPage: 1, lastPage: 1 },
+      { id: "p2", firstPage: 2, lastPage: 2 },
+    ]);
   });
 
   it("reads the contract read from a contract document (S-21.4)", () => {

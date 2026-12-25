@@ -79,6 +79,11 @@ class BatchDocumentOut(BaseModel):
     failed_stage: str | None
     # The document of this batch its pages were added to, when `merged` (S-17.3).
     merged_into: uuid.UUID | None
+    # On a part cut from a document of this batch holding several bills (S-34.11): that document,
+    # and the pages of it this part holds.
+    split_from: uuid.UUID | None = None
+    split_first_page: int | None = None
+    split_last_page: int | None = None
     # What triage said it is (`contract` for a service contract, S-21.4); None before triage.
     doc_kind: str | None
     # For a document imported from Gmail (S-34.2): the email's sender, subject and date, and the
@@ -177,6 +182,9 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
                 rejection_reason=d.rejection_reason,
                 failed_stage=stages.get(d.id),
                 merged_into=d.merged_into,
+                split_from=d.split_from,
+                split_first_page=d.split_first_page,
+                split_last_page=d.split_last_page,
                 doc_kind=d.doc_kind,
                 source_email=SourceEmail.model_validate(d.source_email) if d.source_email else None,
                 gmail_account=gmail.get(d.connected_account_id) if d.connected_account_id else None,

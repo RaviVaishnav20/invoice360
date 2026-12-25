@@ -56,6 +56,9 @@ class DocumentStatus(StrEnum):
     MERGED = "merged"
     # Held before an AI stage because its user's AI budget is reached (S-33.2): see `paused_stage`.
     PAUSED = "paused"
+    # Its pages hold several bills, each cut into a document of its own (S-34.11): see
+    # `split_from` on its parts. Never counted.
+    SPLIT = "split"
 
 
 class SourceChannel(StrEnum):
@@ -152,6 +155,27 @@ class Document(Base):
             "(status = 'merged') = (merged_into IS NOT NULL)", name="merged_into_only_for_merged"
         ),
         CheckConstraint("password_attempts BETWEEN 0 AND 5", name="password_attempts"),
+        # A part cut from a document holding several bills (S-34.11). Deleted with it.
+        ForeignKeyConstraint(
+            ["split_from", "user_id"],
+            ["documents.id", "documents.user_id"],
+            name="fk_documents_split_from_documents",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "(split_from IS NULL AND split_first_page IS NULL AND split_last_page IS NULL)"
+            " OR (split_from IS NOT NULL AND split_first_page >= 1"
+            " AND split_last_page >= split_first_page AND status <> 'split')",
+            name="split_pages",
+        ),
+        # The same pages of one original make one part only, so a split run again adds none.
+        Index(
+            "uq_documents_split_from_first_page",
+            "split_from",
+            "split_first_page",
+            unique=True,
+            postgresql_where=text("split_from IS NOT NULL"),
+        ),
         # The AI stage a paused document waits before (S-33.2).
         CheckConstraint(
             "(status = 'paused') = (paused_stage IS NOT NULL)"
@@ -233,6 +257,11 @@ class Document(Base):
     seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False))
     # The document this one's pages were added to (status `merged`, S-17.3). Deleted with it.
     merged_into: Mapped[uuid.UUID | None] = mapped_column()
+    # On a part (S-34.11): the document it was cut from (status `split`) and the pages of it this
+    # part holds, counted from 1.
+    split_from: Mapped[uuid.UUID | None] = mapped_column()
+    split_first_page: Mapped[int | None] = mapped_column(Integer)
+    split_last_page: Mapped[int | None] = mapped_column(Integer)
     # The AI stage it goes on from when its user is under budget again, while `paused` (S-33.2).
     paused_stage: Mapped[str | None] = mapped_column(String(32))
     # Passwords the user typed that didn't open it (S-24.3): at most five, 0 again once it opens

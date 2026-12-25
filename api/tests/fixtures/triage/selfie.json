@@ -6,6 +6,10 @@
   "platform": null,
   "language": null,
   "receipts_in_image": 0,
+  "bills": [],
+  "receipts_per_page": [
+    0
+  ],
   "source_kind": "photo",
   "doc_kind": "not_a_bill",
   "merchant_name": null,

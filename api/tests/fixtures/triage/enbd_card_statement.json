@@ -6,6 +6,15 @@
   "platform": null,
   "language": "en",
   "receipts_in_image": 1,
+  "bills": [
+    {
+      "first_page": 1,
+      "last_page": 1
+    }
+  ],
+  "receipts_per_page": [
+    1
+  ],
   "source_kind": "digital_pdf",
   "doc_kind": "card_statement",
   "merchant_name": "Emirates NBD",

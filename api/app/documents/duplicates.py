@@ -22,7 +22,8 @@ refunds (S-22.2): a credit note often prints the number of the invoice it refund
 
 A pair is never marked when the user said they aren't duplicates ("Not a duplicate",
 `documents.not_duplicate_of` on either side), or when S-17.3 already decided about them as pages of
-one invoice (any `merge_suggestions` row for the pair).
+one invoice (any `merge_suggestions` row for the pair). Two parts cut from one upload (S-34.11) are
+separate bills by triage's reading: they are marked only when they show the same invoice number.
 
 **Not a duplicate** puts the document back in the status it had before (`processed` or
 `needs_review`) and remembers the pair.
@@ -117,6 +118,11 @@ def _excluded(db: Session, a: Document, b: Document) -> bool:
     )
 
 
+def _siblings(a: Document, b: Document) -> bool:
+    """Both are parts cut from the same upload (S-34.11)."""
+    return a.split_from is not None and a.split_from == b.split_from
+
+
 def _screenshot_of(a: Invoice, b: Invoice) -> bool:
     """`a` is an order screenshot or a payment proof and `b` a real invoice: `a` is the duplicate,
     whichever came first."""
@@ -150,6 +156,8 @@ def find_matches(db: Session, document: Document) -> list[Match]:
     for other_invoice, other in rows:
         reason = same_invoice(invoice, other_invoice)
         if reason is None or _excluded(db, document, other):
+            continue
+        if _siblings(document, other) and reason != "invoice_no":
             continue
         if _screenshot_of(invoice, other_invoice):
             matches.append(Match(duplicate=document, original=other, reason=reason))

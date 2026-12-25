@@ -224,7 +224,8 @@ export type DocumentStatus =
   | "password_needed"
   | "failed"
   | "merged"
-  | "paused";
+  | "paused"
+  | "split";
 
 export type RecentDocument = {
   id: string;
@@ -240,6 +241,10 @@ export type RecentDocument = {
   version: string;
   /** The document its pages were added to, when `merged` (S-17.3). */
   mergedInto?: string | null;
+  /** On a part cut from a document holding several bills: that document and its pages (S-34.11). */
+  splitFrom?: string | null;
+  splitFirstPage?: number | null;
+  splitLastPage?: number | null;
   /** What triage said it is, e.g. `contract` (S-21.4). */
   docKind?: string | null;
   /** The email it was imported from and its Gmail account (S-34.2); null for an upload. */
@@ -335,6 +340,7 @@ const STATUS_CHIPS: Record<DocumentStatus, { label: string; tone: ChipTone }> = 
   failed: { label: "Failed", tone: "error" },
   merged: { label: "Merged", tone: "neutral" },
   paused: { label: "Paused", tone: "warn" },
+  split: { label: "Split", tone: "neutral" },
 };
 
 /** The chip for a document status; an unknown status shows as-is. */
@@ -359,6 +365,7 @@ const PREPROCESSED = new Set([
   "needs_review",
   "not_a_bill",
   "unclear_image",
+  "split",
 ]);
 
 /** A URL for the document's thumbnail, or null to show an icon. */

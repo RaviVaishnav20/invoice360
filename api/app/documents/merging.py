@@ -26,6 +26,9 @@ its own pages and files are kept, so a split can bring it back. The pair's row i
 merged document is its own again, and all of them are extracted again. Every pair among them is
 marked `split`, and a dismissed or split pair is never suggested or merged again.
 
+Two parts cut from one upload (S-34.11) are separate bills by triage's reading: they are never
+merged or suggested as a merge with each other.
+
 Running `merge_neighbours` again changes nothing: a merged document is skipped, and an existing
 suggestion is kept as it is.
 """
@@ -156,6 +159,9 @@ def signal(first: Candidate, second: Candidate) -> MergeSignal | None:
     """Whether `second`, uploaded just after `first`, may be more pages of the same invoice."""
     if first.merchant is None:
         return None
+    split_from = first.document.split_from
+    if split_from is not None and split_from == second.document.split_from:
+        return None  # parts of one upload: separate bills (S-34.11)
     if first.merchant == second.merchant and first.refs & second.refs:
         return MergeSignal.STRONG
     if second.merchant in (None, first.merchant) and not first.has_total and not second.has_header:

@@ -25,6 +25,8 @@ the review screen moves it between needs_review and processed.
 S-33.2 adds the AI budget pause: a bulk or Gmail document waiting for an AI stage (quality before
 triage, triage before extract) → paused, and back to that status when its user is under budget
 again (`app.budget`).
+S-34.11 adds splitting: triage → split, for a document whose pages hold several bills, and a new
+part starting at quality (its pages were checked as the original's), to be triaged on its own.
 """
 
 import json
@@ -45,16 +47,18 @@ S = DocumentStatus
 
 # Allowed changes: from → the statuses it may move to. None is a new document.
 TRANSITIONS: dict[S | None, frozenset[S]] = {
-    None: frozenset({S.QUEUED, S.DUPLICATE}),
+    # → quality: a part cut from a document holding several bills (S-34.11).
+    None: frozenset({S.QUEUED, S.DUPLICATE, S.QUALITY}),
     S.QUEUED: frozenset({S.PREPROCESSING, S.FAILED}),
     S.PREPROCESSING: frozenset({S.QUALITY, S.PASSWORD_NEEDED, S.FAILED}),
     # → paused: its user's AI budget is reached (S-33.2), before triage.
     S.QUALITY: frozenset({S.TRIAGE, S.UNCLEAR_IMAGE, S.FAILED, S.PAUSED}),
-    # needs_review: several receipts in one photo.
+    # needs_review: several receipts in one photo or on one page.
+    # split: its pages hold several bills, each cut into a part of its own (S-34.11).
     # unclear_image: a screenshot that doesn't show the total (S-18.1).
     # → paused: its user's AI budget is reached (S-33.2), before extraction.
     S.TRIAGE: frozenset(
-        {S.EXTRACTING, S.NOT_A_BILL, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED, S.PAUSED}
+        {S.EXTRACTING, S.NOT_A_BILL, S.NEEDS_REVIEW, S.UNCLEAR_IMAGE, S.FAILED, S.PAUSED, S.SPLIT}
     ),
     # → processed: a contract, whose terms were read instead of an invoice (S-21.4), or a
     # statement, matched to its account (S-25.1).
@@ -80,6 +84,8 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.MERGED: frozenset({S.TRIAGE}),
     # → the status it was paused in, to run its AI stage after all (S-33.2).
     S.PAUSED: frozenset({S.QUALITY, S.TRIAGE}),
+    # Final: its parts are read and fixed instead (S-34.11).
+    S.SPLIT: frozenset(),
 }
 
 # Statuses a user can fix by replacing the file or a page (S-6.3).
@@ -150,7 +156,8 @@ def _add_event(
 def record_initial(
     db: Session, document: Document, details: dict[str, Any] | None = None
 ) -> DocumentEvent:
-    """The event of a document just added with its first status (queued or duplicate)."""
+    """The event of a document just added with its first status (queued or duplicate, or quality
+    for a part cut from another, S-34.11)."""
     _check(document.id, None, document.status)
     return _add_event(db, document, None, document.status, details)
 

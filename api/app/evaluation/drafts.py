@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.evaluation.metrics import SOURCE_KINDS, Outcome, is_not_a_bill
+from app.evaluation.metrics import SOURCE_KINDS, Outcome, bill_pages, is_not_a_bill
 from app.evaluation.samples import DRAFT, Sample
 
 DRAFT_NOTE = "Draft from the pipeline: check every value, then rename to expected.json."
@@ -86,6 +86,9 @@ def draft_label(sample: Sample, outcome: Outcome, today: dt.date | None = None) 
         **{label_key: triage.get(key) for label_key, key in _TRIAGE_KEYS},
         "source_kind": _source_kind(triage),
     }
+    parts = bill_pages(triage)
+    if len(parts) > 1:  # split into parts (S-34.11)
+        label["triage"]["bill_pages"] = parts
     data = outcome.extraction
     if data is not None:
         label["extraction"] = {

@@ -2,6 +2,7 @@
 
 import type { StatusEvent } from "@/lib/events";
 import { parseDocumentSource } from "@/lib/source-email";
+import { parseSplitFields, splitNote, type SplitFields } from "@/lib/splits";
 import { fileVersion, statusChip, type ChipTone, type RecentDocument } from "@/lib/upload";
 
 export const BATCH_LIMIT = 20;
@@ -122,6 +123,7 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
               (status === "failed" ? failedReason(text(d.failed_stage)) : null)),
         version: fileVersion(d.sha256),
         mergedInto: text(d.merged_into),
+        ...parseSplitFields(d),
         docKind: text(d.doc_kind),
         ...parseDocumentSource(d),
       },
@@ -174,6 +176,7 @@ const STATUS_ORDER: readonly string[] = [
   "extracting",
   "validating",
   "processed",
+  "split",
   "duplicate",
   "merged",
 ];
@@ -310,6 +313,11 @@ export function changesMerges(event: Pick<StatusEvent, "fromStatus" | "toStatus"
   return event.toStatus === "merged" || event.fromStatus === "merged";
 }
 
+/** Whether a document was just cut into parts (S-34.11): load the batch again to list them. */
+export function changesSplits(event: Pick<StatusEvent, "toStatus">): boolean {
+  return event.toStatus === "split";
+}
+
 /** IDs of the documents something was merged into: these can be split. */
 export function mergeTargets(documents: readonly RecentDocument[]): ReadonlySet<string> {
   return new Set(documents.flatMap((d) => (d.mergedInto ? [d.mergedInto] : [])));
@@ -325,14 +333,17 @@ export function mergedNote(
   return into ? `Merged into ${into.filename}` : "Merged into another document";
 }
 
-/** The note under a row: where a merged document went (S-17.3), or that a finished document is a
- * contract, read for its terms and never counted as spending (S-21.4). */
+/** The note under a row: where a merged document went (S-17.3), what a split document became or
+ * which part of one this is (S-34.11), or that a finished document is a contract, read for its
+ * terms and never counted as spending (S-21.4). */
 export function documentNote(
-  doc: Pick<RecentDocument, "status" | "mergedInto" | "docKind">,
+  doc: Pick<RecentDocument, "id" | "status" | "mergedInto" | "docKind" | keyof SplitFields>,
   documents: readonly RecentDocument[],
 ): string | null {
   const merged = mergedNote(doc, documents);
   if (merged) return merged;
+  const split = splitNote(doc, documents);
+  if (split) return split;
   return doc.docKind === "contract" && doc.status === "processed"
     ? "Contract · not counted as spending"
     : null;
