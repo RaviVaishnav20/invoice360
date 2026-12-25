@@ -4,7 +4,8 @@ A line item's `purchase_nature` is its category's `default_purchase_nature`, wit
 an item under Electronics or Appliances (the top-level category, any depth below it) is `durable`
 only when its value in AED is at least `DURABLE_MIN_AED` (default 500). A cheaper one (a cable, a
 charger) is `consumable`. When its AED value can't be worked out (no line total, or no rate for
-the invoice currency yet) it keeps the category default.
+the invoice currency yet) it keeps the category default. The only item of an invoice that prints
+no price beside it is worth the invoice's grand total (`sole_line_total`, S-34.3).
 
 A line item whose product the user buys regularly (`recurring_products`, S-19.2) is always
 `consumable`.
@@ -74,13 +75,21 @@ def load_natures(db: Session) -> dict[uuid.UUID, CategoryNature]:
     }
 
 
-def line_value(line: LineItem) -> Decimal | None:
-    """The item's amount in the invoice currency: its total, else quantity times unit price."""
+def line_value(line: LineItem, sole_total: Decimal | None = None) -> Decimal | None:
+    """The item's amount in the invoice currency: its total, else quantity times unit price, else
+    `sole_total` (see `sole_line_total`)."""
     if line.line_total is not None:
         return line.line_total
     if line.qty is not None and line.unit_price is not None:
         return line.qty * line.unit_price
-    return None
+    return sole_total
+
+
+def sole_line_total(invoice: Invoice, line_count: int) -> Decimal | None:
+    """The invoice's grand total when it has exactly one line item, else None. Some invoices print
+    no price beside the item (a Flipkart order confirmation, S-34.3): the only item then costs what
+    the invoice does. With several items the total is never split between them."""
+    return invoice.grand_total if line_count == 1 else None
 
 
 def aed_rate(invoice: Invoice) -> Decimal | None:
@@ -108,19 +117,21 @@ def purchase_nature(
 
 
 def set_natures(db: Session, invoice: Invoice, lines: Sequence[LineItem]) -> None:
-    """Set `purchase_nature` on `lines` of `invoice`. The caller flushes or commits."""
+    """Set `purchase_nature` on `lines`, every line item of `invoice`. The caller flushes or
+    commits."""
     if not lines:
         return
     natures = load_natures(db)
     threshold = get_settings().durable_min_aed
     rate = aed_rate(invoice)
     travel = is_travel_booking(invoice)
+    sole_total = sole_line_total(invoice, len(lines))
     for line in lines:
         if travel and line.category_source not in USER_CHOSEN:
             line.purchase_nature = PurchaseNature.TRAVEL.value
             continue
         category = natures.get(line.category_id) if line.category_id else None
-        value = line_value(line)
+        value = line_value(line, sole_total)
         value_aed = value * rate if value is not None and rate is not None else None
         nature = purchase_nature(category, value_aed, threshold)
         line.purchase_nature = nature.value if nature else None

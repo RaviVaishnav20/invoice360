@@ -6,7 +6,8 @@ import datetime as dt
 import io
 import uuid
 from collections.abc import Iterator
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,6 +20,8 @@ from app import demo
 from app.assets import service
 from app.assets.service import WarrantyStatus, warranty_status
 from app.db import user_session
+from app.fx import ecb
+from app.fx.rates import store_ecb
 from app.models import (
     Asset,
     AssetPhoto,
@@ -29,15 +32,18 @@ from app.models import (
     User,
 )
 from app.pipeline.save import save_invoice
+from app.registry.admin import system_session
 from app.storage import get_storage
 from tests.helpers import make_user, signed_in
 from tests.isolation import assert_isolated
+from tests.pipeline_helpers import extract_fixture
 from tests.test_demo import PASSWORD as DEMO_PASSWORD
 from tests.test_demo import TODAY as DEMO_TODAY
 from tests.test_demo import categories as categories
 from tests.test_warranties import ECOMMERCE_V2, saved_invoice
 
 TODAY = dt.date(2026, 12, 21)
+FX_FIXTURES = Path(__file__).parent / "fixtures" / "fx"
 
 
 @pytest.fixture(autouse=True)
@@ -489,3 +495,58 @@ def test_clearing_the_demo_deletes_its_files(
     assert keys and all(get_storage().exists(k) for k in keys)
     demo.clear_demo(db)
     assert not any(get_storage().exists(k) for k in keys)
+
+
+# --- prices of items bought in India (S-34.3) ----------------------------------------------------
+
+
+@pytest.fixture
+def ecb_rates(db: Session) -> None:
+    with system_session() as system:
+        store_ecb(system, ecb.parse_csv((FX_FIXTURES / "eurofxref-hist.csv").read_text()))
+        system.commit()
+
+
+def flipkart_order(**more: Any) -> dict[str, Any]:
+    """A Flipkart order confirmation as the type the app wrote for it reads it: the item has a
+    quantity but no price; only the order's total is printed (synthetic, shaped like the real
+    answers)."""
+    return {**extract_fixture("flipkart_order_confirmation_in"), **more}
+
+
+@pytest.mark.usefixtures("ecb_rates")
+def test_the_only_item_of_an_order_without_line_prices_costs_the_order_total(
+    user: User, client: TestClient
+) -> None:
+    processed_invoice(user.id, flipkart_order())
+    (phone,) = by_item(client).values()
+    assert phone["currency"] == "INR"
+    assert Decimal(phone["price"]) == Decimal("45502.00")
+    with user_session(user.id) as db:
+        rate = db.scalars(select(Invoice.fx_rate)).one()
+    assert rate is not None
+    expected = (Decimal("45502.00") * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    assert Decimal(phone["price_aed"]) == expected
+    detail = client.get(f"/assets/{phone['id']}").json()
+    assert Decimal(detail["price"]) == Decimal("45502.00")
+    assert Decimal(detail["price_aed"]) == expected
+
+
+def test_without_an_aed_rate_the_item_keeps_its_inr_price(user: User, client: TestClient) -> None:
+    processed_invoice(user.id, flipkart_order())  # no ECB rates stored
+    (phone,) = by_item(client).values()
+    assert Decimal(phone["price"]) == Decimal("45502.00")
+    assert phone["price_aed"] is None
+
+
+@pytest.mark.usefixtures("ecb_rates")
+def test_the_order_total_is_never_split_between_several_items(
+    user: User, client: TestClient
+) -> None:
+    order = flipkart_order()
+    phone = order["line_items"][0]
+    laptop = {**phone, "description": "Example laptop 14 inch"}
+    processed_invoice(user.id, {**order, "line_items": [phone, laptop]})
+    rows = by_item(client)
+    assert len(rows) == 2
+    assert all(row["price"] is None and row["price_aed"] is None for row in rows.values())

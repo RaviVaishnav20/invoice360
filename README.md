@@ -415,8 +415,10 @@ a new month starts (checked every 10 minutes).
 
 - **Source:** the ECB euro reference rates, stored as published (units per 1 EUR) in `fx_rates`.
   The worker loads the latest day each weekday at 16:30 UTC (`fx.update`, `maintenance` queue).
-  After a gap, or on a fresh install, it also loads the history file, so no business day is
-  missed. `make fx-backfill FROM=2015-01-01` loads older years.
+  After a gap it also loads the history file, so no business day is missed. On a fresh install,
+  or when the stored rates start more than 5 days after `FX_HISTORY_FROM` (2015-01-01), it loads
+  the history from that date once, so invoices older than the install get an AED amount too.
+  `make fx-backfill FROM=2010-01-01` loads older years by hand.
 - **AED** is pegged at 3.6725 per USD, so AED rates come from each day's USD rate. AED and USD are
   never stored.
 - **Rate used:** `rate(db, date, from, to)` in `api/app/fx/rates.py` uses the rate of the date, or

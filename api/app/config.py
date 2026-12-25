@@ -7,6 +7,7 @@ with `.get_secret_value()` only where it is used.
 `python -m app.config` to check the environment: it prints that message and exits 1.
 """
 
+import datetime as dt
 import re
 import sys
 from decimal import Decimal
@@ -264,6 +265,9 @@ class Settings(BaseSettings):
     )
     # A rate older than this many days before the date asked for is not used (no rate instead).
     fx_max_age_days: int = Field(default=31, ge=1)
+    # The daily update keeps the ECB history from this date: on a fresh install, or when the stored
+    # rates start later (an install that loaded only the last month), it loads the history file.
+    fx_history_from: dt.date = dt.date(2015, 1, 1)
 
     # --- Cross-currency transfers (S-27.2, architecture §10.2) ---
     # The money received may differ from the money sent at the reference rate by this share (0.04:

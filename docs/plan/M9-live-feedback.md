@@ -62,15 +62,15 @@ Playwright: a seeded password-needed Gmail document shows its sender and subject
 or other Indian shops, shown in AED with the INR amount next to it.
 
 **Tasks**
-- [ ] Reproduce first with the user's Flipkart invoice: find whether its lines have no
+- [x] Reproduce first with the user's Flipkart invoice: find whether its lines have no
   `line_total` / `qty` × `unit_price` (an extraction gap in the Indian layout, e.g. "Taxable
   value" and "Total" columns), or whether the price is there but not shown.
-- [ ] Fix the cause found: map the Indian invoice columns to the line total in the Indian types'
+- [x] Fix the cause found: map the Indian invoice columns to the line total in the Indian types'
   prompts or schemas (new versions, not edits of live ones), and/or fall back to the invoice's
   grand total for an invoice with a single item.
-- [ ] Re-read or repair the user's existing Indian invoices so their assets get a price (a
+- [x] Re-read or repair the user's existing Indian invoices so their assets get a price (a
   `make` command if a repair is needed, like `make split-products`).
-- [ ] A missing AED rate shows the INR amount instead of a blank, when the INR amount is known.
+- [x] A missing AED rate shows the INR amount instead of a blank, when the INR amount is known.
 
 **Acceptance criteria:** pytest with a recorded Flipkart extraction: the asset has a price and an
 AED price. The Assets list shows AED first and INR next to it for that item.

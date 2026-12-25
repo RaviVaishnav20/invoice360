@@ -23,11 +23,11 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
-from sqlalchemy import ColumnElement, and_, delete, exists, or_, select
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
-from app.categorise.nature import aed_rate, line_value
+from app.categorise.nature import aed_rate, line_value, sole_line_total
 from app.models import (
     Asset,
     AssetPhoto,
@@ -82,9 +82,10 @@ def warranty_status(ends_on: dt.date | None, on: dt.date) -> WarrantyStatus:
     return WarrantyStatus.ACTIVE
 
 
-def line_aed(line: LineItem, invoice: Invoice) -> Decimal | None:
-    """The item's price in AED: its amount times the invoice's rate, to the cent."""
-    value = line_value(line)
+def line_aed(line: LineItem, invoice: Invoice, line_count: int) -> Decimal | None:
+    """The item's price in AED: its amount times the invoice's rate, to the cent. `line_count` is
+    how many line items the invoice has (the only one is worth the invoice's total)."""
+    value = line_value(line, sole_line_total(invoice, line_count))
     rate = aed_rate(invoice)
     if value is None or rate is None:
         return None
@@ -104,6 +105,7 @@ class AssetRow:
     product_row: Product | None
     status: AssetStatus
     status_on: dt.date | None
+    line_count: int  # line items on the invoice
     warranties: list[Warranty] = field(default_factory=list)
     photos: list[AssetPhoto] = field(default_factory=list)
 
@@ -113,12 +115,12 @@ class AssetRow:
 
     @property
     def price_aed(self) -> Decimal | None:
-        return line_aed(self.line, self.invoice)
+        return line_aed(self.line, self.invoice, self.line_count)
 
     @property
     def price(self) -> Decimal | None:
         """In the invoice currency."""
-        return line_value(self.line)
+        return line_value(self.line, sole_line_total(self.invoice, self.line_count))
 
     @property
     def covering(self) -> Warranty | None:
@@ -149,8 +151,14 @@ def _is_asset(user_id: uuid.UUID) -> ColumnElement[bool]:
 
 
 def _rows(db: Session, user_id: uuid.UUID, line_id: uuid.UUID | None = None) -> list[AssetRow]:
+    siblings = aliased(LineItem)
+    line_count = (
+        select(func.count())
+        .where(siblings.invoice_id == LineItem.invoice_id, siblings.user_id == user_id)
+        .scalar_subquery()
+    )
     query = (
-        select(LineItem, Invoice, Document, Merchant, Category, Product, Asset)
+        select(LineItem, Invoice, Document, Merchant, Category, Product, Asset, line_count)
         .join(Invoice, and_(Invoice.id == LineItem.invoice_id, Invoice.user_id == user_id))
         .join(Document, and_(Document.id == Invoice.document_id, Document.user_id == user_id))
         .outerjoin(Merchant, Merchant.id == Invoice.merchant_id)
@@ -172,8 +180,9 @@ def _rows(db: Session, user_id: uuid.UUID, line_id: uuid.UUID | None = None) -> 
             product_row=product,
             status=AssetStatus(asset.status) if asset else AssetStatus.OWNED,
             status_on=asset.status_on if asset else None,
+            line_count=count,
         )
-        for line, invoice, document, merchant, category, product, asset in db.execute(query)
+        for line, invoice, document, merchant, category, product, asset, count in db.execute(query)
     ]
     by_line = {row.line.id: row for row in rows}
     if not by_line:
