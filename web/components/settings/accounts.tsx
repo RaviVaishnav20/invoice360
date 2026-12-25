@@ -18,6 +18,7 @@ import {
   accountProblem,
   defaultCurrency,
   isCard,
+  parseAccount,
   parseAccounts,
   type Account,
   type AccountInput,
@@ -197,26 +198,41 @@ function AccountRow({
   );
 }
 
-function AccountForm({
+/** What a new account's form starts with: a transfer's prompt (S-34.8) starts with a savings
+ * account at the bank its description names. */
+export type AccountDefaults = {
+  type?: AccountType;
+  country?: string | null;
+  bank?: string | null;
+  last4?: string | null;
+};
+
+/** Add or edit one account. Also used inside a transfer's "Which account?" (S-34.8). */
+export function AccountForm({
   account,
   homeCountry,
+  defaults = {},
+  formId = "new",
   onCancel,
   onSaved,
 }: {
   account: Account | null;
   homeCountry: string | null;
+  defaults?: AccountDefaults;
+  /** Keeps field ids unique when several forms could be on one page. */
+  formId?: string;
   onCancel: () => void;
-  onSaved: () => void;
+  onSaved: (saved: Account) => void;
 }) {
-  const startCountry = account?.country ?? (homeCountry === "IN" ? "IN" : "AE");
-  const [type, setType] = useState<AccountType>(account?.type ?? "credit_card");
+  const startCountry = account?.country ?? defaults.country ?? (homeCountry === "IN" ? "IN" : "AE");
+  const [type, setType] = useState<AccountType>(account?.type ?? defaults.type ?? "credit_card");
   const [country, setCountry] = useState(startCountry);
   const [currency, setCurrency] = useState(account?.currency ?? defaultCurrency(startCountry));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const hydrated = useHydrated();
   const formRef = useRef<HTMLFormElement>(null);
-  const id = account?.id ?? "new";
+  const id = account?.id ?? formId;
 
   useEffect(() => {
     formRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -254,7 +270,7 @@ function AccountForm({
       setError(result.message);
       return;
     }
-    onSaved();
+    onSaved(parseAccount(result.data));
   }
 
   return (
@@ -308,7 +324,7 @@ function AccountForm({
             id={`account-bank-${id}`}
             name="bank"
             list={`account-banks-${id}`}
-            defaultValue={account?.bank ?? ""}
+            defaultValue={account?.bank ?? defaults.bank ?? ""}
             placeholder={country === "IN" ? "HDFC Bank" : "Emirates NBD"}
             maxLength={MAX_TEXT}
             autoComplete="off"
@@ -326,7 +342,7 @@ function AccountForm({
           <Input
             id={`account-last4-${id}`}
             name="last4"
-            defaultValue={account?.last4 ?? ""}
+            defaultValue={account?.last4 ?? defaults.last4 ?? ""}
             placeholder="4821"
             inputMode="numeric"
             autoComplete="off"

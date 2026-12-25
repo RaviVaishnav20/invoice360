@@ -6,6 +6,9 @@
     POST /statements/{id}/transfer-prompts/{pid}/add-account
                                               "Yes": add the account a probable own transfer
                                               went to (S-27.3)
+    POST /statements/{id}/transfer-prompts/{pid}/account
+                                              "Which account?": the user's account it went to
+                                              (S-34.8)
     POST /statements/{id}/transfer-prompts/{pid}/not-mine
                                               "Not mine": it was sent to someone else
 
@@ -43,7 +46,14 @@ from app.models import (
 from app.models.statement import Direction
 from app.statements.accounts import account_label
 from app.statements.classify import needs_work
-from app.statements.probable import PromptError, add_account, not_mine, prompt_of
+from app.statements.probable import (
+    NoSuchAccount,
+    PromptError,
+    add_account,
+    answer_with,
+    not_mine,
+    prompt_of,
+)
 from app.statements.review import (
     EDITABLE,
     HeaderEdit,
@@ -140,7 +150,12 @@ class TransferPromptOut(BaseModel):
     bank: str | None
     last4: str | None
     state: str
+    account_id: uuid.UUID | None  # the user's account it went to, in the waiting state
     account_label: str | None
+
+
+class PromptAccountIn(BaseModel):
+    account_id: uuid.UUID
 
 
 class StatementOut(BaseModel):
@@ -148,6 +163,7 @@ class StatementOut(BaseModel):
     document_id: uuid.UUID
     document_status: str
     editable: bool
+    account_id: uuid.UUID | None  # the account the statement is of
     account_label: str | None
     account_type: str  # bank_account or credit_card
     currency: str | None
@@ -294,6 +310,7 @@ def statement_out(db: Session, statement: Statement) -> StatementOut:
         document_id=statement.document_id,
         document_status=status,
         editable=status in EDITABLE,
+        account_id=statement.account_id,
         account_label=account_label(account) if account else None,
         account_type=statement.account_type,
         currency=statement.currency,
@@ -326,6 +343,7 @@ def _prompt_out(prompt: TransferPrompt, account: Account | None) -> TransferProm
         bank=prompt.bank,
         last4=prompt.last4,
         state="waiting" if account is not None else "ask",
+        account_id=account.id if account is not None else None,
         account_label=account_label(account) if account is not None else None,
     )
 
@@ -419,6 +437,31 @@ def add_prompt_account(
     statement = _found(db, user.id, statement_id)
     try:
         add_account(db, user.id, _prompt(db, user.id, statement, prompt_id))
+    except PromptError as exc:
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    db.refresh(statement)
+    return statement_out(db, statement)
+
+
+@router.post(
+    "/{statement_id}/transfer-prompts/{prompt_id}/account",
+    response_model=StatementOut,
+    responses={400: {}, 404: {}},
+)
+def prompt_account(
+    statement_id: uuid.UUID,
+    prompt_id: uuid.UUID,
+    body: PromptAccountIn,
+    user: CurrentUser,
+    db: UserDB,
+) -> StatementOut:
+    """Answer "Which account?" with one of the user's accounts (S-34.8). The row stays left out
+    until that account's statement arrives."""
+    statement = _found(db, user.id, statement_id)
+    try:
+        answer_with(db, user.id, _prompt(db, user.id, statement, prompt_id), body.account_id)
+    except NoSuchAccount as exc:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, str(exc)) from None
     except PromptError as exc:
         raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
     db.refresh(statement)

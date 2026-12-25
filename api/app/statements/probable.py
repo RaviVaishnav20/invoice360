@@ -15,6 +15,8 @@ statement yet, is left out of spend until the user says what it is:
   can change in Settings → Accounts). **Not mine** makes it `sent_to_others`, from the user
   (`txn_type_source` `user`, never typed again by the rules or the AI, and never paired), counted
   under "Transfers to others", and adds its payee (`app.statements.payees`).
+- **Which account?** (S-34.8) names one of the user's own accounts when the description doesn't:
+  the row waits for that account's statement, as after "Yes".
 - **When the other side arrives**, the pairing that runs with every new statement takes the row,
   and its prompt goes: the pair's type and exclusion replace it.
 
@@ -75,8 +77,14 @@ class PromptError(Exception):
     """A request the user can fix; the message is safe to show."""
 
 
-NO_DETAILS = "The description doesn't say which account. Add it in Settings → Accounts."
-UNKNOWN_BANK = "This bank isn't known yet. Add the account in Settings → Accounts."
+class NoSuchAccount(PromptError):
+    """The account isn't one of the user's."""
+
+
+NO_DETAILS = "The description doesn't say which account. Pick it, or add a new one."
+UNKNOWN_BANK = "This bank isn't known yet. Pick the account, or add a new one."
+SAME_ACCOUNT = "That's the account the money left. Pick the one it went to."
+NOT_YOURS = "That account isn't in your accounts any more."
 
 
 @dataclass(frozen=True)
@@ -262,6 +270,23 @@ def add_account(db: Session, user_id: uuid.UUID, prompt: TransferPrompt) -> Acco
     except AccountError as exc:
         raise PromptError(str(exc)) from None
     prompt = db.get_one(TransferPrompt, prompt_id)
+    prompt.status, prompt.account_id = PromptStatus.ADDED.value, account.id
+    db.commit()
+    return account
+
+
+def answer_with(
+    db: Session, user_id: uuid.UUID, prompt: TransferPrompt, account_id: uuid.UUID
+) -> Account:
+    """ "Which account?" (S-34.8): the transfer went to `account_id`, one of the user's own
+    accounts other than the row's. The row stays a probable own transfer until that account's
+    statement brings the other side, and the refresh of the prompts keeps the answer. Commits."""
+    account = db.scalar(select(Account).where(Account.id == account_id, Account.user_id == user_id))
+    if account is None:
+        raise NoSuchAccount(NOT_YOURS)
+    row = db.get_one(Transaction, prompt.txn_id)
+    if row.account_id == account.id:
+        raise PromptError(SAME_ACCOUNT)
     prompt.status, prompt.account_id = PromptStatus.ADDED.value, account.id
     db.commit()
     return account

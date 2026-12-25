@@ -113,6 +113,22 @@ export function parseAccount(raw: unknown): Account {
   };
 }
 
+/** The country of a bank named in a description ("HDFC Bank" → IN), from the suggestions; null
+ * when none or several fit. */
+export function bankCountry(bank: string | null): string | null {
+  const name = (bank ?? "").trim().toLowerCase();
+  if (!name) return null;
+  const fits = Object.entries(BANK_SUGGESTIONS)
+    .filter(([, banks]) =>
+      banks.some((b) => {
+        const known = b.toLowerCase();
+        return name.includes(known) || known.includes(name);
+      }),
+    )
+    .map(([country]) => country);
+  return fits.length === 1 ? fits[0] : null;
+}
+
 export function parseAccounts(raw: unknown): Account[] {
   return Array.isArray(raw) ? raw.map(parseAccount) : [];
 }

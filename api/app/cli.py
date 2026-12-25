@@ -11,7 +11,8 @@
   `E2E_DELETE_INVOICES` and `E2E_QUEUE_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the
   delete tests, and per Playwright project two invoices, a failed document and an invoice in
   review for acting on several rows at once (`E2E_BULK_*`, S-34.6), and a yearly PDF holding two
-  statements (`E2E_YEARLY_FILENAME`, S-34.7). The admin gets two
+  statements (`E2E_YEARLY_FILENAME`, S-34.7), and a statement whose transfers ask which account
+  they went to (`E2E_PROMPT_*`, S-34.8). The admin gets two
   statements waiting for a password it has saved (`E2E_SAVED_PW_FILENAMES`, S-34.5).
 """
 
@@ -52,8 +53,10 @@ from app.models import (
     LineItem,
     Merchant,
     Notification,
+    PromptStatus,
     Statement,
     Transaction,
+    TransferPrompt,
     User,
     UserRole,
     UserStatus,
@@ -141,6 +144,11 @@ E2E_YEARLY_PARTS = (
     (dt.date(2025, 1, 1), dt.date(2025, 1, 31), "ok"),
     (dt.date(2025, 2, 1), dt.date(2025, 2, 28), "failed"),
 )
+# A current account's statement with a probable own transfer per e2e project whose description
+# names no account (S-34.8), and a savings account it can be said to have gone to.
+E2E_PROMPT_FILENAME = "e2e-prompt-statement.pdf"
+E2E_PROMPT_ROWS = ("OWN ACCOUNT TRANSFER E2E DESKTOP", "OWN ACCOUNT TRANSFER E2E PHONE")
+E2E_PROMPT_TARGET = ("E2E Prompt savings", "5501")
 # A statement from Gmail stopped at "Password needed" (S-34.2), its Gmail account since
 # disconnected with "keep documents": the email's sender and subject are still shown.
 E2E_LOCKED_FILENAME = "e2e-locked-statement.pdf"
@@ -269,6 +277,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_filter_statements(scoped, user.id)
                 _seed_e2e_locked_statement(scoped, user.id)
                 _seed_e2e_yearly_statement(scoped, user.id)
+                _seed_e2e_transfer_prompts(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
                 _delete_e2e_seed(scoped, user.id)
@@ -536,6 +545,103 @@ def _seed_e2e_yearly_statement(db: Session, user_id: uuid.UUID) -> None:
                 check_status=check,
             )
         )
+
+
+def _seed_e2e_transfer_prompts(db: Session, user_id: uuid.UUID) -> None:
+    """Replace the statement whose transfers ask which account they went to (S-34.8), in an
+    upload batch of its own. Rows only: it has no file. Its prompts are stored as the pairing
+    leaves them, and the next pairing keeps them: the rows stay probable own transfers."""
+    db.execute(
+        delete(Batch).where(
+            Batch.user_id == user_id,
+            Batch.id.in_(
+                select(Document.batch_id).where(
+                    Document.user_id == user_id,
+                    Document.original_filename == E2E_PROMPT_FILENAME,
+                )
+            ),
+        )
+    )
+    db.execute(
+        delete(Document).where(
+            Document.user_id == user_id, Document.original_filename == E2E_PROMPT_FILENAME
+        )
+    )
+    today = dt.datetime.now(dt.UTC).date()
+    start, end = today - dt.timedelta(days=75), today - dt.timedelta(days=46)
+    current = Account(
+        user_id=user_id,
+        bank="Emirates NBD",
+        country="AE",
+        type=AccountType.CURRENT,
+        last4="5500",
+        currency="AED",
+        nickname="E2E Prompt current",
+    )
+    nickname, last4 = E2E_PROMPT_TARGET
+    target = Account(
+        user_id=user_id,
+        bank="Emirates NBD",
+        country="AE",
+        type=AccountType.SAVINGS,
+        last4=last4,
+        currency="AED",
+        nickname=nickname,
+    )
+    batch = Batch(user_id=user_id, source_channel="upload")
+    db.add_all([current, target, batch])
+    db.flush()
+    document = Document(
+        user_id=user_id,
+        batch_id=batch.id,
+        source_channel="upload",
+        original_filename=E2E_PROMPT_FILENAME,
+        mime="application/pdf",
+        size_bytes=1,
+        sha256=hashlib.sha256(f"{user_id}:prompts".encode()).hexdigest(),
+        status=DocumentStatus.PROCESSED,
+        doc_kind="bank_statement",
+        account_id=current.id,
+        page_count=1,
+    )
+    db.add(document)
+    db.flush()
+    statement = Statement(
+        user_id=user_id,
+        document_id=document.id,
+        account_id=current.id,
+        account_type="bank_account",
+        currency="AED",
+        period_start=start,
+        period_end=end,
+        page_count=1,
+        pages=[{"page_no": 1, "rows": len(E2E_PROMPT_ROWS), "check": "none"}],
+    )
+    db.add(statement)
+    db.flush()
+    for row_no, description in enumerate(E2E_PROMPT_ROWS, start=1):
+        row = Transaction(
+            user_id=user_id,
+            statement_id=statement.id,
+            account_id=current.id,
+            row_no=row_no,
+            page_no=1,
+            amount_page_no=1,
+            txn_date=start + dt.timedelta(days=row_no),
+            currency="AED",
+            fx_rate=Decimal(1),
+            amount=Decimal("2500.00"),
+            amount_aed=Decimal("2500.00"),
+            direction="debit",
+            txn_type="own_transfer",
+            txn_type_source="rule",
+            spend_status="excluded",
+            excluded_reason="probable_own_transfer",
+            description_raw=description,
+        )
+        db.add(row)
+        db.flush()
+        db.add(TransferPrompt(user_id=user_id, txn_id=row.id, status=PromptStatus.OPEN))
 
 
 def _locked_pdf(password: str) -> bytes:

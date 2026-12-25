@@ -1,17 +1,27 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Check, ChevronLeft, Link2, Loader2, Pencil, X } from "lucide-react";
 import { cn } from "cn";
 
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { useViewAs } from "@/components/shell/view-as";
 import { PaymentLinks } from "@/components/payments/payment-links";
+import { AccountForm } from "@/components/settings/accounts";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
+import {
+  ACCOUNTS_PATH,
+  accountDetail,
+  accountName,
+  bankCountry,
+  parseAccounts,
+  type Account,
+} from "@/lib/accounts";
 import { callApi } from "@/lib/api";
 import { formatDay } from "@/lib/fx-rates";
 import { formatMoney } from "@/lib/invoices";
@@ -27,6 +37,7 @@ import {
   canAddAccount,
   merchantPlace,
   parseStatement,
+  pickableAccounts,
   promptQuestion,
   rowForm,
   rowFormError,
@@ -301,8 +312,9 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
 
 /**
  * Probable own transfers on this statement (S-27.3): a debit that looks like it went to the user's
- * own account, with no other side yet. "Add account" adds the account the description names; "Not
- * mine" counts it as money sent to others. Until then it isn't counted.
+ * own account, with no other side yet. "Yes, add it" adds the account the description names;
+ * "Which account?" picks one of the user's, or adds a new one in place (S-34.8); "Not mine" counts
+ * it as money sent to others. Until that account's statement confirms it, it isn't counted.
  */
 function TransferPrompts({
   statement,
@@ -315,14 +327,34 @@ function TransferPrompts({
 }) {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  /** The waiting prompt whose account is being changed. */
+  const [changing, setChanging] = useState<string | null>(null);
+  /** The prompt with the add-account form open. */
+  const [adding, setAdding] = useState<string | null>(null);
   const rows = new Map(statement.rows.map((r) => [r.id, r]));
 
-  async function answer(prompt: TransferPrompt, action: "add-account" | "not-mine") {
+  const loadAccounts = useCallback(async () => {
+    const result = await callApi<unknown>("GET", ACCOUNTS_PATH);
+    setAccounts(result.ok ? parseAccounts(result.data) : []);
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads once on mount
+    void loadAccounts();
+  }, [loadAccounts]);
+
+  async function answer(
+    prompt: TransferPrompt,
+    action: "add-account" | "not-mine" | "account",
+    accountId?: string,
+  ) {
     setPending(`${prompt.id}:${action}`);
     setError(null);
     const result = await callApi<unknown>(
       "POST",
       `/statements/${encodeURIComponent(statement.id)}/transfer-prompts/${encodeURIComponent(prompt.id)}/${action}`,
+      accountId ? { account_id: accountId } : undefined,
     );
     setPending(null);
     const parsed = result.ok ? parseStatement(result.data) : null;
@@ -330,6 +362,7 @@ function TransferPrompts({
       setError(result.ok ? "Couldn't save. Try again." : result.message);
       return;
     }
+    setChanging(null);
     onSaved(parsed);
   }
 
@@ -349,8 +382,13 @@ function TransferPrompts({
         {statement.transferPrompts.map((prompt) => {
           const row = rows.get(prompt.transactionId);
           const busy = pending?.startsWith(`${prompt.id}:`) ?? false;
+          const picking = prompt.state === "ask" || changing === prompt.id;
           return (
-            <li key={prompt.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+            <li
+              key={prompt.id}
+              data-testid="transfer-prompt"
+              className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0"
+            >
               {row && (
                 <button
                   type="button"
@@ -369,25 +407,76 @@ function TransferPrompts({
                 </button>
               )}
               <p className="text-sm text-muted-foreground">{promptQuestion(prompt)}</p>
-              <div className="flex flex-wrap gap-2">
-                {prompt.state === "ask" &&
-                  (canAddAccount(prompt) ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => void answer(prompt, "add-account")}
-                    >
-                      {pending === `${prompt.id}:add-account` && (
-                        <Loader2 className="animate-spin" aria-hidden />
-                      )}
-                      Yes, add it
-                    </Button>
-                  ) : (
-                    <Link href="/settings#accounts" className={cn(buttonVariants({ size: "sm" }))}>
-                      Add it in settings
-                    </Link>
-                  ))}
+              {adding === prompt.id && (
+                <AccountForm
+                  account={null}
+                  homeCountry={null}
+                  formId={`prompt-${prompt.id}`}
+                  defaults={{
+                    type: "savings",
+                    country: bankCountry(prompt.bank),
+                    bank: prompt.bank,
+                    last4: prompt.last4,
+                  }}
+                  onCancel={() => setAdding(null)}
+                  onSaved={(saved) => {
+                    setAdding(null);
+                    void loadAccounts();
+                    void answer(prompt, "account", saved.id);
+                  }}
+                />
+              )}
+              <div
+                className={cn("flex flex-wrap items-end gap-2", adding === prompt.id && "hidden")}
+              >
+                {picking && (
+                  <AccountPicker
+                    prompt={prompt}
+                    accounts={
+                      accounts === null
+                        ? null
+                        : pickableAccounts(accounts, prompt, statement.accountId)
+                    }
+                    disabled={busy}
+                    onPick={(accountId) => void answer(prompt, "account", accountId)}
+                    onNew={() => setAdding(prompt.id)}
+                  />
+                )}
+                {canAddAccount(prompt) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void answer(prompt, "add-account")}
+                  >
+                    {pending === `${prompt.id}:add-account` && (
+                      <Loader2 className="animate-spin" aria-hidden />
+                    )}
+                    Yes, add it
+                  </Button>
+                )}
+                {prompt.state === "waiting" && changing !== prompt.id && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setChanging(prompt.id)}
+                  >
+                    Change account
+                  </Button>
+                )}
+                {changing === prompt.id && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setChanging(null)}
+                  >
+                    Keep {prompt.accountLabel ?? "this account"}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -411,6 +500,53 @@ function TransferPrompts({
         </p>
       )}
     </section>
+  );
+}
+
+const NEW_ACCOUNT = "new";
+
+/** "Which account?": the user's accounts, then "A new account…" (S-34.8). */
+function AccountPicker({
+  prompt,
+  accounts,
+  disabled,
+  onPick,
+  onNew,
+}: {
+  prompt: TransferPrompt;
+  accounts: Account[] | null;
+  disabled: boolean;
+  onPick: (accountId: string) => void;
+  onNew: () => void;
+}) {
+  const id = `prompt-account-${prompt.id}`;
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-72">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
+        Which account did it go to?
+      </Label>
+      <NativeSelect
+        id={id}
+        // Always shows the placeholder: choosing answers at once.
+        value=""
+        disabled={disabled || accounts === null}
+        onChange={(e) => {
+          const value = e.target.value;
+          if (value === NEW_ACCOUNT) onNew();
+          else if (value) onPick(value);
+        }}
+      >
+        <option value="" disabled>
+          {accounts === null ? "Loading your accounts…" : "Choose an account"}
+        </option>
+        {(accounts ?? []).map((a) => (
+          <option key={a.id} value={a.id}>
+            {accountName(a)} · {accountDetail(a)}
+          </option>
+        ))}
+        <option value={NEW_ACCOUNT}>A new account…</option>
+      </NativeSelect>
+    </div>
   );
 }
 

@@ -193,3 +193,79 @@ together, I want twelve statements, each with its own balances and checks.
 joined PDF saves 3 statements with their own balances, again 3 after a second run; a month
 already uploaded is marked as repeated rows in the yearly copy; isolation of the parts.
 Playwright: the document panel of a seeded 2-part statement links to both.
+
+### S-34.8 Transfers to check: pick the account it went to
+**Depends on:** none · **Size:** M · **Refs:** §10.2 (transfers between own accounts)
+
+**Story:** As a user, when a transfer looks like it went to my own account but its description
+doesn't say which, I want to pick that account (or add it) right in the prompt, instead of being
+sent to Settings with no way to link the two.
+
+**Tasks**
+- [x] `POST /statements/{id}/transfer-prompts/{pid}/account` with `account_id`: the prompt is
+  answered with one of the user's own accounts (not the row's own account, not another user's):
+  it waits for that account's statement, as after "Yes, add it". 400 for the row's own account,
+  404 for an account the user doesn't have. Not in admin "view as" (§13).
+- [x] Every open prompt offers **Which account?**: the user's active accounts (bank, name, last 4),
+  the one the description names first when it names one, then **A new account…**. "Yes, add it"
+  stays when the description names the bank and last 4. "Add it in settings" goes.
+- [x] **A new account…** opens the add-account form of Settings inside the prompt; saving it
+  answers the prompt with the new account.
+- [x] A waiting prompt names its account and can be changed (**Change**) or answered "Not mine".
+- [x] When that account's statement arrives, the pairing takes the row as before and the prompt
+  goes.
+
+**Acceptance criteria:** pytest: picking an account answers the prompt and keeps the row out of
+spend; the row's own account and another user's account are refused; a pairing with the picked
+account's statement removes the prompt; a refresh of the prompts keeps the answer. Vitest: the
+picker lists active accounts other than the row's, the named one first. Playwright: a prompt with
+no account details is answered by picking an account, then by adding a new one in the prompt.
+
+### S-34.9 Overview: every row opens the invoices behind it
+**Depends on:** none · **Size:** L · **Refs:** §12 (dashboard tabs), S-34.4 (Overview filters)
+
+**Story:** As a user, I want to click any row of the Overview (a category, a merchant, a country,
+an account it was paid from) and see the invoices behind that amount, already filtered, so I can
+open them and fix what is missing, such as an unknown merchant or an uncategorized purchase.
+
+**Tasks**
+- [ ] Every row of Categories (leaf ones too, Uncategorized, Other, Transfers to others), Top
+  merchants (Unknown merchant too), By country (Unknown too) and Paid from (Not linked to an
+  account too) is a link, keeping the Overview's date range and filters.
+- [ ] The Invoices tab filters by these, including what is missing: merchant unknown,
+  uncategorized, country unknown, not linked to an account. The filter shows as a chip that can
+  be cleared ("Merchant: Unknown ✕").
+- [ ] An amount made only of bank and card rows (such as Transfers to others) opens the
+  Transactions tab with the same filter; a mixed one opens Invoices with "Also N bank and card
+  rows · View in Transactions".
+- [ ] An invoice can be linked to the card or account it was paid with ("Paid with"); the
+  payment matching then looks for its row in that account's statements.
+- [ ] The rows that need fixing show how many ("Unknown merchant · 12 to fix").
+
+**Acceptance criteria:** pytest: each new Invoices filter (merchant, category, country, account
+and their missing values) lists exactly the invoices the Overview counted for that row, in the same
+date range; isolation. Vitest: the link of each kind of row. Playwright: clicking Unknown merchant
+on the Overview lists only those invoices; fixing one moves its amount on the Overview.
+
+### S-34.10 Back takes you where you came from
+**Depends on:** none · **Size:** L · **Refs:** §12 (dashboard tabs)
+
+**Story:** As a user, I want Back to take me to the page I came from, where I left it (filters,
+list page, scroll, open panel), and to go from one item to fix to the next without searching
+again, so I don't waste clicks and scrolling.
+
+**Tasks**
+- [ ] Back on every detail page (statement, invoice, trip, recurring payment, invoice type)
+  returns to the page it was opened from, labelled by it ("Back to upload"); opened from outside
+  the app (a notification, an email, a new tab), it goes to the page's home tab as today.
+- [ ] Coming back restores the list's filters, page, scroll position and open document panel.
+- [ ] "Open statement" from a check that doesn't add up opens the statement at that check and
+  its page.
+- [ ] After fixing an item opened from a list, **Next to fix** opens the next one in that list.
+- [ ] Similar issues found while building it (a fixed back link, a list that forgets its place)
+  are fixed too and listed in the report.
+
+**Acceptance criteria:** Vitest: the back target and label from each kind of origin, and the home
+tab without one. Playwright: Upload → Open statement → Back returns to Upload with the same
+document panel open; Invoices filtered and scrolled → invoice → Back keeps both; Next to fix opens
+the next invoice to review.
