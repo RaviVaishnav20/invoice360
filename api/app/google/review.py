@@ -14,6 +14,8 @@
 4. Loading ahead (S-31.5): once the page in view (`current_page`) is the newest and its quick read
    is finished, `keep_ahead` asks for the next page, so "Next 50" (`advance`) shows it at once.
    It waits for the quick read because a page's labels are saved only while it is the newest.
+   Going back (S-34.15): `retreat` shows the page before, from the emails already saved, with no
+   Gmail call; "Next 50" then moves through the saved pages before asking Gmail for a new one.
 5. Deciding (S-31.5): `decide` marks emails `processed` or `skipped` (or undoes a skip). A decided
    email's text is dropped. Sender rules (`app.google.sender_rules`) are applied as a page is saved.
 
@@ -573,6 +575,16 @@ def advance(db: Session, session: MailReviewSession) -> None:
     if session.current_page >= session.page_no:
         raise NotReady("The next page isn't loaded yet.")
     session.current_page += 1
+    db.flush()
+
+
+def retreat(db: Session, session: MailReviewSession) -> None:
+    """Show the page before the one in view, from the emails already saved (S-34.15). Raises
+    `NotReady` on the first page. The caller commits; nothing is asked of Gmail, and loading
+    ahead waits until the newest page is in view again."""
+    if session.current_page <= 1:
+        raise NotReady("This is the first page.")
+    session.current_page = min(session.current_page, session.page_no) - 1
     db.flush()
 
 

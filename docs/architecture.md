@@ -492,7 +492,7 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    bytes, the 10 MB cap applies, and encrypted PDFs are refused.)
 7. **Actions:**
    - Process selected / Skip the rest / Always skip sender / Always process sender
-   - Next 50, with the next page loaded in the background
+   - Next 50, with the next page loaded in the background; Previous 50 back to a page already seen
    - Skipped emails stay hidden unless "Show skipped" is on
 
    (S-31.5: `POST /mail/sessions/{id}/decisions` processes (a group's lead only), skips, or brings
@@ -508,8 +508,12 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    quick read is finished, the next page is loaded and read in the background (`keep_ahead`, after
    `google.label_page`), so `POST /mail/sessions/{id}/advance` shows it at once. The page API gives
    each page's own quick-read status and `reviewed`, the emails on pages 1 to N, for
-   "Page 3 · 150 of ~1,240 reviewed". "Process selected" only records the decision; S-32.1 turns
-   processed emails into documents.)
+   "Page 3 of ~25 · 150 of ~1,240 reviewed". "Process selected" only records the decision; S-32.1
+   turns processed emails into documents. S-34.15: `POST /mail/sessions/{id}/back` moves
+   `current_page` back one page, from the emails already saved, with no Gmail call (409 on page 1);
+   "Next 50" then moves through the saved pages and only asks Gmail past the last one. The page
+   count reads "of 3" once every page is loaded, "of ~25" from Gmail's estimate, else
+   "of at least 3".)
 
 ### 8.4 Processing and sync
 

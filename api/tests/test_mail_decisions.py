@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
@@ -356,6 +356,72 @@ def test_the_next_page_is_loaded_ahead_and_shown_at_once(
     assert beyond.json()["detail"] == "The next page isn't loaded yet."
 
 
+# --- Going back (S-34.15) ---
+
+
+def test_going_back_and_forward_shows_saved_pages_without_asking_gmail(
+    load_ahead: FakeGmail, asha: User, asha_client: TestClient, account: uuid.UUID
+) -> None:
+    session = search(asha_client, account)
+    sid = session["id"]
+    asha_client.post(f"/mail/sessions/{sid}/advance")  # page 2 in view
+    page_two = [m["id"] for m in page(asha_client, sid, 2)["messages"]]
+    m0 = rows(asha.id, sid, 2)[0]
+    decide(asha_client, sid, "skip", [m0.id])
+    on_three = asha_client.post(f"/mail/sessions/{sid}/advance").json()
+    assert (on_three["current_page"], on_three["page_no"]) == (3, 3)
+    calls, saved = len(load_ahead.urls), len(load_ahead.lists)
+
+    back = asha_client.post(f"/mail/sessions/{sid}/back")
+    assert back.status_code == 200, back.text
+    assert (back.json()["current_page"], back.json()["page_no"]) == (2, 3)
+    assert asha_client.get("/mail/sessions/latest").json()["current_page"] == 2
+    shown = page(asha_client, sid, 2)
+    assert [m["id"] for m in shown["messages"]] == page_two
+    assert shown["messages"][0]["decision"] == "skipped"  # as it was saved
+    # A decision there can still be changed.
+    assert decide(asha_client, sid, "unskip", [m0.id]) == {"changed": [str(m0.id)]}
+    assert page(asha_client, sid, 2)["messages"][0]["decision"] is None
+
+    assert asha_client.post(f"/mail/sessions/{sid}/back").json()["current_page"] == 1
+    forward = asha_client.post(f"/mail/sessions/{sid}/advance").json()
+    assert (forward["current_page"], forward["page_no"], forward["status"]) == (2, 3, "ready")
+    assert asha_client.post(f"/mail/sessions/{sid}/advance").json()["current_page"] == 3
+
+    assert (len(load_ahead.urls), len(load_ahead.lists)) == (calls, saved)  # no Gmail call
+    with user_session(asha.id) as db:
+        count = db.scalar(
+            select(func.count())
+            .select_from(MailMessage)
+            .where(MailMessage.session_id == uuid.UUID(sid))
+        )
+    assert count == 120  # no email saved twice
+
+
+def test_going_back_keeps_loading_ahead_until_the_newest_page_is_in_view(
+    load_ahead: FakeGmail, asha: User, asha_client: TestClient, account: uuid.UUID
+) -> None:
+    session = search(asha_client, account)
+    sid = session["id"]
+    asha_client.post(f"/mail/sessions/{sid}/advance")  # page 2 in view, page 3 loaded ahead
+    asha_client.post(f"/mail/sessions/{sid}/back")
+    assert len(load_ahead.lists) == 3
+    moved = asha_client.post(f"/mail/sessions/{sid}/advance").json()
+    assert (moved["current_page"], moved["page_no"]) == (2, 3)
+    assert len(load_ahead.lists) == 3  # page 3 was already saved: nothing more to ask
+
+
+def test_going_back_on_the_first_page_is_refused(
+    load_ahead: FakeGmail, asha_client: TestClient, ben_client: TestClient, account: uuid.UUID
+) -> None:
+    session = search(asha_client, account)
+    refused = asha_client.post(f"/mail/sessions/{session['id']}/back")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "This is the first page."
+    assert asha_client.get("/mail/sessions/latest").json()["current_page"] == 1
+    assert ben_client.post(f"/mail/sessions/{session['id']}/back").status_code == 404
+
+
 def test_a_page_isnt_loaded_ahead_until_the_page_in_view_is_read(
     load_ahead: FakeGmail, asha: User
 ) -> None:
@@ -452,6 +518,7 @@ def test_an_admin_viewing_as_the_user_is_refused(
         )
         assert decided.status_code == 403
         assert admin_client.post(f"/mail/sessions/{session['id']}/advance").status_code == 403
+        assert admin_client.post(f"/mail/sessions/{session['id']}/back").status_code == 403
         assert admin_client.get("/mail/sender-rules").status_code == 403
         put = admin_client.put(
             "/mail/sender-rules", json={"sender": "a@b.ae", "rule": "always_skip"}

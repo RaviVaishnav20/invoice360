@@ -145,6 +145,12 @@ const PAGE_2 = Array.from({ length: 50 }, (_, i) => ({
   page_position: i,
 }));
 
+const PAGE_3 = Array.from({ length: 50 }, (_, i) => ({
+  ...message(`p3-${i}`, { from: [`Shop ${i}`, `hi@shop${i}.ae`], subject: `Page three ${i}` }),
+  page_no: 3,
+  page_position: i,
+}));
+
 const SESSION = {
   id: SESSION_ID,
   account_id: "22222222-2222-4222-8222-222222222222",
@@ -213,6 +219,7 @@ type Played = {
   rules: { sender: string; rule: string }[];
   removed: string[];
   advanced: number;
+  back: number;
   fetched: number;
   syncTicks: { ticked: string[]; unticked: string[] }[];
   syncDecisions: { action: string; ids: string[] }[];
@@ -231,12 +238,13 @@ async function playGmail(
     rules: [],
     removed: [],
     advanced: 0,
+    back: 0,
     fetched: 0,
     syncTicks: [],
     syncDecisions: [],
   };
   let state = { ...SESSION, ...session };
-  const pages: Record<number, typeof MESSAGES> = { 1: MESSAGES, 2: PAGE_2 };
+  const pages: Record<number, typeof MESSAGES> = { 1: MESSAGES, 2: PAGE_2, 3: PAGE_3 };
   let ruleChanged: string[] = [];
   await page.route("**/api/connected-accounts", (route) =>
     route.fulfill({
@@ -305,7 +313,16 @@ async function playGmail(
     if (path === `/mail/sessions/${SESSION_ID}/advance`) {
       played.advanced += 1;
       const current = state.current_page + 1;
-      state = { ...state, current_page: current, page_no: current + 1, has_more: true };
+      // The page after the newest is loaded ahead; a saved page is just shown (S-34.15).
+      state = { ...state, current_page: current, page_no: Math.max(state.page_no, current + 1) };
+      return route.fulfill({ json: state });
+    }
+    if (path === `/mail/sessions/${SESSION_ID}/back`) {
+      played.back += 1;
+      if (state.current_page <= 1) {
+        return route.fulfill({ status: 409, json: { detail: "This is the first page." } });
+      }
+      state = { ...state, current_page: state.current_page - 1 };
       return route.fulfill({ json: state });
     }
     if (path === `/mail/sessions/${SESSION_ID}/next`) {
@@ -360,7 +377,7 @@ async function openScreen(page: Page, session: Partial<typeof SESSION> = {}): Pr
   const played = await playGmail(page, session);
   await signIn(page, USER_EMAIL);
   await page.goto("/email");
-  await expect(page.getByTestId("page-summary")).toHaveText("Page 1 · 50 of ~1,240 reviewed");
+  await expect(page.getByTestId("page-summary")).toHaveText(/^Page 1 of /);
   return played;
 }
 
@@ -605,7 +622,9 @@ test("next 50 shows the page loaded ahead at once", async ({ page }) => {
   // Page 2 was loaded and read in the background while page 1 was reviewed.
   const played = await openScreen(page, { page_no: 2 });
   await page.getByRole("button", { name: "Next 50" }).click();
-  await expect(page.getByTestId("page-summary")).toHaveText("Page 2 · 100 of ~1,240 reviewed");
+  await expect(page.getByTestId("page-summary")).toHaveText(
+    "Page 2 of ~25 · 100 of ~1,240 reviewed",
+  );
   await expect(rows(page)).toHaveCount(50);
   await expect(rows(page).first()).toContainText("Page two 0");
   expect(played.advanced).toBe(1);
@@ -613,8 +632,38 @@ test("next 50 shows the page loaded ahead at once", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Loading next 50…" })).toHaveCount(0);
 });
 
+test("previous 50 goes back to a page already seen, and next 50 comes back to it", async ({
+  page,
+}) => {
+  const played = await openScreen(page, { page_no: 2 });
+  const summary = page.getByTestId("page-summary");
+  const previous = page.getByRole("button", { name: "Previous 50" });
+  await expect(previous).toHaveCount(0); // hidden on page 1
+  await page.getByRole("button", { name: "Next 50" }).click();
+  await expect(summary).toHaveText("Page 2 of ~25 · 100 of ~1,240 reviewed");
+  const pageTwo = await rows(page).allInnerTexts();
+  await page.getByRole("button", { name: "Next 50" }).click();
+  await expect(summary).toHaveText("Page 3 of ~25 · 150 of ~1,240 reviewed");
+  await expect(rows(page).first()).toContainText("Page three 0");
+
+  await previous.click();
+  await expect(summary).toHaveText("Page 2 of ~25 · 100 of ~1,240 reviewed");
+  expect(await rows(page).allInnerTexts()).toEqual(pageTwo);
+  await page.getByRole("button", { name: "Next 50" }).click();
+  await expect(rows(page).first()).toContainText("Page three 0");
+  await expect(summary).toHaveText("Page 3 of ~25 · 150 of ~1,240 reviewed");
+
+  await previous.click();
+  await expect(summary).toHaveText("Page 2 of ~25 · 100 of ~1,240 reviewed");
+  await previous.click();
+  await expect(summary).toHaveText("Page 1 of ~25 · 50 of ~1,240 reviewed");
+  await expect(previous).toHaveCount(0);
+  expect([played.advanced, played.back, played.fetched]).toEqual([3, 3, 0]); // never Gmail
+});
+
 test("the last page says there are no more", async ({ page }) => {
   await openScreen(page, { has_more: false });
+  await expect(page.getByTestId("page-summary")).toHaveText("Page 1 of 1 · 50 of ~1,240 reviewed");
   await expect(page.getByText("That's every email found.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Next 50" })).toHaveCount(0);
 });
@@ -684,7 +733,9 @@ test("the switch moves between the search and new from Gmail", async ({ page }) 
   await playGmail(page, {}, NEW_MESSAGES);
   await signIn(page, USER_EMAIL);
   await page.goto("/email");
-  await expect(page.getByTestId("page-summary")).toHaveText("Page 1 · 50 of ~1,240 reviewed");
+  await expect(page.getByTestId("page-summary")).toHaveText(
+    "Page 1 of ~25 · 50 of ~1,240 reviewed",
+  );
   await expect(page.getByTestId("new-count")).toHaveText("2");
 
   await viewButton(page, "New from Gmail").click();
