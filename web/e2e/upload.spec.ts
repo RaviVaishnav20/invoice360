@@ -105,7 +105,9 @@ test("uploading 2 images lists both in their batch", async ({ page }) => {
   for (const name of names) await expect(recent.filter({ hasText: name })).toBeVisible();
 });
 
-test("the status chip moves through the stages to Processed without a reload", async ({ page }) => {
+test("the status chip moves through the stages to a result without a reload", async ({ page }) => {
+  // Triage and extraction are real AI calls in the e2e stack: give them time.
+  test.setTimeout(90_000);
   await signIn(page);
   await page.goto("/upload");
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
@@ -124,7 +126,9 @@ test("the status chip moves through the stages to Processed without a reload", a
   await expect(chip).toHaveText(/Preparing|Checking quality|Classifying|Reading|Checking totals/, {
     timeout: 10_000,
   });
-  await expect(chip).toHaveText("Processed", { timeout: 60_000 });
+  // Random pixels are classified by the real model, which may call them a bill or not: either
+  // way the chip must reach a result by live updates alone.
+  await expect(chip).toHaveText(/^(Processed|Not a bill|Needs review)$/, { timeout: 60_000 });
   expect(await page.evaluate(() => (window as unknown as Record<string, boolean>).__noReload)).toBe(
     true,
   );
@@ -135,7 +139,9 @@ test("the same image again shows 'Already uploaded'", async ({ page }) => {
   await page.goto("/upload");
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 
-  const image = randomPng();
+  // Large enough to pass the quality check, so the first never stops as unclear: an exact copy of
+  // an unclear (or failed) document runs it again instead of being a duplicate (S-34.14).
+  const image = randomPng(640);
   const first = `photo-${tag()}.png`;
   const again = `photo-${tag()}-again.png`;
   await picker(page).setInputFiles({ name: first, mimeType: "image/png", buffer: image });
@@ -223,32 +229,48 @@ test("uploading 10 files shows the batch counts moving live until done", async (
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
   // Gone if the page loads again: the counts must change by live updates alone.
   await page.evaluate(() => ((window as unknown as Record<string, boolean>).__noReload = true));
-  // Every value the "Unclear image" count of any batch shows, in order.
-  await page.evaluate(() => {
+  // Every value the "Unclear image" count of this test's batch shows, in order. Other tests upload
+  // as the same user meanwhile, so their batches can be listed above it.
+  const run = tag();
+  await page.evaluate((run) => {
     const seen: string[] = [];
     (window as unknown as Record<string, string[]>).__unclearCounts = seen;
     new MutationObserver(() => {
-      const chip = document.querySelector(
-        '[data-testid="batch"] [data-testid="batch-count"][data-status="unclear_image"]',
+      const batch = Array.from(document.querySelectorAll('[data-testid="batch"]')).find((b) =>
+        b.textContent?.includes(run),
       );
+      const chip = batch?.querySelector('[data-testid="batch-count"][data-status="unclear_image"]');
       const text = chip?.textContent ?? "";
       if (text && seen[seen.length - 1] !== text) seen.push(text);
     }).observe(document.body, { subtree: true, childList: true, characterData: true });
-  });
+  }, run);
+
+  // The first file goes up on its own (its reply gives the batch); the other nine are held until
+  // the batch shows its first result, so the count is seen climbing however fast the checks are.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let uploads = 0;
+  await page.route(
+    (url) => url.pathname === "/api/documents",
+    async (route) => {
+      if (route.request().method() === "POST" && uploads++ > 0) await held;
+      await route.continue();
+    },
+  );
 
   // Too small to read: each one stops at the quality check, so no AI call is needed.
-  const names = Array.from({ length: 10 }, (_, i) => `bulk-${i}-${tag()}.png`);
+  const names = Array.from({ length: 10 }, (_, i) => `bulk-${i}-${run}.png`);
   await picker(page).setInputFiles(
     names.map((name) => ({ name, mimeType: "image/png", buffer: randomPng(16) })),
   );
 
   const batch = page
     .getByTestId("batch")
-    .filter({ has: page.getByTestId("batch-document").filter({ hasText: names[0] }) });
-  await expect(batch.getByTestId("batch-count").filter({ hasText: "Unclear image" })).toHaveText(
-    "Unclear image 10",
-    { timeout: 60_000 },
-  );
+    .filter({ has: page.getByTestId("batch-document").filter({ hasText: run }) });
+  const unclear = batch.getByTestId("batch-count").filter({ hasText: "Unclear image" });
+  await expect(unclear).toHaveText("Unclear image 1", { timeout: 30_000 });
+  release();
+  await expect(unclear).toHaveText("Unclear image 10", { timeout: 60_000 });
   await expect(batch.getByTestId("batch-progress-text")).toHaveText("10 documents");
   await expect(batch.getByRole("progressbar")).toHaveCount(0); // shown only while running
   const group = batch.locator('[data-testid="status-group"][data-status="unclear_image"]');
