@@ -9,8 +9,14 @@
 - **Try again**, for a document stopped as `unclear_image` or `failed`, runs the same file
   through the pipeline again from the start, as uploading it again does (S-34.14): after a fix to
   the checks, a document imported from Gmail has no file of the user's to upload again.
-- **It is a contract**, for a `not_a_bill` document, records that the user says it is a service
-  contract and sends it on to have its terms read, never as a charge (S-21.4).
+- **Read again as…**, for a finished or stopped document, saves what the user now says it is
+  (`user_kind`, S-34.21; None is "Detect automatically") and reads it again from triage, or from
+  the start when it stopped before triage could be trusted (unclear or failed). Each reading drops
+  what an earlier one saved (an invoice, a statement, a contract, flights). It replaces "It is a
+  contract" (S-21.4), which is now "Read again as… Contract".
+- **Keep my kind**, for a document in review because triage said it isn't what the user said,
+  reads it as the user said after all: an invoice or receipt is read as one, a travel document's
+  flights are read, and "Other" makes it `not_a_bill` (S-34.21).
 
 Replace and retake are open to a document in a status the user can fix (`REPLACEABLE`). The new
 file is stored under a new key before the database changes; if they don't commit, it is deleted
@@ -28,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.documents.filetypes import PDF, SNIFF_BYTES, TABLE_MIMES, FileType, sniff
 from app.documents.keys import replacement_key
+from app.documents.kinds import KIND_MISMATCH, NOT_A_BILL, TRAVEL_RECORD, UserKind
 from app.documents.service import (
     MAX_FILE_BYTES,
     RERUN_ON_REUPLOAD,
@@ -36,10 +43,10 @@ from app.documents.service import (
     IncomingFile,
     check_type,
     clean_filename,
+    forget_readings,
 )
 from app.documents.states import REPLACEABLE, transition
 from app.models import Document, DocumentPage, DocumentStatus
-from app.pipeline.contract import CONTRACT
 from app.pipeline.tasks import queue_stage, start_pipeline
 from app.storage import FileTooLarge, Storage, StoredFile
 
@@ -50,7 +57,9 @@ S = DocumentStatus
 NOT_REPLACEABLE = "Only a document that stopped with a problem can be replaced."
 TRY_AGAIN_ONLY = "Only a document stopped as unclear or failed can be tried again."
 NOT_A_BILL_ONLY = "Only a document marked as not a bill can be processed anyway."
-NOT_A_BILL_ONLY_CONTRACT = "Only a document marked as not a bill can be made a contract."
+READ_AGAIN_ONLY = "This document can't be read again now. Wait until it finishes."
+NOT_A_MISMATCH = "Only a document that isn't what you said can keep your choice."
+KEPT_OTHER = "You said this isn't a bill"
 ONE_FILE = "This document is a single file. Use Replace file instead."
 PAGE_NOT_FOUND = "Page not found."
 PAGE_MUST_BE_PHOTO = "A page must be a photo. Use jpg, png, webp or heic."
@@ -311,18 +320,60 @@ def process_anyway(db: Session, document: Document) -> None:
         log.exception("could not queue document %s", document.id)
 
 
-def mark_contract(db: Session, document: Document) -> None:
-    """The user says a `not_a_bill` document is a service contract: read its terms (S-21.4).
+# Read again from triage (its pages are made and checked), or from the start (it stopped before).
+READ_AGAIN_FROM_TRIAGE: frozenset[S] = frozenset({S.PROCESSED, S.NEEDS_REVIEW, S.NOT_A_BILL})
+READ_AGAIN: frozenset[S] = READ_AGAIN_FROM_TRIAGE | RERUN_ON_REUPLOAD
+
+
+def read_as(db: Session, document: Document, user_kind: UserKind | None) -> None:
+    """Read a finished or stopped document again as `user_kind` (None: "Detect automatically").
     Raises `Conflict`."""
-    if document.status != S.NOT_A_BILL:
-        raise Conflict(NOT_A_BILL_ONLY_CONTRACT)
-    transition(db, document, S.TRIAGE, {"action": "mark_contract"})
+    if document.status not in READ_AGAIN:
+        raise Conflict(READ_AGAIN_ONLY)
+    details = {"action": "read_as", "user_kind": user_kind.value if user_kind else None}
+    from_triage = document.status in READ_AGAIN_FROM_TRIAGE
+    transition(db, document, S.TRIAGE if from_triage else S.QUEUED, details)
+    forget_readings(db, document)  # a reading that stops early leaves nothing behind
+    document.user_kind = user_kind.value if user_kind else None
+    document.triage = None
+    document.rejection_reason = None
+    document.receipt_boxes = None
+    if not from_triage:
+        document.quality = None
+    db.commit()
+    log.info("document %s: reading again as %s", document.id, details["user_kind"] or "detected")
+    if not from_triage:
+        start_pipeline(document.user_id, document.id)
+        return
+    try:
+        queue_stage("triage", str(document.user_id), str(document.id))
+    except Exception:  # saved as triage; it can be queued again later
+        log.exception("could not queue document %s", document.id)
+
+
+def keep_kind(db: Session, document: Document) -> None:
+    """Triage said the document isn't what the user said; the user keeps their kind. An invoice
+    or receipt is read as one, a travel document's flights are read, and "Other" stops as not a
+    bill. Raises `Conflict`."""
+    triage = document.triage or {}
+    if document.status != S.NEEDS_REVIEW or not triage.get(KIND_MISMATCH) or not document.user_kind:
+        raise Conflict(NOT_A_MISMATCH)
+    user_kind = UserKind(document.user_kind)
     # The model's answer stays on record, marked as overruled.
-    document.triage = {**(document.triage or {}), "user_says_contract": True}
-    document.doc_kind = CONTRACT
+    document.triage = {**triage, "user_kept_kind": True}
+    if user_kind == UserKind.OTHER:
+        transition(db, document, S.NOT_A_BILL, {"action": "keep_kind"})
+        document.doc_kind = NOT_A_BILL
+        document.rejection_reason = KEPT_OTHER
+        db.commit()
+        log.info("document %s: kept as not a bill", document.id)
+        return
+    transition(db, document, S.TRIAGE, {"action": "keep_kind"})
+    # A travel document is read for its flights; an invoice's kind is left for extraction.
+    document.doc_kind = TRAVEL_RECORD if user_kind == UserKind.TRAVEL else None
     document.rejection_reason = None
     db.commit()
-    log.info("document %s: marked as a contract", document.id)
+    log.info("document %s: kept as %s", document.id, user_kind.value)
     try:
         queue_stage("extract", str(document.user_id), str(document.id))
     except Exception:  # saved as triage; it can be queued again later

@@ -95,6 +95,27 @@ ingest → preprocess → quality gate → triage → route
      separate bills, even when they share an order or source document number.
    - a box around each receipt when one page or photo holds several (`receipt_boxes`, in
      thousandths of the page), from triage v5 (S-34.12).
+   - **What the user said it is (S-34.21, `app.documents.kinds`):** the Upload and Scan screens
+     ask "What is it?" for the whole batch: Detect automatically (the default), Invoice or receipt,
+     Bank or card statement, Flight or travel document, Contract or Other (Investment statement
+     joins with S-34.22). The last choice is remembered on the device. It is saved on the document
+     as `user_kind` (null for Detect automatically), and parts cut from it inherit it.
+     - A statement or contract skips the triage call: the document is read as one straight away
+       (triage stored as `{user_kind, doc_kind, skipped}`). A statement starts as `bank_statement`
+       and becomes `card_statement` once its account turns out to be a credit card's.
+     - Any other kind is told to triage (from v7), which follows it unless the file clearly isn't
+       that. When triage's kind doesn't fit (an invoice that looks like a statement, contract,
+       travel record or not a bill; a travel document that looks like a statement, contract or not
+       a bill; "Other" that looks like a bill), the document goes to `needs_review` saying both
+       ("You said this is an invoice or receipt, but it looks like a bank statement"), with
+       `kind_mismatch` in its triage, before any split. The panel offers "Read as" what it looks
+       like, or keeping the user's kind (`POST /documents/{id}/keep-kind`): an invoice is read as
+       one, a travel document's flights are read, "Other" becomes `not_a_bill`.
+     - "Read again as…" in the document panel (`POST /documents/{id}/read-as`) changes the kind of
+       a finished or stopped document and reads it again: from triage when it got that far
+       (processed, needs_review, not_a_bill), from the start otherwise (unclear_image, failed).
+       What an earlier reading saved (invoice, statement, contract, flights) is dropped first.
+     - A CSV or Excel statement is always a statement; its kind is ignored.
 5. **Route:** by `doc_kind`.
    - **Several bills on separate pages** (a noon order with one tax invoice per item, a phone scan
      of several receipts) split the document, unless it is a statement, a contract, not a bill,
@@ -218,8 +239,8 @@ not_a_bill`
 A `contract` (triage v2, S-21.4) is a signed application form, service agreement or plan contract
 with a minimum term. Its terms are read into `contracts` by the extract stage
 (`schemas/contracts/v1/`) instead of an invoice, and the document ends `processed` with no invoice:
-nothing was paid on it, so it never adds to spend. A user can turn a `not_a_bill` document into a
-contract ("It is a contract").
+nothing was paid on it, so it never adds to spend. A user can read any finished document again as
+a contract ("Read again as… Contract", S-34.21; it replaced "It is a contract").
 
 A `flight_ticket` is an e-ticket or ticket receipt with the fare paid, and a `hotel_booking` a
 confirmation or invoice with the price (triage v3, S-22.1). A boarding pass, a check-in reminder, a

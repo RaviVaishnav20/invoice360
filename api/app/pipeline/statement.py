@@ -54,6 +54,7 @@ from typing import Any
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.documents.kinds import SKIPPED
 from app.documents.states import transition
 from app.extraction.statement_schema import statement_account_type
 from app.models import AccountType, Contract, Document, DocumentStatus, Invoice, Statement
@@ -131,6 +132,10 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
         )
         bank = header.bank
     statement_type = statement_account_type(kind)
+    if triage.get(SKIPPED):
+        # The user said "statement" and triage was skipped (S-34.21): its account tells which.
+        card = kind == AccountType.CREDIT_CARD
+        document.doc_kind = "card_statement" if card else "bank_statement"
     resolution = resolve_statement_type(
         db,
         [header.bank, bank],

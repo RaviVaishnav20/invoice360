@@ -209,3 +209,5 @@ comes up during a story that's outside its scope.
 | Cancelled flights on Travel | S-34.20 lists every segment of a flight ticket, even when a refund later cancelled the booking; a fully refunded booking's flights could be hidden or marked cancelled |
 | Trains and buses on Travel | S-34.20 lists flights only; train and bus legs (IRCTC, RTA) are skipped |
 | Travel record eval set | Triage v6's `travel_record` and `travel_record/v1` have recorded test fixtures only; add labelled boarding passes, itineraries and airline emails to `evals/` |
+| Region rules for a contract picked on upload | S-34.21 skips triage for a file the user says is a contract, so its terms are read without a country's date rules (`no_region`); the user's `home_country` could stand in |
+| Fake AI in the e2e stack | `make e2e` sends triage and extraction to the real Foundry models from `.env` (an upload of random pixels is really classified), so specs that go past the quality gate cost AI calls and can only check that a result arrives. A provider answering from recorded fixtures when `E2E_STACK=true` would make them exact |

@@ -60,6 +60,7 @@ from sqlalchemy.orm import Session
 from app.budget import service as budget
 from app.config import get_settings
 from app.db import user_session
+from app.documents.kinds import STATEMENT_KINDS
 from app.documents.splitting import parts_of, queue_parts
 from app.documents.states import InvalidTransition, transition
 from app.flights.sync import TRAVEL_RECORD
@@ -71,7 +72,7 @@ from app.pipeline.preprocess import preprocess_document
 from app.pipeline.quality import quality_document
 from app.pipeline.statement import route_statement
 from app.pipeline.travel_record import extract_travel_record
-from app.pipeline.triage import STATEMENT_KINDS, triage_document
+from app.pipeline.triage import triage_document
 from app.pipeline.validate import validate_document
 from app.statements.extract import PagesNotRead
 from app.statements.tables import is_table, triage_table

@@ -1,6 +1,6 @@
 """The documents API (S-3.1).
 
-    POST   /documents                 upload (multipart: files, optional batch_id and combine)
+    POST   /documents                 upload (multipart: files, optional batch_id, combine and kind)
     GET    /documents                 list, newest first (filter by status and batch)
     GET    /documents/{id}            one document, with its pages and events
     GET    /documents/{id}/file       the file as uploaded
@@ -10,7 +10,8 @@
     POST   /documents/{id}/replace           replace the file of a stopped document (S-6.3)
     POST   /documents/{id}/pages/{n}/replace replace one photo of a combined document (S-6.3)
     POST   /documents/{id}/process-anyway    a `not_a_bill` document is a bill after all (S-6.3)
-    POST   /documents/{id}/is-contract       a `not_a_bill` document is a service contract (S-21.4)
+    POST   /documents/{id}/read-as           read it again as the kind the user picks (S-34.21)
+    POST   /documents/{id}/keep-kind         not what triage saw: read it as the user said (S-34.21)
     POST   /documents/{id}/split             undo the merges into this document (S-17.3)
     POST   /documents/{id}/password          the password of a `password_needed` PDF (S-24.3), typed
                                              or picked from the saved ones (S-34.5)
@@ -41,7 +42,7 @@ from fastapi import (
 )
 from fastapi import status as http
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -52,12 +53,14 @@ from app.documents.fixes import (
     Conflict,
     FixError,
     PageMissing,
-    mark_contract,
+    keep_kind,
     process_anyway,
+    read_as,
     replace_file,
     replace_page,
     try_again,
 )
+from app.documents.kinds import KIND_MISMATCH, UserKind, family_of, offered
 from app.documents.merging import Changed, MergeError, NotMerged, split
 from app.documents.receipts import (
     MAX_BOXES,
@@ -110,6 +113,7 @@ NOT_FOUND = "Document not found."
 PAGE_NOT_FOUND = "Page not found."
 NO_SINGLE_FILE = "This document was combined from several files. Open its pages instead."
 FILE_MISSING = "The file is missing from storage."
+UNKNOWN_KIND = "Pick what the file is from the list."
 
 StorageDep = Annotated[Storage, Depends(get_storage)]
 
@@ -144,6 +148,8 @@ class DocumentOut(BaseModel):
     sha256: str
     status: DocumentStatus
     doc_kind: str | None
+    # What the user said it is (S-34.21); None is "Detect automatically".
+    user_kind: UserKind | None = None
     page_count: int
     has_file: bool
     duplicate_of: uuid.UUID | None
@@ -244,6 +250,24 @@ class DocumentDetail(DocumentOut):
     # receipts wait to be marked or once they were cropped; a crop's original, when the crop
     # still holds several. None otherwise.
     mark_receipts_on: uuid.UUID | None = None
+    # In review because it isn't what the user said (S-34.21): what it looks like instead, as the
+    # kind the user would pick. None otherwise.
+    looks_like: UserKind | None = None
+
+
+class ReadAsIn(BaseModel):
+    """What to read a document again as: a kind the user can pick, or "auto" (S-34.21)."""
+
+    kind: str
+
+    @field_validator("kind")
+    @classmethod
+    def _offered(cls, value: str) -> str:
+        try:
+            offered(value)
+        except ValueError:
+            raise ValueError(UNKNOWN_KIND) from None
+        return value
 
 
 class DocumentList(BaseModel):
@@ -313,14 +337,19 @@ def upload(
     files: Annotated[list[UploadFile], File(description=f"Up to {MAX_FILES} files")],
     batch_id: Annotated[uuid.UUID | None, Form()] = None,
     combine: Annotated[bool, Form()] = False,
+    kind: Annotated[str | None, Form(description="What the files are (S-34.21)")] = None,
 ) -> UploadOut:
     """Store each file as a document in one batch (a new one unless `batch_id` is given), or all
-    of them as one document when `combine` is true. Returns a result per file; 422 when none was
-    stored."""
+    of them as one document when `combine` is true. `kind` is what the user says they are, or
+    "auto" (the default). Returns a result per file; 422 when none was stored."""
+    try:
+        user_kind = offered(kind)
+    except ValueError:
+        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, UNKNOWN_KIND) from None
     incoming = [IncomingFile(f.filename or "", f.file) for f in files]
     try:
         result = upload_documents(
-            db, storage, user.id, incoming, batch_id=batch_id, combine=combine
+            db, storage, user.id, incoming, batch_id=batch_id, combine=combine, user_kind=user_kind
         )
     except BatchNotFound as exc:
         raise HTTPException(http.HTTP_404_NOT_FOUND, str(exc)) from None
@@ -397,8 +426,20 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
             "password": _prompt(db, document),
             **_split(db, document),
             "mark_receipts_on": mark_target(db, document),
+            "looks_like": _looks_like(document),
         }
     )
+
+
+def _looks_like(document: Document) -> UserKind | None:
+    """What a document in review because it isn't what the user said looks like (S-34.21)."""
+    triage = document.triage or {}
+    if document.status != DocumentStatus.NEEDS_REVIEW or not triage.get(KIND_MISMATCH):
+        return None
+    doc_kind = triage.get("doc_kind")
+    if not triage.get("is_bill") and doc_kind != "travel_record":
+        doc_kind = "not_a_bill"
+    return family_of(doc_kind if isinstance(doc_kind, str) else None)
 
 
 def _split(db: Session, document: Document) -> dict[str, object]:
@@ -606,15 +647,35 @@ def try_document_again(document_id: uuid.UUID, user: CurrentUser, db: UserDB) ->
 
 
 @router.post(
-    "/{document_id}/is-contract",
+    "/{document_id}/read-as",
     response_model=DocumentDetail,
     responses={404: {}, 409: {}},
 )
-def mark_document_contract(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
-    """The user says a document marked `not_a_bill` is a service contract: read its terms."""
+def read_document_as(
+    document_id: uuid.UUID, body: ReadAsIn, user: CurrentUser, db: UserDB
+) -> DocumentDetail:
+    """Read a finished or stopped document again as the kind the user picks, or "auto" (S-34.21).
+    409 while it is still being read, or when it can't be read again (merged, split, …)."""
     document = _get_document(db, user.id, document_id)
     try:
-        mark_contract(db, document)
+        read_as(db, document, offered(body.kind))
+    except (FixError, InvalidTransition) as exc:
+        db.rollback()
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/keep-kind",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}},
+)
+def keep_document_kind(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
+    """The document isn't what the user said, as triage sees it; the user keeps their kind
+    (S-34.21). 409 when it isn't in review for that."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        keep_kind(db, document)
     except (FixError, InvalidTransition) as exc:
         db.rollback()
         raise _fix_failed(exc) from None

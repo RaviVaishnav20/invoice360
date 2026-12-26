@@ -12,7 +12,8 @@ import {
   pageUrl,
   parseDocumentDetail,
   contractHref,
-  isContractUrl,
+  canReadAgain,
+  keepKindUrl,
   readFixReply,
   rotateRight,
   viewSource,
@@ -43,6 +44,8 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   splitParts: [],
   splitFromFilename: null,
   markReceiptsOn: null,
+  userKind: null,
+  looksLike: null,
   sourceEmail: null,
   gmailAccount: null,
   ...over,
@@ -84,6 +87,8 @@ describe("parseDocumentDetail", () => {
       splitParts: [],
       splitFromFilename: null,
       markReceiptsOn: null,
+      userKind: null,
+      looksLike: null,
       sourceEmail: null,
       gmailAccount: null,
     });
@@ -286,9 +291,33 @@ describe("contractHref", () => {
     expect(contractHref(doc({ status: "extracting", contractId: "c1" }))).toBeNull();
     expect(contractHref(doc({ status: "processed" }))).toBeNull();
   });
+});
 
-  it("has the 'It is a contract' URL", () => {
-    expect(isContractUrl("d1")).toBe("/documents/d1/is-contract");
+describe("what the user said it is (S-34.21)", () => {
+  it("reads the kind and what a mismatch looks like", () => {
+    const parsed = parseDocumentDetail({
+      id: "d1",
+      status: "needs_review",
+      user_kind: "invoice",
+      looks_like: "statement",
+    });
+    expect(parsed?.userKind).toBe("invoice");
+    expect(parsed?.looksLike).toBe("statement");
+    expect(parseDocumentDetail({ id: "d1", user_kind: null })?.userKind).toBeNull();
+  });
+
+  it("offers to keep the user's kind only for a mismatch in review", () => {
+    const mismatch = doc({ status: "needs_review", userKind: "invoice", looksLike: "statement" });
+    expect(fixesFor(mismatch).mismatch).toEqual({ said: "invoice", looksLike: "statement" });
+    expect(fixesFor(doc({ status: "needs_review", userKind: "invoice" })).mismatch).toBeNull();
+    expect(keepKindUrl("d 1")).toBe("/documents/d%201/keep-kind");
+  });
+
+  it("offers 'Read again as' for finished or stopped documents only", () => {
+    for (const status of ["processed", "needs_review", "not_a_bill", "unclear_image", "failed"])
+      expect(canReadAgain(doc({ status }))).toBe(true);
+    for (const status of ["queued", "triage", "extracting", "split", "merged", "password_needed"])
+      expect(canReadAgain(doc({ status }))).toBe(false);
   });
 });
 
@@ -347,7 +376,7 @@ describe("fixesFor", () => {
       replace: false,
       tryAgain: false,
       processAnyway: false,
-      isContract: false,
+      mismatch: null,
       retakePages: [],
       password: null,
     });
@@ -362,7 +391,7 @@ describe("fixesFor", () => {
       replace: true,
       tryAgain: true,
       processAnyway: false,
-      isContract: false,
+      mismatch: null,
       retakePages: [],
       password: null,
     });
@@ -384,7 +413,7 @@ describe("fixesFor", () => {
       replace: true,
       tryAgain: false,
       processAnyway: true,
-      isContract: true,
+      mismatch: null,
       retakePages: [],
       password: null,
     });

@@ -5,6 +5,7 @@ import { apiErrorMessage, type ApiResult } from "@/lib/api";
 import { parsePasswordPrompt, type PasswordPrompt } from "@/lib/password-prompt";
 import { parseDocumentSource, type DocumentSource } from "@/lib/source-email";
 import { parseSplitFields, parseSplitParts, type SplitPart } from "@/lib/splits";
+import { parseUserKind, type KindChoice, type UserKind } from "@/lib/upload-kind";
 import {
   TOO_LARGE,
   VIEWABLE_IMAGES,
@@ -47,6 +48,10 @@ export type ViewerDocument = {
   /** The document whose receipts can be marked from this one (S-34.12): itself, or a crop's
    * original; null when there are none to mark. */
   markReceiptsOn: string | null;
+  /** What the user said it is (S-34.21); null is "Detect automatically". */
+  userKind: UserKind | null;
+  /** In review because it isn't what the user said: what it looks like instead. */
+  looksLike: UserKind | null;
 } & DocumentSource;
 
 /**
@@ -105,6 +110,8 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     splitParts: parseSplitParts(d.split_parts),
     splitFromFilename: text(d.split_from_filename),
     markReceiptsOn: text(d.mark_receipts_on),
+    userKind: parseUserKind(d.user_kind),
+    looksLike: parseUserKind(d.looks_like),
     ...parseDocumentSource(d),
   };
 }
@@ -152,8 +159,8 @@ export type Fixes = {
   tryAgain: boolean;
   /** "It is a bill — process anyway". */
   processAnyway: boolean;
-  /** "It is a contract": read its terms, never as a charge (S-21.4). */
-  isContract: boolean;
+  /** Not what the user said (S-34.21): read it as what it looks like, or keep their kind. */
+  mismatch: { said: UserKind; looksLike: UserKind } | null;
   /** "Retake page N", for a document combined from several photos: the pages that failed. */
   retakePages: number[];
   /** The password prompt of a protected PDF (S-24.3), while it has tries left. */
@@ -169,7 +176,10 @@ export function fixesFor(doc: ViewerDocument): Fixes {
     replace,
     tryAgain: doc.status === "unclear_image" || doc.status === "failed",
     processAnyway: doc.status === "not_a_bill",
-    isContract: doc.status === "not_a_bill",
+    mismatch:
+      doc.status === "needs_review" && doc.userKind && doc.looksLike
+        ? { said: doc.userKind, looksLike: doc.looksLike }
+        : null,
     retakePages: replace && combined ? doc.failedPages : [],
     password: doc.password && doc.password.attemptsLeft > 0 ? doc.password : null,
   };
@@ -181,7 +191,40 @@ export const retakeUrl = (id: string, pageNo: number) =>
 export const tryAgainUrl = (id: string) => `/documents/${encodeURIComponent(id)}/try-again`;
 export const processAnywayUrl = (id: string) =>
   `/documents/${encodeURIComponent(id)}/process-anyway`;
-export const isContractUrl = (id: string) => `/documents/${encodeURIComponent(id)}/is-contract`;
+export const keepKindUrl = (id: string) => `/documents/${encodeURIComponent(id)}/keep-kind`;
+
+// --- What the user says it is (S-34.21) ---
+
+/** Statuses a document can be read again from with "Read again as…": finished or stopped. */
+const READ_AGAIN = new Set(["processed", "needs_review", "not_a_bill", "unclear_image", "failed"]);
+
+/** "Read again as…" is offered for `doc`. */
+export const canReadAgain = (doc: ViewerDocument): boolean => READ_AGAIN.has(doc.status);
+
+/** Read `id` again as `choice`: `POST /documents/{id}/read-as`. Resolves to the document as it
+ * now is, or a message to show. */
+export async function readAgainAs(
+  id: string,
+  choice: KindChoice,
+): Promise<ApiResult<ViewerDocument>> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/documents/${encodeURIComponent(id)}/read-as`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: choice }),
+      cache: "no-store",
+    });
+  } catch {
+    return { ok: false, status: 0, message: apiErrorMessage(0, null) };
+  }
+  if (res.status === 401) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign("/sign-in");
+    return { ok: false, status: 401, message: "Signed out." };
+  }
+  return readFixReply(res.status, await res.json().catch(() => null));
+}
 
 /** The page of the contract read from `doc`, once it is processed; null otherwise. */
 export function contractHref(doc: ViewerDocument): string | null {

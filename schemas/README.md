@@ -24,10 +24,15 @@ Never change a version that has been used. Add a new version instead. There are 
   `flight_ticket` and a `hotel_booking` are (the fare or price paid); a boarding pass, check-in
   reminder, flight status notice or an itinerary with no price is `not_a_bill`. v1 and v2 stay for
   the evaluation comparison.
-- `triage/v6/`: the triage prompt now in use (S-34.20). Same as v5, and adds the
+- `triage/v6/`: the triage prompt from S-34.20. Same as v5, and adds the
   `travel_record` kind: a boarding pass, flight itinerary, booking confirmation without the fare,
   check-in reminder or flight notice that names a flight. It is not a bill; its flights are read
   for the Travel page. v1 to v5 stay for the evaluation comparison.
+- `triage/v7/`: the triage prompt now in use (S-34.21). Same as v6, and the user message may say
+  what the person who uploaded the file says it is (`user_kind.md`, filled from
+  `user_kinds.json`: invoice, travel or other; a statement or contract skips triage). The model
+  follows it unless the pages clearly aren't that. The schema is unchanged. v1 to v6 stay for the
+  evaluation comparison.
 - `travel_record/v1/`: reading the flights of a travel record (S-34.20), instead of an invoice:
   `prompt.md` (system; `{region_rules}` for its dates), `schema.json` (booking reference, other
   references, passengers, and per flight the route, dates, time, airline, flight number, cabin and

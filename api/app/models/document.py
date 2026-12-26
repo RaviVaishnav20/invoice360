@@ -188,6 +188,12 @@ class Document(Base):
             " AND (paused_stage IS NULL OR paused_stage IN ('triage', 'extract'))",
             name="paused_stage",
         ),
+        # What the user said the file is (S-34.21, `app.documents.kinds`); null is "Detect
+        # automatically".
+        CheckConstraint(
+            "user_kind IN ('invoice', 'statement', 'investment', 'travel', 'contract', 'other')",
+            name="user_kind",
+        ),
         # A statement's account (S-25.1): always the same user's.
         ForeignKeyConstraint(
             ["account_id", "user_id"],
@@ -242,6 +248,9 @@ class Document(Base):
         String(32), default=DocumentStatus.QUEUED, server_default=DocumentStatus.QUEUED.value
     )
     doc_kind: Mapped[str | None] = mapped_column(String(32))
+    # What the user said it is, on upload or with "Read again as…" (S-34.21); None is "Detect
+    # automatically". Triage follows it (`app.documents.kinds`).
+    user_kind: Mapped[str | None] = mapped_column(String(16))
     triage: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     quality: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     # The extract stage's answer and how it was asked for (S-7.2). Document content: never log it.

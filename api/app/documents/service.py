@@ -34,7 +34,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import IO, Any, BinaryIO, Literal, cast
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.documents import archive as zips
@@ -48,6 +48,7 @@ from app.documents.filetypes import (
     detect,
 )
 from app.documents.keys import document_prefix, original_key, part_key
+from app.documents.kinds import UserKind
 from app.documents.screenshots import restore_for_deleted
 from app.documents.states import record_initial, transition
 from app.flights.sync import sync_flights
@@ -56,10 +57,11 @@ from app.models import (
     Document,
     DocumentPage,
     DocumentStatus,
+    Invoice,
     SourceChannel,
 )
 from app.pipeline.tasks import start_pipeline
-from app.statements.save import statement_account
+from app.statements.save import drop_statement, statement_account
 from app.statements.special import refresh_accounts
 from app.storage import FileTooLarge, Storage, StoredFile
 from app.trips.grouping import group_trips
@@ -152,6 +154,7 @@ class _Upload:
         batch_id: uuid.UUID | None,
         channel: SourceChannel,
         batch_fields: dict[str, Any] | None = None,
+        user_kind: UserKind | None = None,
     ) -> None:
         self.db = db
         self.storage = storage
@@ -159,6 +162,7 @@ class _Upload:
         self.batch_id = batch_id
         self.channel = channel
         self.batch_fields = batch_fields or {}  # set on the batch this upload creates
+        self.user_kind = user_kind  # what the user said the files are (S-34.21)
         self.written: list[str] = []  # document prefixes to delete if the commit fails
 
     def batch(self) -> uuid.UUID:
@@ -222,6 +226,7 @@ class _Upload:
             size_bytes=size,
             sha256=sha256,
             original_key=key,
+            user_kind=self.user_kind,
             page_count=len(pages),
             status=status,
             duplicate_of=original,
@@ -252,6 +257,7 @@ class _Upload:
         """The same bytes as `document`, which stopped: run it again instead of keeping a copy."""
         self.discard(new_id)
         transition(self.db, document, DocumentStatus.QUEUED, {"action": "uploaded_again"})
+        document.user_kind = self.user_kind  # what the user says it is this time (S-34.21)
         document.doc_kind = None
         document.triage = None
         document.quality = None
@@ -406,9 +412,11 @@ def upload_documents(
     batch_id: uuid.UUID | None = None,
     combine: bool = False,
     channel: SourceChannel = SourceChannel.UPLOAD,
+    user_kind: UserKind | None = None,
 ) -> UploadResult:
     """Store `files` for `user_id` and commit. `db` must be scoped to that user. `channel` is
-    where the files came from (the Upload tab, the Android share target, the iOS Shortcut). Raises
+    where the files came from (the Upload tab, the Android share target, the iOS Shortcut), and
+    `user_kind` what the user said they are (S-34.21; None is "Detect automatically"). Raises
     `UploadError` when the request as a whole is refused; otherwise returns one result per file."""
     if not files:
         raise UploadError("Choose at least one file.")
@@ -420,7 +428,7 @@ def upload_documents(
             raise BatchNotFound("Batch not found.")
 
     _lock_user_documents(db, user_id)
-    upload = _Upload(db, storage, user_id, batch_id, channel)
+    upload = _Upload(db, storage, user_id, batch_id, channel, user_kind=user_kind)
     try:
         if combine and len(files) > 1:
             results = upload.combined(files)
@@ -585,6 +593,27 @@ def remove_document(db: Session, document: Document) -> list[str]:
     group_trips(db, document.user_id)  # trips keep their dates without it, or go
     sync_flights(db, document.user_id)  # its flights go, unless another document names them
     return prefixes
+
+
+def forget_readings(db: Session, document: Document) -> None:
+    """Drop what the pipeline read from `document` (its invoice, statement, contract and flights)
+    as deleting it does, but keep the document: it is about to be read again (S-34.21). Doesn't
+    commit."""
+    from app.pipeline.contract import drop_contract  # the pipeline imports this module
+
+    ids = [document.id]
+    restore_for_deleted(db, document.user_id, ids)
+    regroup_for_deleted(db, document.user_id, ids)
+    account_id = statement_account(db, document.id)
+    db.execute(delete(Invoice).where(Invoice.document_id == document.id))
+    drop_contract(db, document)
+    drop_statement(db, document)
+    document.extraction = None
+    document.doc_kind = None
+    db.flush()
+    refresh_accounts(db, document.user_id, [account_id])
+    group_trips(db, document.user_id)
+    sync_flights(db, document.user_id)  # a travel record's flights go with its reading
 
 
 def delete_files(storage: Storage, prefixes: Sequence[str]) -> None:
