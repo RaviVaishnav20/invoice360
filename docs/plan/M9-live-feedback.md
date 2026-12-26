@@ -524,18 +524,18 @@ merge one into the other, then rename the one left and change its type, with eve
 transaction, invoice and saved password following it.
 
 **Tasks**
-- [ ] On an account's page, "Merge into another account": pick the account to keep, see what
+- [x] On an account's page, "Merge into another account": pick the account to keep, see what
   will move (statements, transactions, invoices paid from it, passwords), and confirm.
-- [ ] One transaction moves every row that points at the merged account to the kept one:
+- [x] One transaction moves every row that points at the merged account to the kept one:
   `statements`, `transactions`, `invoices`, `documents`, `document_passwords`, `transfer_prompts`,
   and any other table with an `account_id` (checked from the models, with a test that fails if a
   new one is missed). Then the merged account is deleted.
-- [ ] Own transfers between the two accounts become nothing (a transfer from an account to
+- [x] Own transfers between the two accounts become nothing (a transfer from an account to
   itself); transfer pairs, matches and the ledger are worked out again for the kept account.
   Statements that overlap after the merge are shown in coverage (S-25.5), not silently dropped.
-- [ ] The kept account can then be renamed and its type changed (savings to current) from the
+- [x] The kept account can then be renamed and its type changed (savings to current) from the
   existing edit form; check the type change is allowed and its rules (card fields) hold.
-- [ ] Not offered in admin "view as"; written in the audit log; both accounts must be the user's.
+- [x] Not offered in admin "view as"; written in the audit log; both accounts must be the user's.
 
 **Acceptance criteria:** pytest: after a merge every row points at the kept account and the
 totals are unchanged; transfers between the two disappear; a merge across users is a 404; the

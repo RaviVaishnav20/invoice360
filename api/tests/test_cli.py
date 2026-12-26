@@ -188,12 +188,16 @@ def test_seed_e2e_removes_accounts(db: Session, monkeypatch: pytest.MonkeyPatch)
         assert seeded_accounts(scoped) == SEEDED_ACCOUNTS
 
 
-# The Accounts tab's (S-29.2) and the Overview filters test's (S-34.4).
+# The Accounts tab's (S-29.2), the Overview filters test's (S-34.4) and the merge test's (S-34.18).
 SEEDED_ACCOUNTS = [
     "E2E Card",
     "E2E Current",
     "E2E Filters Bank",
     "E2E Filters Card",
+    "E2E Merge Away DESKTOP",
+    "E2E Merge Away PHONE",
+    "E2E Merge Keep DESKTOP",
+    "E2E Merge Keep PHONE",
     "E2E Prompt current",
     "E2E Prompt savings",
 ]
@@ -270,7 +274,11 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
         statements = scoped.scalars(select(Statement)).all()
         # The yearly PDF's two statements (S-34.7) have no account.
         # The yearly PDF's two statements (S-34.7) and the prompts' one (S-34.8).
-        assert len(statements) == 3 + len(cli.E2E_FILTER_ACCOUNTS) + len(cli.E2E_YEARLY_PARTS)
+        # The merge test's (S-34.18): one per account, per project.
+        merging = len(cli.E2E_MERGE_ACCOUNTS) * len(cli.E2E_BULK_PROJECTS)
+        assert len(statements) == (
+            3 + len(cli.E2E_FILTER_ACCOUNTS) + len(cli.E2E_YEARLY_PARTS) + merging
+        )
         assert sorted(s.part_no for s in statements if s.account_id is None) == [1, 2]
         [card] = [s for s in statements if s.due_date is not None]
         today = dt.datetime.now(dt.UTC).date()

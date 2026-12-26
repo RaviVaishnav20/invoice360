@@ -203,6 +203,13 @@ E2E_QUEUE_DELETE_INVOICES = (
 # invoice in review to approve from the action bar.
 E2E_BULK_MERCHANT = "E2E Bulk Shop"
 E2E_BULK_PROJECTS = ("DESKTOP", "PHONE")
+# Two savings accounts per e2e project that are really one (S-34.18): the test merges "Away" into
+# "Keep". One statement each, in months of their own and with no rows, so no figure elsewhere
+# changes. (nickname, last 4, statement month)
+E2E_MERGE_ACCOUNTS = (
+    ("E2E Merge Keep {project}", "61{n}1", (dt.date(2024, 3, 1), dt.date(2024, 3, 31))),
+    ("E2E Merge Away {project}", "62{n}2", (dt.date(2024, 4, 1), dt.date(2024, 4, 30))),
+)
 E2E_BULK_FAILED_FILENAME = "e2e-bulk-{project}-failed.jpg"
 # A yearly PDF joining two monthly card statements (S-34.7), in an upload batch of its own, with
 # no account (so the Accounts tab's figures don't change): January adds up, February doesn't.
@@ -362,6 +369,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                         )
                 _seed_e2e_statements(scoped, user.id)
                 _seed_e2e_filter_statements(scoped, user.id)
+                _seed_e2e_merge_accounts(scoped, user.id)
                 _seed_e2e_unknown_merchants(scoped, user.id)
                 _seed_e2e_locked_statement(scoped, user.id)
                 _seed_e2e_yearly_statement(scoped, user.id)
@@ -549,6 +557,52 @@ def _seed_e2e_filter_statements(db: Session, user_id: uuid.UUID) -> None:
                     category_id=category_id,
                 )
             )
+
+
+def _seed_e2e_merge_accounts(db: Session, user_id: uuid.UUID) -> None:
+    """The merge test's accounts (`E2E_MERGE_ACCOUNTS`), per project. Statements without rows; the
+    documents have no file and carry `E2E_STATEMENT_FILENAME`, so the next seed removes them."""
+    for n, project in enumerate(E2E_BULK_PROJECTS):
+        for nickname, last4, (start, end) in E2E_MERGE_ACCOUNTS:
+            digits = last4.format(n=n)
+            account = Account(
+                user_id=user_id,
+                bank="ADCB",
+                country="AE",
+                type=AccountType.SAVINGS.value,
+                last4=digits,
+                currency="AED",
+                nickname=nickname.format(project=project),
+            )
+            db.add(account)
+            db.flush()
+            document = Document(
+                user_id=user_id,
+                source_channel="upload",
+                original_filename=E2E_STATEMENT_FILENAME,
+                mime="application/pdf",
+                size_bytes=1,
+                sha256=hashlib.sha256(f"{user_id}:merge:{digits}".encode()).hexdigest(),
+                status=DocumentStatus.PROCESSED,
+                doc_kind="bank_statement",
+                page_count=1,
+                account_id=account.id,
+            )
+            db.add(document)
+            db.flush()
+            db.add(
+                Statement(
+                    user_id=user_id,
+                    document_id=document.id,
+                    account_id=account.id,
+                    account_type="bank_account",
+                    currency="AED",
+                    period_start=start,
+                    period_end=end,
+                    page_count=1,
+                )
+            )
+    db.flush()
 
 
 def _seed_e2e_locked_statement(db: Session, user_id: uuid.UUID) -> None:

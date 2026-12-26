@@ -7,6 +7,10 @@ When several accounts fit, one of the statement's kind (a card for a card statem
 account for a bank statement) wins over one of another kind, and an active one over an archived
 one.
 
+An account merged into another (S-34.18) leaves an alias (`account_aliases`): a statement with
+its bank and last 4 that matches none of the user's accounts goes to the account it was merged
+into, so the merged account is never added again.
+
 With no match, the account is added from the statement, and the user is notified so they can check
 it. It is added only when the statement names the bank and the last 4 digits and its country is
 known: otherwise the statement stays unmatched (`unknown`), and nothing is guessed. An account that
@@ -27,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts.service import MAX_ACCOUNTS
 from app.extraction.statement_schema import CREDIT_CARD, statement_account_type
-from app.models import CARD_TYPES, Account, AccountStatus, AccountType
+from app.models import CARD_TYPES, Account, AccountAlias, AccountStatus, AccountType
 from app.notifications.service import notify
 from app.passwords.banks import same_bank
 from app.pipeline.save import CURRENCY_COUNTRIES
@@ -113,7 +117,7 @@ def find_account(
     elif len(candidates) != 1:
         return None  # no bank printed: only an unambiguous last 4 will do
     if not candidates:
-        return None
+        return _merged_into(db, user_id, header)
     candidates.sort(
         key=lambda a: (
             statement_account_type(a.type) != statement_type,
@@ -121,6 +125,24 @@ def find_account(
         )
     )
     return candidates[0]
+
+
+def _merged_into(db: Session, user_id: uuid.UUID, header: StatementHeader) -> Account | None:
+    """The account a merged account with this bank and last 4 went into (S-34.18), or None."""
+    found = {
+        account.id: account
+        for alias, account in db.execute(
+            select(AccountAlias, Account)
+            .join(
+                Account,
+                (Account.id == AccountAlias.account_id) & (Account.user_id == AccountAlias.user_id),
+            )
+            .where(AccountAlias.user_id == user_id, AccountAlias.last4 == header.last4)
+            .order_by(AccountAlias.created_at, AccountAlias.id)
+        )
+        if header.bank is None or same_bank(alias.bank, header.bank)
+    }
+    return next(iter(found.values())) if len(found) == 1 else None
 
 
 def match_account(

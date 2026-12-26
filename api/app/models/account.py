@@ -10,13 +10,26 @@ A user-owned table with row-level security. The admin never sees it: there is no
   it in (S-25.1).
 - Archiving keeps the row, so its statements and transactions stay linked; it can be restored.
 - One row per user, bank, type and last 4, archived ones included.
+
+`account_aliases` (S-34.18): the bank, kind and last 4 of an account merged into this one, so a
+statement of the merged account that arrives later is matched to the kept account instead of
+adding the merged one again. Per user, row-level security, never shown to an admin; deleted with
+its account.
 """
 
 import datetime as dt
 import enum
 import uuid
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -83,5 +96,41 @@ Index(
     func.lower(Account.bank),
     Account.type,
     func.coalesce(Account.last4, ""),
+    unique=True,
+)
+
+
+class AccountAlias(Base):
+    """Another account's identity that now belongs to `account_id`: the account merged into it."""
+
+    __tablename__ = "account_aliases"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["account_id", "user_id"],
+            ["accounts.id", "accounts.user_id"],
+            name="fk_account_aliases_account_id_accounts",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(_in("type", AccountType), name="type"),
+        CheckConstraint("last4 ~ '^[0-9]{4}$'", name="last4"),
+        Index("ix_account_aliases_account_id", "account_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    account_id: Mapped[uuid.UUID] = mapped_column()
+    bank: Mapped[str] = mapped_column(String(100))
+    type: Mapped[str] = mapped_column(String(16))
+    last4: Mapped[str] = mapped_column(String(4))
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+# One per user, bank (case ignored), type and last 4.
+Index(
+    "uq_account_aliases_user_bank_type_last4",
+    AccountAlias.user_id,
+    func.lower(AccountAlias.bank),
+    AccountAlias.type,
+    AccountAlias.last4,
     unique=True,
 )

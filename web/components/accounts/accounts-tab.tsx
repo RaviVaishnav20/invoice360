@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ChevronDown, Landmark } from "lucide-react";
 import { cn } from "cn";
 
 import { AccountDetail, DueCard } from "@/components/accounts/account-detail";
+import { MergeAccount } from "@/components/accounts/merge-account";
 import { buttonVariants } from "@/components/ui/button";
 import {
   ACCOUNTS_PATH,
@@ -94,20 +95,25 @@ function CoverageStrip({ coverage }: { coverage: AccountCoverage | undefined }) 
 /** One account or card: its headline figures and card due, and its details when opened. */
 function AccountCard({
   account,
+  accounts,
   summary,
   coverage,
   open,
   onToggle,
+  onMerged,
   today,
 }: {
   account: Account;
+  accounts: Account[];
   summary: AccountSummary | undefined;
   coverage: AccountCoverage | undefined;
   open: boolean;
   onToggle: () => void;
+  onMerged: (kept: Account) => void;
   today: string;
 }) {
   const detailId = `account-${account.id}-detail`;
+  const merge = <MergeAccount account={account} accounts={accounts} onMerged={onMerged} />;
   return (
     <li
       id={account.id}
@@ -148,18 +154,22 @@ function AccountCard({
             />
           </button>
           {open && (
-            <div id={detailId}>
+            <div id={detailId} className="flex flex-col gap-4">
               <AccountDetail
                 summary={summary}
                 currency={account.currency}
                 isCreditCard={account.type === "credit_card"}
                 coverage={<CoverageStrip coverage={coverage} />}
               />
+              {merge}
             </div>
           )}
         </>
       ) : (
-        <CoverageStrip coverage={coverage} />
+        <>
+          <CoverageStrip coverage={coverage} />
+          {merge}
+        </>
       )}
     </li>
   );
@@ -170,8 +180,8 @@ function AccountCard({
  * this month and in the last 12 months and, for a card, the latest statement's payment due. Its
  * details: balance trend (not for credit cards), income and spend per month, fees and interest,
  * money moved between the user's own accounts, and the months its statements cover with the gaps
- * (S-25.5). `/accounts?account=<id>` (the due-date reminder's link) opens that account. Never
- * shown during "view as".
+ * (S-25.5), and "Merge into another account" (S-34.18). `/accounts?account=<id>` (the due-date
+ * reminder's link) opens that account. Never shown during "view as".
  */
 export function AccountsTab() {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -180,6 +190,9 @@ export function AccountsTab() {
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [merged, setMerged] = useState<Account | null>(null);
+  const [loads, setLoads] = useState(0);
+  const reload = useCallback(() => setLoads((n) => n + 1), []);
 
   useEffect(() => {
     let live = true;
@@ -190,6 +203,7 @@ export function AccountsTab() {
     ]).then(([result, covered, summed]) => {
       if (!live) return;
       if (!result.ok) return setError(result.message);
+      setError(null);
       setAccounts(parseAccounts(result.data).filter((a) => a.status === "active"));
       // Coverage and figures are extra: without them the accounts still show.
       if (covered.ok) {
@@ -204,7 +218,7 @@ export function AccountsTab() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [loads]);
 
   // `?account=<id>` (the due-date reminder's link) opens that account and brings it into view,
   // also when the tab is already open. Opened while rendering, when the link changes.
@@ -214,6 +228,11 @@ export function AccountsTab() {
     setOpenedFor(target);
     setOpen((now) => new Set(now).add(target));
   }
+  // After a merge the notice is at the top of the list, often out of view (on a phone above all).
+  useEffect(() => {
+    if (merged) document.getElementById("merged-notice")?.scrollIntoView({ block: "start" });
+  }, [merged]);
+
   useEffect(() => {
     if (accounts && target) document.getElementById(target)?.scrollIntoView({ block: "start" });
   }, [accounts, target]);
@@ -269,6 +288,23 @@ export function AccountsTab() {
         </div>
       ) : (
         <>
+          {merged && (
+            <p
+              id="merged-notice"
+              role="status"
+              className="scroll-mt-20 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+              data-testid="merged-notice"
+            >
+              Merged into {accountName(merged)}. To rename it or change its type,{" "}
+              <Link
+                href={`/settings?edit=${merged.id}#accounts`}
+                className="underline underline-offset-4"
+              >
+                edit it in Settings
+              </Link>
+              .
+            </p>
+          )}
           {range && (
             <p className="text-sm text-muted-foreground" data-testid="accounts-range">
               Figures for {formatInvoiceDate(range.from)} – {formatInvoiceDate(range.to)}, in AED
@@ -279,10 +315,16 @@ export function AccountsTab() {
               <AccountCard
                 key={a.id}
                 account={a}
+                accounts={accounts}
                 summary={summaries.get(a.id)}
                 coverage={coverage.get(a.id)}
                 open={open.has(a.id)}
                 onToggle={() => toggle(a.id)}
+                onMerged={(kept) => {
+                  setMerged(kept);
+                  setOpen((now) => new Set(now).add(kept.id));
+                  reload();
+                }}
                 today={today}
               />
             ))}
