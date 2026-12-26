@@ -33,7 +33,7 @@ from app.pipeline.preprocess import (
     prepare_image,
     prepare_pdf,
 )
-from app.pipeline.quality import RANK, Grade, PageGrade, grade, measure
+from app.pipeline.quality import RANK, Grade, PageGrade, PageToGrade, grade_pages, measure
 
 BAD, GOOD = "bad", "good"
 NEGATIVES_SET = "negatives"
@@ -95,18 +95,21 @@ def check_sample(folder: Path, root: Path, label: str, settings: Settings) -> Sa
     files = sorted(
         p for p in folder.iterdir() if p.is_file() and p.suffix.lower() not in (".json", ".md")
     )
-    pages: list[PageGrade] = []
+    to_grade: list[PageToGrade] = []
     try:
         for path in files:
             for image in page_images(path, settings):
                 rendered = image.source_kind == SCREENSHOT or image.pdf_kind == DIGITAL
-                pages.append(grade(measure(image.data), settings, rendered=rendered))
+                to_grade.append(
+                    PageToGrade(measure(image.data), rendered, image.pdf_kind is not None)
+                )
     except PdfLocked:
         return SampleResult(name, label, None, [], "password protected")
     except Rejected as exc:
         return SampleResult(name, label, None, [], f"refused: {exc.code}")
-    if not pages:
+    if not to_grade:
         return SampleResult(name, label, None, [], "no pages")
+    pages = grade_pages(to_grade, settings)
     worst = max((p.grade for p in pages), key=RANK.__getitem__)
     return SampleResult(name, label, worst, pages)
 

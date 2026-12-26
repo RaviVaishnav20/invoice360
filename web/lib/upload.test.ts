@@ -227,7 +227,7 @@ describe("documents list", () => {
 
   it("falls back to a friendly message when no reason was stored", () => {
     expect(shownReason(doc({ status: "failed" }))).toBe(
-      "Something went wrong while processing — replace the file to try again",
+      "Something went wrong while processing — try again or replace the file",
     );
     expect(shownReason(doc({ status: "not_a_bill" }))).toBe("This doesn't look like a bill");
     expect(shownReason(doc({ status: "unclear_image" }))).toMatch(/^The photo isn't clear/);

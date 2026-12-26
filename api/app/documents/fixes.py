@@ -6,6 +6,9 @@
   was made from. The other photos stay, and the pipeline runs again on all of them.
 - **Process anyway**, for a `not_a_bill` document, records that the user says it is a bill and
   sends it on to extraction.
+- **Try again**, for a document stopped as `unclear_image` or `failed`, runs the same file
+  through the pipeline again from the start, as uploading it again does (S-34.14): after a fix to
+  the checks, a document imported from Gmail has no file of the user's to upload again.
 - **It is a contract**, for a `not_a_bill` document, records that the user says it is a service
   contract and sends it on to have its terms read, never as a charge (S-21.4).
 
@@ -27,6 +30,7 @@ from app.documents.filetypes import PDF, SNIFF_BYTES, TABLE_MIMES, FileType, sni
 from app.documents.keys import replacement_key
 from app.documents.service import (
     MAX_FILE_BYTES,
+    RERUN_ON_REUPLOAD,
     TOO_LARGE,
     UNSUPPORTED_TYPE,
     IncomingFile,
@@ -44,6 +48,7 @@ log = logging.getLogger(__name__)
 S = DocumentStatus
 
 NOT_REPLACEABLE = "Only a document that stopped with a problem can be replaced."
+TRY_AGAIN_ONLY = "Only a document stopped as unclear or failed can be tried again."
 NOT_A_BILL_ONLY = "Only a document marked as not a bill can be processed anyway."
 NOT_A_BILL_ONLY_CONTRACT = "Only a document marked as not a bill can be made a contract."
 ONE_FILE = "This document is a single file. Use Replace file instead."
@@ -270,6 +275,21 @@ def replace_page(
     log.info("document %s: page %s replaced", document.id, page_no)
     kept = set(sources) | {stored.key}
     _delete_files(storage, old_keys - kept)
+    start_pipeline(document.user_id, document.id)
+
+
+def try_again(db: Session, document: Document) -> None:
+    """Run a document stopped as unclear or failed through the pipeline again, from its own file.
+    Raises `Conflict`."""
+    if document.status not in RERUN_ON_REUPLOAD:
+        raise Conflict(TRY_AGAIN_ONLY)
+    transition(db, document, S.QUEUED, {"action": "try_again"})
+    document.doc_kind = None
+    document.triage = None
+    document.quality = None
+    document.rejection_reason = None
+    db.commit()
+    log.info("document %s: trying again", document.id)
     start_pipeline(document.user_id, document.id)
 
 

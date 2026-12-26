@@ -148,6 +148,8 @@ export type Fixes = {
   reason: string | null;
   /** "Replace file": upload a new file for the same document. */
   replace: boolean;
+  /** "Try again": run the same file again, for a document stopped as unclear or failed (S-34.14). */
+  tryAgain: boolean;
   /** "It is a bill — process anyway". */
   processAnyway: boolean;
   /** "It is a contract": read its terms, never as a charge (S-21.4). */
@@ -165,6 +167,7 @@ export function fixesFor(doc: ViewerDocument): Fixes {
   return {
     reason: shownReason(doc),
     replace,
+    tryAgain: doc.status === "unclear_image" || doc.status === "failed",
     processAnyway: doc.status === "not_a_bill",
     isContract: doc.status === "not_a_bill",
     retakePages: replace && combined ? doc.failedPages : [],
@@ -175,6 +178,7 @@ export function fixesFor(doc: ViewerDocument): Fixes {
 export const replaceUrl = (id: string) => `/documents/${encodeURIComponent(id)}/replace`;
 export const retakeUrl = (id: string, pageNo: number) =>
   `/documents/${encodeURIComponent(id)}/pages/${pageNo}/replace`;
+export const tryAgainUrl = (id: string) => `/documents/${encodeURIComponent(id)}/try-again`;
 export const processAnywayUrl = (id: string) =>
   `/documents/${encodeURIComponent(id)}/process-anyway`;
 export const isContractUrl = (id: string) => `/documents/${encodeURIComponent(id)}/is-contract`;

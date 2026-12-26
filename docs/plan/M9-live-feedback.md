@@ -403,19 +403,25 @@ On Invoices, click "Amount" and go to page 2: the amounts keep going down.
 want it read, not stopped with "too blurry" or "too bright".
 
 **Tasks**
-- [ ] Reproduce first: upload the four samples through the app and note each one's status,
-  reason and failing pages.
-- [ ] Likely cause, to confirm: a browser-printed PDF ends on an almost empty page (a footer
+- [x] Reproduce first: the four samples through preprocessing and the quality checks as the
+  pipeline runs them. `amazon`, `amazon-india` and `email` (rendered by the app from Gmail, Chromium
+  producer) fail on their last page, a near-blank footer (blur 21 to 34, contrast 3 to 4); the
+  contract fails on page 5, a sharp but sparse scanned page (too bright, contrast 16).
+- [x] Likely cause, to confirm (confirmed, plus the sparse scanned page): a browser-printed PDF ends on an almost empty page (a footer
   such as "2/2", fewer than `PDF_TEXT_MIN_CHARS` characters), which is then treated as a scan,
   and a white page with a few characters fails the brightness and blur checks. A contract can
   also carry scanned pages after its digital ones.
-- [ ] Fix the cause found, for example: a page of a PDF whose other pages are digital, and that
+- [x] Fix the cause found (blank PDF pages skipped when another page isn't blank,
+  `QUALITY_BLANK_CONTRAST`; a sharp scanned PDF page with some ink is only borderline when
+  bright), for example: a page of a PDF whose other pages are digital, and that
   is almost blank, is skipped by the blur and lighting checks (only a blank page from a scanner
   is still graded); and a digital document never fails as a whole because one scanned page in it
   is borderline. Settings, not magic numbers.
-- [ ] The documents already stopped this way can be run again from the document panel ("Try
-  again") and go through.
-- [ ] Add the case to `make eval`'s quality set (`quality_tune`) so it stays fixed.
+- [x] The documents already stopped this way can be run again from the document panel ("Try
+  again", new: `POST /documents/{id}/try-again`, for `unclear_image` and `failed`) and go through.
+- [x] Add the case to `make eval`'s quality set (`quality_tune`) so it stays fixed: the four
+  samples are labelled `processed` in `evals/private/unclear/` (git-ignored), and the tuner grades
+  pages with the same `grade_pages` as the pipeline.
 
 **Acceptance criteria:** pytest: a fixture PDF with two text pages and an almost blank last page
 passes the quality stage; a blurry photo still fails; a PDF that is only blank scanned pages still

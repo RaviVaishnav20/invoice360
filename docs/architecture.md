@@ -76,6 +76,12 @@ ingest → preprocess → quality gate → triage → route
      dark mode is dark on purpose); only their size is checked. For a screenshot, triage's
      `missing_parts` takes the blur check's place: one that doesn't show the total becomes
      `unclear_image` ("Total not visible").
+   - Scanned PDF pages can't have glare: a sharp one with some ink is only borderline when very
+     bright. A light PDF page with almost no ink (`QUALITY_BLANK_CONTRAST`), such as the footer
+     page a browser adds when printing an email, is skipped when another page isn't blank; a PDF
+     of only blank pages still fails (S-34.14).
+   - A document stopped as `unclear_image` or `failed` has "Try again", which runs its own file
+     from the start (S-34.14).
 4. **Triage (small model):** sees every page, or only the first 5 of a PDF longer than
    `PDF_MAX_PAGES` (30), and is told how many there are. Only a bank or card statement may be
    longer than that: anything else that long becomes `failed` ("PDF has too many pages") before

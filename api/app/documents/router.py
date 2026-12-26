@@ -56,6 +56,7 @@ from app.documents.fixes import (
     process_anyway,
     replace_file,
     replace_page,
+    try_again,
 )
 from app.documents.merging import Changed, MergeError, NotMerged, split
 from app.documents.receipts import (
@@ -582,6 +583,22 @@ def process_document_anyway(
     document = _get_document(db, user.id, document_id)
     try:
         process_anyway(db, document)
+    except (FixError, InvalidTransition) as exc:
+        db.rollback()
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/try-again",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}},
+)
+def try_document_again(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
+    """Run a document stopped as unclear or failed through the pipeline again (S-34.14)."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        try_again(db, document)
     except (FixError, InvalidTransition) as exc:
         db.rollback()
         raise _fix_failed(exc) from None

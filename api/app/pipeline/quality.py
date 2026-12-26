@@ -20,6 +20,13 @@ also has weak edges: "add light" is the advice that helps, not "hold steady".
 Screenshots and digital PDF pages are rendered, not photographed: they skip the blur and lighting
 checks (a dark-mode screenshot is dark on purpose). Only their size is checked.
 
+A scanned PDF page has no glare: one that is sharp and has some ink is only borderline when very
+bright, even with a little less contrast than a photo needs (a sparse contract page). A light PDF
+page with almost no ink (contrast below `QUALITY_BLANK_CONTRAST`, blur below the blur fail value)
+is blank, such as the footer page a browser adds when it prints an email: it is skipped by the
+blur and lighting checks when another page of the document isn't blank (S-34.14). A document
+whose pages are all blank is still graded, and fails.
+
 If any page fails, the document becomes `unclear_image`, with the failing pages recorded and a
 short reason the user can act on. Borderline pages continue, flagged in `quality`. Running the
 stage again overwrites the same fields, never adds rows.
@@ -96,6 +103,7 @@ class PageGrade:
     issues: dict[str, Grade]  # reason code → borderline or fail, in check order
     metrics: Metrics
     skipped: tuple[str, ...] = field(default=())
+    blank: bool = False  # a blank PDF page, skipped by the blur and lighting checks
 
     @property
     def reason(self) -> str | None:
@@ -114,6 +122,7 @@ class PageGrade:
                 "short_edge": self.metrics.short_edge,
             },
             "skipped": list(self.skipped),
+            "blank": self.blank,
         }
 
 
@@ -160,9 +169,11 @@ def _worse(a: Grade | None, b: Grade | None) -> Grade | None:
     return a if RANK[a] >= RANK[b] else b
 
 
-def grade(metrics: Metrics, settings: Settings, *, rendered: bool = False) -> PageGrade:
+def grade(
+    metrics: Metrics, settings: Settings, *, rendered: bool = False, pdf_page: bool = False
+) -> PageGrade:
     """Grade one page's metrics. `rendered` pages (screenshots, digital PDF pages) skip the blur
-    and lighting checks."""
+    and lighting checks. A `pdf_page` (scanned, as rendered ones skip it) can't have glare."""
     s = settings
     issues: dict[str, Grade] = {}
 
@@ -183,7 +194,7 @@ def grade(metrics: Metrics, settings: Settings, *, rendered: bool = False) -> Pa
         )
         dark = _below(metrics.brightness, s.quality_dark_fail, s.quality_dark_borderline)
         bright = _above(metrics.brightness, s.quality_bright_fail, s.quality_bright_borderline)
-        if bright == Grade.FAIL and _is_crisp(metrics, s):
+        if bright == Grade.FAIL and (_is_crisp(metrics, s) or (pdf_page and _is_inked(metrics, s))):
             bright = Grade.BORDERLINE  # a clean white page, not glare
         if metrics.brightness < 128:
             dark = _worse(dark, low_contrast)
@@ -202,6 +213,46 @@ def _is_crisp(metrics: Metrics, s: Settings) -> bool:
     return metrics.blur >= s.quality_blur_borderline and (
         metrics.contrast >= s.quality_contrast_borderline
     )
+
+
+def _is_inked(metrics: Metrics, s: Settings) -> bool:
+    """Sharp, with some ink: a scanned PDF page that is only sparse, not washed out."""
+    return metrics.blur >= s.quality_blur_borderline and metrics.contrast >= s.quality_contrast_fail
+
+
+def is_blank(metrics: Metrics, s: Settings) -> bool:
+    """A light page with almost no ink: hardly any spread of grey and no sharp edges."""
+    return (
+        metrics.brightness >= s.quality_bright_borderline
+        and metrics.contrast < s.quality_blank_contrast
+        and metrics.blur < s.quality_blur_fail
+    )
+
+
+@dataclass(frozen=True)
+class PageToGrade:
+    metrics: Metrics
+    rendered: bool  # a screenshot or a digital PDF page
+    pdf_page: bool  # any page of a PDF
+
+
+def grade_pages(pages: list[PageToGrade], settings: Settings) -> list[PageGrade]:
+    """Grade a document's pages. A blank PDF page passes, skipped by the blur and lighting checks,
+    when another page of the document isn't blank; its size is still checked."""
+    blank = [p.pdf_page and not p.rendered and is_blank(p.metrics, settings) for p in pages]
+    skip_blank = not all(blank)
+    grades: list[PageGrade] = []
+    for page, is_blank_page in zip(pages, blank, strict=True):
+        if skip_blank and is_blank_page:
+            sized = grade(page.metrics, settings, rendered=True)
+            grades.append(
+                PageGrade(sized.grade, sized.issues, sized.metrics, sized.skipped, blank=True)
+            )
+        else:
+            grades.append(
+                grade(page.metrics, settings, rendered=page.rendered, pdf_page=page.pdf_page)
+            )
+    return grades
 
 
 def is_rendered(page: DocumentPage) -> bool:
@@ -233,12 +284,15 @@ def quality_document(
         .order_by(DocumentPage.page_no)
     ).all()
 
-    failed: list[tuple[int, PageGrade]] = []
-    borderline: list[int] = []
+    to_grade: list[PageToGrade] = []
     for page in pages:
         with storage.open(page.file_key) as handle:
             data = handle.read()
-        result = grade(measure(data), settings, rendered=is_rendered(page))
+        to_grade.append(PageToGrade(measure(data), is_rendered(page), page.pdf_kind is not None))
+
+    failed: list[tuple[int, PageGrade]] = []
+    borderline: list[int] = []
+    for page, result in zip(pages, grade_pages(to_grade, settings), strict=True):
         page.quality = result.as_json()
         if result.grade == Grade.FAIL:
             failed.append((page.page_no, result))
