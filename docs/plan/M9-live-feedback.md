@@ -372,18 +372,20 @@ column header to sort by it: A to Z for text, low to high for numbers and amount
 dates, and click again to reverse.
 
 **Tasks**
-- [ ] Ask when the story starts: which Assets filters are wanted. Proposed: search (name, brand,
+- [x] Ask when the story starts: which Assets filters are wanted. Proposed: search (name, brand,
   model), category, shop, bought between, price between, beside the warranty chips there today.
-- [ ] Assets filters live in the URL like the warranty chip, and "Clear filters" resets them.
-- [ ] One shared sortable header (`web/components/ui/`): an arrow shows the column and direction,
+  Decided 2026-12-26: all five; a first click sorts ascending on every column (Invoices too);
+  phones keep the URL's sort without a control of their own (backlog).
+- [x] Assets filters live in the URL like the warranty chip, and "Clear filters" resets them.
+- [x] One shared sortable header (`web/components/ui/`): an arrow shows the column and direction,
   a third click goes back to the table's default order, and the header is a button with
   `aria-sort`. Text sorts with `localeCompare` (case and accents ignored), amounts by the AED
   amount, dates by the date, blanks last in both directions.
-- [ ] Tables that load every row (Assets, Insights, Statement review, Invoice types, FX rates,
+- [x] Tables that load every row (Assets, Insights, Statement review, Invoice types, FX rates,
   admin tables) sort in the browser. Paged tables (Invoices, Transactions) sort on the server,
   so the whole list is sorted, not only the 50 rows shown: the API takes `sort` and `order` for an
   allowed list of columns.
-- [ ] The sort is kept in the URL, so Back (S-34.10) returns to the same order.
+- [x] The sort is kept in the URL, so Back (S-34.10) returns to the same order.
 
 **Acceptance criteria:** Vitest: the sort helper orders text, numbers, dates and blanks as
 described. pytest: `/invoices` and `/transactions` sort by each allowed column both ways, and an

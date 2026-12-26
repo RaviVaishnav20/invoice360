@@ -82,10 +82,11 @@ from app.models import (
 )
 from app.overview.router import BehindRow, OverviewFilters, behind_row
 from app.registry import improve
+from app.sorting import OrderParam, SortParam, ordered, sort_choice
 
 router = APIRouter(prefix="/invoices", tags=["invoices"], responses={401: {}})
 
-SortKey = Literal["date", "merchant", "country", "category", "total", "status", "source"]
+SORT_KEYS = ("date", "merchant", "country", "category", "total", "status", "source")
 RowKind = Literal["invoice", "document"]
 
 # Statuses a document stops at before an invoice exists, which the user can fix or delete
@@ -474,8 +475,8 @@ def list_invoices(
     status: Annotated[list[DocumentStatus] | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     behind: Annotated[str | None, Query(max_length=300)] = None,
-    sort: SortKey = "date",
-    order: Literal["asc", "desc"] = "desc",
+    sort: SortParam = None,
+    order: OrderParam = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> InvoiceList:
@@ -487,7 +488,12 @@ def list_invoices(
     as the Overview counted them: `date_from`, `date_to` and `country` are then the Overview's
     range (spend days, by default the last 12 months) and countries, and its `exclude_*` filters
     apply. Stopped documents aren't listed then, and `bank_rows` says how many bank and card rows
-    the row also adds up (shown in the Transactions tab)."""
+    the row also adds up (shown in the Transactions tab).
+
+    `sort` is one of `SORT_KEYS` (S-34.13), by default `date` newest first; `total` sorts by the
+    AED amount, since mixed currencies compare only in AED. Blanks go last either way, and an
+    unknown column or order is a 400."""
+    sort_key, sort_order = sort_choice(sort, order, SORT_KEYS, ("date", "desc"))
     cols = _columns(scope.read_only)
     rows_query: Any = _listed(cols, scope.user_id)
     if not scope.read_only and not behind:  # "view as" shows spending only (§13)
@@ -519,8 +525,8 @@ def list_invoices(
         "total": c.grand_total_aed,  # mixed currencies compare only in AED
         "status": c.status,
         "source": c.source,
-    }[sort]
-    ordered = column.asc().nulls_last() if order == "asc" else column.desc().nulls_last()
+    }[sort_key]
+    in_order = ordered(column, sort_order)
     row: BehindRow | None = None
     with scope.reading(db):
         if behind:
@@ -537,7 +543,7 @@ def list_invoices(
             query = query.where(c.id.in_(row.found.invoice_ids))
         total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
         rows = db.execute(
-            query.order_by(ordered, c.created_at.desc(), c.id.desc()).limit(limit).offset(offset)
+            query.order_by(in_order, c.created_at.desc(), c.id.desc()).limit(limit).offset(offset)
         ).all()
         display = DisplayConverter(db, scope.display_currency, scope.source.fx_rates)
         items = []

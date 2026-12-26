@@ -6,7 +6,8 @@
   (`E2E_USERS`). Only these accounts take their password from the environment (`E2E_PASSWORD`),
   so `make e2e` can run without a prompt. Their notifications are reset too: the user gets one
   unread notification (`E2E_NOTIFICATION`), the admin none. The user also gets the invoices in
-  `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed, and
+  `E2E_INVOICES` (S-8.1), from merchant `E2E_MERCHANT`, replacing those of an earlier seed, the
+  sorting tests' assets and paged invoices (`E2E_ASSETS`, `E2E_PAGING_*`, S-34.13), and
   one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2), and
   `E2E_DELETE_INVOICES` and `E2E_QUEUE_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the
   delete tests, and per Playwright project two invoices, a failed document and an invoice in
@@ -61,6 +62,7 @@ from app.models import (
     Merchant,
     Notification,
     PromptStatus,
+    PurchaseNature,
     Statement,
     Transaction,
     TransferPrompt,
@@ -93,6 +95,19 @@ E2E_INVOICES: tuple[tuple[dt.date, str, Decimal, DocumentStatus, str], ...] = (
     (dt.date(2026, 2, 14), "dining", Decimal("118.00"), DocumentStatus.NEEDS_REVIEW, "E2E-2"),
     (dt.date(2026, 3, 3), "grocery", Decimal("7.25"), DocumentStatus.PROCESSED, "E2E-3"),
 )
+
+# The sorting tests (S-34.13): durable items from `E2E_ASSET_MERCHANT` for the Assets filters
+# and sort, (item, brand, model, AED price, bought on), and `E2E_PAGING_COUNT` invoices from
+# `E2E_PAGING_MERCHANT` of AED 1.00, 2.00, ..., all in 2024 (outside every other test's dates), more
+# than one page of the Invoices tab, for sorting across pages.
+E2E_ASSET_MERCHANT = "E2E Gadget Shop"
+E2E_ASSETS: tuple[tuple[str, str, str, Decimal, dt.date], ...] = (
+    ("Laptop", "Apple", "MacBook Air", Decimal("4999.00"), dt.date(2024, 4, 2)),
+    ("Television", "Sony", "Bravia", Decimal("2600.00"), dt.date(2024, 4, 10)),
+    ("Kettle", "Philips", "HD9350", Decimal("150.00"), dt.date(2024, 4, 20)),
+)
+E2E_PAGING_MERCHANT = "E2E Paging Shop"
+E2E_PAGING_COUNT = 52
 
 # The invoice the editing test fixes: subtotal 100 + tax 5 printed as a total of 150.
 # The Accounts tab's statements (S-29.2): a card whose payment is due in `E2E_DUE_IN_DAYS` days
@@ -296,6 +311,12 @@ def seed_e2e(db: Session, password: str) -> list[User]:
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
+                _seed_e2e_sorting(
+                    scoped,
+                    user.id,
+                    _e2e_merchant(db, E2E_ASSET_MERCHANT),
+                    _e2e_merchant(db, E2E_PAGING_MERCHANT),
+                )
                 _seed_e2e_delete_invoices(scoped, user.id, _e2e_merchant(db, E2E_DELETE_MERCHANT))
                 _seed_e2e_bulk(scoped, user.id, _e2e_merchant(db, E2E_BULK_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
@@ -919,6 +940,62 @@ def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> N
                 extras={"category": category},
             )
         )
+
+
+def _seed_e2e_sorting(db: Session, user_id: uuid.UUID, gadgets: Merchant, paging: Merchant) -> None:
+    """The sorting tests' assets and paged invoices (S-34.13). Their documents carry
+    `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier ones."""
+    seeds: list[tuple[str, Merchant, dt.date, Decimal, tuple[str, str, str] | None]] = [
+        (f"E2E-A{n}", gadgets, on, price, (item, brand, model))
+        for n, (item, brand, model, price, on) in enumerate(E2E_ASSETS, start=1)
+    ] + [
+        (f"E2E-P{n}", paging, dt.date(2024, 1, 1) + dt.timedelta(days=n), Decimal(n), None)
+        for n in range(1, E2E_PAGING_COUNT + 1)
+    ]
+    for invoice_no, merchant, on, total, item in seeds:
+        document = Document(
+            user_id=user_id,
+            source_channel="upload",
+            original_filename=E2E_SEED_FILENAME,
+            mime="image/jpeg",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:{invoice_no}".encode()).hexdigest(),
+            status=DocumentStatus.PROCESSED,
+            doc_kind="receipt",
+            # Uploaded long ago: the Upload tab lists the 50 newest documents, which the other
+            # tests' seeded uploads must stay among.
+            created_at=dt.datetime.combine(on, dt.time(9), tzinfo=dt.UTC),
+        )
+        db.add(document)
+        db.flush()
+        invoice = Invoice(
+            user_id=user_id,
+            document_id=document.id,
+            merchant_id=merchant.id,
+            doc_kind="receipt",
+            invoice_no=invoice_no,
+            date=on,
+            country="AE",
+            currency="AED",
+            grand_total=total,
+            fx_rate=Decimal(1),
+            grand_total_aed=total,
+        )
+        db.add(invoice)
+        db.flush()
+        if item is not None:
+            name, brand, model = item
+            db.add(
+                LineItem(
+                    user_id=user_id,
+                    invoice_id=invoice.id,
+                    line_no=1,
+                    description_raw=name,
+                    line_total=total,
+                    purchase_nature=PurchaseNature.DURABLE.value,
+                    extras={"brand": brand, "model": model},
+                )
+            )
 
 
 def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:

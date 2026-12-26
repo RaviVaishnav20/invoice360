@@ -3,6 +3,7 @@
 
 import { formatTotal } from "@/lib/invoices";
 import { paidWithLabel, parsePaidWith } from "@/lib/payments";
+import type { SortColumn } from "@/lib/sort";
 import type { ChipTone } from "@/lib/upload";
 
 export type WarrantyStatus = "active" | "expiring" | "expired" | "none";
@@ -217,29 +218,168 @@ export function periodLabel(months: number): string {
 // --- Filters (kept in the URL) ---
 
 export type AssetView = "owned" | "all";
-export type AssetFilters = { view: AssetView; warranty: WarrantyStatus | "" };
+export type AssetFilters = {
+  view: AssetView;
+  warranty: WarrantyStatus | "";
+  /** Words matched in the item's name, brand, model and product (S-34.13). */
+  q: string;
+  category: string;
+  /** The merchant the item was bought from. */
+  shop: string;
+  boughtFrom: string; // YYYY-MM-DD or ""
+  boughtTo: string;
+  /** In AED, as typed; "" for no limit. */
+  priceMin: string;
+  priceMax: string;
+};
+
+export const NO_ASSET_FILTERS: AssetFilters = {
+  view: "owned",
+  warranty: "",
+  q: "",
+  category: "",
+  shop: "",
+  boughtFrom: "",
+  boughtTo: "",
+  priceMin: "",
+  priceMax: "",
+};
+
+const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// The URL key of each text filter.
+const TEXT_KEYS: [keyof AssetFilters, string][] = [
+  ["q", "q"],
+  ["category", "category"],
+  ["shop", "shop"],
+  ["boughtFrom", "from"],
+  ["boughtTo", "to"],
+  ["priceMin", "min"],
+  ["priceMax", "max"],
+];
 
 export function assetFiltersFromParams(params: URLSearchParams): AssetFilters {
+  const value = (key: string) => (params.get(key) ?? "").trim();
+  const date = (key: string) => (ISO_DATE.test(value(key)) ? value(key) : "");
+  const amount = (key: string) => (AMOUNT.test(value(key)) ? value(key) : "");
   return {
     view: params.get("view") === "all" ? "all" : "owned",
     warranty: oneOf(params.get("warranty"), WARRANTY_STATUSES, "" as WarrantyStatus) || "",
+    q: params.get("q") ?? "",
+    category: value("category"),
+    shop: value("shop"),
+    boughtFrom: date("from"),
+    boughtTo: date("to"),
+    priceMin: amount("min"),
+    priceMax: amount("max"),
   };
 }
 
-export function assetFiltersToParams(filters: AssetFilters): URLSearchParams {
+/** The page URL's query for `filters`, defaults left out. Other keys of `keep` (the sort) stay. */
+export function assetFiltersToParams(
+  filters: AssetFilters,
+  keep: URLSearchParams = new URLSearchParams(),
+): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.view === "all") params.set("view", "all");
   if (filters.warranty) params.set("warranty", filters.warranty);
+  for (const [key, urlKey] of TEXT_KEYS) {
+    const value = filters[key].trim();
+    if (value) params.set(urlKey, value);
+  }
+  for (const key of ["sort", "order"]) {
+    const value = keep.get(key);
+    if (value) params.set(key, value);
+  }
   return params;
 }
 
-export function filterAssets(items: AssetRow[], filters: AssetFilters): AssetRow[] {
-  return items.filter(
-    (row) =>
-      (filters.view === "all" || row.status === "owned") &&
-      (!filters.warranty || (row.status === "owned" && row.warrantyStatus === filters.warranty)),
-  );
+/** True when a filter beyond the warranty chips and the owned/all view narrows the list. */
+export function hasAssetFilters(filters: AssetFilters): boolean {
+  return TEXT_KEYS.some(([key]) => filters[key].trim() !== "");
 }
+
+// Case and accents are ignored when searching.
+const folded = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** The item's price in AED as a number: its AED amount, or its own amount when it is in AED;
+ * null when there is no AED rate yet. */
+export function priceInAed(row: Pick<AssetRow, "price" | "currency" | "priceAed">): number | null {
+  const aed = row.priceAed ?? (row.currency === "AED" ? row.price : null);
+  if (aed === null) return null;
+  const value = Number(aed);
+  return Number.isFinite(value) ? value : null;
+}
+
+export function filterAssets(items: AssetRow[], filters: AssetFilters): AssetRow[] {
+  const words = folded(filters.q).split(/\s+/).filter(Boolean);
+  const min = filters.priceMin ? Number(filters.priceMin) : null;
+  const max = filters.priceMax ? Number(filters.priceMax) : null;
+  return items.filter((row) => {
+    if (filters.view !== "all" && row.status !== "owned") return false;
+    if (filters.warranty && !(row.status === "owned" && row.warrantyStatus === filters.warranty)) {
+      return false;
+    }
+    if (words.length) {
+      const haystack = folded([row.item, row.brand, row.model, row.product].join(" "));
+      if (!words.every((word) => haystack.includes(word))) return false;
+    }
+    if (filters.category && row.category !== filters.category) return false;
+    if (filters.shop && row.merchant !== filters.shop) return false;
+    // A bound leaves out items without a date or an AED price: they can't be said to be inside it.
+    if (filters.boughtFrom && !(row.date && row.date >= filters.boughtFrom)) return false;
+    if (filters.boughtTo && !(row.date && row.date <= filters.boughtTo)) return false;
+    if (min !== null || max !== null) {
+      const price = priceInAed(row);
+      if (price === null) return false;
+      if (min !== null && price < min) return false;
+      if (max !== null && price > max) return false;
+    }
+    return true;
+  });
+}
+
+/** The categories and shops to pick from, A to Z, from the items themselves. */
+export function assetFacets(items: AssetRow[]): { categories: string[]; shops: string[] } {
+  const sorted = (values: (string | null)[]) =>
+    [...new Set(values.filter((v): v is string => Boolean(v)))].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    );
+  return {
+    categories: sorted(items.map((r) => r.category)),
+    shops: sorted(items.map((r) => r.merchant)),
+  };
+}
+
+// --- Sorting (S-34.13) ---
+
+export const ASSET_SORT_KEYS = [
+  "item",
+  "merchant",
+  "date",
+  "price",
+  "warranty",
+  "expires",
+  "source",
+] as const;
+export type AssetSortKey = (typeof ASSET_SORT_KEYS)[number];
+
+// The warranty column sorts by its chip's words, as the table shows them.
+export const ASSET_SORT: Record<AssetSortKey, SortColumn<AssetRow>> = {
+  item: { kind: "text", value: (r) => r.item },
+  merchant: { kind: "text", value: (r) => r.merchant },
+  date: { kind: "date", value: (r) => r.date },
+  price: { kind: "number", value: (r) => priceInAed(r) },
+  warranty: { kind: "text", value: (r) => assetChip(r).label },
+  expires: { kind: "date", value: (r) => r.warrantyEndsOn },
+  source: { kind: "text", value: (r) => (r.warrantySource ? sourceLabel(r.warrantySource) : null) },
+};
 
 export function assetHref(id: string, listQuery = ""): string {
   const from = listQuery ? `?from=${encodeURIComponent(listQuery)}` : "";
@@ -248,7 +388,7 @@ export function assetHref(id: string, listQuery = ""): string {
 
 /** The list to go back to: `from` is the list's own query string. */
 export function assetsBackHref(from: string | null): string {
-  if (!from || !/^[\w=&%.-]*$/.test(from)) return "/assets";
+  if (!from || !/^[\w=&%.+-]*$/.test(from)) return "/assets";
   return `/assets?${from}`;
 }
 
@@ -273,7 +413,6 @@ export function warrantyForm(warranty: Warranty | undefined, fallbackStart: stri
 }
 
 export const MAX_MONTHS = 600;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The problem with the form, for the user, or null when it can be saved. */
 export function warrantyFormProblem(form: WarrantyForm): string | null {

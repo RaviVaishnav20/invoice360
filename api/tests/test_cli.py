@@ -390,7 +390,7 @@ def test_seed_e2e_invoices_replace_earlier_ones(
 ) -> None:
     """The E2E user gets the seeded invoices (S-8.1); seeding again doesn't duplicate them."""
     from app.db import user_session
-    from app.models import Invoice
+    from app.models import Invoice, LineItem
 
     def invoice_nos(email: str) -> list[str]:
         user = db.scalars(select(User).where(User.email == email)).one()
@@ -403,32 +403,45 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     # E2E-D-*: one invoice per Playwright project for the delete test; E2E-Q-*: the same, in
     # review, for deleting from the review queue (S-34.1); E2E-BULK-*: acting on several rows at
     # once (S-34.6); E2E-U-*: invoices with no merchant, opened from the Overview (S-34.9);
-    # E2E-NEXT-*: two invoices in review per project, for "Next to fix" (S-34.10).
-    assert invoice_nos("e2e-user@example.com") == [
-        "E2E-1",
-        "E2E-2",
-        "E2E-3",
-        "E2E-BULK-APPROVE-DESKTOP",
-        "E2E-BULK-APPROVE-PHONE",
-        "E2E-BULK-DESKTOP-1",
-        "E2E-BULK-DESKTOP-2",
-        "E2E-BULK-PHONE-1",
-        "E2E-BULK-PHONE-2",
-        "E2E-D-DESKTOP",
-        "E2E-D-PHONE",
-        "E2E-NEXT-DESKTOP-1",
-        "E2E-NEXT-DESKTOP-2",
-        "E2E-NEXT-PHONE-1",
-        "E2E-NEXT-PHONE-2",
-        "E2E-Q-DESKTOP",
-        "E2E-Q-PHONE",
-        "E2E-R1",
-        "E2E-U-DESKTOP-1",
-        "E2E-U-DESKTOP-2",
-        "E2E-U-PHONE-1",
-        "E2E-U-PHONE-2",
-    ]
+    # E2E-NEXT-*: two invoices in review per project, for "Next to fix" (S-34.10); E2E-A*: the
+    # Assets sort and filters, and E2E-P*: more than a page of invoices to sort (S-34.13).
+    assert invoice_nos("e2e-user@example.com") == sorted(
+        [
+            *(f"E2E-A{n}" for n in range(1, len(cli.E2E_ASSETS) + 1)),
+            *(f"E2E-P{n}" for n in range(1, cli.E2E_PAGING_COUNT + 1)),
+            "E2E-1",
+            "E2E-2",
+            "E2E-3",
+            "E2E-BULK-APPROVE-DESKTOP",
+            "E2E-BULK-APPROVE-PHONE",
+            "E2E-BULK-DESKTOP-1",
+            "E2E-BULK-DESKTOP-2",
+            "E2E-BULK-PHONE-1",
+            "E2E-BULK-PHONE-2",
+            "E2E-D-DESKTOP",
+            "E2E-D-PHONE",
+            "E2E-NEXT-DESKTOP-1",
+            "E2E-NEXT-DESKTOP-2",
+            "E2E-NEXT-PHONE-1",
+            "E2E-NEXT-PHONE-2",
+            "E2E-Q-DESKTOP",
+            "E2E-Q-PHONE",
+            "E2E-R1",
+            "E2E-U-DESKTOP-1",
+            "E2E-U-DESKTOP-2",
+            "E2E-U-PHONE-1",
+            "E2E-U-PHONE-2",
+        ]
+    )
     assert invoice_nos("e2e-admin@example.com") == ["E2E-R1"]  # the review queue test (S-8.3)
+
+    # Each seeded asset is one durable item on its own invoice (S-34.13).
+    user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    with user_session(user.id) as scoped:
+        lines = scoped.scalars(select(LineItem).where(LineItem.purchase_nature == "durable")).all()
+        assert sorted(line.description_raw for line in lines) == sorted(
+            item for item, *_ in cli.E2E_ASSETS
+        )
 
     # The invoice the editing test fixes (S-8.2) is flagged on its total.
     user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()

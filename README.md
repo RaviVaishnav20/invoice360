@@ -275,7 +275,7 @@ Saved invoices have their own list endpoints (S-8.1):
 
 | Endpoint | What it does |
 |---|---|
-| `GET /invoices` | Filters `date_from`, `date_to`, `merchant_id`, `country`, `category`, `status` (each list filter repeatable; filters combine with AND), `q` (merchant name, invoice or order number), `sort` (`date`, `merchant`, `country`, `category`, `total`, `status`, `source`), `order` (`asc`/`desc`), `limit` (max 100), `offset`. Returns `items`, `total` and `needs_review_count` |
+| `GET /invoices` | Filters `date_from`, `date_to`, `merchant_id`, `country`, `category`, `status` (each list filter repeatable; filters combine with AND), `q` (merchant name, invoice or order number), `sort` (`date`, `merchant`, `country`, `category`, `total`, `status`, `source`; `total` sorts by the AED amount; blanks last; an unknown column is a 400), `order` (`asc`/`desc`), `limit` (max 100), `offset`. Returns `items`, `total` and `needs_review_count` |
 | `GET /invoices/facets` | The merchants, countries and categories found in your invoices, for the filter menus |
 
 The **Invoices** tab (http://localhost:3000/invoices) shows them as a sortable, paged table. Filters

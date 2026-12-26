@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { BackLink, useBackTarget } from "@/components/shell/back-link";
 import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { useViewAs } from "@/components/shell/view-as";
@@ -26,6 +27,8 @@ import {
 import { callApi } from "@/lib/api";
 import { formatDay } from "@/lib/fx-rates";
 import { formatMoney } from "@/lib/invoices";
+import { sortRows, type SortColumn } from "@/lib/sort";
+import { useUrlSort } from "@/lib/use-url-sort";
 import {
   HEADER_LABELS,
   checkDetail,
@@ -72,6 +75,18 @@ function useScrollIntoViewOnce(target: RefObject<HTMLElement | null>) {
     target.current?.scrollIntoView({ block: "center" });
   }, [target]);
 }
+
+// The rows table sorts in the browser (S-34.13); its own order is the statement's, row by row.
+// One statement is in one currency, so amounts compare as printed.
+const ROW_SORT_KEYS = ["row", "date", "description", "debit", "credit", "balance"] as const;
+const ROW_SORT: Record<(typeof ROW_SORT_KEYS)[number], SortColumn<StatementRow>> = {
+  row: { kind: "number", value: (r) => r.rowNo },
+  date: { kind: "date", value: (r) => r.date },
+  description: { kind: "text", value: (r) => r.merchant ?? r.description },
+  debit: { kind: "number", value: (r) => r.debit },
+  credit: { kind: "number", value: (r) => r.credit },
+  balance: { kind: "number", value: (r) => r.balance },
+};
 
 export function StatementReview() {
   const { id: statementId } = useParams<{ id: string }>();
@@ -599,10 +614,15 @@ function Rows({
   const [selected, setSelected] = useState<string | null>(firstFailed?.id ?? null);
   const firstFailedRow = useRef<HTMLTableRowElement>(null);
   useScrollIntoViewOnce(firstFailedRow);
-  const rows =
+  const [sort, sortBy] = useUrlSort(ROW_SORT_KEYS);
+  const header = { state: sort, onSort: sortBy };
+  const rows = sortRows(
     onlyFailed && failedCount > 0
       ? statement.rows.filter((r) => r.check === "failed" || r.id === editing)
-      : statement.rows;
+      : statement.rows,
+    ROW_SORT,
+    sort,
+  );
   const currency = statement.currency;
   // A card statement prints no running balance: leave the empty column out.
   const balances = statement.rows.some((r) => r.balance !== null || r.expectedBalance !== null);
@@ -636,12 +656,47 @@ function Rows({
         <table className="w-full text-sm" data-testid="statement-rows">
           <thead className="border-b text-left text-xs text-muted-foreground">
             <tr>
-              <th className="px-2 py-2 pl-4 font-medium">#</th>
-              <th className="px-2 py-2 font-medium">Date</th>
-              <th className="px-2 py-2 font-medium">Description</th>
-              <th className="px-2 py-2 text-right font-medium">Debit</th>
-              <th className="px-2 py-2 text-right font-medium">Credit</th>
-              {balances && <th className="px-2 py-2 text-right font-medium">Balance</th>}
+              <SortableHeader
+                {...header}
+                label="#"
+                sortKey="row"
+                className="px-2 py-2 pl-4 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Date"
+                sortKey="date"
+                className="px-2 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Description"
+                sortKey="description"
+                className="px-2 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Debit"
+                sortKey="debit"
+                numeric
+                className="px-2 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Credit"
+                sortKey="credit"
+                numeric
+                className="px-2 py-2 font-medium"
+              />
+              {balances && (
+                <SortableHeader
+                  {...header}
+                  label="Balance"
+                  sortKey="balance"
+                  numeric
+                  className="px-2 py-2 font-medium"
+                />
+              )}
               <th className="px-2 py-2 pr-4">
                 <span className="sr-only">Actions</span>
               </th>

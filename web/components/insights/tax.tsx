@@ -4,6 +4,7 @@ import { Download } from "lucide-react";
 
 import { Panel } from "@/components/overview/panels";
 import { buttonVariants } from "@/components/ui/button";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { formatMoney } from "@/lib/invoices";
 import {
   taxCsvHref,
@@ -15,6 +16,8 @@ import {
   type TaxPaid,
 } from "@/lib/insights";
 import { countryLabel, monthLabel } from "@/lib/overview";
+import { sortRows, type SortColumn, type SortState } from "@/lib/sort";
+import { useUrlSort } from "@/lib/use-url-sort";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,6 +25,9 @@ import { cn } from "@/lib/utils";
  * month. AED first, the amount as printed under it. Every sum is worked out by the API.
  */
 export function TaxPanel({ data, range }: { data: TaxPaid; range: InsightsRange }) {
+  // One sort for every country's table: month, total, or a kind of tax (S-34.13).
+  const keys = ["month", "total", ...new Set(data.groups.flatMap((g) => g.kinds))];
+  const [sort, sortBy] = useUrlSort(keys, "tax-");
   return (
     <Panel
       title={
@@ -49,7 +55,12 @@ export function TaxPanel({ data, range }: { data: TaxPaid; range: InsightsRange 
       ) : (
         <div className="flex flex-col gap-5">
           {data.groups.map((group) => (
-            <TaxTable key={`${group.country}-${group.currency}`} group={group} />
+            <TaxTable
+              key={`${group.country}-${group.currency}`}
+              group={group}
+              sort={sort}
+              onSort={sortBy}
+            />
           ))}
         </div>
       )}
@@ -57,8 +68,28 @@ export function TaxPanel({ data, range }: { data: TaxPaid; range: InsightsRange 
   );
 }
 
-function TaxTable({ group }: { group: TaxGroup }) {
+type TaxMonth = TaxGroup["months"][number];
+
+/** How a column of a tax table sorts: months old to new, amounts by AED. */
+function taxColumn(key: string): SortColumn<TaxMonth> {
+  if (key === "month") return { kind: "date", value: (m) => m.month };
+  if (key === "total") return { kind: "number", value: (m) => m.total.aed };
+  return { kind: "number", value: (m) => m.byKind[key]?.aed };
+}
+
+function TaxTable({
+  group,
+  sort,
+  onSort,
+}: {
+  group: TaxGroup;
+  sort: SortState<string>;
+  onSort: (key: string) => void;
+}) {
   const columns = [...group.kinds];
+  const months = sort
+    ? sortRows(group.months, { [sort.key]: taxColumn(sort.key) }, sort)
+    : group.months;
   const showTotal = columns.length > 1;
   const title = `${countryLabel(group.country)}${group.currency ? ` · ${group.currency}` : ""}`;
   return (
@@ -74,20 +105,38 @@ function TaxTable({ group }: { group: TaxGroup }) {
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr>
-              <th className="px-1 py-1.5 font-normal">Month</th>
+              <SortableHeader
+                label="Month"
+                sortKey="month"
+                state={sort}
+                onSort={onSort}
+                className="px-1 py-1.5 font-normal"
+              />
               {columns.map((kind) => (
-                <th
+                <SortableHeader
                   key={kind}
-                  className="px-1 py-1.5 pl-3 text-right font-normal whitespace-nowrap"
-                >
-                  {taxKindLabel(kind)}
-                </th>
+                  label={taxKindLabel(kind)}
+                  sortKey={kind}
+                  state={sort}
+                  onSort={onSort}
+                  numeric
+                  className="px-1 py-1.5 pl-3 font-normal whitespace-nowrap"
+                />
               ))}
-              {showTotal && <th className="px-1 py-1.5 pl-3 text-right font-normal">Total</th>}
+              {showTotal && (
+                <SortableHeader
+                  label="Total"
+                  sortKey="total"
+                  state={sort}
+                  onSort={onSort}
+                  numeric
+                  className="px-1 py-1.5 pl-3 font-normal"
+                />
+              )}
             </tr>
           </thead>
           <tbody className="divide-y">
-            {group.months.map((month) => (
+            {months.map((month) => (
               <tr key={month.month} data-testid="tax-month">
                 <td className="px-1 py-2 align-top whitespace-nowrap">{monthLabel(month.month)}</td>
                 {columns.map((kind) => (

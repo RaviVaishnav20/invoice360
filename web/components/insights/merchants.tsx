@@ -1,6 +1,7 @@
 "use client";
 
 import { Panel } from "@/components/overview/panels";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { formatInvoiceDate, formatMoney } from "@/lib/invoices";
 import { countryLabel, shownAmount } from "@/lib/overview";
 import {
@@ -10,6 +11,20 @@ import {
   type MerchantRow,
   type Merchants,
 } from "@/lib/insights";
+import { sortRows, type SortColumn } from "@/lib/sort";
+import { useUrlSort } from "@/lib/use-url-sort";
+
+const SORT_KEYS = ["merchant", "purchases", "average", "last", "spend"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
+// Amounts sort by AED, whatever currency the page shows them in.
+const SORT: Record<SortKey, SortColumn<MerchantRow>> = {
+  merchant: { kind: "text", value: (r) => r.name },
+  purchases: { kind: "number", value: (r) => r.visits },
+  average: { kind: "number", value: (r) => r.average?.aed },
+  last: { kind: "date", value: (r) => r.lastVisit },
+  spend: { kind: "number", value: (r) => r.spend.aed },
+};
 
 /** A merchant's name, with its country when another merchant in the list has the same name. */
 function merchantName(row: MerchantRow, all: MerchantRow[]): string {
@@ -20,7 +35,10 @@ function merchantName(row: MerchantRow, all: MerchantRow[]): string {
 /** Top merchants in Insights (S-23.1): where the money goes, with visits and the average bill. */
 export function TopMerchantsPanel({ data }: { data: Merchants }) {
   const currency = data.displayCurrency;
-  const rows = data.merchants;
+  const [sort, sortBy] = useUrlSort(SORT_KEYS, "merchants-");
+  const all = data.merchants;
+  const rows = sortRows(all, SORT, sort);
+  const header = { state: sort, onSort: sortBy };
   return (
     <Panel title="Top merchants" testId="insights-merchants">
       {rows.length === 0 ? (
@@ -30,20 +48,47 @@ export function TopMerchantsPanel({ data }: { data: Merchants }) {
           <table className="w-full text-sm">
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
-                <th className="px-1 py-1.5 font-normal">Merchant</th>
-                <th className="py-1.5 pr-1 pl-3 text-right font-normal">Purchases</th>
-                <th className="hidden px-1 py-1.5 text-right font-normal sm:table-cell">Average</th>
-                <th className="hidden px-1 py-1.5 text-right font-normal sm:table-cell">
-                  Last visit
-                </th>
-                <th className="px-1 py-1.5 text-right font-normal">Spend</th>
+                <SortableHeader
+                  {...header}
+                  label="Merchant"
+                  sortKey="merchant"
+                  className="px-1 py-1.5 font-normal"
+                />
+                <SortableHeader
+                  {...header}
+                  label="Purchases"
+                  sortKey="purchases"
+                  numeric
+                  className="py-1.5 pr-1 pl-3 font-normal"
+                />
+                <SortableHeader
+                  {...header}
+                  label="Average"
+                  sortKey="average"
+                  numeric
+                  className="hidden px-1 py-1.5 font-normal sm:table-cell"
+                />
+                <SortableHeader
+                  {...header}
+                  label="Last visit"
+                  sortKey="last"
+                  numeric
+                  className="hidden px-1 py-1.5 font-normal whitespace-nowrap sm:table-cell"
+                />
+                <SortableHeader
+                  {...header}
+                  label="Spend"
+                  sortKey="spend"
+                  numeric
+                  className="px-1 py-1.5 font-normal"
+                />
               </tr>
             </thead>
             <tbody className="divide-y">
               {rows.map((row) => (
                 <tr key={row.id ?? `name:${row.name}`} data-testid="insights-merchant">
                   <td className="w-full max-w-0 truncate px-1 py-2 font-medium">
-                    {merchantName(row, rows)}
+                    {merchantName(row, all)}
                   </td>
                   <td className="py-2 pr-1 pl-3 text-right tabular-nums">{row.visits}</td>
                   <td className="hidden px-1 py-2 text-right whitespace-nowrap tabular-nums sm:table-cell">

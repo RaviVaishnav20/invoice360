@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Search, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Search, Trash2 } from "lucide-react";
 import { cn } from "cn";
 
 import { DisplayCurrencyBadge } from "@/components/invoices/display-currency-badge";
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
@@ -416,29 +417,17 @@ export function InvoiceList() {
                   />
                 </th>
               )}
-              {COLUMNS.map((col) => {
-                const active = filters.sort === col.key;
-                const Arrow = filters.order === "asc" ? ArrowUp : ArrowDown;
-                return (
-                  <th
-                    key={col.key}
-                    scope="col"
-                    aria-sort={
-                      active ? (filters.order === "asc" ? "ascending" : "descending") : "none"
-                    }
-                    className={cn("px-3 py-2 font-medium", col.numeric && "text-right")}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => go(nextSort(filters, col.key))}
-                      className="inline-flex items-center gap-1 hover:underline"
-                    >
-                      {col.label}
-                      {active && <Arrow className="size-3.5" aria-hidden />}
-                    </button>
-                  </th>
-                );
-              })}
+              {COLUMNS.map((col) => (
+                <SortableHeader
+                  key={col.key}
+                  label={col.label}
+                  sortKey={col.key}
+                  state={{ key: filters.sort, order: filters.order }}
+                  onSort={(key) => go(nextSort(filters, key))}
+                  numeric={col.numeric}
+                  className="px-3 py-2 font-medium"
+                />
+              ))}
             </tr>
           </thead>
           <tbody>

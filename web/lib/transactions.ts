@@ -12,6 +12,7 @@ import {
   type Exclusions,
 } from "@/lib/exclusions";
 import { formatMoney, formatOriginal } from "@/lib/invoices";
+import { nextSortState, setSortParams, sortFromParams, type SortState } from "@/lib/sort";
 import { TXN_TYPE_LABELS, type SpendStatus, type TxnType } from "@/lib/statements";
 
 export const TRANSACTIONS_HREF = "/accounts/transactions";
@@ -110,8 +111,22 @@ export type TxnFilters = Exclusions & {
    * the dates and country are the Overview's, and its exclusions apply. */
   behind: string;
   country: string; // the Overview's, with `behind`
+  /** The column the list is sorted by (S-34.13); null: newest first. Sorted on the server, so
+   * the whole list is in order and not only the page shown. */
+  sort: SortState<TxnSortKey>;
   page: number;
 };
+
+export const TXN_SORT_KEYS = [
+  "date",
+  "merchant",
+  "account",
+  "type",
+  "category",
+  "amount",
+  "invoice",
+] as const;
+export type TxnSortKey = (typeof TXN_SORT_KEYS)[number];
 
 export const DEFAULT_FILTERS: TxnFilters = {
   ...NO_EXCLUSIONS,
@@ -124,11 +139,12 @@ export const DEFAULT_FILTERS: TxnFilters = {
   spendStatus: "",
   match: "",
   q: "",
+  sort: null,
   page: 1,
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const KEYS: [keyof Omit<TxnFilters, "page" | keyof Exclusions>, string, string][] = [
+const KEYS: [keyof Omit<TxnFilters, "page" | "sort" | keyof Exclusions>, string, string][] = [
   // filter, page URL key, API key
   ["accountId", "account", "account_id"],
   ["dateFrom", "from", "date_from"],
@@ -161,6 +177,7 @@ export function filtersFromParams(params: URLSearchParams): TxnFilters {
     spendStatus: one("status", SPEND_STATUSES),
     match: one("match", MATCHES),
     q: params.get("q") ?? "",
+    sort: sortFromParams(params, TXN_SORT_KEYS),
     page: Number.isFinite(page) && page > 1 ? page : 1,
   };
 }
@@ -173,6 +190,7 @@ export function filtersToParams(filters: TxnFilters): URLSearchParams {
     if (value) params.set(urlKey, value);
   }
   if (filters.behind) appendExclusionParams(params, filters);
+  setSortParams(params, filters.sort);
   if (filters.page > 1) params.set("page", String(filters.page));
   return params;
 }
@@ -185,6 +203,7 @@ export function listPath(filters: TxnFilters): string {
     if (value) params.set(apiKey, value);
   }
   if (filters.behind) appendExclusions(params, filters);
+  setSortParams(params, filters.sort);
   params.set("limit", String(PAGE_SIZE));
   params.set("offset", String((filters.page - 1) * PAGE_SIZE));
   return `/transactions?${params.toString()}`;
@@ -202,6 +221,12 @@ export function withoutBehind(filters: TxnFilters): TxnFilters {
 /** A filter change goes back to page 1. */
 export function withFilter(filters: TxnFilters, change: Partial<TxnFilters>): TxnFilters {
   return { ...filters, page: 1, ...change };
+}
+
+/** A click on a column header (S-34.13): ascending, then descending, then newest first again;
+ * always from page 1. */
+export function withSort(filters: TxnFilters, key: TxnSortKey): TxnFilters {
+  return withFilter(filters, { sort: nextSortState(filters.sort, key) });
 }
 
 export function pageCount(total: number): number {

@@ -240,12 +240,63 @@ def test_pagination(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
     assert len(seen) == 5 and len(set(seen)) == 5
 
 
+def in_order(values: list[Any], order: str) -> bool:
+    """True when `values` run in `order` with the blanks last (S-34.13)."""
+    filled = [v for v in values if v is not None]
+    if values != filled + [None] * (len(values) - len(filled)):
+        return False
+    return filled == sorted(filled, reverse=order == "desc")
+
+
+SORT_FIELDS: dict[str, tuple[str, Any]] = {
+    "date": ("date", str),
+    "merchant": ("merchant", str.lower),
+    "country": ("country", str),
+    "category": ("category", str),
+    "total": ("grand_total_aed", Decimal),
+    "status": ("status", str),
+    "source": ("source", str),
+}
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+@pytest.mark.parametrize("sort", list(SORT_FIELDS))
+def test_every_allowed_column_sorts_both_ways(
+    client: TestClient, sample: dict[str, uuid.UUID], sort: str, order: str
+) -> None:
+    response = client.get("/invoices", params={"sort": sort, "order": order})
+    assert response.status_code == 200
+    field, read = SORT_FIELDS[sort]
+    values = [None if i[field] is None else read(i[field]) for i in response.json()["items"]]
+    assert len(values) == 5 and in_order(values, order)
+
+
+def test_the_sort_runs_across_pages(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
+    pages = [
+        client.get(
+            "/invoices", params={"sort": "total", "order": "desc", "limit": 2, "offset": offset}
+        ).json()["items"]
+        for offset in (0, 2, 4)
+    ]
+    totals = [
+        None if i["grand_total_aed"] is None else Decimal(i["grand_total_aed"])
+        for p in pages
+        for i in p
+    ]
+    assert len(totals) == 5 and in_order(totals, "desc")
+
+
 @pytest.mark.parametrize(
     "params",
-    [{"sort": "secret"}, {"limit": 0}, {"limit": 101}, {"status": "nope"}, {"date_from": "x"}],
+    [{"limit": 0}, {"limit": 101}, {"status": "nope"}, {"date_from": "x"}],
 )
 def test_rejects_bad_parameters(client: TestClient, params: dict[str, Any]) -> None:
     assert client.get("/invoices", params=params).status_code == 422
+
+
+@pytest.mark.parametrize("params", [{"sort": "secret"}, {"sort": "total", "order": "up"}])
+def test_an_unknown_sort_is_a_400(client: TestClient, params: dict[str, Any]) -> None:
+    assert client.get("/invoices", params=params).status_code == 400
 
 
 def test_facets(client: TestClient, sample: dict[str, uuid.UUID]) -> None:

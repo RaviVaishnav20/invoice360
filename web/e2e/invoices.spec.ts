@@ -47,14 +47,17 @@ test("lists, searches, filters and sorts invoices", async ({ page }) => {
   await expect(rows.first()).toContainText("E2E-2");
   await expect(rows.first()).toContainText("Needs review");
 
-  // Sorting by total, largest first.
+  // Sorting by total: smallest first, then largest first (S-34.13).
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).not.toHaveURL(/q=/);
   await page.getByLabel("Search").fill("corner shop");
   await expect(page).toHaveURL(/q=corner\+shop/);
   await expect(rows).toHaveCount(3);
   await page.getByRole("button", { name: "Total" }).click();
-  await expect(page).toHaveURL(/sort=total/);
+  await expect(page).toHaveURL(/sort=total&order=asc/);
+  await expect(rows.first()).toContainText("AED 7.25");
+  await page.getByRole("button", { name: "Total" }).click();
+  await expect(page).toHaveURL(/sort=total&order=desc/);
   await expect(rows.first()).toContainText("AED 118.00");
   await expect(rows.last()).toContainText("AED 7.25");
 
