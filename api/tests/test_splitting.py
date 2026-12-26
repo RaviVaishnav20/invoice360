@@ -16,15 +16,11 @@ from sqlalchemy.orm import Session
 
 from app.db import user_session
 from app.documents import merging
+from app.documents.receipts import MARK_RECEIPTS
 from app.documents.splitting import part_id, part_ranges, parts_of
 from app.models import Document, DocumentPage, DocumentStatus, Invoice, MergeSignal, User
 from app.pipeline import tasks
-from app.pipeline.triage import (
-    SEVERAL_RECEIPTS,
-    SEVERAL_RECEIPTS_ON_PAGE,
-    split_ranges,
-    triage_document,
-)
+from app.pipeline.triage import split_ranges, triage_document
 from tests.helpers import make_user, signed_in
 from tests.pipeline_helpers import (
     FULL_PATH,
@@ -234,26 +230,18 @@ def test_one_invoice_over_three_pages_is_not_split(
     assert parts(asha.id, original_id) == []
 
 
-def test_one_page_with_two_receipts_needs_review_in_a_pdfs_words(
+def test_one_pdf_page_with_two_receipts_that_cant_be_told_apart_waits_to_be_marked(
     monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
 ) -> None:
+    # A white page with no paper outlines, and no boxes from triage (S-34.12 crops it otherwise).
     fake_triage(monkeypatch, answer([(1, 1), (1, 1)], 1))
     original_id = upload_pdf(asha_client, pdf(1))["document_id"]
 
     original = document(asha.id, original_id)
     assert original.status == S.NEEDS_REVIEW
-    assert original.rejection_reason == SEVERAL_RECEIPTS_ON_PAGE
-    assert "photo" not in SEVERAL_RECEIPTS_ON_PAGE
+    assert original.rejection_reason == MARK_RECEIPTS
+    assert "photo" not in MARK_RECEIPTS and "—" not in MARK_RECEIPTS
     assert parts(asha.id, original_id) == []
-
-
-def test_a_photo_of_two_receipts_still_speaks_of_a_photo(
-    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
-) -> None:
-    fake_triage(monkeypatch, "two_receipts")
-    document_id = upload(asha_client, receipt())
-    assert document(asha.id, document_id).rejection_reason == SEVERAL_RECEIPTS
-    assert "—" not in SEVERAL_RECEIPTS + SEVERAL_RECEIPTS_ON_PAGE
 
 
 def test_a_page_with_two_receipts_inside_a_longer_pdf_is_one_part_to_review(
@@ -272,7 +260,7 @@ def test_a_page_with_two_receipts_inside_a_longer_pdf_is_one_part_to_review(
         (2, S.NEEDS_REVIEW),
         (3, S.PROCESSED),
     ]
-    assert found[1].rejection_reason == SEVERAL_RECEIPTS_ON_PAGE
+    assert found[1].rejection_reason == MARK_RECEIPTS
 
 
 def test_a_part_is_never_split_again(

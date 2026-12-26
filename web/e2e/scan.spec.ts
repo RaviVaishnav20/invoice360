@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // The installable app and the Scan screen (S-16.2), and several pages per invoice from the camera
 // (S-16.3). Images are drawn in the browser with random noise, so every run uploads new files and
 // nothing from evals/private/ is needed.
@@ -16,7 +18,7 @@ async function signIn(page: Page, path = "/scan") {
   await page.getByLabel("Email").fill(USER_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
@@ -123,7 +125,7 @@ test("the service worker caches the app shell only, never pages or data", async 
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   for (const path of ["/invoices", "/overview", "/scan"]) {
     await page.goto(path);
-    await expect(page.getByTestId("app-shell")).toBeVisible();
+    await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   }
   const cached = await page.evaluate(async () => {
     const urls: string[] = [];

@@ -236,4 +236,4 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.9 | [Overview: every row opens the invoices behind it](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.10 | [Back takes you where you came from](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.11 | [One upload, several invoices on separate pages: split by page](M9-live-feedback.md) | E34 | none | L | Done |
-| S-34.12 | [Several receipts in one photo or page: crop each one](M9-live-feedback.md) | E34 | S-34.11 | L | To do |
+| S-34.12 | [Several receipts in one photo or page: crop each one](M9-live-feedback.md) | E34 | S-34.11 | L | Ready for test |

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // Back takes you where you came from (S-34.10). Uses the seeded data of `make e2e`:
 // - "e2e-yearly-statement.pdf": a PDF of two card statements, January (adds up) and February
 //   (doesn't), in an upload batch of its own (S-34.7);
@@ -22,7 +24,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(USER_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

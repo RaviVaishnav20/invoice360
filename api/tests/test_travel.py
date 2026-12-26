@@ -162,8 +162,8 @@ def test_a_boarding_pass_is_not_a_bill(
 
 
 def test_triage_says_boarding_passes_are_not_bills_and_v2_is_kept() -> None:
-    # v3's rule (S-22.1), carried into v4 (S-34.11).
-    assert TRIAGE_VERSION == "triage/v4"
+    # v3's rule (S-22.1), carried into v4 (S-34.11) and v5 (S-34.12).
+    assert TRIAGE_VERSION == "triage/v5"
     prompt = load_triage_prompt(SCHEMAS)
     assert "boarding pass" in prompt.system and "check-in reminder" in prompt.system
     assert "boarding pass" in str(prompt.schema["properties"]["doc_kind"]["description"])

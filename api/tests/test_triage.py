@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Provider, Settings, Stage, get_settings
 from app.db import user_session
+from app.documents.receipts import MARK_RECEIPTS
 from app.llm.base import LLMProvider, LLMProviderError, Usage, check_request
 from app.llm.router import StageRouter
 from app.llm.schema_adapter import to_strict
@@ -26,7 +27,6 @@ from app.pipeline.triage import (
     LONG_PDF_PAGES,
     PAGE_TEXT_LIMIT,
     PROMPT_VERSION,
-    SEVERAL_RECEIPTS,
     TOTAL_TEXT_LIMIT,
     document_text,
     load_prompt,
@@ -168,16 +168,18 @@ def test_a_statement_goes_on_to_the_statement_route(
     assert document.extraction is not None and "statement" in document.extraction
 
 
-def test_several_receipts_in_one_photo_need_review(
+def test_several_receipts_that_cant_be_told_apart_wait_to_be_marked(
     monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
 ) -> None:
+    # One sheet of paper filling the photo, and no boxes from triage: nothing to crop by.
     fake_triage(monkeypatch, "two_receipts")
     document_id = upload(asha_client, receipt())
 
     assert path_of(asha.id, document_id)[-1] == ("triage", "needs_review")
     document = document_of(asha.id, document_id)
     assert document.doc_kind == "receipt"
-    assert document.rejection_reason == SEVERAL_RECEIPTS
+    assert document.rejection_reason == MARK_RECEIPTS
+    assert document.receipt_boxes == []
     assert document.triage is not None and document.triage["receipts_in_image"] == 2
 
 

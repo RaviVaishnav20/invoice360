@@ -13,7 +13,8 @@
   review for acting on several rows at once (`E2E_BULK_*`, S-34.6), and a yearly PDF holding two
   statements (`E2E_YEARLY_FILENAME`, S-34.7), and a statement whose transfers ask which account
   they went to (`E2E_PROMPT_*`, S-34.8), and an order PDF split into four invoices
-  (`E2E_SPLIT_FILENAME`, S-34.11). The admin gets two
+  (`E2E_SPLIT_FILENAME`, S-34.11), and per Playwright project a photo of two receipts waiting
+  for them to be marked (`E2E_RECEIPTS_FILENAME`, S-34.12). The admin gets two
   statements waiting for a password it has saved (`E2E_SAVED_PW_FILENAMES`, S-34.5).
 """
 
@@ -30,6 +31,7 @@ from decimal import Decimal
 from typing import Any
 
 import pymupdf
+from PIL import Image
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -40,7 +42,9 @@ from app.auth.router import normalize_email
 from app.config import get_settings
 from app.crypto import encrypt
 from app.db import get_sessionmaker, user_session
-from app.documents.keys import document_prefix, original_key
+from app.documents.keys import document_prefix, original_key, page_key
+from app.documents.receipt_photos import receipts_photo
+from app.documents.receipts import MARK_RECEIPTS
 from app.documents.splitting import part_id, part_sha256
 from app.models import (
     Account,
@@ -49,6 +53,7 @@ from app.models import (
     Batch,
     Category,
     Document,
+    DocumentPage,
     DocumentPassword,
     DocumentStatus,
     Invoice,
@@ -162,6 +167,9 @@ E2E_YEARLY_PARTS = (
 # upload batch of its own. Rows only: no files, and its parts have no invoices.
 E2E_SPLIT_FILENAME = "e2e-split-order.pdf"
 E2E_SPLIT_PAGES = 4
+# A made-up photo of two receipts on a table, waiting for its receipts to be marked (S-34.12): one
+# per Playwright project, as marking them crops it. In an upload batch of its own, with its files.
+E2E_RECEIPTS_FILENAME = "e2e-two-receipts-{project}.jpg"
 # A current account's statement with a probable own transfer per e2e project whose description
 # names no account (S-34.8), and a savings account it can be said to have gone to.
 E2E_PROMPT_FILENAME = "e2e-prompt-statement.pdf"
@@ -304,6 +312,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_yearly_statement(scoped, user.id)
                 _seed_e2e_transfer_prompts(scoped, user.id)
                 _seed_e2e_split_order(scoped, user.id)
+                _seed_e2e_receipts_to_mark(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
                 _delete_e2e_seed(scoped, user.id)
@@ -621,6 +630,75 @@ def _seed_e2e_split_order(db: Session, user_id: uuid.UUID) -> None:
                 split_from=original.id,
                 split_first_page=page,
                 split_last_page=page,
+            )
+        )
+    db.flush()
+
+
+def _seed_e2e_receipts_to_mark(
+    db: Session, user_id: uuid.UUID, storage: Storage | None = None
+) -> None:
+    """Replace the photos of two receipts waiting to be marked (S-34.12), with their files. Their
+    crops from an earlier run go with them."""
+    storage = storage or get_storage()
+    names = [E2E_RECEIPTS_FILENAME.format(project=p.lower()) for p in E2E_BULK_PROJECTS]
+    old = db.scalars(
+        select(Document).where(
+            Document.user_id == user_id,
+            Document.original_filename.in_(names),
+            Document.split_from.is_(None),
+        )
+    ).all()
+    crops = db.scalars(
+        select(Document.id).where(Document.split_from.in_([d.id for d in old]))
+    ).all()
+    for document_id in [*(d.id for d in old), *crops]:
+        storage.delete_prefix(document_prefix(user_id, document_id))
+    db.execute(
+        delete(Batch).where(Batch.id.in_({d.batch_id for d in old if d.batch_id is not None}))
+    )
+    db.execute(delete(Document).where(Document.id.in_([d.id for d in old])))
+    data = receipts_photo(2)
+    width, height = Image.open(io.BytesIO(data)).size
+    for name in names:
+        batch = Batch(user_id=user_id, source_channel="upload")
+        db.add(batch)
+        db.flush()
+        document_id = uuid.uuid4()
+        key = original_key(user_id, document_id, "jpg")
+        storage.save(key, io.BytesIO(data))
+        page = page_key(user_id, document_id, 1, "jpg")
+        storage.save(page, io.BytesIO(data))
+        db.add(
+            Document(
+                id=document_id,
+                user_id=user_id,
+                batch_id=batch.id,
+                source_channel="upload",
+                original_filename=name,
+                original_key=key,
+                mime="image/jpeg",
+                size_bytes=len(data),
+                sha256=hashlib.sha256(f"{document_id}".encode()).hexdigest(),
+                status=DocumentStatus.NEEDS_REVIEW,
+                doc_kind="receipt",
+                page_count=1,
+                rejection_reason=MARK_RECEIPTS,
+                receipt_boxes=[],
+            )
+        )
+        db.flush()
+        db.add(
+            DocumentPage(
+                user_id=user_id,
+                document_id=document_id,
+                page_no=1,
+                file_key=page,
+                source_key=key,
+                mime="image/jpeg",
+                width=width,
+                height=height,
+                source_kind="photo",
             )
         )
     db.flush()

@@ -87,6 +87,8 @@ ingest → preprocess → quality gate → triage → route
    - each separate bill's pages (`bills`) and the receipts starting on each page
      (`receipts_per_page`), from triage v4 (S-34.11). Invoices with different invoice numbers are
      separate bills, even when they share an order or source document number.
+   - a box around each receipt when one page or photo holds several (`receipt_boxes`, in
+     thousandths of the page), from triage v5 (S-34.12).
 5. **Route:** by `doc_kind`.
    - **Several bills on separate pages** (a noon order with one tax invoice per item, a phone scan
      of several receipts) split the document, unless it is a statement, a contract, not a bill,
@@ -100,8 +102,22 @@ ingest → preprocess → quality gate → triage → route
      split again adds no parts, and an exact re-upload of the original is still a re-upload. Parts
      of one split are never merged or suggested as a merge with each other (§7), and are
      near-duplicates of each other only when they show the same invoice number.
-   - Several receipts on one page or in one photo (not split) go to `needs_review`, saying so in
-     the words of a page or a photo; S-34.12 crops them.
+   - **Several receipts on one page or in one photo** (S-34.12, `app.documents.receipts`) are each
+     cropped into a part of its own, when the document has one page and isn't a crop itself (a
+     page part cut above is cropped in turn; it becomes `split` too). The paper outlines are found
+     with OpenCV (`app.documents.cropping`: Otsu threshold of the page, closed so the text joins
+     its paper, blobs of 3-90% of the page filling their rotated rectangle). They are used when as
+     many as triage counted; otherwise triage's own boxes, when as many and apart. Each box is cut
+     and deskewed (an outline's rotated corners warped upright; a drawn box straightened by the
+     paper inside it) and graded by the quality gate's rules. Each crop becomes a part holding the
+     crop as its one page, its box in `split_box`, starting at `quality`; its id and hash come
+     from the original's and its box, so the same boxes make the same parts. When no box set fits,
+     or a crop fails the gate, the document goes to `needs_review` with "Mark the receipts"
+     (`receipt_boxes` keeps the boxes proposed): the user draws or adjusts a box per receipt on
+     the page (`PUT /documents/{id}/receipts`), and saving crops them the same way. Marking again
+     replaces only the crops whose box changed. A crop is never cropped again: one that still
+     holds several receipts is marked on its original. Several receipts on pages that weren't cut
+     apart (the tiles of one tall screenshot) go to `needs_review`, asking for one upload each.
    - Invoices, receipts, tickets, bookings, refunds and payment proofs go to the invoice route.
    - Bank and card statements go to the statement route (S-25.1, `app.pipeline.statement`), run by
      the extract stage. A small call on the first 2 pages (`schemas/statements/identify/v1/`)
@@ -135,9 +151,12 @@ not_a_bill, unclear_image, duplicate, password_needed, failed, merged, paused, s
 points at (`merged_into`). Splitting moves it back to `triage` to be read on its own.
 
 `split` (S-34.11): the document's pages held several bills, each cut into a document of its own
-(§4.1, stage 5). It is final and never counted; its parts point at it (`split_from`, with the
-pages they hold in `split_first_page` and `split_last_page`) and are deleted with it. Upload shows
-it as "Split into N invoices" with a link to each part; each part's panel links back to it.
+(§4.1, stage 5), or its photo or page held several receipts, each cropped into one (S-34.12). It
+is never counted; its parts point at it (`split_from`, with the pages they hold in
+`split_first_page` and `split_last_page`, and a crop's box in `split_box`) and are deleted with
+it. Upload shows it as "Split into N invoices" with a link to each part ("Page 2", or "Receipt 2"
+for a crop); each part's panel links back to it. Marking its receipts again moves it from `split`
+to `split`, replacing the crops whose box changed.
 
 `paused` (S-33.2): a bulk or Gmail document waiting before an AI stage because its user's monthly
 AI budget is reached (§14). It moves there from `quality` (before triage) or `triage` (before

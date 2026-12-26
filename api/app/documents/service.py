@@ -34,7 +34,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import IO, Any, BinaryIO, Literal, cast
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from app.documents import archive as zips
@@ -553,14 +553,23 @@ def store_mail_documents(
 
 def delete_document(db: Session, storage: Storage, document: Document) -> None:
     """Delete `document` (its pages and events cascade, and so do documents merged into it,
-    S-17.3) and then the files of all of them."""
+    S-17.3, and the parts cut from it, S-34.11) and then the files of all of them."""
+    prefixes = remove_document(db, document)
+    db.commit()
+    delete_files(storage, prefixes)
+
+
+def remove_document(db: Session, document: Document) -> list[str]:
+    """Delete `document`'s rows as `delete_document` does, without committing. Returns the storage
+    prefixes of its files and of the documents that go with it, to delete after the commit."""
     ids = [document.id]
     level = [document.id]
-    while level:  # a merged document may itself hold merged ones
+    while level:  # a merged document may hold merged ones, and a part parts of its own (S-34.12)
         level = list(
             db.scalars(
                 select(Document.id).where(
-                    Document.user_id == document.user_id, Document.merged_into.in_(level)
+                    Document.user_id == document.user_id,
+                    or_(Document.merged_into.in_(level), Document.split_from.in_(level)),
                 )
             ).all()
         )
@@ -573,7 +582,11 @@ def delete_document(db: Session, storage: Storage, document: Document) -> None:
     db.flush()  # its invoice, statement and trip items go with it
     refresh_accounts(db, document.user_id, [account_id])  # rows it held count on other statements
     group_trips(db, document.user_id)  # trips keep their dates without it, or go
-    db.commit()
+    return prefixes
+
+
+def delete_files(storage: Storage, prefixes: Sequence[str]) -> None:
+    """Delete the files under each prefix, once their rows are gone. Never fails."""
     for prefix in prefixes:
         try:
             storage.delete_prefix(prefix)

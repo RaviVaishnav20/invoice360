@@ -18,6 +18,13 @@ is never counted, and points at nothing; each part points at it (`split_from`) w
 holds. After the commit, the pipeline queues triage for each part (`queue_parts`), so each part is
 sorted, read, validated and enriched on its own. A part is never split again.
 
+A page holding several receipts, in a photo or on a PDF page, is cropped instead (S-34.12,
+`crop_document`): each receipt's box (`app.documents.cropping`) becomes a part holding the cropped
+image as its one page, with the box in `split_box`. A one-page document is cropped itself; a page
+part cut above is cropped in turn (it becomes `split` too), but a crop never is. A crop's id comes
+from the original's and its box, so the same boxes make the same parts; boxes the user changed
+replace the crops whose box is gone.
+
 A part's id comes from the original's id and its first page, and the same pages make one part only
 (a unique index), so running the split again never adds parts and writes the same files. A part's
 hash is made from the original's and its pages, never the bytes of a file, so an exact re-upload
@@ -34,6 +41,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.documents.cropping import Box, Crop, ordered
 from app.documents.keys import page_key
 from app.documents.states import record_initial, transition
 from app.models import Document, DocumentPage, DocumentStatus
@@ -75,14 +83,30 @@ def part_sha256(original: Document, pages: PageRange) -> str:
 
 
 def parts_of(db: Session, original_id: uuid.UUID) -> list[Document]:
-    """The parts cut from a document, in page order."""
-    return list(
-        db.scalars(
-            select(Document)
-            .where(Document.split_from == original_id)
-            .order_by(Document.split_first_page)
-        )
-    )
+    """The parts cut from a document, in page order; crops in reading order."""
+    return in_part_order(db.scalars(select(Document).where(Document.split_from == original_id)))
+
+
+def in_part_order(parts: Iterable[Document]) -> list[Document]:
+    """Parts of one document in page order; crops of a page in reading order."""
+    parts = list(parts)
+    boxes = {p.id: Box.from_json(p.split_box) for p in parts}
+    reading = {b: n for n, b in enumerate(ordered(b for b in boxes.values() if b is not None))}
+
+    def position(part: Document) -> tuple[int, int]:
+        box = boxes[part.id]
+        return part.split_first_page or 0, reading.get(box, 0) if box is not None else 0
+
+    return sorted(parts, key=position)
+
+
+def crop_id(original_id: uuid.UUID, page_no: int, box: Box) -> uuid.UUID:
+    """The id of the crop of `box` on page `page_no`: the same for the same box."""
+    return uuid.uuid5(original_id, f"crop:{page_no}:{box.key}")
+
+
+def is_crop(document: Document) -> bool:
+    return document.split_box is not None
 
 
 def _copy_pages(
@@ -168,6 +192,99 @@ def split_document(
     db.flush()
     log.info("split: document %s into %d parts", original.id, len(parts))
     return parts
+
+
+def crop_document(
+    db: Session,
+    original: Document,
+    page: DocumentPage,
+    crops: Sequence[Crop],
+    storage: Storage | None = None,
+) -> tuple[list[Document], list[str]]:
+    """Cut `original` into one part per crop of its page `page` and move it to `split` (see the
+    module doc). Crops whose box is already a part keep that part as it is; parts whose box is
+    not among `crops` any more are removed. Returns the parts in reading order, and the storage
+    prefixes of removed parts' files, to delete once the change is committed."""
+    from app.documents.service import remove_document  # the service imports the pipeline
+
+    storage = storage or get_storage()
+    if is_crop(original):
+        raise ValueError("a crop is never split again")
+    existing = {p.id: p for p in parts_of(db, original.id)}
+    if any(not is_crop(p) for p in existing.values()):
+        raise ValueError("split by pages already")
+    wanted = {crop_id(original.id, page.page_no, c.box): c for c in crops}
+    if original.status == S.SPLIT and set(wanted) == set(existing):
+        original.rejection_reason = None
+        original.receipt_boxes = None
+        return parts_of(db, original.id), []  # the same boxes: nothing changes
+    stale: list[str] = []
+    for part_id_, part in existing.items():
+        if part_id_ not in wanted:
+            stale += remove_document(db, part)
+    for new_id, piece in wanted.items():
+        if new_id in existing:
+            continue
+        part = Document(
+            id=new_id,
+            user_id=original.user_id,
+            batch_id=original.batch_id,
+            source_channel=original.source_channel,
+            original_filename=original.original_filename,
+            mime="image/jpeg",
+            size_bytes=0,
+            sha256=hashlib.sha256(
+                f"{original.sha256}:crop:{page.page_no}:{piece.box.key}".encode("ascii")
+            ).hexdigest(),
+            original_key=None,
+            page_count=1,
+            status=S.QUALITY,
+            llm_override=original.llm_override,
+            connected_account_id=original.connected_account_id,
+            source_email=original.source_email,
+            split_from=original.id,
+            split_first_page=page.page_no,
+            split_last_page=page.page_no,
+            split_box=piece.box.as_json(),
+        )
+        db.add(part)
+        db.flush()
+        key = page_key(part.user_id, part.id, 1, "jpg")
+        storage.save(key, io.BytesIO(piece.data))
+        db.add(
+            DocumentPage(
+                user_id=part.user_id,
+                document_id=part.id,
+                page_no=1,
+                file_key=key,
+                source_key=page.source_key,
+                mime="image/jpeg",
+                width=piece.width,
+                height=piece.height,
+                source_kind=page.source_kind,
+                text=None,  # a crop is read from its image
+                pdf_kind=page.pdf_kind,
+                quality=piece.grade.as_json(),
+            )
+        )
+        record_initial(db, part, {"stage": "triage", "split_from": str(original.id)})
+    db.flush()
+    parts = parts_of(db, original.id)
+    original.rejection_reason = None
+    original.receipt_boxes = None
+    transition(
+        db,
+        original,
+        S.SPLIT,
+        {
+            "stage": "triage",
+            "page": page.page_no,
+            "parts": [{"id": str(p.id), "box": p.split_box} for p in parts],
+        },
+    )
+    db.flush()
+    log.info("split: document %s cropped into %d parts", original.id, len(parts))
+    return parts, stale
 
 
 def queue_parts(user_id: uuid.UUID, part_ids: Iterable[uuid.UUID]) -> None:

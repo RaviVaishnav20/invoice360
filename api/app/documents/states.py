@@ -27,6 +27,8 @@ triage, triage before extract) → paused, and back to that status when its user
 again (`app.budget`).
 S-34.11 adds splitting: triage → split, for a document whose pages hold several bills, and a new
 part starting at quality (its pages were checked as the original's), to be triaged on its own.
+S-34.12 adds cropping: needs_review → split, when the user marks the receipts of a photo or page
+holding several, and split → split, when they mark them again and the crops change.
 """
 
 import json
@@ -76,7 +78,8 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     # → triage: also when a type of its own switched on, to read it again with it (S-11.3).
     # → merged: its pages were added to the document before it in its batch (S-17.3).
     # → duplicate: the same invoice as one uploaded earlier, in another form (S-17.4).
-    S.NEEDS_REVIEW: frozenset({S.PROCESSED, S.TRIAGE, S.MERGED, S.DUPLICATE}),
+    # → split: its receipts were marked, and each one cropped into a part (S-34.12).
+    S.NEEDS_REVIEW: frozenset({S.PROCESSED, S.TRIAGE, S.MERGED, S.DUPLICATE, S.SPLIT}),
     S.PROCESSED: frozenset({S.NEEDS_REVIEW, S.TRIAGE, S.MERGED, S.DUPLICATE}),
     # → processed or needs_review: the user said it's not a duplicate (S-17.4).
     S.DUPLICATE: frozenset({S.PROCESSED, S.NEEDS_REVIEW}),
@@ -84,8 +87,9 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.MERGED: frozenset({S.TRIAGE}),
     # → the status it was paused in, to run its AI stage after all (S-33.2).
     S.PAUSED: frozenset({S.QUALITY, S.TRIAGE}),
-    # Final: its parts are read and fixed instead (S-34.11).
-    S.SPLIT: frozenset(),
+    # Its parts are read and fixed instead (S-34.11). → split: its receipts were marked again,
+    # and the crops changed (S-34.12).
+    S.SPLIT: frozenset({S.SPLIT}),
 }
 
 # Statuses a user can fix by replacing the file or a page (S-6.3).

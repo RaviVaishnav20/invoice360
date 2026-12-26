@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // The Overview's rows open the invoices behind them (S-34.9). `make e2e` seeds, per project, a
 // month with two invoices whose merchant is unknown, AED 20 and AED 35 (E2E-U-<PROJECT>-1 and -2):
 // March 2025 for desktop, April 2025 for phone. Each project changes only its own month.
@@ -19,7 +21,7 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

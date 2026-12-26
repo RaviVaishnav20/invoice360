@@ -44,6 +44,9 @@ export type ViewerDocument = {
   splitParts: SplitPart[];
   /** The file name of the original a part was cut from. */
   splitFromFilename: string | null;
+  /** The document whose receipts can be marked from this one (S-34.12): itself, or a crop's
+   * original; null when there are none to mark. */
+  markReceiptsOn: string | null;
 } & DocumentSource;
 
 /**
@@ -101,6 +104,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     splitFrom: parseSplitFields(d).splitFrom,
     splitParts: parseSplitParts(d.split_parts),
     splitFromFilename: text(d.split_from_filename),
+    markReceiptsOn: text(d.mark_receipts_on),
     ...parseDocumentSource(d),
   };
 }

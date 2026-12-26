@@ -14,6 +14,8 @@
     POST   /documents/{id}/split             undo the merges into this document (S-17.3)
     POST   /documents/{id}/password          the password of a `password_needed` PDF (S-24.3), typed
                                              or picked from the saved ones (S-34.5)
+    GET    /documents/{id}/receipts          the receipts' boxes of a photo or page holding several
+    PUT    /documents/{id}/receipts          mark them, and crop each into a part (S-34.12)
 
 Every query runs in the request's session, scoped to the signed-in user, so row-level security
 limits it to their documents; the explicit `user_id` filters are a second layer. Another user's
@@ -39,11 +41,12 @@ from fastapi import (
 )
 from fastapi import status as http
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import CurrentUser, UserDB
+from app.documents.cropping import Box
 from app.documents.fixes import (
     BadFile,
     Conflict,
@@ -55,16 +58,25 @@ from app.documents.fixes import (
     replace_page,
 )
 from app.documents.merging import Changed, MergeError, NotMerged, split
+from app.documents.receipts import (
+    MAX_BOXES,
+    CantMark,
+    MarkError,
+    mark_receipts,
+    mark_target,
+    proposed_boxes,
+)
 from app.documents.service import (
     MAX_FILES,
     BatchNotFound,
     IncomingFile,
     UploadError,
     delete_document,
+    delete_files,
     upload_documents,
 )
 from app.documents.source import SourceEmail, gmail_accounts
-from app.documents.splitting import parts_of
+from app.documents.splitting import parts_of, queue_parts
 from app.documents.states import InvalidTransition
 from app.models import (
     Contract,
@@ -141,6 +153,8 @@ class DocumentOut(BaseModel):
     split_from: uuid.UUID | None = None
     split_first_page: int | None = None
     split_last_page: int | None = None
+    # On a crop (S-34.12): its box on that page, in thousandths of the page.
+    split_box: dict[str, object] | None = None
     rejection_reason: str | None
     # For a document imported from Gmail (S-34.2): the email's sender, subject and date, and the
     # Gmail account it came through. None for an upload. Never the email's body.
@@ -203,6 +217,7 @@ class SplitPartOut(BaseModel):
     id: uuid.UUID
     split_first_page: int
     split_last_page: int
+    split_box: dict[str, object] | None = None  # a crop's box (S-34.12)
     status: DocumentStatus
 
 
@@ -224,6 +239,10 @@ class DocumentDetail(DocumentOut):
     split_parts: list[SplitPartOut] = []
     # The file name of the original a part was cut from.
     split_from_filename: str | None = None
+    # The document whose receipts can be marked from this one (S-34.12): itself, while its
+    # receipts wait to be marked or once they were cropped; a crop's original, when the crop
+    # still holds several. None otherwise.
+    mark_receipts_on: uuid.UUID | None = None
 
 
 class DocumentList(BaseModel):
@@ -376,6 +395,7 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
             "statements": [StatementPartOut.model_validate(s) for s in statements],
             "password": _prompt(db, document),
             **_split(db, document),
+            "mark_receipts_on": mark_target(db, document),
         }
     )
 
@@ -672,4 +692,97 @@ def give_document_password(
         if isinstance(exc, InvalidTransition):
             raise HTTPException(http.HTTP_409_CONFLICT, CHANGED_MEANWHILE) from None
         raise HTTPException(PROMPT_ERRORS[type(exc)], str(exc)) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+# --- Several receipts in one photo or on one page (S-34.12) ---
+
+
+class ReceiptBox(BaseModel):
+    """A receipt's box, in thousandths of the page's width and height."""
+
+    left: int = Field(ge=0, le=1000)
+    top: int = Field(ge=0, le=1000)
+    right: int = Field(ge=0, le=1000)
+    bottom: int = Field(ge=0, le=1000)
+
+    @model_validator(mode="after")
+    def _has_size(self) -> "ReceiptBox":
+        if self.right <= self.left or self.bottom <= self.top:
+            raise ValueError("a box needs its right and bottom past its left and top")
+        return self
+
+    @classmethod
+    def of(cls, box: Box) -> "ReceiptBox":
+        return cls(left=box.left, top=box.top, right=box.right, bottom=box.bottom)
+
+    def box(self) -> Box:
+        return Box(self.left, self.top, self.right, self.bottom)
+
+
+class ReceiptsOut(BaseModel):
+    """What "Mark the receipts" shows: the page, as `GET /documents/{id}/pages/1` serves it, and
+    the boxes to start from."""
+
+    page_width: int | None
+    page_height: int | None
+    boxes: list[ReceiptBox]
+
+
+class ReceiptsIn(BaseModel):
+    boxes: list[ReceiptBox] = Field(min_length=1, max_length=MAX_BOXES)
+
+
+CANT_MARK = "These receipts can't be marked any more. Reload and try again."
+
+
+def _markable(db: Session, user_id: uuid.UUID, document_id: uuid.UUID) -> Document:
+    document = _get_document(db, user_id, document_id)
+    if mark_target(db, document) != document.id:
+        raise HTTPException(http.HTTP_409_CONFLICT, CANT_MARK)
+    return document
+
+
+@router.get("/{document_id}/receipts", response_model=ReceiptsOut, responses={404: {}, 409: {}})
+def get_receipts(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> ReceiptsOut:
+    """The boxes of a photo or page holding several receipts: its crops' once cropped, else the
+    ones proposed when they couldn't be told. 409 for a document whose receipts can't be marked."""
+    document = _markable(db, user.id, document_id)
+    page = db.scalar(
+        select(DocumentPage).where(
+            DocumentPage.document_id == document.id, DocumentPage.page_no == 1
+        )
+    )
+    return ReceiptsOut(
+        page_width=page.width if page is not None else None,
+        page_height=page.height if page is not None else None,
+        boxes=[ReceiptBox.of(b) for b in proposed_boxes(db, document)],
+    )
+
+
+@router.put(
+    "/{document_id}/receipts",
+    response_model=DocumentDetail,
+    responses={400: {}, 404: {}, 409: {}, 422: {}},
+)
+def put_receipts(
+    document_id: uuid.UUID, body: ReceiptsIn, user: CurrentUser, db: UserDB, storage: StorageDep
+) -> DocumentDetail:
+    """Crop each marked receipt into a part, and queue the new parts. Marking the same boxes again
+    changes nothing; changed boxes replace the crops whose box is gone. Boxes that overlap, are too
+    small, or crop to an image too unclear to read are a 400 with a message to show; a box that
+    isn't one (outside the page, no size) is a 422."""
+    document = _markable(db, user.id, document_id)
+    try:
+        parts, stale = mark_receipts(db, document, [b.box() for b in body.boxes], storage)
+    except (CantMark, InvalidTransition):
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, CANT_MARK) from None
+    except MarkError as exc:
+        db.rollback()
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    waiting = [p.id for p in parts if p.status == DocumentStatus.QUALITY]
+    db.commit()
+    delete_files(storage, stale)
+    queue_parts(user.id, waiting)
     return _fresh_detail(db, user.id, document_id)

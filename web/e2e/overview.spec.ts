@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // Overview filters (S-34.4). `make e2e` seeds June 2025, a month no other test touches, with
 // "E2E Filters Card ••9292" (Groceries AED 80, Other AED 45) and "E2E Filters Bank ••9393" (Fuel and
 // transport AED 30): AED 155 in all. The test only reads, so both projects can run it at once.
@@ -16,7 +18,7 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
