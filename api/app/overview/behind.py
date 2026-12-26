@@ -18,6 +18,8 @@ their `behind` parameter:
 | `account:<id>`           | an account or card in "Paid from"                                 |
 | `account:cash`           | Cash, in "Paid from"                                              |
 | `account:unlinked`       | Not linked to an account, in "Paid from"                          |
+| `when:<weekday>:<part>`  | a cell of the Insights heatmap (S-34.17): ISO weekday 1-7, part   |
+|                          | of the month 1-4 (days 1-7, 8-14, 15-21, 22 to the end)           |
 
 Everything is read from the lines the Overview itself sums (`app.overview.filters.split_lines`,
 with the same date range, countries and `exclude_*` filters), and grouped by the same rules
@@ -68,9 +70,20 @@ CATEGORY = "category"
 MERCHANT = "merchant"
 COUNTRY = "country"
 ACCOUNT = "account"
+WHEN = "when"
 UNKNOWN = "unknown"
 OWN = "own"
 NAME = "name"
+WEEKDAYS = range(1, 8)  # ISO: Monday is 1
+MONTH_PARTS = range(1, 5)
+
+
+def slot(day: dt.date) -> tuple[int, int]:
+    """A day's heatmap cell (S-34.17): its ISO weekday, and the part of the month it falls in:
+    1 for days 1-7, 2 for 8-14, 3 for 15-21, 4 for 22 to the end."""
+    return day.isoweekday(), min((day.day - 1) // 7, 3) + 1
+
+
 # Lines that come from a bank or card row (`txn_id`): not an invoice's own or fee line.
 BANK_KINDS = (ledger.Kind.STATEMENT.value, ledger.Kind.CASH.value, ledger.Kind.TRANSFER_COST.value)
 
@@ -88,7 +101,7 @@ class Row:
     name, or None (unknown); a country code or None (unknown); an account id, CASH or UNLINKED."""
 
     kind: str
-    value: uuid.UUID | str | None
+    value: uuid.UUID | str | tuple[int, int] | None
     own: bool = False  # category only: the category's own line, not its sub-categories
 
     @classmethod
@@ -124,6 +137,14 @@ class Row:
             if rest in (CASH, UNLINKED):
                 return cls(ACCOUNT, rest)
             return cls(ACCOUNT, _uuid(rest, selector))
+        if kind == WHEN:
+            weekday, _, part = rest.partition(":")
+            if not (weekday.isdigit() and part.isdigit()):
+                raise BadFilter(selector)
+            cell = (int(weekday), int(part))
+            if cell[0] not in WEEKDAYS or cell[1] not in MONTH_PARTS:
+                raise BadFilter(selector)
+            return cls(WHEN, cell)
         raise BadFilter(selector)
 
     @property
@@ -156,6 +177,7 @@ class _Item:
     merchant_id: uuid.UUID | None
     merchant: str | None
     has_merchant: bool  # counted by "Top merchants"
+    day: dt.date
 
 
 def _items(
@@ -180,6 +202,7 @@ def _items(
             s.merchant_id,
             s.merchant,
             has_merchant(split).label("has_merchant"),
+            s.day,
         )
         .where(s.day >= start, s.day <= end)
         .distinct()
@@ -194,6 +217,7 @@ def _items(
             merchant_id=r.merchant_id,
             merchant=r.merchant,
             has_merchant=bool(r.has_merchant),
+            day=r.day,
         )
         for r in rows
     ]
@@ -237,6 +261,8 @@ class _Grouping:
         return not item.is_cash and (item.category_id is None or item.category_id not in self.nodes)
 
     def matches(self, row: Row, item: _Item) -> bool:
+        if row.kind == WHEN:
+            return slot(item.day) == row.value
         if row.kind == COUNTRY:
             return item.country == row.value
         if row.kind == MERCHANT:
@@ -333,6 +359,7 @@ class RowCounts:
     categories: dict[Any, Counts]
     merchants: dict[Any, Counts]
     countries: dict[str | None, Counts]
+    slots: dict[tuple[int, int], Counts]  # the Insights heatmap's cells, by `slot` (S-34.17)
 
 
 def row_counts(
@@ -345,15 +372,18 @@ def row_counts(
     end: dt.date,
     parent_id: uuid.UUID | None,
 ) -> RowCounts:
-    """Counts for the Categories (under `parent_id`), Top merchants and By country panels."""
+    """Counts for the Categories (under `parent_id`), Top merchants and By country panels, and
+    the Insights heatmap's cells."""
     upper = [c.upper() for c in countries]
     items = _items(db, source, user_id, upper, filters, start, end)
     grouping = _Grouping(db, source, items)
     categories: dict[Any, Behind] = defaultdict(Behind)
     merchants: dict[Any, Behind] = defaultdict(Behind)
     by_country: dict[str | None, Behind] = defaultdict(Behind)
+    slots: dict[tuple[int, int], Behind] = defaultdict(Behind)
     for item in items:
         by_country[item.country].add(item.invoice_id, item.txn_id)
+        slots[slot(item.day)].add(item.invoice_id, item.txn_id)
         key = grouping.merchant(item)
         if key is not None:
             merchants[key].add(item.invoice_id, item.txn_id)
@@ -364,7 +394,9 @@ def row_counts(
         bucket = bucket_under(grouping.nodes, item.category_id, parent_id)
         if not isinstance(bucket, Outside):
             categories[bucket].add(item.invoice_id, item.txn_id)
-    return RowCounts(_counted(categories), _counted(merchants), _counted(by_country))
+    return RowCounts(
+        _counted(categories), _counted(merchants), _counted(by_country), _counted(slots)
+    )
 
 
 def account_counts(shares: Iterable[tuple[Key, Share, Any]]) -> dict[Key, Counts]:

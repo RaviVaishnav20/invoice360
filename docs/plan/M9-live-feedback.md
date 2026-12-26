@@ -495,18 +495,18 @@ tells me something new about my spending, not the same charts and lists as the O
 long scroll of text.
 
 **Tasks**
-- [ ] List every panel on Overview, Insights and Recurring, and what each shows; agree with the
+- [x] List every panel on Overview, Insights and Recurring, and what each shows; agree with the
   user (at the start of the story) which page owns what, so no chart or list appears twice.
   Proposed: Overview answers "how much and where this month"; Insights answers "what changed and
   why"; Recurring owns repeat purchases.
-- [ ] Proposed Insights panels: a row of KPI tiles with change against the previous period;
+- [x] Proposed Insights panels: a row of KPI tiles with change against the previous period;
   month-on-month change by category (what grew, what shrank); spending by weekday and time of
   month (heatmap); dining and delivery; platforms; tax paid; trips. Top merchants moves out if the
   Overview already shows it.
-- [ ] Text is cut to short labels and one-line takeaways; explanations go in tooltips.
-- [ ] A one-screen layout on desktop (grid of panels, no long scroll), stacking on the phone; every
+- [x] Text is cut to short labels and one-line takeaways; explanations go in tooltips.
+- [x] A one-screen layout on desktop (grid of panels, no long scroll), stacking on the phone; every
   chart opens the invoices behind it (as S-34.9 does on the Overview).
-- [ ] Every sum is worked out by the API, with the display currency as today.
+- [x] Every sum is worked out by the API, with the display currency as today.
 
 **Acceptance criteria:** Vitest for the new panels' formatting; pytest for any new API sums (the
 change by category and the weekday heatmap match the ledger). Playwright: Insights loads, has no

@@ -199,3 +199,4 @@ comes up during a story that's outside its scope.
 | Read repeat banks' PDF statements by code | Suggested with S-34.24: like the CSV layouts of S-25.4, save a bank's PDF column positions (word coordinates) once and read its later statements without an AI call, checked by the balance checks |
 | Sort on phones | S-34.13 sorts tables by their column headers, which show only on wider screens; on a phone the card lists keep the URL's sort but have no control to change it (a "Sort by" select above the list) |
 | Merge products that now share a stem | S-34.16 matches "Tomato" and "Tomatoes" as one product from now on; two products saved as separate ones before it stay apart until their lines and aliases are pointed at one |
+| Drop the unused top merchants from Insights' API | S-34.17 took Top merchants off Insights (the Overview has it); `GET /insights/merchants` still works out and returns the top 10, which nothing reads now |

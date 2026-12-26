@@ -67,7 +67,7 @@ export function TripSplit({ trip, currency }: { trip: Trip; currency: string }) 
  * Trips in Insights (S-22.3): each trip's name, dates, total and its flights / hotel / local split,
  * newest first. Two or more can be merged. Every sum is worked out by the API.
  */
-export function TripsPanel() {
+export function TripsPanel({ className }: { className?: string }) {
   const viewAs = useViewAs();
   const readOnly = viewAs !== null;
   const [data, setData] = useState<TripsData | null>(null);
@@ -126,6 +126,7 @@ export function TripsPanel() {
   return (
     <Panel
       testId="trips"
+      className={className}
       title={
         <span className="flex items-center justify-between gap-3">
           <span>Trips</span>
@@ -153,8 +154,7 @@ export function TripsPanel() {
       {data === null && error === null && <p className="text-sm text-muted-foreground">Loading…</p>}
       {data && trips.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          No trips yet. Upload a flight ticket or hotel booking and the spend around it is grouped
-          into a trip.
+          No trips yet. A flight or hotel booking starts one.
         </p>
       )}
       {merging && (
@@ -171,34 +171,32 @@ export function TripsPanel() {
         </div>
       )}
       {trips.length > 0 && (
-        <ul className="grid gap-3 md:grid-cols-2">
+        <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1">
           {trips.map((trip) => {
             const title = tripTitle(trip, year);
+            // One line a trip; its flights, hotel and local split is on its own page.
             const body = (
-              <>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium" data-testid="trip-title">
-                      {title}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {daysLabel(trip.startDate, trip.endDate)} · {itemsLabel(trip)}
-                    </p>
-                  </div>
-                  <p
-                    className="shrink-0 text-base font-semibold whitespace-nowrap tabular-nums"
+              <span className="flex flex-col">
+                <span className="truncate text-sm font-medium" data-testid="trip-title">
+                  {title}
+                </span>
+                <span className="flex items-baseline justify-between gap-3 text-xs">
+                  <span className="truncate text-muted-foreground">
+                    {daysLabel(trip.startDate, trip.endDate)} · {itemsLabel(trip)}
+                  </span>
+                  <span
+                    className="shrink-0 text-sm font-semibold whitespace-nowrap tabular-nums"
                     data-testid="trip-total"
                   >
                     {shownAmount(trip.total, currency)}
-                  </p>
-                </div>
-                <TripSplit trip={trip} currency={currency} />
-              </>
+                  </span>
+                </span>
+              </span>
             );
             return (
               <li key={trip.id} data-testid="trip">
                 {merging ? (
-                  <label className="flex cursor-pointer gap-3 rounded-lg border p-3 has-checked:border-primary">
+                  <label className="flex cursor-pointer gap-3 rounded-lg border px-2.5 py-2 has-checked:border-primary">
                     <input
                       type="checkbox"
                       className="mt-1 size-4 shrink-0"
@@ -206,16 +204,16 @@ export function TripsPanel() {
                       onChange={() => toggle(trip.id)}
                       aria-label={`Merge ${title}`}
                     />
-                    <span className="flex min-w-0 flex-1 flex-col gap-3">{body}</span>
+                    <span className="min-w-0 flex-1">{body}</span>
                   </label>
                 ) : (
                   <FromLink
                     href={tripHref(trip.id)}
-                    className="group flex gap-2 rounded-lg border p-3 hover:bg-muted/50"
+                    className="group flex gap-2 rounded-lg px-2.5 py-2 hover:bg-muted/50"
                   >
-                    <span className="flex min-w-0 flex-1 flex-col gap-3">{body}</span>
+                    <span className="min-w-0 flex-1">{body}</span>
                     <ChevronRight
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+                      className="mt-0.5 size-4 shrink-0 self-center text-muted-foreground group-hover:text-foreground"
                       aria-hidden
                     />
                   </FromLink>

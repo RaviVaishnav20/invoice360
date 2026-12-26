@@ -1,70 +1,80 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
-import { NumberCard, Panel } from "@/components/overview/panels";
+import { cn } from "cn";
+
+import { Panel } from "@/components/overview/panels";
 import { shownAmount, chartValue, monthLabel } from "@/lib/overview";
 import { formatMoney } from "@/lib/invoices";
 import { visitsLabel, type Dining } from "@/lib/insights";
 
 /**
  * Dining in Insights (S-23.1): spend on meals out, visits, the average bill, tips and service
- * charges, and the same month by month.
+ * charges, with the months as a small chart (S-34.17: compact, to fit the one-screen report).
  */
-export function DiningPanel({ data }: { data: Dining }) {
+export function DiningPanel({ data, className }: { data: Dining; className?: string }) {
   const currency = data.displayCurrency;
   return (
-    <Panel title="Dining" testId="dining">
+    <Panel title="Dining" testId="dining" className={className}>
       {data.visits === 0 && Number(data.spend.aed) === 0 ? (
         <p className="text-sm text-muted-foreground">No meals out in this range.</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <NumberCard
-              label="Spent eating out"
-              value={data.spend}
-              currency={currency}
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+            <Stat
+              label="Eating out"
+              value={shownAmount(data.spend, currency)}
               testId="dining-spend"
+              className="col-span-2"
             />
-            <div className="rounded-xl border p-4" data-testid="dining-visits">
-              <p className="text-xs text-muted-foreground">Visits</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums sm:text-2xl">{data.visits}</p>
-            </div>
-            {data.average ? (
-              <NumberCard
-                label="Average bill"
-                value={data.average}
-                currency={currency}
-                testId="dining-average"
-              />
-            ) : (
-              <div className="rounded-xl border p-4" data-testid="dining-average">
-                <p className="text-xs text-muted-foreground">Average bill</p>
-                <p className="mt-1 text-xl font-semibold sm:text-2xl">{formatMoney(null, null)}</p>
-              </div>
-            )}
-            <div className="rounded-xl border p-4" data-testid="dining-extras">
-              <p className="text-xs text-muted-foreground">Tips and service charges</p>
-              <dl className="mt-1 flex flex-col gap-0.5 text-sm">
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-muted-foreground">Tips</dt>
-                  <dd className="font-medium tabular-nums" data-testid="dining-tips">
+            <Stat label="Visits" value={String(data.visits)} testId="dining-visits" />
+            <Stat
+              label="Average bill"
+              value={data.average ? shownAmount(data.average, currency) : formatMoney(null, null)}
+              testId="dining-average"
+            />
+            <div className="col-span-2 text-xs" data-testid="dining-extras">
+              <dt className="sr-only">Tips and service charges</dt>
+              <dd className="flex flex-wrap gap-x-3 text-muted-foreground tabular-nums">
+                <span>
+                  Tips{" "}
+                  <span className="font-medium text-foreground">
                     {shownAmount(data.tips, currency)}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-muted-foreground">Service</dt>
-                  <dd className="font-medium tabular-nums" data-testid="dining-service">
+                  </span>
+                </span>
+                <span>
+                  Service{" "}
+                  <span className="font-medium text-foreground">
                     {shownAmount(data.serviceCharges, currency)}
-                  </dd>
-                </div>
-              </dl>
+                  </span>
+                </span>
+              </dd>
             </div>
-          </div>
+          </dl>
           <DiningMonths data={data} />
         </>
       )}
     </Panel>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  testId,
+  className,
+}: {
+  label: string;
+  value: string;
+  testId: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("min-w-0", className)} data-testid={testId}>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="truncate font-semibold tabular-nums">{value}</dd>
+    </div>
   );
 }
 
@@ -80,18 +90,10 @@ function DiningMonths({ data }: { data: Dining }) {
       : visitsLabel(m.visits),
   }));
   return (
-    <div className="h-56 w-full" data-testid="dining-months">
+    <div className="min-h-14 w-full flex-1" data-testid="dining-months">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="month" tickLine={false} axisLine={false} fontSize={12} />
-          <YAxis
-            tickLine={false}
-            axisLine={false}
-            fontSize={12}
-            width={56}
-            tickFormatter={(v: number) => compact(v)}
-          />
+        <BarChart data={points} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
+          <XAxis dataKey="month" hide />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             formatter={(_value, _name, item) => {
@@ -103,7 +105,7 @@ function DiningMonths({ data }: { data: Dining }) {
             dataKey="value"
             fill="var(--chart-2)"
             radius={[4, 4, 0, 0]}
-            maxBarSize={48}
+            maxBarSize={24}
             isAnimationActive={false}
           />
         </BarChart>
@@ -121,11 +123,5 @@ function DiningMonths({ data }: { data: Dining }) {
         </tbody>
       </table>
     </div>
-  );
-}
-
-function compact(value: number): string {
-  return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(
-    value,
   );
 }

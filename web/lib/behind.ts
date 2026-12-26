@@ -1,5 +1,6 @@
 // What is behind an Overview row (S-34.9): each row links to the invoices, or the bank and card
-// rows, its amount adds up, keeping the Overview's range, country and exclusions. The API works
+// rows, its amount adds up, keeping the Overview's range, country and exclusions. Insights links
+// its category changes and heatmap cells the same way (S-34.17). The API works
 // the lists out from the same lines the Overview sums (`GET /invoices?behind=…`,
 // `GET /transactions?behind=…`); this file only names rows and builds links and labels.
 
@@ -38,6 +39,30 @@ export function merchantSelector(item: { id: string | null; name: string | null 
 
 export function countrySelector(country: string | null): string {
   return `country:${country ?? "unknown"}`;
+}
+
+/** A cell of the Insights heatmap (S-34.17): ISO weekday (Monday is 1) and part of the month. */
+export function slotSelector(weekday: number, part: number): string {
+  return `when:${weekday}:${part}`;
+}
+
+const WEEKDAYS = [
+  "Mondays",
+  "Tuesdays",
+  "Wednesdays",
+  "Thursdays",
+  "Fridays",
+  "Saturdays",
+  "Sundays",
+];
+/** The parts of the month the heatmap splits it into: days 1-7, 8-14, 15-21, 22 to the end. */
+export const MONTH_PARTS = ["1–7", "8–14", "15–21", "22–31"] as const;
+
+/** "Fridays, days 8–14"; null for a cell that doesn't exist. */
+export function slotLabel(weekday: number, part: number): string | null {
+  const day = WEEKDAYS[weekday - 1];
+  const days = MONTH_PARTS[part - 1];
+  return day && days ? `${day}, days ${days}` : null;
 }
 
 /** A "Paid from" row: an account's id, "cash" or "unlinked". */
@@ -99,10 +124,14 @@ export function fixLabel(selector: string, counts: RowCounts, viewing: boolean):
 
 // --- The lists' chip ---
 
-/** A `behind` value from a page URL: the kinds the Overview has, else "". */
+/** A `behind` value from a page URL: the kinds the Overview has, or an Insights heatmap cell,
+ * else "". */
 export function cleanSelector(value: string | null): string {
   const selector = (value ?? "").trim();
-  return /^(category|merchant|country|account):.+/.test(selector) ? selector : "";
+  return /^(category|merchant|country|account):.+/.test(selector) ||
+    /^when:[1-7]:[1-4]$/.test(selector)
+    ? selector
+    : "";
 }
 
 /** "Merchant: Unknown", "Category: Groceries", "Country: India", "Paid from: Cash". `name` is
@@ -121,6 +150,10 @@ export function behindLabel(selector: string, name: string | null): string {
       return `Merchant: ${name ?? "Unknown"}`;
     case "country":
       return `Country: ${countryLabel(value === "unknown" ? null : value)}`;
+    case "when": {
+      const [weekday, part] = value.split(":").map(Number);
+      return `When: ${slotLabel(weekday, part) ?? value}`;
+    }
     case "account":
       if (value === "cash") return "Paid from: Cash";
       if (value === "unlinked") return "Paid from: Not linked to an account";
