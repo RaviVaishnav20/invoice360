@@ -247,3 +247,5 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.20 | [Travel: every flight I've taken](M9-live-feedback.md) | E34 | none | L | To do |
 | S-34.21 | [Upload: say what the file is](M9-live-feedback.md) | E34 | none | M | To do |
 | S-34.22 | [Investments: stocks and funds from Groww and the UAE broker](M9-live-feedback.md) | E34 | S-34.21 | L | To do |
+| S-34.23 | [Yearly statement fails with "HTTP 400": fit the model's request limits](M9-live-feedback.md) | E34 | none | S | To do |
+| S-34.24 | [Read digital statements from their text, image only as backup](M9-live-feedback.md) | E34 | S-34.23 | L | To do |
