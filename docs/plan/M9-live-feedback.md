@@ -594,23 +594,23 @@ to, dates, airline and flight number, who travelled, the price when known, and t
 flights per year, countries and airlines, whether or not a flight is linked to an invoice.
 
 **Tasks**
-- [ ] A `flights` table (user_id, RLS, isolation test): one row per flight segment, with date,
+- [x] A `flights` table (user_id, RLS, isolation test): one row per flight segment, with date,
   from and to airport (IATA, with city and country from `airports.json`), airline, flight number,
   booking reference, cabin, passengers' names, and the price and currency when known. A booking
   for several people or legs is one row per segment, with its passengers.
-- [ ] Filled from documents read as `flight_ticket`: their segments and passengers (already in
+- [x] Filled from documents read as `flight_ticket`: their segments and passengers (already in
   the travel category's fields); the price is the booking's, shared over its segments when it
   isn't given per leg.
-- [ ] Also from documents that aren't bills: boarding passes, itineraries and booking
+- [x] Also from documents that aren't bills: boarding passes, itineraries and booking
   confirmations with no price (today `not_a_bill`), and old Gmail airline emails back to 2017. A
   new triage kind `travel_record` reads their flights without counting any spend (new versions of
   the triage and travel prompts).
-- [ ] The same flight from two documents (ticket and boarding pass) is one row (booking reference,
+- [x] The same flight from two documents (ticket and boarding pass) is one row (booking reference,
   flight number and date).
-- [ ] Travel page: a timeline by year, filters (year, person, airline, country), totals (flights,
+- [x] Travel page: a timeline by year, filters (year, person, airline, country), totals (flights,
   countries, airlines, distance from airport coordinates), and a list where each flight opens its
   documents. Add or edit a flight by hand.
-- [ ] Gmail: an "Airline emails since 2017" search preset for the Email tab.
+- [x] Gmail: an "Airline emails since 2017" search preset for the Email tab.
 
 **Acceptance criteria:** pytest: a ticket fixture with 2 passengers and 2 legs gives 2 flights
 with both names; a boarding pass with no price adds a flight and no spend; the same flight from

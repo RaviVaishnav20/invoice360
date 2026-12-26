@@ -1,5 +1,5 @@
 {
-  "description": "Gmail search presets for the review screen (S-31.1, architecture §8.3, app.google.search). A preset matches an email when any of its terms matches, or when the email comes from one of its sender domains and Gmail hasn't filed it under Promotions. Terms are Gmail search terms, written as Gmail expects them (quotes for phrases). `include` adds the terms and domains of other presets. The date range is added by code. The custom preset is the user's own query.",
+  "description": "Gmail search presets for the review screen (S-31.1, architecture §8.3, app.google.search). A preset matches an email when any of its terms matches, or when the email comes from one of its sender domains and Gmail hasn't filed it under Promotions. `after` (optional, S-34.20) fixes a preset's start date instead of the chosen date range. Terms are Gmail search terms, written as Gmail expects them (quotes for phrases). `include` adds the terms and domains of other presets. The date range is added by code. The custom preset is the user's own query.",
   "presets": {
     "all_bills": {
       "label": "All bills",
@@ -132,6 +132,50 @@
         "sbi.co.in",
         "axisbank.com",
         "kotak.com"
+      ],
+      "include": []
+    },
+    "airline_emails": {
+      "label": "Airline emails since 2017",
+      "after": "2017-01-01",
+      "terms": [
+        "\"boarding pass\"",
+        "\"e-ticket\"",
+        "\"eticket\"",
+        "\"flight itinerary\"",
+        "\"booking reference\"",
+        "\"flight confirmation\"",
+        "\"your flight\"",
+        "\"check-in\" flight",
+        "PNR"
+      ],
+      "domains": [
+        "emirates.com",
+        "flydubai.com",
+        "etihad.com",
+        "airarabia.com",
+        "airindia.com",
+        "airindia.in",
+        "airindiaexpress.com",
+        "goindigo.in",
+        "akasaair.com",
+        "spicejet.com",
+        "airvistara.com",
+        "qatarairways.com",
+        "britishairways.com",
+        "lufthansa.com",
+        "turkishairlines.com",
+        "saudia.com",
+        "omanair.com",
+        "gulfair.com",
+        "singaporeair.com",
+        "makemytrip.com",
+        "cleartrip.com",
+        "goibibo.com",
+        "yatra.com",
+        "ixigo.com",
+        "expedia.com",
+        "booking.com"
       ],
       "include": []
     },

@@ -335,7 +335,7 @@ export function mergedNote(
 
 /** The note under a row: where a merged document went (S-17.3), what a split document became or
  * which part of one this is (S-34.11), or that a finished document is a contract, read for its
- * terms and never counted as spending (S-21.4). */
+ * terms (S-21.4), or a travel record, read for its flights (S-34.20): neither counts as spending. */
 export function documentNote(
   doc: Pick<RecentDocument, "id" | "status" | "mergedInto" | "docKind" | keyof SplitFields>,
   documents: readonly RecentDocument[],
@@ -344,9 +344,10 @@ export function documentNote(
   if (merged) return merged;
   const split = splitNote(doc, documents);
   if (split) return split;
-  return doc.docKind === "contract" && doc.status === "processed"
-    ? "Contract · not counted as spending"
-    : null;
+  if (doc.status !== "processed") return null;
+  if (doc.docKind === "contract") return "Contract · not counted as spending";
+  if (doc.docKind === "travel_record") return "Travel record · flights added to Travel";
+  return null;
 }
 
 /** The "Merge?" question for a suggestion, naming its two files; null if either is gone. */

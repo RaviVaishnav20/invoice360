@@ -20,10 +20,19 @@ Never change a version that has been used. Add a new version instead. There are 
 - `triage/v2/`: S-21.4. Same files as v1; adds the `contract` kind (a signed application form,
   service agreement or plan contract with a minimum term). A terms leaflet on its own stays
   `not_a_bill`.
-- `triage/v3/`: the triage prompt now in use (S-22.1). Same as v2, and says what a
+- `triage/v3/`: S-22.1. Same as v2, and says what a
   `flight_ticket` and a `hotel_booking` are (the fare or price paid); a boarding pass, check-in
   reminder, flight status notice or an itinerary with no price is `not_a_bill`. v1 and v2 stay for
   the evaluation comparison.
+- `triage/v6/`: the triage prompt now in use (S-34.20). Same as v5, and adds the
+  `travel_record` kind: a boarding pass, flight itinerary, booking confirmation without the fare,
+  check-in reminder or flight notice that names a flight. It is not a bill; its flights are read
+  for the Travel page. v1 to v5 stay for the evaluation comparison.
+- `travel_record/v1/`: reading the flights of a travel record (S-34.20), instead of an invoice:
+  `prompt.md` (system; `{region_rules}` for its dates), `schema.json` (booking reference, other
+  references, passengers, and per flight the route, dates, time, airline, flight number, cabin and
+  PNR; no amounts), and `user.md`, `document_text.md`, `repair.md`, `no_region.md`,
+  `part_label.md` and `page_label.md`, as for contracts.
 - `contracts/v1/`: reading a contract's terms (S-21.4), instead of an invoice: `prompt.md` (system;
   `{region_rules}` as for invoices), `schema.json` (provider, service, plan, fee and period, start,
   minimum term, printed end, notice, renewal, early-termination fee, last 4 of the account),
@@ -83,8 +92,9 @@ Never change a version that has been used. Add a new version instead. There are 
   wrapped as data) and `schema.json` (per name, a known product's number or 0 for a new product).
 - `email/search/v1/presets.json`: the Gmail search presets of the review screen (S-31.1,
   `app.google.search`): per preset its label, Gmail search terms, known sender domains (their
-  promotions left out) and the presets it includes; and the date ranges (12 months, 3 years, all).
-  Data, not a prompt: no AI call uses it.
+  promotions left out), the presets it includes and, optionally, a fixed start date (`after`,
+  S-34.20: "Airline emails since 2017"); and the date ranges (12 months, 3 years, all). Data, not
+  a prompt: no AI call uses it.
 - `email/label/v1/`: the Gmail quick read (S-31.2, `app.google.label`), one `email_label` call per
   review page: `prompt.md` (system), `user.md` (code fills in `{count}` and `{emails}`),
   `email.md` (one email's record: sender, subject, date, attachments, preview, the first 1,000
@@ -147,7 +157,8 @@ Never change a version that has been used. Add a new version instead. There are 
   `app.warranties` turns them into `warranties` rows. `travel.v2` (S-22.2) adds
   `supplier_references` (the airline PNR or hotel confirmation number a booking site prints next
   to its own booking ID, or the original booking's reference on a refund) and a `pnr` per segment,
-  so documents of one booking can be matched (`app.documents.bookings`).
+  so documents of one booking can be matched (`app.documents.bookings`). `travel.v3` (S-34.20)
+  adds each segment's `airline`, for the Travel page.
 - `regions/ae.md`, `regions/in.md`: region rules (S-7.1), added as text to every extraction
   prompt for a document from that country.
 - **Statements** (S-25.1, `app.extraction.statement_schema`):

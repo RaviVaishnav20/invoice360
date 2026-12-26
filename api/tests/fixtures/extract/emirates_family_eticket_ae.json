@@ -1,0 +1,109 @@
+{
+  "merchant": "Emirates",
+  "invoice_no": "1762412345679",
+  "order_no": null,
+  "date": "2026-11-20",
+  "currency": "AED",
+  "subtotal": null,
+  "tax_total": null,
+  "discount": null,
+  "shipping": null,
+  "grand_total": "6330.00",
+  "payment_method": "card",
+  "card_last4": "4321",
+  "line_items": [
+    {
+      "description": "Air fare",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "4900.00",
+      "line_total": "4900.00",
+      "tax_rate": null,
+      "tax_amount": null
+    },
+    {
+      "description": "Taxes, fees and carrier-imposed charges",
+      "qty": "1",
+      "unit": null,
+      "unit_price": "1430.00",
+      "line_total": "1430.00",
+      "tax_rate": null,
+      "tax_amount": null
+    }
+  ],
+  "category_fields": {
+    "booking_type": "flight",
+    "booking_reference": "K7QX2M",
+    "booking_channel": "emirates.com",
+    "passengers": [
+      {
+        "name": "EXAMPLE/ASHA MS",
+        "passenger_type": "adult",
+        "ticket_number": "176-2412345678"
+      },
+      {
+        "name": "EXAMPLE/RAVI MR",
+        "passenger_type": "adult",
+        "ticket_number": "176-2412345679"
+      }
+    ],
+    "segments": [
+      {
+        "origin": "DXB",
+        "destination": "LHR",
+        "departure_date": "2027-01-14",
+        "departure_time": "07:45",
+        "arrival_date": "2027-01-14",
+        "flight_number": "EK 1",
+        "cabin": "Economy",
+        "airline": "Emirates"
+      },
+      {
+        "origin": "LHR",
+        "destination": "DXB",
+        "departure_date": "2027-01-28",
+        "departure_time": "14:30",
+        "arrival_date": "2027-01-29",
+        "flight_number": "EK 2",
+        "cabin": "Economy",
+        "airline": "Emirates"
+      }
+    ],
+    "base_fare": "4900.00",
+    "taxes_and_fees": "1430.00",
+    "tax_breakdown": [
+      {
+        "code": "YQ",
+        "name": "Carrier-imposed charge",
+        "amount": "1040.00"
+      },
+      {
+        "code": "AE",
+        "name": "Passenger service charge",
+        "amount": "150.00"
+      },
+      {
+        "code": "F6",
+        "name": "Passenger facility charge",
+        "amount": "70.00"
+      },
+      {
+        "code": "ZR",
+        "name": "Advance passenger information fee",
+        "amount": "10.00"
+      },
+      {
+        "code": "GB",
+        "name": "Air passenger duty",
+        "amount": "160.00"
+      }
+    ],
+    "add_ons": [],
+    "hotel_name": null,
+    "hotel_city": null,
+    "check_in": null,
+    "check_out": null,
+    "nights": null,
+    "rooms": null
+  }
+}

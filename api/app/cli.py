@@ -47,6 +47,7 @@ from app.documents.keys import document_prefix, original_key, page_key
 from app.documents.receipt_photos import receipts_photo
 from app.documents.receipts import MARK_RECEIPTS
 from app.documents.splitting import part_id, part_sha256
+from app.flights.sync import TRAVEL_RECORD, sync_flights
 from app.loans.detect import detect_loans
 from app.models import (
     Account,
@@ -59,6 +60,7 @@ from app.models import (
     DocumentPassword,
     DocumentStatus,
     ExcludedReason,
+    Flight,
     Invoice,
     LineItem,
     Loan,
@@ -232,6 +234,19 @@ E2E_LOAN_ROWS = (
     ("CAR LOAN EMI LN NO 000077778888", "debit", dt.date(2024, 6, 20), "900.00"),
     ("CAR LOAN FORECLOSURE LN NO 000077778888", "debit", dt.date(2024, 7, 20), "4200.00"),
 )
+# Two travel records for the Travel page (S-34.20): an IndiGo itinerary emailed in 2019 for two
+# travellers, and a 2024 Emirates boarding pass for one. Rows only (no file), named
+# `E2E_TRAVEL_FILENAME`, so the next seed removes them and their flights. (booking reference,
+# passengers, segments as (origin, destination, date, flight number))
+E2E_TRAVEL_FILENAME = "e2e-seed-travel-{n}.png"
+E2E_TRAVEL_RECORDS = (
+    (
+        "6EXY9Q",
+        ("Asha Example", "Ravi Example"),
+        (("BOM", "GOI", "2019-02-03", "6E 345"), ("GOI", "BOM", "2019-02-07", "6E 346")),
+    ),
+    ("K7QX2M", ("EXAMPLE/ASHA MS",), (("DXB", "LHR", "2024-05-10", "EK 1"),)),
+)
 E2E_BULK_FAILED_FILENAME = "e2e-bulk-{project}-failed.jpg"
 # A yearly PDF joining two monthly card statements (S-34.7), in an upload batch of its own, with
 # no account (so the Accounts tab's figures don't change): January adds up, February doesn't.
@@ -371,6 +386,14 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 )
             scoped.execute(delete(Account).where(Account.user_id == user.id))
             scoped.execute(delete(Loan).where(Loan.user_id == user.id))  # S-34.19, seeded again
+            # S-34.20, seeded again: the travel records, and every flight with them.
+            scoped.execute(
+                delete(Document).where(
+                    Document.user_id == user.id,
+                    Document.original_filename.like(E2E_TRAVEL_FILENAME.format(n="%")),
+                )
+            )
+            scoped.execute(delete(Flight).where(Flight.user_id == user.id))
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
@@ -394,6 +417,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_filter_statements(scoped, user.id)
                 _seed_e2e_merge_accounts(scoped, user.id)
                 _seed_e2e_loans(scoped, user.id)
+                _seed_e2e_travel(scoped, user.id)
                 _seed_e2e_unknown_merchants(scoped, user.id)
                 _seed_e2e_locked_statement(scoped, user.id)
                 _seed_e2e_yearly_statement(scoped, user.id)
@@ -683,6 +707,47 @@ def _seed_e2e_loans(db: Session, user_id: uuid.UUID) -> None:
         )
     db.flush()
     detect_loans(db, user_id)
+
+
+def _seed_e2e_travel(db: Session, user_id: uuid.UUID) -> None:
+    """The Travel page's flights (`E2E_TRAVEL_RECORDS`), from travel records read as a real
+    boarding pass or itinerary would be, then synced (`app.flights.sync`)."""
+    for n, (reference, passengers, legs) in enumerate(E2E_TRAVEL_RECORDS, start=1):
+        data = {
+            "booking_reference": reference,
+            "supplier_references": None,
+            "passengers": list(passengers),
+            "segments": [
+                {
+                    "origin": origin,
+                    "destination": destination,
+                    "departure_date": day,
+                    "departure_time": None,
+                    "arrival_date": None,
+                    "airline": None,
+                    "flight_number": number,
+                    "cabin": None,
+                    "pnr": None,
+                }
+                for origin, destination, day, number in legs
+            ],
+        }
+        db.add(
+            Document(
+                user_id=user_id,
+                source_channel="upload",
+                original_filename=E2E_TRAVEL_FILENAME.format(n=n),
+                mime="image/png",
+                size_bytes=1,
+                sha256=hashlib.sha256(f"{user_id}:travel:{n}".encode()).hexdigest(),
+                status=DocumentStatus.PROCESSED,
+                doc_kind=TRAVEL_RECORD,
+                page_count=1,
+                extraction={"data": data, "prompt_version": "travel_record/v1", "repaired": False},
+            )
+        )
+    db.flush()
+    sync_flights(db, user_id)
 
 
 def _seed_e2e_locked_statement(db: Session, user_id: uuid.UUID) -> None:

@@ -256,6 +256,33 @@ def fake_contract(
     return router
 
 
+TRAVEL_RECORD_FIXTURES = Path(__file__).parent / "fixtures" / "travel_record"
+
+
+def travel_record_fixture(name: str = "emirates_boarding_pass") -> dict[str, Any]:
+    """A recorded travel record answer (S-34.20) from `fixtures/travel_record/<name>.json`."""
+    path = TRAVEL_RECORD_FIXTURES / f"{name}.json"
+    data: dict[str, Any] = json.loads(path.read_text("utf-8"))
+    return data
+
+
+def fake_travel_record(
+    monkeypatch: pytest.MonkeyPatch, answer: str | Answer | list[Answer] = "emirates_boarding_pass"
+) -> FakeRouter:
+    """Make the travel record read (S-34.20) answer with a fixture name, a dict, an error, or a
+    list of them in turn (for the repair path)."""
+    from app.pipeline import travel_record
+
+    router = FakeRouter(travel_record_fixture(answer) if isinstance(answer, str) else answer)
+
+    def get_provider(stage: Any, override: Any = None) -> FakeRouter:
+        router.overrides.append(override)
+        return router
+
+    monkeypatch.setattr(travel_record, "get_provider", get_provider)
+    return router
+
+
 STATEMENT_FIXTURES = Path(__file__).parent / "fixtures" / "statements"
 
 

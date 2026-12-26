@@ -139,6 +139,19 @@ describe("parsing", () => {
     });
   });
 
+  it("reads a search's own start date (S-34.20)", () => {
+    const found = parsePresets({
+      presets: [
+        { key: "airline_emails", label: "Airline emails since 2017", since: "2017-01-01" },
+        { key: "travel", label: "Travel", since: null },
+      ],
+    });
+    expect(found.presets).toEqual([
+      { key: "airline_emails", label: "Airline emails since 2017", since: "2017-01-01" },
+      { key: "travel", label: "Travel" },
+    ]);
+  });
+
   it("knows when to check again", () => {
     const base = parseSession({ status: "ready", page_no: 1, label_status: "done" });
     expect(stillWorking(base, "done", false)).toBe(false);

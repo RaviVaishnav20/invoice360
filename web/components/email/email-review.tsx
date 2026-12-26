@@ -624,6 +624,7 @@ function SearchForm({
   const [preset, setPreset] = useState(presets.presets[0]?.key ?? "");
   const [dateRange, setDateRange] = useState(presets.dateRanges[0]?.key ?? "");
   const [query, setQuery] = useState("");
+  const since = presets.presets.find((p) => p.key === preset)?.since ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -688,17 +689,23 @@ function SearchForm({
         </div>
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="mail-range">Dates</Label>
-          <NativeSelect
-            id="mail-range"
-            value={dateRange}
-            onChange={(e) => setDateRange(e.target.value)}
-          >
-            {presets.dateRanges.map((r) => (
-              <option key={r.key} value={r.key}>
-                {r.label}
-              </option>
-            ))}
-          </NativeSelect>
+          {since ? (
+            <NativeSelect id="mail-range" value="since" disabled>
+              <option value="since">Since {since.slice(0, 4)}</option>
+            </NativeSelect>
+          ) : (
+            <NativeSelect
+              id="mail-range"
+              value={dateRange}
+              onChange={(e) => setDateRange(e.target.value)}
+            >
+              {presets.dateRanges.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.label}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
         </div>
       </div>
       {preset === CUSTOM && (

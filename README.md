@@ -81,6 +81,7 @@ so the session cookie belongs to the web app's address.
 | `make split-products` | Undoes variant merges (Galaxy S23 and S24, salted and unsalted) saved before the variant rule and matches those lines again. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
 | `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
+| `make sync-flights` | Works out every user's flights again from their flight tickets and travel records, as the nightly job does (S-34.20). Run it once after upgrading, so tickets read before Travel existed show up there. No AI calls; safe to run again |
 | `make gmail-search EMAIL=… [PRESET=all_bills] [RANGE=12m] [PAGES=1] [QUERY=…]` | Searches the user's connected Gmail as the review screen does and loads pages of 50, each with its AI quick read, default ticks, order groups and markers (real Gmail and AI calls). Prints the session id and counts only |
 | `make gmail-next EMAIL=… SESSION=…` | Loads the next page of that search, with its quick read |
 | `make gmail-sync` | Syncs every connected Gmail account now, as the 5-minute job does: the workers read new bill emails, label them, process always-process senders' and notify (real Gmail and AI calls). Without it, sync runs every 5 minutes |
@@ -596,6 +597,22 @@ regrouping, which runs when a document finishes or is deleted, and nightly. `mak
 it by hand. During "view as" an admin sees trips read-only, without the invoices you took out.
 
 Run `make migrate` after pulling this, and `make seed-demo` to see the demo Mumbai trip.
+
+### Travel (S-34.20)
+
+The Travel tab lists every flight you have taken: date, route by city with the airport code,
+airline and flight number, travellers and the price when a ticket gave one (AED first). Flights
+come from flight tickets (one row per leg, each with every passenger and an even share of the
+ticket's price) and from boarding passes, itineraries, booking confirmations without a price and
+airline emails, which are read as travel records: their flights are kept, and they never count as
+spending. The same flight from a ticket and its boarding pass is one row. Totals show flights,
+countries, airlines and kilometres flown; filter by year, traveller, airline or country, or click
+a year's bar. Open a flight to see its documents, edit it or remove it; "Add flight" adds one by
+hand. Your changes stay when flights are worked out again. An admin never sees this tab.
+
+To find old airline emails, open Email and search "Airline emails since 2017": boarding passes and
+itineraries are ticked for you. Run `make migrate` after pulling this, then `make sync-flights`
+once so tickets read before this change show up.
 
 ### Dining, merchants and platforms (S-23.1)
 

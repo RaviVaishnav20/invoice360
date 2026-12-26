@@ -78,6 +78,9 @@ SNIPPET_CHARS = 300
 
 TICKED = frozenset({"invoice", "receipt", "subscription_renewal", "refund", "payment_confirmation"})
 BOOKINGS = frozenset({"flight_booking", "hotel_booking", "car_booking"})
+# Ticked in a search for airline emails, with or without a price (S-34.20).
+FLIGHT_PRESET = "airline_emails"
+FLIGHT_RECORDS = frozenset({"flight_booking", "boarding_pass"})
 STATEMENT = "statement"
 
 _FIELD = re.compile(r"\{(\w+)\}")
@@ -234,12 +237,18 @@ def is_own_statement(label: dict[str, Any], accounts: Sequence[OwnAccount]) -> b
     return bool(at_bank)
 
 
-def default_tick(label: dict[str, Any] | None, accounts: Sequence[OwnAccount]) -> bool:
-    """The §8.3 default for one email; an email without a label is not ticked."""
+def default_tick(
+    label: dict[str, Any] | None, accounts: Sequence[OwnAccount], *, flights: bool = False
+) -> bool:
+    """The §8.3 default for one email; an email without a label is not ticked. In a search for
+    airline emails (`flights`, S-34.20), boarding passes and flight bookings with no price are
+    ticked too: they are read as travel records, for the Travel page, and add no spend."""
     if label is None:
         return False
     kind = label.get("kind")
     if kind in TICKED:
+        return True
+    if flights and kind in FLIGHT_RECORDS:
         return True
     if kind in BOOKINGS:
         return label.get("amount") is not None
@@ -351,6 +360,8 @@ def _group_and_mark(
             )
         )
     )
+    session = db.get(MailReviewSession, session_id)
+    flights = session is not None and session.preset == FLIGHT_PRESET
     dates = [r.sent_at.astimezone(dt.UTC).date() for r in rows if r.sent_at and r.ai_label]
     invoices = grouping.known_invoices(db, user_id, dates)
     for row in rows:
@@ -358,7 +369,7 @@ def _group_and_mark(
         row.markers = grouping.markers(row.ai_label, row.sent_at, row.import_status, invoices)
         if row.decision is None:
             known = grouping.KNOWN.intersection(row.markers)
-            row.ticked = default_tick(row.ai_label, accounts) and not known
+            row.ticked = default_tick(row.ai_label, accounts, flights=flights) and not known
     leads = grouping.leads(grouping.Member.of(r) for r in rows)
     for row in rows:
         if row.decision is None and leads.get(row.id, row.id) != row.id:

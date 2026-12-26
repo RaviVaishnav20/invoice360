@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "triage",
+  "description": "What a document is, before extraction (architecture §4.1 stage 4). v2 adds contract (S-21.4). v3 (S-22.1) says a boarding pass or check-in reminder is not a bill. v4 (S-34.11) adds each bill's page range and the receipts on each page, so a PDF holding several invoices on separate pages can be split. v5 (S-34.12) adds a box for each receipt when one page holds several, so each can be cropped. v6 (S-34.20) adds travel_record: a boarding pass, itinerary, booking confirmation with no price or an airline email about a flight, whose flights are kept without counting any spend.",
+  "type": "object",
+  "properties": {
+    "is_bill": {
+      "type": "boolean",
+      "description": "True if the document records a purchase, payment, booking, refund, a bank or card statement, or a signed service contract. False for anything else (a selfie, a menu, a price list, an advert, a quote, a delivery note without prices, terms and conditions on their own), and for a travel_record."
+    },
+    "doc_kind": {
+      "type": "string",
+      "enum": [
+        "tax_invoice",
+        "receipt",
+        "order_confirmation",
+        "order_screenshot",
+        "payment_proof",
+        "flight_ticket",
+        "hotel_booking",
+        "refund",
+        "subscription",
+        "contract",
+        "bank_statement",
+        "card_statement",
+        "travel_record",
+        "not_a_bill"
+      ],
+      "description": "The kind of document. flight_ticket: an e-ticket or ticket receipt with the fare paid. hotel_booking: a hotel confirmation or invoice with the price. travel_record: a document naming one or more flights the person takes or took, with no price paid on it: a boarding pass, a flight itinerary, an airline or booking site's booking confirmation without the fare, a check-in reminder or a flight change notice that names the flight. contract: a signed application form, service agreement or plan contract with a minimum term, where nothing was paid yet. not_a_bill exactly when is_bill is false and it is not a travel_record."
+    },
+    "not_a_bill_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 120,
+      "description": "When not_a_bill or travel_record: a short sentence-case phrase saying what it is instead, e.g. 'Photo of a person', 'Restaurant menu, no purchase' or 'Boarding pass'. Otherwise null."
+    },
+    "legibility": {
+      "type": "string",
+      "enum": [
+        "good",
+        "partial",
+        "poor"
+      ],
+      "description": "good: every amount and the merchant can be read. partial: some parts can't be read. poor: most of it can't be read."
+    },
+    "missing_parts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "merchant",
+          "date",
+          "items",
+          "total",
+          "tax",
+          "page_edges",
+          "other_pages"
+        ]
+      },
+      "maxItems": 7,
+      "description": "Parts of a bill that are cut off, covered or not in the image. Empty when nothing is missing or for not_a_bill."
+    },
+    "merchant_name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 200,
+      "description": "The business that sold the goods or service, as printed. For a statement, the bank. For a contract, the provider. Null if not shown."
+    },
+    "platform": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 100,
+      "description": "The app or marketplace the order went through, if different from the merchant, e.g. Amazon, Noon, Talabat, Swiggy, Booking.com. Null otherwise."
+    },
+    "country": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z]{2}$",
+      "description": "ISO 3166-1 alpha-2 code of the country the bill was issued in, from the address, tax ID, phone code or currency, e.g. AE, IN. Null if it can't be told."
+    },
+    "currency": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code of the amounts, e.g. AED, INR. Null if no amount is shown."
+    },
+    "language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z]{2}$",
+      "description": "ISO 639-1 code of the document's main language, e.g. en, ar, hi."
+    },
+    "category": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "ecommerce",
+        "grocery",
+        "restaurant",
+        "fuel",
+        "pharmacy",
+        "utility",
+        "travel",
+        "subscription",
+        "other",
+        null
+      ],
+      "description": "What was bought. ecommerce for online shop orders, travel for flights, hotels and transport, utility for electricity, water, phone and internet bills. For a contract, what the service is (utility for phone, internet and TV plans). travel for a travel_record. Null for statements and not_a_bill."
+    },
+    "receipts_in_image": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50,
+      "description": "How many separate bills or receipts appear. 0 for not_a_bill and travel_record. A bill continuing over several pages counts once."
+    },
+    "bills": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "properties": {
+          "first_page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The page the bill starts on, counted from 1."
+          },
+          "last_page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The page the bill ends on, counted from 1. The same as first_page for a one-page bill."
+          }
+        },
+        "required": [
+          "first_page",
+          "last_page"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Each separate bill or receipt in page order, with the pages it is on. Two invoices with different invoice numbers are separate bills, even when they share an order, source document or reference number, or the same seller. One bill continuing over several pages is one entry covering those pages. Several receipts on one page are separate entries with the same pages. Empty for not_a_bill and travel_record. A statement or a contract is one entry covering its pages."
+    },
+    "receipts_per_page": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 50
+      },
+      "description": "For each attached page in order, how many separate bills or receipts start on it. A bill continuing from an earlier page is not counted again. 0 for a page where none starts."
+    },
+    "receipt_boxes": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The page the receipt is on, counted from 1."
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "The receipt's left edge, in thousandths of the page image's width, counted from its left."
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "The receipt's top edge, in thousandths of the page image's height, counted from its top."
+          },
+          "right": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "The receipt's right edge, in thousandths of the page image's width, counted from its left."
+          },
+          "bottom": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "The receipt's bottom edge, in thousandths of the page image's height, counted from its top."
+          }
+        },
+        "required": [
+          "page",
+          "left",
+          "top",
+          "right",
+          "bottom"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Only when one page or photo holds several separate receipts: a box around each of them, the whole paper including its edges, in reading order (top to bottom, then left to right). Empty otherwise."
+    },
+    "source_kind": {
+      "type": "string",
+      "enum": [
+        "photo",
+        "scan",
+        "screenshot",
+        "digital_pdf",
+        "other"
+      ],
+      "description": "photo: a camera picture of paper. scan: a flat scanned page. screenshot: a phone or computer screen capture. digital_pdf: a PDF made by software."
+    }
+  },
+  "required": [
+    "is_bill",
+    "doc_kind",
+    "not_a_bill_reason",
+    "legibility",
+    "missing_parts",
+    "merchant_name",
+    "platform",
+    "country",
+    "currency",
+    "language",
+    "category",
+    "receipts_in_image",
+    "bills",
+    "receipts_per_page",
+    "receipt_boxes",
+    "source_kind"
+  ],
+  "additionalProperties": false
+}

@@ -73,6 +73,7 @@ FIXTURES = {
     "grocery_long_ae": "grocery",
     "restaurant_ae": "restaurant",
     "emirates_eticket_ae": "travel",
+    "emirates_family_eticket_ae": "travel",  # S-34.20: two passengers, two legs
     "flipkart_order_confirmation_in": "ecommerce",  # S-34.3: no line prices
 }
 

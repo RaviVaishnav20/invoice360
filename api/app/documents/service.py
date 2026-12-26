@@ -50,6 +50,7 @@ from app.documents.filetypes import (
 from app.documents.keys import document_prefix, original_key, part_key
 from app.documents.screenshots import restore_for_deleted
 from app.documents.states import record_initial, transition
+from app.flights.sync import sync_flights
 from app.models import (
     Batch,
     Document,
@@ -582,6 +583,7 @@ def remove_document(db: Session, document: Document) -> list[str]:
     db.flush()  # its invoice, statement and trip items go with it
     refresh_accounts(db, document.user_id, [account_id])  # rows it held count on other statements
     group_trips(db, document.user_id)  # trips keep their dates without it, or go
+    sync_flights(db, document.user_id)  # its flights go, unless another document names them
     return prefixes
 
 

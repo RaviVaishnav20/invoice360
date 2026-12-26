@@ -331,6 +331,13 @@ describe("documentNote", () => {
     expect(documentNote(row("processed", "tax_invoice"), [])).toBeNull();
   });
 
+  it("marks a finished travel record as flights, not spending (S-34.20)", () => {
+    expect(documentNote(row("processed", "travel_record"), [])).toBe(
+      "Travel record · flights added to Travel",
+    );
+    expect(documentNote(row("extracting", "travel_record"), [])).toBeNull();
+  });
+
   it("reads the kind from the batch", () => {
     const detail = parseBatchDetail({
       id: "b1",

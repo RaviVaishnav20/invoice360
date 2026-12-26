@@ -20,7 +20,9 @@ export const SYNC_PATHS = { ticks: "/mail/sync/ticks", decisions: "/mail/sync/de
 /** How often the New view looks for emails sync found since. Sync runs every 5 minutes. */
 export const NEW_POLL_MS = 60_000;
 
-export type Choice = { key: string; label: string };
+/** A search or a date range. `since`: a search with a start date of its own (YYYY-MM-DD, S-34.20),
+ * which ignores the date range. */
+export type Choice = { key: string; label: string; since?: string | null };
 export type Presets = { presets: Choice[]; dateRanges: Choice[] };
 
 export type SessionStatus = "loading" | "ready" | "failed";
@@ -124,7 +126,9 @@ function choices(value: unknown): Choice[] {
   return value.flatMap((c) => {
     const key = str(obj(c).key);
     const label = str(obj(c).label);
-    return key && label ? [{ key, label }] : [];
+    const since = str(obj(c).since);
+    if (!key || !label) return [];
+    return [since ? { key, label, since } : { key, label }];
   });
 }
 

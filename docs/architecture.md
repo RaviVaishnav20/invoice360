@@ -212,7 +212,8 @@ marked `user_says_bill`.
 ### 4.3 Document kinds
 
 `tax_invoice, receipt, order_confirmation, order_screenshot, payment_proof, flight_ticket,
-hotel_booking, refund, subscription, contract, bank_statement, card_statement, not_a_bill`
+hotel_booking, refund, subscription, contract, bank_statement, card_statement, travel_record,
+not_a_bill`
 
 A `contract` (triage v2, S-21.4) is a signed application form, service agreement or plan contract
 with a minimum term. Its terms are read into `contracts` by the extract stage
@@ -222,7 +223,11 @@ contract ("It is a contract").
 
 A `flight_ticket` is an e-ticket or ticket receipt with the fare paid, and a `hotel_booking` a
 confirmation or invoice with the price (triage v3, S-22.1). A boarding pass, a check-in reminder, a
-flight status notice or an itinerary with no price is `not_a_bill`: the purchase is on the ticket.
+flight status notice or an itinerary with no price is not a bill: the purchase is on the ticket.
+From triage v6 (S-34.20) such a document that names a flight is a `travel_record`: the extract
+stage reads its flights (`schemas/travel_record/v1/`, `app.pipeline.travel_record`) instead of an
+invoice, and it ends `processed` with no invoice, so it never adds to spend. Its flights join the
+user's Travel page (§11).
 
 ## 5. Schemas and the type registry
 
@@ -429,11 +434,14 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 
 ### 8.3 Review screen: 50 at a time
 
-1. **Search:** presets for all bills, travel, shopping, payments, statements, or a custom Gmail
-   query, plus a date range. Presets use `category:purchases`, keyword and attachment searches
-   (invoice, receipt, tax invoice, فاتورة) and known sender domains (S-31.1: the presets are data,
-   `schemas/email/search/v1/presets.json`; a known sender's promotions are left out). Date range:
-   last 12 months, 3 years, or all.
+1. **Search:** presets for all bills, travel, shopping, payments, statements, airline emails since
+   2017, or a custom Gmail query, plus a date range. Presets use `category:purchases`, keyword and
+   attachment searches (invoice, receipt, tax invoice, فاتورة) and known sender domains (S-31.1:
+   the presets are data, `schemas/email/search/v1/presets.json`; a known sender's promotions are
+   left out). Date range: last 12 months, 3 years, or all. A preset may fix its own start date
+   (`after`): "Airline emails since 2017" (S-34.20) always searches from 1 Jan 2017, and the date
+   range is shown as "Since 2017". In that search boarding passes and flight bookings with no
+   price are ticked by default: they are read as travel records, for the Travel page.
 2. **List:** `messages.list` with 50 results per page. The page token is saved in
    `mail_review_sessions`, with Gmail's result estimate. Each page loads in the background
    (`google.fetch_page`, `pipeline` queue); the session is `loading`, then `ready` or `failed`
@@ -1111,6 +1119,22 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
     trip keeps its dates and loses nothing (new spend inside its dates still joins). Bank
     transactions join from M6. The admin sees trips (`admin_spending_trips`,
     `admin_spending_trip_items`), never the items a user took out
+- **Travel: every flight** (S-34.20, `app.flights`): one `flights` row per flight segment, from
+  the segments of `flight_ticket` invoices (the travel bookings that are processed or need review,
+  not refunds) and of `travel_record` documents (§4.3), or added by hand. A ticket's passengers are
+  on every segment; its price is the invoice's total shared evenly over its flights, only from
+  the invoice that counts in totals. The same flight number on the same day (else the same route
+  on the same day) is one flight when the booking references meet or one side has none, so a
+  ticket and its boarding pass are one row; the row links every document it came from
+  (`flight_documents`). The airline is the printed name, else the flight number's code
+  (`app/flights/airlines.json`). Sync works out the whole list again when a document finishes or is
+  deleted, and nightly with the trips (`make sync-flights`); rows the user added or changed keep
+  their details, and rows they removed stay hidden. The Travel page (`GET /flights`) lists flights
+  newest first by year, with totals (flights, countries, airlines, kilometres flown along the
+  great circle between the airports, from `app/trips/airports.json`, OurAirports data) and filters
+  by year, traveller (names read as "First Last", without titles), airline and country. A flight
+  is never spend: its ticket is. Flights are the user's own data: no `admin_spending_*` view, and
+  the API refuses "view as" (§13)
 - **Dining and merchants** (S-23.1, `app.insights`), counted as the Overview counts spend, over a
   date range:
   - dining is an invoice of category `restaurant`, or one whose lines are mostly dining
@@ -1452,6 +1476,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `warranties` | line_item, invoice, kind (standard/extended), start, end, period_months, source (invoice/default/user), provider, serial_no (serial or IMEI), return_by |
 | `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
 | `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice or transaction (statement-only spend, S-29.1; exactly one, each in one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user) (S-22.3) |
+| `flights` + `flight_documents` | per flight segment: date, departure time, origin and destination (IATA code or as printed), airline, flight number, booking reference, cabin, passengers, price (amount, currency, rate, AED; null when no document gave one) and the priced invoice, match_key (the flight and day sync read it as), source (auto / user), user_edited, excluded (removed by the user); per link: flight, document (S-34.20) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `account_aliases` | account, bank, type, last4: an account merged into this one, so its statements still match (S-34.18) |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |

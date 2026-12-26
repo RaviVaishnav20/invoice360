@@ -2,7 +2,8 @@
 
 The presets live in `<schemas_path>/email/search/v1/presets.json`, so the terms and the known
 sender domains can change without touching code. `build_query` turns a preset (or the user's own
-query, for `custom`) and a date range into Gmail's `q`:
+query, for `custom`) and a date range into Gmail's `q` (a preset with a start date of its own, such
+as "Airline emails since 2017", uses that date whatever the range, S-34.20):
 
     (<term> OR <term> OR (from:(<domain> OR <domain>) -category:promotions)) after:2025/12/23
 
@@ -32,6 +33,7 @@ class Preset:
     label: str
     terms: tuple[str, ...]
     domains: tuple[str, ...]
+    after: dt.date | None = None  # a fixed start date, instead of the chosen date range (S-34.20)
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,8 @@ def load_presets(schemas_path: Path) -> Presets:
         for other in entry["include"]:
             terms += entries[other]["terms"]
             domains += entries[other]["domains"]
-        presets[key] = Preset(key, entry["label"], _unique(terms), _unique(domains))
+        after = dt.date.fromisoformat(entry["after"]) if entry.get("after") else None
+        presets[key] = Preset(key, entry["label"], _unique(terms), _unique(domains), after)
     ranges = {
         key: DateRange(key, entry["label"], entry["months"])
         for key, entry in raw["date_ranges"].items()
@@ -109,6 +112,8 @@ def build_query(preset_key: str, date_range: str, custom: str | None, today: dt.
         if preset.domains:
             parts.append(f"(from:({' OR '.join(preset.domains)}) -category:promotions)")
         what = f"({' OR '.join(parts)})"
+    if preset.after is not None:
+        return f"{what} after:{preset.after:%Y/%m/%d}"
     if when.months is None:
         return what
     after = months_before(today, when.months)

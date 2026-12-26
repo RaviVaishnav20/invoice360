@@ -205,3 +205,7 @@ comes up during a story that's outside its scope.
 | Fix the flaky e2e specs | Found with S-34.18: a full `make e2e` fails 8-13 tests that pass in other runs, on `main` too (upload status chip, 'Already uploaded', transactions reclassify, sorting, scan, split-order, statement-parts, view-as); mostly timeouts while the worker is busy |
 | Read lender loan statements | S-34.19 finds loans in bank statement rows only; a lender's own loan statement (PDF: principal, interest, balance, tenure) isn't read yet, so the amount left is before interest |
 | Split EMIs into principal and interest | S-34.19 shows what is left of a loan's amount before interest; with the rate and tenure known, each EMI could be split and the true balance shown (and interest counted if the user wants) |
+| Read old boarding passes again | S-34.20 reads boarding passes and itineraries as travel records from triage v6 on; ones uploaded before stay `not_a_bill` until replaced or uploaded again. A one-off "triage `not_a_bill` documents again" command would bring them in |
+| Cancelled flights on Travel | S-34.20 lists every segment of a flight ticket, even when a refund later cancelled the booking; a fully refunded booking's flights could be hidden or marked cancelled |
+| Trains and buses on Travel | S-34.20 lists flights only; train and bus legs (IRCTC, RTA) are skipped |
+| Travel record eval set | Triage v6's `travel_record` and `travel_record/v1` have recorded test fixtures only; add labelled boarding passes, itineraries and airline emails to `evals/` |

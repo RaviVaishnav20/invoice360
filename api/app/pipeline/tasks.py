@@ -18,7 +18,8 @@ the last stage finishes, a document read with a generic fallback is read again i
 switched on meanwhile (S-11.3, `app.registry.shadow.catch_up`); otherwise it is compared with its
 neighbours in its batch, and merged with one that holds more pages of the same invoice (S-17.3,
 `app.documents.merging`). A service contract's terms are read by the extract stage instead of an
-invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`). A bank or card
+invoice, and it ends there as `processed` (S-21.4, `app.pipeline.contract`); so do a travel record's
+flights (a boarding pass or itinerary, S-34.20, `app.pipeline.travel_record`). A bank or card
 statement is matched to its account and type by the extract stage, and ends there as `processed` too
 (S-25.1, `app.pipeline.statement`). A document whose pages hold several bills is cut into parts by
 triage and ends there as `split`; after the commit each part is queued for triage on its own
@@ -27,7 +28,8 @@ its column layout instead (S-25.4, `app.statements.tables`). If it is still fini
 order screenshot and the real invoice of the same order are linked (S-18.1,
 `app.documents.screenshots`), and it is checked for being the same invoice as one uploaded before in
 another form (S-17.4, `app.documents.duplicates`). Before that, its booking is counted once (S-22.2)
-and the user's trips are grouped again (S-22.3, `app.trips.grouping`).
+and the user's trips are grouped again (S-22.3, `app.trips.grouping`), and so are their flights
+(S-34.20, `app.flights.sync`).
 
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
 limiter having no room, S-17.2), or a statement some of whose pages the model refused (S-34.23,
@@ -60,6 +62,7 @@ from app.config import get_settings
 from app.db import user_session
 from app.documents.splitting import parts_of, queue_parts
 from app.documents.states import InvalidTransition, transition
+from app.flights.sync import TRAVEL_RECORD
 from app.llm.base import LLMProviderError
 from app.models import Document, DocumentStatus
 from app.pipeline.contract import CONTRACT, extract_contract
@@ -67,6 +70,7 @@ from app.pipeline.extract import extract_document
 from app.pipeline.preprocess import preprocess_document
 from app.pipeline.quality import quality_document
 from app.pipeline.statement import route_statement
+from app.pipeline.travel_record import extract_travel_record
 from app.pipeline.triage import STATEMENT_KINDS, triage_document
 from app.pipeline.validate import validate_document
 from app.statements.extract import PagesNotRead
@@ -194,10 +198,12 @@ StageWork = Callable[[Session, Stage, Document], None]
 
 
 def _extract(db: Session, document: Document) -> None:
-    """The extract stage: a contract's terms (S-21.4), a statement's account and type (S-25.1),
-    or an invoice."""
+    """The extract stage: a contract's terms (S-21.4), a travel record's flights (S-34.20), a
+    statement's account and type (S-25.1), or an invoice."""
     if document.doc_kind == CONTRACT:
         extract_contract(db, document)
+    elif document.doc_kind == TRAVEL_RECORD:
+        extract_travel_record(db, document)
     elif document.doc_kind in STATEMENT_KINDS:
         route_statement(db, document)
     else:
@@ -281,7 +287,8 @@ def _finished(user_id: str, document_id: str) -> None:
     order screenshot of the same order (S-18.1); then link it with the payment proofs it matches
     (S-18.2); then count its booking once and link refunds to their purchases (S-22.2); then link
     the user's invoices with the transactions that paid them (S-28.1); then group the user's trips
-    again (S-22.3); then work out the products the user buys often again (S-34.16); then check it
+    again (S-22.3) and their flights (S-34.20); then work out the products the user buys often
+    again (S-34.16); then check it
     for near-duplicates (S-17.4).
     Never fails the stage, which is already committed."""
     from app.documents.bookings import link_bookings
@@ -289,6 +296,7 @@ def _finished(user_id: str, document_id: str) -> None:
     from app.documents.merging import merge_neighbours  # both import the pipeline
     from app.documents.payments import link_payments
     from app.documents.screenshots import replace_screenshots
+    from app.flights.sync import resync
     from app.matching.engine import link_transactions
     from app.products.recurring import detect_user
     from app.registry.shadow import catch_up
@@ -337,6 +345,12 @@ def _finished(user_id: str, document_id: str) -> None:
         regroup(uuid.UUID(user_id))
     except Exception as exc:  # noqa: BLE001 - logged by class name only
         log.error("could not group trips after document %s (%s)", document_id, type(exc).__name__)
+    try:
+        resync(uuid.UUID(user_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error(
+            "could not update flights after document %s (%s)", document_id, type(exc).__name__
+        )
     try:
         detect_user(uuid.UUID(user_id))
     except Exception as exc:  # noqa: BLE001 - logged by class name only
