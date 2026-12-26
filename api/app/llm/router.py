@@ -10,8 +10,10 @@ Pipeline code asks for a stage, never a vendor:
 The stage's provider and deployment come from settings (`LLM_<STAGE>_PROVIDER`,
 `LLM_<STAGE>_MODEL_CLASS`). When the primary still fails after its own retries (429, 5xx,
 connection, timeout), refuses, or returns output that fails the schema, the stage's fallback
-(`LLM_<STAGE>_FALLBACK_PROVIDER`, optional) is called once. Configuration problems (a missing key,
-401, 404, any other 4xx) never fall back: another model would not fix them.
+(`LLM_<STAGE>_FALLBACK_PROVIDER`, optional) is called once. So is a 400 that refused the content
+after its one retry, and a request too large for the primary's limits (S-34.23). Configuration
+problems (a missing key, 401, 404, any other 4xx) never fall back: another model would not fix
+them.
 
 An admin's "reprocess with…" (S-8.3) passes `override`, a provider for one run: it replaces the
 primary and turns the fallback off, so the answer comes from the model that was asked for.
@@ -22,8 +24,8 @@ Before each attempt the router takes room from the provider's shared rate limite
 and the pipeline puts the job back on the queue.
 
 Every attempt writes one `llm_calls` row, in its own transaction, with its status, tokens,
-latency and cost in USD and AED. The row never holds the prompt, the output or error text from
-the model, only names, counts and our own error messages.
+latency and cost in USD and AED. The row never holds the prompt or the output, only names, counts,
+our own error messages, and the provider's error code and short reason (S-34.23).
 """
 
 import logging
@@ -43,6 +45,7 @@ from app.config import Provider, Settings, Stage, get_settings
 from app.db import get_sessionmaker, user_session
 from app.llm.base import (
     ChatMessage,
+    ContentRefused,
     ImageInput,
     JsonSchema,
     LLMConfigError,
@@ -50,6 +53,7 @@ from app.llm.base import (
     LLMProvider,
     LLMProviderError,
     LLMRefusalError,
+    RequestTooLarge,
     SchemaValidationError,
     Usage,
     elapsed_ms,
@@ -91,6 +95,8 @@ def should_fall_back(exc: BaseException) -> bool:
     """Whether a primary failure is worth one try on the fallback model."""
     if isinstance(exc, LLMRefusalError | SchemaValidationError):
         return True
+    if isinstance(exc, ContentRefused | RequestTooLarge):
+        return True  # the other model may take it (S-34.23)
     if isinstance(exc, LLMProviderError):
         code = exc.status_code
         return code is None or code == 429 or code >= 500  # retries already exhausted
@@ -187,7 +193,9 @@ class StageRouter:
         except LLMError as exc:
             row.status = _status(exc)
             row.error = str(exc)[:500]
-            row.http_status = exc.status_code if isinstance(exc, LLMProviderError) else None
+            if isinstance(exc, LLMProviderError):
+                row.http_status = exc.status_code
+                row.error_code = exc.error_code
             self._settle(provider_name, reserved, exc.usage)
             self._finish(row, exc.usage, elapsed_ms(started))
             raise
@@ -270,7 +278,7 @@ def _default_provider(name: Provider) -> LLMProvider:
 
 
 def _status(exc: LLMError) -> LLMCallStatus:
-    if isinstance(exc, LLMRefusalError):
+    if isinstance(exc, LLMRefusalError | ContentRefused):
         return LLMCallStatus.REFUSED
     if isinstance(exc, SchemaValidationError):
         return LLMCallStatus.INVALID_OUTPUT

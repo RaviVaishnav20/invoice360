@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   budgetUsedPercent,
+  failureReason,
   formatAiCost,
   getAiCosts,
   monthLabel,
@@ -17,6 +18,7 @@ import {
   setAiBudget,
   stageName,
   type AiCosts,
+  type FailedCalls,
   type UserCost,
 } from "@/lib/ai-costs";
 
@@ -166,6 +168,8 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
               ...m,
             }))}
           />
+
+          {costs.failures.length > 0 && <FailedCallsTable failures={costs.failures} />}
         </>
       )}
     </section>
@@ -232,6 +236,42 @@ function CostTable({
                 </td>
               </tr>
             )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** Why the month's calls failed (S-34.23): the provider's error code, never its message. */
+function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h3 className="text-sm font-medium">Failed calls</h3>
+      <div className="overflow-x-auto rounded-xl border">
+        <table className="w-full text-sm" data-testid="ai-cost-failures">
+          <thead className="bg-muted/50 text-left">
+            <tr>
+              <th className="px-3 py-2 font-medium">Stage</th>
+              <th className="px-3 py-2 font-medium">Model</th>
+              <th className="px-3 py-2 font-medium">Reason</th>
+              <th className="px-3 py-2 text-right font-medium">Calls</th>
+            </tr>
+          </thead>
+          <tbody>
+            {failures.map((f) => (
+              <tr
+                key={`${f.stage}/${f.provider}/${f.model}/${f.status}/${f.httpStatus}/${f.errorCode}`}
+                className="border-t"
+              >
+                <td className="px-3 py-2">{stageName(f.stage)}</td>
+                <td className="px-3 py-2">{f.model}</td>
+                <td className="px-3 py-2 font-mono text-xs">{failureReason(f)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {f.calls.toLocaleString("en-US")}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

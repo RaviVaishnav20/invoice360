@@ -30,11 +30,13 @@ another form (S-17.4, `app.documents.duplicates`). Before that, its booking is c
 and the user's trips are grouped again (S-22.3, `app.trips.grouping`).
 
 A stage whose AI call hits a rate limit (a 429 from the provider after its own retries, or our
-limiter having no room, S-17.2) is put back on the queue with a growing, jittered delay, up to
-`LLM_REQUEUE_MAX` times; the document keeps its status meanwhile. Database and Redis connection
-errors are retried with backoff. A bulk or Gmail document whose user's monthly AI budget is
-reached waits as `paused` instead of running `triage` or `extract` (S-33.2, `app.budget`); it goes
-on from that stage later. When a stage gives up, the document
+limiter having no room, S-17.2), or a statement some of whose pages the model refused (S-34.23,
+`PagesNotRead`), is put back on the queue with a growing, jittered delay, up to
+`LLM_REQUEUE_MAX` times; the document keeps its status meanwhile. A statement that still has
+refused pages then fails saying which ("Page 7 couldn't be read by the AI model"). Database and
+Redis connection errors are retried with backoff. A bulk or Gmail document whose user's monthly AI
+budget is reached waits as `paused` instead of running `triage` or `extract` (S-33.2,
+`app.budget`); it goes on from that stage later. When a stage gives up, the document
 becomes `failed` with the stage and the error's class name (never its message, which may quote
 document content).
 """
@@ -67,6 +69,7 @@ from app.pipeline.quality import quality_document
 from app.pipeline.statement import route_statement
 from app.pipeline.triage import STATEMENT_KINDS, triage_document
 from app.pipeline.validate import validate_document
+from app.statements.extract import PagesNotRead
 from app.statements.tables import is_table, triage_table
 from app.worker import celery_app
 
@@ -102,6 +105,18 @@ def requeue_delay(requeues: int, retry_after: float | None) -> float:
 
 def is_rate_limited(exc: BaseException) -> bool:
     return isinstance(exc, LLMProviderError) and exc.status_code == 429
+
+
+def is_requeued(exc: BaseException) -> bool:
+    """Errors that put the stage back on the queue: a rate limit, or statement pages the model
+    refused (S-34.23), which often go through on a later try."""
+    return is_rate_limited(exc) or isinstance(exc, PagesNotRead)
+
+
+def failure_reason(exc: BaseException) -> str | None:
+    """What a failed document shows the user, when the error says more than "something went
+    wrong"."""
+    return exc.user_reason if isinstance(exc, PagesNotRead) else None
 
 
 @dataclass(frozen=True)
@@ -155,6 +170,9 @@ class UserDocumentTask(Task[Any, Any]):
                 transition(
                     db, document, S.FAILED, {"stage": self.stage, "error": type(exc).__name__}
                 )
+                reason = failure_reason(exc)
+                if reason is not None:
+                    document.rejection_reason = reason
                 db.commit()
         except InvalidTransition:
             pass  # already finished or failed; logged by transition()
@@ -332,12 +350,13 @@ def _make_task(stage: Stage) -> Task[Any, Any]:
         try:
             return run_stage(stage, user_id, document_id)
         except LLMProviderError as exc:
-            if not is_rate_limited(exc):
+            if not is_requeued(exc):
                 raise
             delay = requeue_delay(self.request.retries, exc.retry_after)
             log.warning(
-                "stage %s: rate limited for document %s; back on the queue in %.0fs",
+                "stage %s: %s for document %s; back on the queue in %.0fs",
                 stage.name,
+                "rate limited" if is_rate_limited(exc) else "pages refused",
                 document_id,
                 delay,
             )

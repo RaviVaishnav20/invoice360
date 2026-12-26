@@ -41,6 +41,8 @@ User-owned tables with row-level security. The admin never sees them: there is n
   user's rows of that merchant, read before the shared rules and caches.
 - `statement_corrections`: a user's changes to a statement's totals or rows on the review screen
   (S-25.3), as `corrections` are for invoices.
+- `statement_page_reads`: the AI's answer for each page already read, kept until the statement is
+  saved, so reading again after one page failed calls only that page (S-34.23).
 
 Reading the statement again replaces its transactions (`app.statements.save`).
 """
@@ -573,3 +575,43 @@ class StatementCorrection(Base):
     old_value: Mapped[Any] = mapped_column(JSONB, nullable=True)
     new_value: Mapped[Any] = mapped_column(JSONB, nullable=True)
     at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StatementPageRead(Base):
+    """One statement page's answer from the AI, kept until the statement is saved (S-34.23), so a
+    stage put back on the queue, or "Try again", reads only the pages that failed.
+
+    `request_hash` is the SHA-256 of everything the page call sends (system prompt, schema,
+    messages, image bytes): an answer is reused only for the very same request, so a new prompt
+    version or a replaced file reads the page again. The answer is document content: never log it.
+    """
+
+    __tablename__ = "statement_page_reads"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["document_id", "user_id"],
+            ["documents.id", "documents.user_id"],
+            name="fk_statement_page_reads_document_id_documents",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "document_id",
+            "page_no",
+            "request_hash",
+            name="uq_statement_page_reads_document_id_page_no_request_hash",
+        ),
+        CheckConstraint("page_no >= 1", name="page_no"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    document_id: Mapped[uuid.UUID] = mapped_column()
+    page_no: Mapped[int] = mapped_column(SmallInteger)
+    prompt_version: Mapped[str] = mapped_column(String(64))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    answer: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    repaired: Mapped[bool] = mapped_column(default=False, server_default="false")
+    created_at: Mapped[dt.datetime] = _created_at()
+
+    def __repr__(self) -> str:  # never shows the answer
+        return f"StatementPageRead(id={self.id!s}, page_no={self.page_no})"

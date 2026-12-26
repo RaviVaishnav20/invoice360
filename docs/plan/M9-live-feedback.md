@@ -693,21 +693,23 @@ one page's failure throws away the pages already read.
 one page once, and when something does fail, a reason that says why.
 
 **Tasks**
-- [ ] Both providers keep the provider's error code, type and message (Azure's `code`,
+- [x] Both providers keep the provider's error code, type and message (Azure's `code`,
   `innererror.code` and content filter categories) in the error and in `llm_calls.error`, cut
   short; never the document's text.
-- [ ] A 400 whose code says the content was refused (`invalid_prompt`, `content_filter`) is
+- [x] A 400 whose code says the content was refused (`invalid_prompt`, `content_filter`) is
   retried once, then goes to the stage's fallback when one is set (`should_fall_back`). Other 400s
   (a request we built wrong) are not retried. `.env.example` suggests Claude as the fallback for
   statement reading.
-- [ ] Page answers already read are kept for the document (per page and prompt version), so a
+- [x] Page answers already read are kept for the document (per page and prompt version), so a
   stage put back on the queue, or "Try again", reads only the pages that failed.
-- [ ] A page still refused after that: the stage is put back on the queue like a rate limit, up to
+- [x] A page still refused after that: the stage is put back on the queue like a rate limit, up to
   `LLM_REQUEUE_MAX`; then the document fails with "Page 7 couldn't be read by the AI model" and
   "Try again".
-- [ ] Before a call, the provider layer checks the request against each provider's limits (image
+- [x] Before a call, the provider layer checks the request against each provider's limits (image
   count and size, request bytes) and fails with a clear reason instead of sending it (Claude
   refuses images over 2000 px in a request with more than 20 images, which triage can send).
+- [x] The admin's AI costs page lists the month's failed calls by stage, model, HTTP status and
+  the provider's error code; the code only, never the message (agreed 2026-12-26).
 
 **Acceptance criteria:** pytest (recorded and mocked answers only): a page whose first call gets a
 400 `invalid_prompt` is read on the retry; one refused twice goes to the fallback; with no

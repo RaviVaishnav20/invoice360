@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   budgetUsedPercent,
+  failureReason,
   formatAiCost,
   monthLabel,
   monthParam,
@@ -48,6 +49,19 @@ const body = {
   stages: [{ stage: "extract", cost_aed: "6.500000", calls: 3 }, { cost_aed: "1" }],
   providers: [{ provider: "gpt", model: "gpt-6.1-terra", cost_aed: "10.000000", calls: 6 }],
   months: [{ month: "2026-11-01", cost_aed: "1.000000", calls: 1 }],
+  failures: [
+    {
+      stage: "statement_extract",
+      provider: "gpt",
+      model: "gpt-6.1-terra",
+      status: "refused",
+      http_status: 400,
+      error_code: "invalid_prompt",
+      calls: 2,
+      last_at: "2026-12-26T09:00:00Z",
+    },
+    { provider: "gpt", calls: 1 },
+  ],
 };
 
 describe("parseAiCosts", () => {
@@ -79,6 +93,19 @@ describe("parseAiCosts", () => {
     expect(costs?.stages).toEqual([{ stage: "extract", costAed: "6.500000", calls: 3 }]);
     expect(costs?.providers[0]).toMatchObject({ provider: "gpt", model: "gpt-6.1-terra" });
     expect(costs?.months).toEqual([{ month: "2026-11-01", costAed: "1.000000", calls: 1 }]);
+    // A failure row without its stage is dropped.
+    expect(costs?.failures).toEqual([
+      {
+        stage: "statement_extract",
+        provider: "gpt",
+        model: "gpt-6.1-terra",
+        status: "refused",
+        httpStatus: 400,
+        errorCode: "invalid_prompt",
+        calls: 2,
+        lastAt: "2026-12-26T09:00:00Z",
+      },
+    ]);
   });
 
   it("returns null for a body that isn't one, and zeros for missing figures", () => {
@@ -90,6 +117,18 @@ describe("parseAiCosts", () => {
       users: [],
       avgPerDocumentAed: null,
     });
+  });
+});
+
+describe("failureReason", () => {
+  it("names the provider's code and HTTP status, else the call's status", () => {
+    expect(failureReason({ status: "refused", httpStatus: 400, errorCode: "content_filter" })).toBe(
+      "content_filter · HTTP 400",
+    );
+    expect(failureReason({ status: "error", httpStatus: 503, errorCode: null })).toBe("HTTP 503");
+    expect(failureReason({ status: "invalid_output", httpStatus: null, errorCode: null })).toBe(
+      "invalid output",
+    );
   });
 });
 

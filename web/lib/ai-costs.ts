@@ -17,6 +17,18 @@ export type UserCost = CostSlice & {
   pausedDocuments: number;
 };
 
+/** Failed calls of one kind in the month, with the provider's error code only (S-34.23). */
+export type FailedCalls = {
+  stage: string;
+  provider: string;
+  model: string;
+  status: string;
+  httpStatus: number | null;
+  errorCode: string | null;
+  calls: number;
+  lastAt: string;
+};
+
 export type AiCosts = {
   /** The month's first day, `YYYY-MM-DD`. */
   month: string;
@@ -32,6 +44,7 @@ export type AiCosts = {
   stages: (CostSlice & { stage: string })[];
   providers: (CostSlice & { provider: string; model: string })[];
   months: (CostSlice & { month: string })[];
+  failures: FailedCalls[];
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -92,7 +105,36 @@ export function parseAiCosts(body: unknown): AiCosts | null {
       const first = text(m.month);
       return first ? [{ ...slice(m), month: first }] : [];
     }),
+    failures: rows(b.failures).flatMap((f) => {
+      const stage = text(f.stage);
+      const lastAt = text(f.last_at);
+      if (!stage || !lastAt) return [];
+      return [
+        {
+          stage,
+          provider: text(f.provider) ?? "",
+          model: text(f.model) ?? "",
+          status: text(f.status) ?? "error",
+          httpStatus: typeof f.http_status === "number" ? f.http_status : null,
+          errorCode: text(f.error_code),
+          calls: count(f.calls),
+          lastAt,
+        },
+      ];
+    }),
   };
+}
+
+/** Why calls failed, in a few words: the provider's code, else the HTTP status, else the status. */
+export function failureReason(
+  failure: Pick<FailedCalls, "status" | "httpStatus" | "errorCode">,
+): string {
+  const parts = [
+    failure.errorCode,
+    failure.httpStatus !== null ? `HTTP ${failure.httpStatus}` : null,
+  ];
+  const known = parts.filter((p): p is string => p !== null);
+  return known.length ? known.join(" · ") : failure.status.replace(/_/g, " ");
 }
 
 /**

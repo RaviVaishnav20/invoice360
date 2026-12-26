@@ -42,7 +42,9 @@ its country (only AE and IN have them) is finished with no rows. An invoice or c
 an earlier reading of the same document is deleted.
 
 Running the stage again makes new calls and replaces the statement's values and transactions: it
-finds the account it added the first time, so no second account or notification is made.
+finds the account it added the first time, so no second account or notification is made. Only
+after a page failed are some answers kept (S-34.23, `app.statements.extract`): the next run reads
+just the failed pages, and the kept answers are deleted once the statement is saved.
 """
 
 import logging
@@ -67,7 +69,7 @@ from app.statements.accounts import (
 )
 from app.statements.checks import Check, Results
 from app.statements.classify import classify_statement
-from app.statements.extract import extract_pages
+from app.statements.extract import extract_pages, forget_page_reads
 from app.statements.identify import PROMPT_VERSION, identify_statement
 from app.statements.merchants import name_statement
 from app.statements.merge import PageCheck, merge_pages, split_parts
@@ -199,6 +201,7 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             types.update(classify_statement(db, statement, document_id=document.id).by_source)
             checked = check_saved(db, statement)
             statuses.append(checked.status.value)
+        forget_page_reads(db, document)  # saved: the kept page answers are done with (S-34.23)
         pages = [page for merged in merges for page in merged.pages]
         summary = {
             "pages": len(results),
