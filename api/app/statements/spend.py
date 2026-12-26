@@ -11,6 +11,7 @@ links S-25.5 and S-25.6 found:
 | instalment of a counted purchase, or a plan's booking credit | excluded: instalment |
 | instalment whose purchase isn't found yet (a debit) | spend |
 | own transfer, card payment, investment | excluded, with the type as the reason |
+| loan received, loan payment (S-34.19) | excluded: loan (shown on Loans, never income or spend) |
 | salary, other income | income |
 | interest | income when credited, spend (a bank fee) when charged |
 | probably sent to an own account not in the app yet | excluded: probable own transfer |
@@ -59,6 +60,8 @@ EXCLUDED_TYPES = {
     TxnType.OWN_TRANSFER.value: ExcludedReason.OWN_TRANSFER,
     TxnType.CARD_PAYMENT.value: ExcludedReason.CARD_PAYMENT,
     TxnType.INVESTMENT.value: ExcludedReason.INVESTMENT,
+    TxnType.LOAN_DISBURSAL.value: ExcludedReason.LOAN,
+    TxnType.LOAN_PAYMENT.value: ExcludedReason.LOAN,
 }
 
 Status = tuple[SpendStatus | None, ExcludedReason | None]

@@ -438,7 +438,7 @@ def test_rules_first_then_one_batched_call_for_the_rest(
     # The two bookshop rows are one item: the merchant and the description's words.
     assert user.count("| Kinokuniya Book Stores | KINOKUNIYA BOOK STORES DUBAI AE") == 1
     assert "debit, bank_account | imps | John Doe | IMPS JOHN DOE HDFC GIFT" in user
-    assert request["context"].prompt_version == "txn_type/v1"
+    assert request["context"].prompt_version == "txn_type/v2"
     assert "Bank and transfer fees" in request["system"]
     assert merchant_cache() == {"kinokuniya book stores": "Other"}
 

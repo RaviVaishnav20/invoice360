@@ -17,7 +17,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions detect-loans match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -117,6 +117,9 @@ name-merchants: migrate ## Name the merchants of statement transactions without 
 
 classify-transactions: migrate ## Type and categorise statement transactions, set their spend status and pair own transfers (real AI calls for unknown rows; NO_AI=1 skips them)
 	$(API_RUN) python -m app.statements classify $(if $(NO_AI),--no-ai)
+
+detect-loans: migrate ## Find loans in every user's bank statements: types existing rows again with the rules (no AI), then groups loan payments into loans (S-34.19)
+	$(API_RUN) python -m app.loans detect
 
 match-transactions: migrate ## Link every user's invoices to the card or bank transactions that paid them again (no AI)
 	$(API_RUN) python -m app.matching refresh $(if $(EMAIL),--email "$(EMAIL)")

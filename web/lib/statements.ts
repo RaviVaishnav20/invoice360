@@ -79,6 +79,8 @@ export const TXN_TYPE_LABELS = {
   instalment: "Instalment",
   investment: "Investment",
   sent_to_others: "Sent to others",
+  loan_disbursal: "Loan received",
+  loan_payment: "Loan payment",
 } as const;
 
 export type TxnType = keyof typeof TXN_TYPE_LABELS;
@@ -233,6 +235,7 @@ const EXCLUDED_TITLES: Record<string, string> = {
   probable_own_transfer:
     "Looks like a transfer to your own account: not counted until you say whose it is",
   payee: "Sent to a payee you don't count as spending",
+  loan: "Loans are shown on the Loans page, not counted as spending or income",
 };
 
 /** The tag naming what a row is, "Purchase · Groceries", and how it counts in its title. Null

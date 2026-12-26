@@ -34,6 +34,7 @@ import {
   type AccountCoverage,
   type CoverageMonth,
 } from "@/lib/coverage";
+import { LOANS_HREF } from "@/lib/loans";
 import { TRANSACTIONS_HREF } from "@/lib/transactions";
 
 /** How many of the latest months the strip shows; the gaps list names every gap. */
@@ -180,7 +181,8 @@ function AccountCard({
  * this month and in the last 12 months and, for a card, the latest statement's payment due. Its
  * details: balance trend (not for credit cards), income and spend per month, fees and interest,
  * money moved between the user's own accounts, and the months its statements cover with the gaps
- * (S-25.5), and "Merge into another account" (S-34.18). `/accounts?account=<id>` (the due-date
+ * (S-25.5), and "Merge into another account" (S-34.18). "Loans" opens the loans found in the
+ * statements (S-34.19). `/accounts?account=<id>` (the due-date
  * reminder's link) opens that account. Never shown during "view as".
  */
 export function AccountsTab() {
@@ -258,6 +260,12 @@ export function AccountsTab() {
             className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
           >
             Transactions
+          </Link>
+          <Link
+            href={LOANS_HREF}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+          >
+            Loans
           </Link>
           <Link
             href="/settings#accounts"

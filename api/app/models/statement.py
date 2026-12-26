@@ -22,7 +22,8 @@ User-owned tables with row-level security. The admin never sees them: there is n
   What it is (S-26.2, `app.statements.classify`): `txn_type`, how it was found
   (`txn_type_source`), the spending category, and the first `spend_status` (§10.1), with
   `excluded_reason` when it is left out of spend. `category_source` is `user` when the user
-  picked the category (S-29.3): classifying again keeps it.
+  picked the category (S-29.3): classifying again keeps it. A loan received or paid links to its
+  loan (`loan_id`, S-34.19, `app.loans.detect`).
 - `merchant_aliases` (global, no `user_id`): a normalised merchant text from a description → the
   merchant's name and location, from earlier AI answers for any user (S-26.1). Every session
   reads it; only an unscoped (system) session writes it.
@@ -90,6 +91,10 @@ class TxnType(enum.StrEnum):
     INSTALMENT = "instalment"
     INVESTMENT = "investment"
     SENT_TO_OTHERS = "sent_to_others"
+    # A loan paid into a bank account, and a payment towards it (S-34.19, `app.loans`): never
+    # income, never spend. Both link to their loan (`loan_id`).
+    LOAN_DISBURSAL = "loan_disbursal"
+    LOAN_PAYMENT = "loan_payment"
 
 
 TXN_TYPES_SQL = ", ".join(f"'{t.value}'" for t in TxnType)
@@ -129,6 +134,7 @@ class ExcludedReason(enum.StrEnum):
     # Looks like a transfer to the user's own account, with no other side yet (S-27.3).
     PROBABLE_OWN_TRANSFER = "probable_own_transfer"
     PAYEE = "payee"  # sent to a payee the user doesn't count as spend (S-27.3)
+    LOAN = "loan"  # a loan received or a payment towards one, shown on Loans (S-34.19)
 
 
 EXCLUDED_REASONS_SQL = ", ".join(f"'{r.value}'" for r in ExcludedReason)
@@ -273,6 +279,12 @@ class Transaction(Base):
             name="fk_transactions_reversal_of_id_transactions",
             ondelete="SET NULL (reversal_of_id)",
         ),
+        ForeignKeyConstraint(
+            ["loan_id", "user_id"],
+            ["loans.id", "loans.user_id"],
+            name="fk_transactions_loan_id_loans",
+            ondelete="SET NULL (loan_id)",
+        ),
         CheckConstraint("direction IN ('debit', 'credit')", name="direction"),
         CheckConstraint("duplicate_of_id <> id", name="duplicate_of"),
         CheckConstraint("instalment_of_id <> id", name="instalment_of"),
@@ -309,6 +321,7 @@ class Transaction(Base):
         Index("ix_transactions_instalment_of_id", "instalment_of_id"),
         Index("ix_transactions_reversal_of_id", "reversal_of_id"),
         Index("ix_transactions_category_id", "category_id"),
+        Index("ix_transactions_loan_id", "loan_id"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -381,6 +394,8 @@ class Transaction(Base):
     # the type is unknown (unless it is a duplicate or a reversal).
     spend_status: Mapped[str | None] = mapped_column(String(8))
     excluded_reason: Mapped[str | None] = mapped_column(String(24))
+    # The loan a `loan_disbursal` or `loan_payment` row belongs to (S-34.19, `app.loans.detect`).
+    loan_id: Mapped[uuid.UUID | None] = mapped_column()
     created_at: Mapped[dt.datetime] = _created_at()
 
 

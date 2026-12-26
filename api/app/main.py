@@ -24,6 +24,7 @@ from app.google.router import router as google_router
 from app.health import router as health_router
 from app.insights.router import router as insights_router
 from app.invoices.router import router as invoices_router
+from app.loans.router import router as loans_router
 from app.matching.router import router as payments_router
 from app.notifications.router import router as notifications_router
 from app.overview.router import router as overview_router
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(statements_router)
     app.include_router(payees_router)
     app.include_router(transactions_router)
+    app.include_router(loans_router)
     return app
 
 

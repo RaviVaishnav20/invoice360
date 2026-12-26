@@ -107,6 +107,9 @@ Never change a version that has been used. Add a new version instead. There are 
   allowed numbers) and `rules.json`: type rules (direction, account type, channel, a known or
   brand-list merchant and keywords; the first match wins) and merchant category rules (merchant
   names, then keywords in the name), tried before the cache and the AI call.
+- `txn_type/v2/` (live, S-34.19): v1 plus the `loan_disbursal` and `loan_payment` types, in the
+  prompt, the schema and two bank-account rules placed after the fee rules (so a loan processing
+  fee stays a fee) and before interest.
 - `transfers/v1/remittance.json`: signals for transfers across currencies (S-27.2,
   `app.statements.transfers`): inward-remittance wording, exchange houses and remittance apps,
   matched as whole words of the description like the txn_type keywords. No AI call reads it.
