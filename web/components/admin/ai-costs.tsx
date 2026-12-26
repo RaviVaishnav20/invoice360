@@ -6,6 +6,7 @@ import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import {
   budgetUsedPercent,
   failureReason,
@@ -21,6 +22,28 @@ import {
   type FailedCalls,
   type UserCost,
 } from "@/lib/ai-costs";
+import { sortRows, type SortColumn, type SortKind } from "@/lib/sort";
+import { useUrlSort } from "@/lib/use-url-sort";
+
+type CostRow = { key: string; name: string; costAed: string; calls: number };
+const COST_KEYS = ["name", "calls", "cost"] as const;
+
+const FAILURE_KEYS = ["stage", "model", "reason", "calls"] as const;
+const FAILURE_SORT: Record<(typeof FAILURE_KEYS)[number], SortColumn<FailedCalls>> = {
+  stage: { kind: "text", value: (f) => stageName(f.stage) },
+  model: { kind: "text", value: (f) => f.model },
+  reason: { kind: "text", value: (f) => failureReason(f) },
+  calls: { kind: "number", value: (f) => f.calls },
+};
+
+const USER_KEYS = ["user", "cost", "documents", "average", "budget"] as const;
+const USER_SORT: Record<(typeof USER_KEYS)[number], SortColumn<UserCost>> = {
+  user: { kind: "text", value: (u) => u.displayName },
+  cost: { kind: "number", value: (u) => u.costAed },
+  documents: { kind: "number", value: (u) => u.documents },
+  average: { kind: "number", value: (u) => u.avgPerDocumentAed },
+  budget: { kind: "number", value: (u) => u.budgetAed },
+};
 
 /** `YYYY-MM` of the month `delta` months from `month` (`YYYY-MM-DD` or `YYYY-MM`). */
 function shiftMonth(month: string, delta: number): string {
@@ -144,12 +167,14 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
               caption="By stage"
               label="Stage"
               testId="ai-cost-stages"
+              sortPrefix="stages-"
               rows={costs.stages.map((s) => ({ key: s.stage, name: stageName(s.stage), ...s }))}
             />
             <CostTable
               caption="By provider"
               label="Model"
               testId="ai-cost-providers"
+              sortPrefix="models-"
               rows={costs.providers.map((p) => ({
                 key: `${p.provider}/${p.model}`,
                 name: `${p.model} (${p.provider === "gpt" ? "GPT" : "Claude"})`,
@@ -162,6 +187,8 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
             caption="By month"
             label="Month"
             testId="ai-cost-months"
+            sortPrefix="months-"
+            nameKind="date"
             rows={[...costs.months].reverse().map((m) => ({
               key: m.month,
               name: monthLabel(m.month),
@@ -199,12 +226,25 @@ function CostTable({
   label,
   rows,
   testId,
+  sortPrefix,
+  nameKind = "text",
 }: {
   caption: string;
   label: string;
-  rows: { key: string; name: string; costAed: string; calls: number }[];
+  rows: CostRow[];
   testId: string;
+  /** Keeps this table's sort apart from the others' in the URL. */
+  sortPrefix: string;
+  /** "date": the name column sorts by the row's key, a `YYYY-MM` month. */
+  nameKind?: SortKind;
 }) {
+  const [sort, sortBy] = useUrlSort(COST_KEYS, sortPrefix);
+  const header = { state: sort, onSort: sortBy };
+  const columns: Record<(typeof COST_KEYS)[number], SortColumn<CostRow>> = {
+    name: { kind: nameKind, value: (r) => (nameKind === "date" ? r.key : r.name) },
+    calls: { kind: "number", value: (r) => r.calls },
+    cost: { kind: "number", value: (r) => r.costAed },
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <h3 className="text-sm font-medium">{caption}</h3>
@@ -212,13 +252,30 @@ function CostTable({
         <table className="w-full text-sm" data-testid={testId}>
           <thead className="bg-muted/50 text-left">
             <tr>
-              <th className="px-3 py-2 font-medium">{label}</th>
-              <th className="px-3 py-2 text-right font-medium">Calls</th>
-              <th className="px-3 py-2 text-right font-medium">Cost</th>
+              <SortableHeader
+                {...header}
+                label={label}
+                sortKey="name"
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Calls"
+                sortKey="calls"
+                numeric
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Cost"
+                sortKey="cost"
+                numeric
+                className="px-3 py-2 font-medium"
+              />
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {sortRows(rows, columns, sort).map((row) => (
               <tr key={row.key} className="border-t">
                 <td className="px-3 py-2">{row.name}</td>
                 <td className="px-3 py-2 text-right tabular-nums">
@@ -245,6 +302,8 @@ function CostTable({
 
 /** Why the month's calls failed (S-34.23): the provider's error code, never its message. */
 function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
+  const [sort, sortBy] = useUrlSort(FAILURE_KEYS, "failures-");
+  const header = { state: sort, onSort: sortBy };
   return (
     <div className="flex flex-col gap-1.5">
       <h3 className="text-sm font-medium">Failed calls</h3>
@@ -252,14 +311,35 @@ function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
         <table className="w-full text-sm" data-testid="ai-cost-failures">
           <thead className="bg-muted/50 text-left">
             <tr>
-              <th className="px-3 py-2 font-medium">Stage</th>
-              <th className="px-3 py-2 font-medium">Model</th>
-              <th className="px-3 py-2 font-medium">Reason</th>
-              <th className="px-3 py-2 text-right font-medium">Calls</th>
+              <SortableHeader
+                {...header}
+                label="Stage"
+                sortKey="stage"
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Model"
+                sortKey="model"
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Reason"
+                sortKey="reason"
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Calls"
+                sortKey="calls"
+                numeric
+                className="px-3 py-2 font-medium"
+              />
             </tr>
           </thead>
           <tbody>
-            {failures.map((f) => (
+            {sortRows(failures, FAILURE_SORT, sort).map((f) => (
               <tr
                 key={`${f.stage}/${f.provider}/${f.model}/${f.status}/${f.httpStatus}/${f.errorCode}`}
                 className="border-t"
@@ -288,6 +368,8 @@ function UserCosts({
   current: boolean;
   onSaved: () => Promise<void>;
 }) {
+  const [sort, sortBy] = useUrlSort(USER_KEYS, "spenders-");
+  const header = { state: sort, onSort: sortBy };
   return (
     <div className="flex flex-col gap-1.5">
       <h3 className="text-sm font-medium">By user</h3>
@@ -295,15 +377,43 @@ function UserCosts({
         <table className="w-full text-sm" data-testid="ai-cost-users">
           <thead className="bg-muted/50 text-left">
             <tr>
-              <th className="px-3 py-2 font-medium">User</th>
-              <th className="px-3 py-2 text-right font-medium">Cost</th>
-              <th className="px-3 py-2 text-right font-medium">Documents</th>
-              <th className="px-3 py-2 text-right font-medium">Per document</th>
-              <th className="px-3 py-2 font-medium">Monthly budget</th>
+              <SortableHeader
+                {...header}
+                label="User"
+                sortKey="user"
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Cost"
+                sortKey="cost"
+                numeric
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Documents"
+                sortKey="documents"
+                numeric
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Per document"
+                sortKey="average"
+                numeric
+                className="px-3 py-2 font-medium"
+              />
+              <SortableHeader
+                {...header}
+                label="Monthly budget"
+                sortKey="budget"
+                className="px-3 py-2 font-medium"
+              />
             </tr>
           </thead>
           <tbody>
-            {users.map((user) => (
+            {sortRows(users, USER_SORT, sort).map((user) => (
               <tr
                 key={user.userId ?? "system"}
                 className="border-t align-top"

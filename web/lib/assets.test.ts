@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ASSET_SORT,
+  NO_ASSET_FILTERS,
   assetChip,
+  assetFacets,
   assetFiltersFromParams,
   assetFiltersToParams,
   assetHref,
@@ -9,16 +12,20 @@ import {
   assetsBackHref,
   brandModel,
   filterAssets,
+  hasAssetFilters,
   parseAssetDetail,
   parseAssetList,
   periodLabel,
   photoErrorMessage,
+  priceInAed,
   sourceLabel,
   warrantyBody,
   warrantyForm,
   warrantyFormProblem,
+  type AssetFilters,
   type AssetRow,
 } from "@/lib/assets";
+import { sortRows } from "@/lib/sort";
 
 const ROW = {
   id: "line-1",
@@ -177,34 +184,139 @@ describe("filters", () => {
     row({ id: "b", warrantyStatus: "expired" }),
     row({ id: "c", status: "sold", warrantyStatus: "expired" }),
   ];
+  const owned = NO_ASSET_FILTERS;
+  const all = { ...NO_ASSET_FILTERS, view: "all" as const };
 
   it("shows owned items unless asked for all", () => {
-    expect(filterAssets(items, { view: "owned", warranty: "" }).map((r) => r.id)).toEqual([
-      "a",
-      "b",
-    ]);
-    expect(filterAssets(items, { view: "all", warranty: "" })).toHaveLength(3);
+    expect(filterAssets(items, owned).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(filterAssets(items, all)).toHaveLength(3);
   });
 
   it("filters by warranty status among owned items", () => {
-    expect(filterAssets(items, { view: "all", warranty: "expired" }).map((r) => r.id)).toEqual([
-      "b",
-    ]);
+    expect(filterAssets(items, { ...all, warranty: "expired" }).map((r) => r.id)).toEqual(["b"]);
   });
 
-  it("round-trips through the URL and ignores junk", () => {
-    const filters = { view: "all" as const, warranty: "expiring" as const };
-    expect(assetFiltersFromParams(assetFiltersToParams(filters))).toEqual(filters);
-    expect(assetFiltersFromParams(new URLSearchParams("view=x&warranty=bad"))).toEqual({
-      view: "owned",
-      warranty: "",
+  describe("search, category, shop, dates and price (S-34.13)", () => {
+    const shop = [
+      row({
+        id: "mac",
+        item: "Laptop",
+        brand: "Apple",
+        model: "MacBook Air",
+        category: "Electronics",
+        merchant: "Sharaf DG",
+        date: "2026-03-01",
+        currency: "AED",
+        price: "4999.00",
+        priceAed: null,
+      }),
+      row({
+        id: "tv",
+        item: "Télévision",
+        brand: "Sony",
+        model: "Bravia",
+        category: "Electronics",
+        merchant: "Croma",
+        date: "2026-06-15",
+        currency: "INR",
+        price: "60000.00",
+        priceAed: "2646.00",
+      }),
+      row({
+        id: "fridge",
+        item: "Fridge",
+        brand: null,
+        model: null,
+        product: "LG Inverter",
+        category: "Appliances",
+        merchant: "Sharaf DG",
+        date: null,
+        currency: "INR",
+        price: "30000.00",
+        priceAed: null,
+      }),
+    ];
+    const ids = (change: Partial<AssetFilters>) =>
+      filterAssets(shop, { ...owned, ...change }).map((r) => r.id);
+
+    it("searches name, brand, model and product, ignoring case and accents", () => {
+      expect(ids({ q: "apple" })).toEqual(["mac"]);
+      expect(ids({ q: "LAPTOP macbook" })).toEqual(["mac"]);
+      expect(ids({ q: "television" })).toEqual(["tv"]);
+      expect(ids({ q: "lg" })).toEqual(["fridge"]);
+      expect(ids({ q: "sony apple" })).toEqual([]);
     });
-    expect(assetFiltersToParams({ view: "owned", warranty: "" }).toString()).toBe("");
+
+    it("filters by category and shop", () => {
+      expect(ids({ category: "Electronics" })).toEqual(["mac", "tv"]);
+      expect(ids({ shop: "Sharaf DG" })).toEqual(["mac", "fridge"]);
+      expect(ids({ category: "Electronics", shop: "Croma" })).toEqual(["tv"]);
+    });
+
+    it("keeps items bought between the dates, both included, and leaves out undated ones", () => {
+      expect(ids({ boughtFrom: "2026-03-01" })).toEqual(["mac", "tv"]);
+      expect(ids({ boughtTo: "2026-03-01" })).toEqual(["mac"]);
+      expect(ids({ boughtFrom: "2026-03-02", boughtTo: "2026-06-15" })).toEqual(["tv"]);
+    });
+
+    it("compares prices in AED and leaves out items with no AED price", () => {
+      expect(ids({ priceMin: "3000" })).toEqual(["mac"]);
+      expect(ids({ priceMax: "2646" })).toEqual(["tv"]);
+      expect(ids({ priceMin: "2000", priceMax: "5000" })).toEqual(["mac", "tv"]);
+      expect(priceInAed(shop[0])).toBe(4999);
+      expect(priceInAed(shop[2])).toBeNull();
+    });
+
+    it("offers the categories and shops the items have, A to Z", () => {
+      expect(assetFacets(shop)).toEqual({
+        categories: ["Appliances", "Electronics"],
+        shops: ["Croma", "Sharaf DG"],
+      });
+    });
+
+    it("knows when a filter narrows the list", () => {
+      expect(hasAssetFilters(owned)).toBe(false);
+      expect(hasAssetFilters({ ...all, warranty: "active" })).toBe(false);
+      expect(hasAssetFilters({ ...owned, priceMax: "10" })).toBe(true);
+    });
+
+    it("sorts by price in AED with the unpriced last, and by the date bought", () => {
+      const by = (key: "price" | "date", order: "asc" | "desc") =>
+        sortRows(shop, ASSET_SORT, { key, order }).map((r) => r.id);
+      expect(by("price", "asc")).toEqual(["tv", "mac", "fridge"]);
+      expect(by("price", "desc")).toEqual(["mac", "tv", "fridge"]);
+      expect(by("date", "asc")).toEqual(["mac", "tv", "fridge"]);
+    });
+  });
+
+  it("round-trips through the URL, keeps the sort and ignores junk", () => {
+    const filters: AssetFilters = {
+      view: "all",
+      warranty: "expiring",
+      q: "mac book",
+      category: "Electronics",
+      shop: "Sharaf DG",
+      boughtFrom: "2026-01-01",
+      boughtTo: "2026-12-31",
+      priceMin: "100",
+      priceMax: "2500.50",
+    };
+    expect(assetFiltersFromParams(assetFiltersToParams(filters))).toEqual(filters);
+    expect(
+      assetFiltersFromParams(
+        new URLSearchParams("view=x&warranty=bad&from=soon&to=2026-13&min=-5&max=1e3"),
+      ),
+    ).toEqual(owned);
+    expect(assetFiltersToParams(owned).toString()).toBe("");
+    expect(
+      assetFiltersToParams(owned, new URLSearchParams("sort=price&order=desc&q=old")).toString(),
+    ).toBe("sort=price&order=desc");
   });
 
   it("links to the detail and back to the same list", () => {
     expect(assetHref("line 1", "view=all")).toBe("/assets/line%201?from=view%3Dall");
     expect(assetsBackHref("view=all&warranty=expired")).toBe("/assets?view=all&warranty=expired");
+    expect(assetsBackHref("q=mac+book&sort=price")).toBe("/assets?q=mac+book&sort=price");
     expect(assetsBackHref("//evil.example")).toBe("/assets");
     expect(assetsBackHref(null)).toBe("/assets");
   });

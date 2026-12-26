@@ -153,13 +153,22 @@ describe("filter changes", () => {
     expect(withFilter(on3, { country: "IN" })).toMatchObject({ country: "IN", page: 1 });
   });
 
-  it("flip the order on the same column and pick a natural order on a new one", () => {
+  it("sort a new column ascending, then reverse, then go back to the default (S-34.13)", () => {
+    const first = nextSort({ ...DEFAULT_FILTERS, page: 3 }, "total");
+    expect(first).toMatchObject({ sort: "total", order: "asc", page: 1 });
+    const second = nextSort(first, "total");
+    expect(second).toMatchObject({ sort: "total", order: "desc" });
+    expect(nextSort(second, "total")).toMatchObject({ sort: "date", order: "desc" });
+    expect(nextSort(second, "merchant")).toMatchObject({ sort: "merchant", order: "asc" });
+    // The default is already newest first, so Date flips between oldest and newest first.
     expect(nextSort(DEFAULT_FILTERS, "date")).toMatchObject({ sort: "date", order: "asc" });
-    expect(nextSort(DEFAULT_FILTERS, "merchant")).toMatchObject({
-      sort: "merchant",
-      order: "asc",
-    });
-    expect(nextSort(DEFAULT_FILTERS, "total")).toMatchObject({ sort: "total", order: "desc" });
+    expect(nextSort(nextSort(DEFAULT_FILTERS, "date"), "date")).toEqual(DEFAULT_FILTERS);
+    // A chosen sort names both column and direction in the URL; the default leaves no trace.
+    expect(filtersToParams(second).toString()).toBe("sort=total&order=desc");
+    expect(filtersToParams(nextSort(DEFAULT_FILTERS, "date")).toString()).toBe(
+      "sort=date&order=asc",
+    );
+    expect(filtersToParams(DEFAULT_FILTERS).toString()).toBe("");
   });
 
   it("know when the list is narrowed", () => {

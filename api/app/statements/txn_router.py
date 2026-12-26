@@ -27,6 +27,7 @@ from app.matching import views as payment_views
 from app.matching.paid_with import account_name
 from app.models import PayeeKind, SpendStatus, Transaction
 from app.overview.router import OverviewFilters, behind_row
+from app.sorting import OrderParam, SortParam, sort_choice
 from app.statements import reclassify as service
 from app.statements.classify import has_category
 from app.statements.reclassify import Filters, Match
@@ -255,6 +256,8 @@ def list_transactions(
     q: Annotated[str | None, Query(max_length=100)] = None,
     behind: Annotated[str | None, Query(max_length=300)] = None,
     country: Annotated[list[str] | None, Query()] = None,
+    sort: SortParam = None,
+    order: OrderParam = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> TxnList:
@@ -263,7 +266,11 @@ def list_transactions(
 
     `behind` (S-34.9, `app.overview.behind`) lists the bank and card rows behind an Overview row,
     exactly as the Overview counted them: `date_from`, `date_to` and `country` are then the
-    Overview's range and countries, and its `exclude_*` filters apply."""
+    Overview's range and countries, and its `exclude_*` filters apply.
+
+    `sort` is one of `TXN_SORT_KEYS` (S-34.13), by default `date` newest first; `amount` sorts by
+    the AED amount. Blanks go last either way, and an unknown column or order is a 400."""
+    sort_key, sort_order = sort_choice(sort, order, service.TXN_SORT_KEYS, ("date", "desc"))
     row = None
     if behind:
         row = behind_row(
@@ -286,7 +293,9 @@ def list_transactions(
         q=q,
         txn_ids=frozenset(row.found.txn_ids) if row else None,
     )
-    rows, total = service.list_transactions(db, user.id, found, limit=limit, offset=offset)
+    rows, total = service.list_transactions(
+        db, user.id, found, limit=limit, offset=offset, sort=sort_key, order=sort_order
+    )
     return TxnList(
         items=_rows_out(db, rows),
         total=total,

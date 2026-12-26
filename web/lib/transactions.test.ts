@@ -18,6 +18,7 @@ import {
   statusLabel,
   typeHasCategory,
   withFilter,
+  withSort,
   withoutBehind,
 } from "@/lib/transactions";
 
@@ -86,6 +87,23 @@ describe("filters", () => {
     expect(backHref(null)).toBe(TRANSACTIONS_HREF);
     // Only the list's own filters come back.
     expect(backHref("next=//evil.example&q=noon")).toBe(`${TRANSACTIONS_HREF}?q=noon`);
+  });
+});
+
+describe("sorting on the server (S-34.13)", () => {
+  it("keeps the sort in the URL and sends it to the API, from page 1", () => {
+    const sorted = withSort({ ...DEFAULT_FILTERS, page: 3 }, "amount");
+    expect(sorted).toMatchObject({ sort: { key: "amount", order: "asc" }, page: 1 });
+    expect(filtersToParams(sorted).toString()).toBe("sort=amount&order=asc");
+    expect(listPath(withSort(sorted, "amount"))).toContain("sort=amount&order=desc");
+    expect(withSort(withSort(sorted, "amount"), "amount").sort).toBeNull();
+    expect(listPath(DEFAULT_FILTERS)).not.toContain("sort=");
+    expect(filtersFromParams(new URLSearchParams("sort=amount&order=desc")).sort).toEqual({
+      key: "amount",
+      order: "desc",
+    });
+    expect(filtersFromParams(new URLSearchParams("sort=balance")).sort).toBeNull();
+    expect(isFiltered(sorted)).toBe(false);
   });
 });
 

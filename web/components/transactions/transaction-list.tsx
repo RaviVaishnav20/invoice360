@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { ACCOUNTS_PATH, accountName, parseAccounts, type Account } from "@/lib/accounts";
 import { callApi } from "@/lib/api";
 import { buildTree, flatten, parseCategories, type CategoryNode } from "@/lib/categories";
@@ -34,14 +35,24 @@ import {
   statusLabel,
   typeLabel,
   withFilter,
+  withSort,
   withoutBehind,
   type Match,
   type TxnFilters,
   type TxnPage,
+  type TxnSortKey,
 } from "@/lib/transactions";
 
 const SEARCH_DELAY_MS = 300;
-const COLUMNS = ["Date", "Merchant", "Account", "What it is", "Category", "Amount", "Invoice"];
+const COLUMNS: { key: TxnSortKey; label: string; numeric?: boolean }[] = [
+  { key: "date", label: "Date" },
+  { key: "merchant", label: "Merchant" },
+  { key: "account", label: "Account" },
+  { key: "type", label: "What it is" },
+  { key: "category", label: "Category" },
+  { key: "amount", label: "Amount", numeric: true },
+  { key: "invoice", label: "Invoice" },
+];
 
 const MATCH_STYLES: Record<Match, string> = {
   linked: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
@@ -236,7 +247,7 @@ export function TransactionList() {
               onClick={() => {
                 typed.current = false;
                 setSearch("");
-                go(DEFAULT_FILTERS);
+                go({ ...DEFAULT_FILTERS, sort: filters.sort });
               }}
             >
               Clear filters
@@ -310,14 +321,16 @@ export function TransactionList() {
         <table className="w-full text-sm" aria-busy={loading}>
           <thead className="bg-muted/50 text-left">
             <tr>
-              {COLUMNS.map((label) => (
-                <th
-                  key={label}
-                  scope="col"
-                  className={cn("px-3 py-2 font-medium", label === "Amount" && "text-right")}
-                >
-                  {label}
-                </th>
+              {COLUMNS.map((col) => (
+                <SortableHeader
+                  key={col.key}
+                  label={col.label}
+                  sortKey={col.key}
+                  state={filters.sort}
+                  onSort={(key) => go(withSort(filters, key))}
+                  numeric={col.numeric}
+                  className="px-3 py-2 font-medium"
+                />
               ))}
             </tr>
           </thead>

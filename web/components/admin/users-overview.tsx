@@ -1,8 +1,30 @@
 import { Eye } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { formatWhen, type UserOverview } from "@/lib/admin";
 import { formatMoney } from "@/lib/invoices";
+import { sortRows, type SortColumn } from "@/lib/sort";
+import { useUrlSort } from "@/lib/use-url-sort";
+
+const SORT_KEYS = ["user", "invoices", "month", "review", "upload"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
+const SORT: Record<SortKey, SortColumn<UserOverview>> = {
+  user: { kind: "text", value: (r) => r.displayName },
+  invoices: { kind: "number", value: (r) => r.invoiceCount },
+  month: { kind: "number", value: (r) => r.spendThisMonthAed },
+  review: { kind: "number", value: (r) => r.needsReview },
+  upload: { kind: "date", value: (r) => r.lastUploadAt },
+};
+
+const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
+  { key: "user", label: "User" },
+  { key: "invoices", label: "Invoices", numeric: true },
+  { key: "month", label: "This month", numeric: true },
+  { key: "review", label: "Needs review", numeric: true },
+  { key: "upload", label: "Last upload" },
+];
 
 /**
  * Each user's invoices (last 12 months), spend this month in AED, invoices to review and last
@@ -20,6 +42,7 @@ export function UsersOverview({
   busyId: string | null;
   onViewAs: (row: UserOverview) => void;
 }) {
+  const [sort, sortBy] = useUrlSort(SORT_KEYS, "users-");
   return (
     <section aria-labelledby="overview-heading" className="flex flex-col gap-2">
       <h2 id="overview-heading" className="text-base font-medium">
@@ -29,18 +52,24 @@ export function UsersOverview({
         <table className="w-full text-sm" aria-busy={rows === null} data-testid="users-overview">
           <thead className="bg-muted/50 text-left">
             <tr>
-              <th className="px-3 py-2 font-medium">User</th>
-              <th className="px-3 py-2 text-right font-medium">Invoices</th>
-              <th className="px-3 py-2 text-right font-medium">This month</th>
-              <th className="px-3 py-2 text-right font-medium">Needs review</th>
-              <th className="px-3 py-2 font-medium">Last upload</th>
+              {COLUMNS.map((col) => (
+                <SortableHeader
+                  key={col.key}
+                  label={col.label}
+                  sortKey={col.key}
+                  state={sort}
+                  onSort={sortBy}
+                  numeric={col.numeric}
+                  className="px-3 py-2 font-medium"
+                />
+              ))}
               <th className="px-3 py-2">
                 <span className="sr-only">View as</span>
               </th>
             </tr>
           </thead>
           <tbody>
-            {rows?.map((r) => (
+            {sortRows(rows ?? [], SORT, sort).map((r) => (
               <tr key={r.id} className="border-t" data-testid="users-overview-row">
                 <td className="px-3 py-2">
                   <span className="font-medium">{r.displayName}</span>

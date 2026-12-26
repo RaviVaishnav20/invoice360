@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SortableHeader } from "@/components/ui/sortable-header";
 import { callApi } from "@/lib/api";
 import {
   describeRate,
@@ -16,7 +17,17 @@ import {
   parseFxOverview,
   trimRate,
   type FxOverview,
+  type ManualRate,
 } from "@/lib/fx-rates";
+import { sortRows, type SortColumn } from "@/lib/sort";
+import { useUrlSort } from "@/lib/use-url-sort";
+
+const SORT_KEYS = ["date", "currency", "rate"] as const;
+const SORT: Record<(typeof SORT_KEYS)[number], SortColumn<ManualRate>> = {
+  date: { kind: "date", value: (r) => r.rateDate },
+  currency: { kind: "text", value: (r) => r.currency },
+  rate: { kind: "number", value: (r) => r.aedPerUnit },
+};
 
 /** The Exchange rates tab (S-12.1): ECB status, rates entered by hand, and a rate check. */
 export function FxRates() {
@@ -117,6 +128,8 @@ function ManualRatesCard({
   const [currency, setCurrency] = useState("");
   const [rateDate, setRateDate] = useState("");
   const [aedPerUnit, setAedPerUnit] = useState("");
+  const [sort, sortBy] = useUrlSort(SORT_KEYS);
+  const header = { state: sort, onSort: sortBy };
   const valid = isCurrencyCode(currency) && rateDate !== "" && Number(aedPerUnit) > 0;
 
   async function submit(event: FormEvent) {
@@ -180,16 +193,32 @@ function ManualRatesCard({
           <table className="w-full text-sm" aria-busy={overview === null}>
             <thead className="bg-muted/50 text-left">
               <tr>
-                <th className="px-3 py-2 font-medium">Date</th>
-                <th className="px-3 py-2 font-medium">Currency</th>
-                <th className="px-3 py-2 text-right font-medium">AED per unit</th>
+                <SortableHeader
+                  {...header}
+                  label="Date"
+                  sortKey="date"
+                  className="px-3 py-2 font-medium"
+                />
+                <SortableHeader
+                  {...header}
+                  label="Currency"
+                  sortKey="currency"
+                  className="px-3 py-2 font-medium"
+                />
+                <SortableHeader
+                  {...header}
+                  label="AED per unit"
+                  sortKey="rate"
+                  numeric
+                  className="px-3 py-2 font-medium"
+                />
                 <th className="px-3 py-2">
                   <span className="sr-only">Remove</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {overview?.manual.map((r) => (
+              {sortRows(overview?.manual ?? [], SORT, sort).map((r) => (
                 <tr key={r.id} data-testid="fx-manual-row" className="border-t">
                   <td className="px-3 py-2 whitespace-nowrap">{formatDay(r.rateDate)}</td>
                   <td className="px-3 py-2 font-mono">{r.currency}</td>

@@ -393,3 +393,72 @@ def test_merchant_rules_are_isolated(asha: User) -> None:
         return rule.id
 
     assert_isolated("merchant_rules", make_rule)
+
+
+# --- sorting (S-34.13) ---
+
+
+def in_order(values: list[object], order: str) -> bool:
+    filled = [v for v in values if v is not None]
+    if values != filled + [None] * (len(values) - len(filled)):
+        return False
+    return filled == sorted(filled, reverse=order == "desc")  # type: ignore[type-var]
+
+
+@pytest.fixture
+def sortable(asha: User) -> Books:
+    books = Books(asha.id)
+    card = books.account("credit_card", bank="Mashreq")
+    bank = books.account(bank="ADCB")
+    books.row(card, "100.00", merchant="carrefour", category_name="Groceries")
+    books.row(card, "45.50", merchant="Starbucks", category_name="Dining", day=NOV)
+    books.row(card, "20.00", "cash_withdrawal", merchant="emirates Café")
+    books.row(bank, "9000.00", "salary", direction="credit", merchant="ACME LLC")
+    books.row(bank, "500.00", None, day=dt.date(2026, 10, 1))
+    return books
+
+
+TXN_FIELDS: dict[str, tuple[str, object]] = {
+    "date": ("date", str),
+    "merchant": ("merchant", None),
+    "account": ("account", None),
+    "type": ("txn_type", str),
+    "category": ("category", None),
+    "amount": ("amount_aed", Decimal),
+    "invoice": ("match", str),
+}
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+@pytest.mark.parametrize("sort", list(TXN_FIELDS))
+def test_every_allowed_column_sorts_both_ways(
+    client: TestClient, sortable: Books, sort: str, order: str
+) -> None:
+    response = client.get("/transactions", params={"sort": sort, "order": order})
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 5
+    field, read = TXN_FIELDS[sort]
+    if read is None:  # names, compared as the table shows them, ignoring case
+        shown = [i[field] or (i["description"] if sort == "merchant" else None) for i in items]
+        values: list[object] = [None if v is None else v.casefold() for v in shown]
+    else:
+        values = [None if i[field] is None else read(i[field]) for i in items]  # type: ignore[operator]
+    assert in_order(values, order)
+
+
+def test_the_sort_runs_across_pages(client: TestClient, sortable: Books) -> None:
+    pages = [
+        client.get(
+            "/transactions",
+            params={"sort": "amount", "order": "desc", "limit": 2, "offset": offset},
+        ).json()["items"]
+        for offset in (0, 2, 4)
+    ]
+    amounts = [Decimal(i["amount_aed"]) for page in pages for i in page]
+    assert amounts == [D("9000.00"), D("500.00"), D("100.00"), D("45.50"), D("20.00")]
+
+
+@pytest.mark.parametrize("params", [{"sort": "secret"}, {"sort": "amount", "order": "up"}])
+def test_an_unknown_sort_is_a_400(client: TestClient, params: dict[str, str]) -> None:
+    assert client.get("/transactions", params=params).status_code == 400

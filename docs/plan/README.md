@@ -237,7 +237,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.10 | [Back takes you where you came from](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.11 | [One upload, several invoices on separate pages: split by page](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.12 | [Several receipts in one photo or page: crop each one](M9-live-feedback.md) | E34 | S-34.11 | L | Done |
-| S-34.13 | [Assets filters, and click a column to sort any table](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.13 | [Assets filters, and click a column to sort any table](M9-live-feedback.md) | E34 | none | L | Ready for test |
 | S-34.14 | [Emails saved as PDF stopped as "unclear image"](M9-live-feedback.md) | E34 | none | M | Done |
 | S-34.15 | [Email review: previous 50](M9-live-feedback.md) | E34 | none | S | To do |
 | S-34.16 | [Recurring: what I buy often, consumption by category](M9-live-feedback.md) | E34 | none | L | To do |

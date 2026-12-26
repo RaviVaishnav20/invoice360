@@ -9,6 +9,7 @@ import {
   hasExclusions,
   type Exclusions,
 } from "@/lib/exclusions";
+import { nextSortState, type SortOrder } from "@/lib/sort";
 import { statusChip } from "@/lib/upload";
 
 export const SORT_KEYS = [
@@ -21,7 +22,7 @@ export const SORT_KEYS = [
   "source",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
-export type SortOrder = "asc" | "desc";
+export type { SortOrder };
 
 /** Statuses a saved invoice's document can have. A `duplicate` is a near-duplicate (S-17.4):
  * kept, but not counted. */
@@ -204,8 +205,11 @@ export function filtersToParams(filters: InvoiceFilters): URLSearchParams {
     params.set("behind", filters.behind);
     appendExclusionParams(params, filters);
   }
-  if (filters.sort !== "date") params.set("sort", filters.sort);
-  if (filters.order !== "desc") params.set("order", filters.order);
+  // A chosen sort names both its column and its direction (S-34.13); the default, none.
+  if (filters.sort !== DEFAULT_FILTERS.sort || filters.order !== DEFAULT_FILTERS.order) {
+    params.set("sort", filters.sort);
+    params.set("order", filters.order);
+  }
   if (filters.page > 1) params.set("page", String(filters.page));
   return params;
 }
@@ -262,14 +266,18 @@ export function withFilter(
   return { ...filters, page: 1, ...change };
 }
 
-/** Clicking a column header: the same column flips the order; a new one starts with its natural
- * order (newest dates and largest totals first, names A to Z). */
+/** Clicking a column header (S-34.13): a new column sorts ascending, the same one then reverses,
+ * and a third click goes back to the default order, newest first. */
 export function nextSort(filters: InvoiceFilters, key: SortKey): InvoiceFilters {
-  if (filters.sort === key) {
-    return { ...filters, order: filters.order === "asc" ? "desc" : "asc", page: 1 };
-  }
-  const order: SortOrder = key === "date" || key === "total" ? "desc" : "asc";
-  return { ...filters, sort: key, order, page: 1 };
+  const isDefault =
+    filters.sort === DEFAULT_FILTERS.sort && filters.order === DEFAULT_FILTERS.order;
+  const next = nextSortState(isDefault ? null : { key: filters.sort, order: filters.order }, key);
+  return {
+    ...filters,
+    sort: next?.key ?? DEFAULT_FILTERS.sort,
+    order: next?.order ?? DEFAULT_FILTERS.order,
+    page: 1,
+  };
 }
 
 export function pageCount(total: number): number {

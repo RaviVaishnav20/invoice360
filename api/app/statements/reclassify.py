@@ -31,11 +31,12 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import ColumnElement, Select, case, exists, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.categorise.service import load_tree
 from app.models import (
     Account,
+    Category,
     MerchantRule,
     Payee,
     PayeeKind,
@@ -47,6 +48,7 @@ from app.models import (
 )
 from app.models.payment_link import PAYING, LinkStatus
 from app.models.statement import USER_TYPES, Statement, TxnTypeSource
+from app.sorting import SortOrder, ordered
 from app.statements.classify import (
     USER_CATEGORY,
     classify_rows,
@@ -176,15 +178,57 @@ def _filtered(
     return query
 
 
+TXN_SORT_KEYS = ("date", "merchant", "account", "type", "category", "amount", "invoice")
+
+
+def _sort_column(key: str) -> tuple[Any, list[Any]]:
+    """The SQL a transaction column sorts by (S-34.13), and the outer joins it needs. Text sorts
+    case-blind; the account and category sort by the names the table shows."""
+    if key == "merchant":
+        return func.lower(func.coalesce(Transaction.merchant, Transaction.description_raw)), []
+    if key == "account":
+        name = func.lower(func.coalesce(Account.nickname, Account.bank))
+        return name, [(Account, Account.id == Transaction.account_id)]
+    if key == "type":
+        return Transaction.txn_type, []
+    if key == "category":
+        child, parent = aliased(Category), aliased(Category)
+        # concat_ws gives "" for no category: make it a blank so it sorts last.
+        label = func.nullif(func.lower(func.concat_ws(" > ", parent.name, child.name)), "")
+        return label, [
+            (child, child.id == Transaction.category_id),
+            (parent, parent.id == child.parent_id),
+        ]
+    if key == "amount":
+        # Mixed currencies compare only in AED; an AED row may not have its AED amount filled in.
+        aed = case((func.coalesce(Transaction.currency, "AED") == "AED", Transaction.amount))
+        return func.coalesce(Transaction.amount_aed, aed), []
+    if key == "invoice":
+        return match_column(), []
+    return _day(), []
+
+
 def list_transactions(
-    db: Session, user_id: uuid.UUID, filters: Filters, *, limit: int, offset: int
+    db: Session,
+    user_id: uuid.UUID,
+    filters: Filters,
+    *,
+    limit: int,
+    offset: int,
+    sort: str = "date",
+    order: SortOrder = "desc",
 ) -> tuple[list[tuple[Transaction, str | None]], int]:
-    """A page of the user's transactions, newest first, with each one's match status, and how
-    many there are in all."""
+    """A page of the user's transactions, newest first unless `sort` (one of `TXN_SORT_KEYS`)
+    says otherwise, with each one's match status, and how many there are in all. Blanks sort last
+    either way; ties keep the newest-first order, so paging is stable."""
     query = _filtered(user_id, filters, match_column())
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    column, joins = _sort_column(sort)
+    for target, on in joins:
+        query = query.outerjoin(target, on)
     rows = db.execute(
         query.order_by(
+            ordered(column, order),
             _day().desc().nulls_last(),
             Transaction.statement_id,
             Transaction.row_no.desc(),
