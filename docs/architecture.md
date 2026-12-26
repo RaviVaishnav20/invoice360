@@ -765,11 +765,13 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     row's description is edited. Merchant names stay on the transaction: `merchants` (G) is for
     invoices, and a payee read from a transfer must never reach the admin's merchant view
 - **Types:** purchase, refund, own_transfer, card_payment, salary, income_other, interest, fee,
-  cash_withdrawal, wallet_topup, instalment, investment, sent_to_others.
+  cash_withdrawal, wallet_topup, instalment, investment, sent_to_others, loan_disbursal,
+  loan_payment (S-34.19).
 - **Types, categories and spend status (S-26.2, `app.statements.classify`):**
   - the type: an instalment S-25.6 found stays one; then the versioned rules
-    (`schemas/txn_type/v1/rules.json`: direction, account type, channel, a known merchant and
-    keywords, e.g. salary, interest, the bank's fees, ATM cash, card bill payments, investments);
+    (`schemas/txn_type/v2/rules.json`: direction, account type, channel, a known merchant and
+    keywords, e.g. salary, interest, the bank's fees, ATM cash, card bill payments, investments,
+    loans paid into and out of a bank account);
     then one batched AI call (small model) for the rest. The model gets only the direction, the
     account type, the channel, the merchant name and the description's words without numbers. A
     row whose call failed stays untyped and is asked about again later (`make
@@ -777,15 +779,27 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - the category: fees and interest charged → "Bank and transfer fees", cash withdrawals →
     "Cash", sent to others → "Transfers to others"; a purchase, refund, wallet top-up or
     instalment → its merchant's category (the rules, then the global `merchant_categories` cache,
-    then the same AI call, "Other" when it can't tell); none for income, transfers, card payments
-    and investments
+    then the same AI call, "Other" when it can't tell); none for income, transfers, card payments,
+    investments and loans
   - the spend status (`app.statements.spend`): spend, refund, income, or excluded with a reason
-    (duplicate, reversal, instalment, own_transfer, card_payment, investment), from the type and
+    (duplicate, reversal, instalment, own_transfer, card_payment, investment, loan), from the type and
     the links of S-25.5 and S-25.6 by §10.1. Interest is income when credited and spend when
     charged. It is worked out again whenever an account's links change; E27 settles transfers
     and card payments
   - it runs after the merchants are named, and again (rules and caches, AI in the background)
     when a row's description or direction is edited
+- **Loans (S-34.19, `app.loans`):** after every classification the user's `loan_disbursal` and
+  `loan_payment` rows are grouped into `loans` and linked to them (`app.loans.detect`): by the
+  last 4 digits of a loan number the description prints, else by lender (the row's merchant, else
+  the account's bank) and EMI (within 1%); a disbursal joins the loan whose first payment follows
+  within 60 days; a final or settlement payment joins its lender's loan. A loan's start, amount
+  (the disbursal), monthly payment (the most common EMI) and kind come from its rows unless the
+  user changed them. It closes on a final, settlement or foreclosure payment, or when the payments
+  reach the amount *and* stopped (none in the last 2 months the paying account's statements
+  cover: interest makes them reach the amount early, and a statement not uploaded yet is no
+  stop); payments that stop short of the amount make the Loans page (Accounts → Loans) ask. The
+  user can edit, merge, close or reopen a loan. `make detect-loans` types existing rows again with
+  the rules (no AI) and finds past loans. The admin never sees loans (§13)
 
 ## 10. Spend ledger: counting every dirham once
 
@@ -804,6 +818,7 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 | Instalment rows | Excluded (the original purchase is counted) |
 | Salary, interest, other income | Income (user only, never shown to the admin) |
 | Savings and investments | Excluded, shown separately |
+| Loan received and loan payments (EMIs) | Excluded (`loan`), shown on the Loans page (S-34.19). The disbursal is never income |
 | Sent to others | Spend under "Transfers to others" by default; can be switched off per payee (excluded: `payee`, S-27.3) |
 | Probably sent to an own account not in the app yet | Excluded (`probable_own_transfer`) until paired or the user says "Not mine" (§10.2) |
 | Cash withdrawal | Spend under "Cash" (§10.3) |
@@ -1291,7 +1306,7 @@ written to the audit log (`export.spending`).
     view is the only one that reads accounts and transactions, and shows none of their columns
 - **The admin never sees:**
   - balances, credit limits, due dates, income or salary
-  - transfers, savings and investments, money sent to others
+  - transfers, savings and investments, loans, money sent to others
   - statements, account or card details, passwords, Gmail contents
 - **How it's enforced:**
   - The API connects as `app_user` for user requests and sets `app.user_id` per transaction.
@@ -1441,8 +1456,9 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `account_aliases` | account, bank, type, last4: an account merged into this one, so its statements still match (S-34.18) |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document and part_no (several statements joined in one PDF, S-34.7), account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
-| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2) |
+| `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2), loan (S-34.19) |
 | `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.2: what a cross-currency move cost) |
+| `loans` | lender, loan_last4, kind (personal / car / home / other), currency, start_date, amount, monthly_payment, rate, status (active / closed), closed_on, closed_reason (paid_off / final_row / user), active_confirmed_on, match_keys (what detection groups rows by), edited (fields the user set) (S-34.19) |
 | `transfer_prompts` | txn (unique), bank and last4 as the description names them, account (the user's account with them), status (open / added) (S-27.3) |
 | `payment_links` | invoice, transaction (unique pair), allocated_amount (in the transaction's currency), score (0–1), status (auto / suggested / user / rejected) (S-28.1, S-28.2) |
 | `payees` | name, pattern (normalised words, or a UPI VPA; unique per user), kind (own/family/friend/merchant), counts_as_spend (S-27.3) |

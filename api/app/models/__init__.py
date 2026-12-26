@@ -33,6 +33,7 @@ from app.models.document_password import DocumentPassword
 from app.models.fx_rate import FxRate, FxSource
 from app.models.invoice import Correction, Invoice, LineItem, Merchant
 from app.models.llm_call import LLMCall, LLMCallStatus
+from app.models.loan import ClosedReason, Loan, LoanKind, LoanStatus
 from app.models.mail import (
     DecidedBy,
     Decision,
@@ -111,6 +112,7 @@ __all__ = [
     "Category",
     "CategorySource",
     "Channel",
+    "ClosedReason",
     "ConnectedAccount",
     "ConnectedProvider",
     "ConnectionStatus",
@@ -140,6 +142,9 @@ __all__ = [
     "LabelStatus",
     "LineItem",
     "LinkStatus",
+    "Loan",
+    "LoanKind",
+    "LoanStatus",
     "MailMessage",
     "MailReviewSession",
     "MatchMethod",

@@ -555,24 +555,27 @@ in my bank statements: when each started, how much, the monthly payment, what's 
 left, and which are closed.
 
 **Tasks**
-- [ ] Ask when the story starts: should a loan payment count as spending (all of it, only the
+- [x] Ask when the story starts: should a loan payment count as spending (all of it, only the
   interest when known, or none, like a card bill payment)? Proposed: not spend; shown on the Loans
   page. And are there loan statements (PDFs from the lender) to read too, or only bank statement
-  rows?
-- [ ] New transaction types `loan_disbursal` (money in) and `loan_payment` (EMI out), from the
+  rows? Decided (2026-12-26): not spend; bank statement rows only (lender PDFs in the backlog).
+- [x] New transaction types `loan_disbursal` (money in) and `loan_payment` (EMI out), from the
   versioned rules (descriptions such as "LOAN REPAYMENT", "PL EMI", the loan account number) and
   the model, as for the other types; a new version of the rules, not an edit of the live one.
   A disbursal is never income, a payment never spend.
-- [ ] A `loans` table (user_id, RLS, isolation test): lender, masked loan number (last 4), type
+- [x] A `loans` table (user_id, RLS, isolation test): lender, masked loan number (last 4), type
   (personal, car, home, other), start date, amount, monthly payment, rate when known, status
   (active, closed). Payments and the disbursal link to their loan; a loan is made from the first
   ones found and the user can edit or merge it.
-- [ ] A loan is closed when the paid total reaches the amount, when a "final" or "settlement" row
+- [x] A loan is closed when the paid total reaches the amount, when a "final" or "settlement" row
   is seen, or when the user marks it; otherwise payments missing for 2 months ask the user.
-- [ ] Loans page (under Accounts): each loan with paid, left, next payment and a payments chart;
+  Built as: paid total reaching the amount closes it only once the payments also stopped (EMIs
+  carry interest, so they reach the amount early); "stopped" is measured against the paying
+  account's statement coverage, not today.
+- [x] Loans page (under Accounts): each loan with paid, left, next payment and a payments chart;
   closed loans in their own list. Re-reading the user's existing statements finds past loans
   (`make detect-loans`).
-- [ ] Admin never sees loans (§13): not in the `admin_spending_*` views or any admin API.
+- [x] Admin never sees loans (§13): not in the `admin_spending_*` views or any admin API.
 
 **Acceptance criteria:** pytest: fixture statement rows give one loan with its disbursal and
 payments; payments are not spend and the disbursal is not income; a loan paid off is closed;

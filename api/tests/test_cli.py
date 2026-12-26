@@ -263,7 +263,7 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
 ) -> None:
     """The Accounts tab's e2e statements (S-29.2): made again on every run, never added up."""
     from app.db import user_session
-    from app.models import Statement, Transaction
+    from app.models import Loan, Statement, Transaction
 
     monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
     assert cli.main(["seed-e2e"]) == 0
@@ -274,17 +274,30 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
         statements = scoped.scalars(select(Statement)).all()
         # The yearly PDF's two statements (S-34.7) have no account.
         # The yearly PDF's two statements (S-34.7) and the prompts' one (S-34.8).
-        # The merge test's (S-34.18): one per account, per project.
+        # The merge test's (S-34.18): one per account, per project. The loans' one (S-34.19).
         merging = len(cli.E2E_MERGE_ACCOUNTS) * len(cli.E2E_BULK_PROJECTS)
         assert len(statements) == (
-            3 + len(cli.E2E_FILTER_ACCOUNTS) + len(cli.E2E_YEARLY_PARTS) + merging
+            3 + len(cli.E2E_FILTER_ACCOUNTS) + len(cli.E2E_YEARLY_PARTS) + merging + 1
         )
-        assert sorted(s.part_no for s in statements if s.account_id is None) == [1, 2]
+        with_loans = set(
+            scoped.scalars(select(Transaction.statement_id).where(Transaction.loan_id.is_not(None)))
+        )
+        yearly = [s for s in statements if s.account_id is None and s.id not in with_loans]
+        assert sorted(s.part_no for s in yearly) == [1, 2]
         [card] = [s for s in statements if s.due_date is not None]
         today = dt.datetime.now(dt.UTC).date()
         assert card.due_date == today + dt.timedelta(days=cli.E2E_DUE_IN_DAYS)
         rows = scoped.scalars(select(Transaction)).all()
-        assert len(rows) == 2 + len(cli.E2E_TRANSFERS) + FILTER_ROWS + len(cli.E2E_PROMPT_ROWS)
+        assert len(rows) == (
+            2
+            + len(cli.E2E_TRANSFERS)
+            + FILTER_ROWS
+            + len(cli.E2E_PROMPT_ROWS)
+            + len(cli.E2E_LOAN_ROWS)
+        )
+        # The Loans page's two (S-34.19), found once however often the seed runs.
+        loans = scoped.scalars(select(Loan).order_by(Loan.loan_last4)).all()
+        assert [(x.loan_last4, x.status) for x in loans] == [("6666", "active"), ("8888", "closed")]
         prompts = scoped.scalars(select(TransferPrompt)).all()
         assert sorted(p.status for p in prompts) == ["open", "open"]
         filtered = [r for r in rows if r.txn_date and r.txn_date.year == 2025]

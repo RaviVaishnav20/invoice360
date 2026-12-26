@@ -47,6 +47,7 @@ from app.documents.keys import document_prefix, original_key, page_key
 from app.documents.receipt_photos import receipts_photo
 from app.documents.receipts import MARK_RECEIPTS
 from app.documents.splitting import part_id, part_sha256
+from app.loans.detect import detect_loans
 from app.models import (
     Account,
     AccountType,
@@ -57,15 +58,21 @@ from app.models import (
     DocumentPage,
     DocumentPassword,
     DocumentStatus,
+    ExcludedReason,
     Invoice,
     LineItem,
+    Loan,
     Merchant,
+    MerchantSource,
     Notification,
     PromptStatus,
     PurchaseNature,
+    SpendStatus,
     Statement,
     Transaction,
     TransferPrompt,
+    TxnType,
+    TxnTypeSource,
     User,
     UserRole,
     UserStatus,
@@ -210,6 +217,21 @@ E2E_MERGE_ACCOUNTS = (
     ("E2E Merge Keep {project}", "61{n}1", (dt.date(2024, 3, 1), dt.date(2024, 3, 31))),
     ("E2E Merge Away {project}", "62{n}2", (dt.date(2024, 4, 1), dt.date(2024, 4, 30))),
 )
+# Two loans found in a bank statement (S-34.19), for the Loans page: one still being paid and one
+# settled. The statement names no account (so the Accounts tab's figures don't change) and its
+# rows are dated 2024, left out of spend; the lender is the rows' merchant. (description,
+# direction, day, amount)
+E2E_LOAN_LENDER = "Mashreq"
+E2E_LOAN_ROWS = (
+    ("LOAN DISBURSAL LOAN A/C 000055556666", "credit", dt.date(2024, 5, 2), "30000.00"),
+    *(
+        ("PL EMI LOAN A/C 000055556666", "debit", dt.date(2024, month, 5), "1350.00")
+        for month in (6, 7, 8, 9)
+    ),
+    ("CAR LOAN EMI LN NO 000077778888", "debit", dt.date(2024, 5, 20), "900.00"),
+    ("CAR LOAN EMI LN NO 000077778888", "debit", dt.date(2024, 6, 20), "900.00"),
+    ("CAR LOAN FORECLOSURE LN NO 000077778888", "debit", dt.date(2024, 7, 20), "4200.00"),
+)
 E2E_BULK_FAILED_FILENAME = "e2e-bulk-{project}-failed.jpg"
 # A yearly PDF joining two monthly card statements (S-34.7), in an upload batch of its own, with
 # no account (so the Accounts tab's figures don't change): January adds up, February doesn't.
@@ -348,6 +370,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                     .values(account_id=None)
                 )
             scoped.execute(delete(Account).where(Account.user_id == user.id))
+            scoped.execute(delete(Loan).where(Loan.user_id == user.id))  # S-34.19, seeded again
             if user.role == UserRole.USER:
                 notify(scoped, user.id, E2E_NOTIFICATION, body="Your account is ready.")
                 _seed_e2e_invoices(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
@@ -370,6 +393,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_statements(scoped, user.id)
                 _seed_e2e_filter_statements(scoped, user.id)
                 _seed_e2e_merge_accounts(scoped, user.id)
+                _seed_e2e_loans(scoped, user.id)
                 _seed_e2e_unknown_merchants(scoped, user.id)
                 _seed_e2e_locked_statement(scoped, user.id)
                 _seed_e2e_yearly_statement(scoped, user.id)
@@ -603,6 +627,62 @@ def _seed_e2e_merge_accounts(db: Session, user_id: uuid.UUID) -> None:
                 )
             )
     db.flush()
+
+
+def _seed_e2e_loans(db: Session, user_id: uuid.UUID) -> None:
+    """The Loans page's two loans (`E2E_LOAN_ROWS`), found by `app.loans.detect` as a real
+    statement's would be. Rows only: the document has no file and carries
+    `E2E_STATEMENT_FILENAME`, so the next seed removes it (and the loans with it)."""
+    document = Document(
+        user_id=user_id,
+        source_channel="upload",
+        original_filename=E2E_STATEMENT_FILENAME,
+        mime="application/pdf",
+        size_bytes=1,
+        sha256=hashlib.sha256(f"{user_id}:loans".encode()).hexdigest(),
+        status=DocumentStatus.PROCESSED,
+        doc_kind="bank_statement",
+        page_count=1,
+    )
+    db.add(document)
+    db.flush()
+    statement = Statement(
+        user_id=user_id,
+        document_id=document.id,
+        account_type="bank_account",
+        currency="AED",
+        period_start=dt.date(2024, 5, 1),
+        period_end=dt.date(2024, 9, 30),
+        page_count=1,
+    )
+    db.add(statement)
+    db.flush()
+    for row_no, (description, direction, day, amount) in enumerate(E2E_LOAN_ROWS, start=1):
+        disbursal = direction == "credit"
+        db.add(
+            Transaction(
+                user_id=user_id,
+                statement_id=statement.id,
+                row_no=row_no,
+                page_no=1,
+                amount_page_no=1,
+                txn_date=day,
+                description_raw=description,
+                amount=Decimal(amount),
+                direction=direction,
+                currency="AED",
+                fx_rate=Decimal(1),
+                amount_aed=Decimal(amount),
+                merchant=E2E_LOAN_LENDER,
+                merchant_source=MerchantSource.RULE.value,
+                txn_type=(TxnType.LOAN_DISBURSAL if disbursal else TxnType.LOAN_PAYMENT).value,
+                txn_type_source=TxnTypeSource.RULE.value,
+                spend_status=SpendStatus.EXCLUDED.value,
+                excluded_reason=ExcludedReason.LOAN.value,
+            )
+        )
+    db.flush()
+    detect_loans(db, user_id)
 
 
 def _seed_e2e_locked_statement(db: Session, user_id: uuid.UUID) -> None:

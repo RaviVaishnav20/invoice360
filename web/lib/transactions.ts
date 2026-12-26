@@ -53,6 +53,8 @@ export const USER_TYPES = [
   "fee",
   "cash_withdrawal",
   "wallet_topup",
+  "loan_payment",
+  "loan_disbursal",
 ] as const satisfies readonly TxnType[];
 export type UserType = (typeof USER_TYPES)[number];
 
@@ -89,6 +91,7 @@ const EXCLUDED_LABELS: Record<string, string> = {
   investment: "Savings and investments",
   probable_own_transfer: "Probably to your own account",
   payee: "Payee not counted",
+  loan: "Loan, shown on Loans",
 };
 
 export const TRANSFER_KIND_LABELS: Record<string, string> = {

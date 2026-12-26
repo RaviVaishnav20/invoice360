@@ -61,6 +61,7 @@ CLOSED = (
     "merchant_rules",
     "payment_links",
     "spend_ledger",
+    "loans",
 )
 
 

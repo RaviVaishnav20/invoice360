@@ -6,16 +6,17 @@ Each statement transaction, after its merchant is named (S-26.1), gets three thi
    first rule in `schemas/txn_type/v<n>/rules.json` that matches the row's direction, account
    type, channel, whether its merchant is known (and from the brand list), and the words of its
    description wins: salary, interest, the bank's fees, ATM cash, card bill payments, own-account
-   wording, investments, wallet top-ups, then card and POS purchases and refunds, and debit card
-   payments at a listed brand. A row no rule knows goes to one batched `txn_type` AI call (up to
-   `BATCH_SIZE` distinct items a call). A type the AI gave is kept on later runs; a row whose call
-   failed stays without a type, and a later run asks again (`make classify-transactions`).
+   wording, investments, wallet top-ups, loans paid into and out of a bank account (v2, S-34.19),
+   then card and POS purchases and refunds, and debit card payments at a listed brand. A row no
+   rule knows goes to one batched `txn_type` AI call (up to `BATCH_SIZE` distinct items a call).
+   A type the AI gave is kept on later runs; a row whose call failed stays without a type, and a
+   later run asks again (`make classify-transactions`).
 2. **Category**. Fees, and interest charged, go under "Bank and transfer fees"; cash withdrawals
    under "Cash"; money sent to others under "Transfers to others". A purchase, refund, wallet
    top-up or instalment gets its merchant's category: the category rules (merchant names, then
    keywords in the name), then the global cache (`merchant_categories`), then the same AI call
    ("Other" when it can't tell), whose answers are cached, so each merchant is asked about once.
-   Income, transfers, card payments and investments have no category.
+   Income, transfers, card payments, investments and loans have no category.
    **The user's own choices come first (S-29.3):** a type the user gave the row ("Not mine", or
    the transaction screen) is kept, and so is a category they picked (`category_source` `user`).
    Then the user's merchant rules ("Always treat this merchant as…", `merchant_rules`, by the
@@ -25,6 +26,7 @@ Each statement transaction, after its merchant is named (S-26.1), gets three thi
 4. **Transfer pairs** (S-27.1, `app.statements.transfers`): the user's own transfers and card bill
    payments, found again now that the types changed. A row a pair typed keeps that type here, and
    so does a row the user typed ("Not mine", S-27.3).
+5. **Loans** (S-34.19, `app.loans.detect`): the user's loan rows grouped into loans again.
 
 The model gets, per item, only the direction, the account type, the channel, the merchant name
 and the description's words without numbers, VPAs or codes: never amounts, balances, references
@@ -66,8 +68,8 @@ from app.statements.merchants import is_code, normalise
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("txn_type") / "v1"
-PROMPT_VERSION = "txn_type/v1"
+PROMPT_DIR = Path("txn_type") / "v2"
+PROMPT_VERSION = "txn_type/v2"
 SCHEMA_NAME = "txn_type"
 BATCH_SIZE = 100
 WORDS_MAX = 120  # the most of a description's words sent to the model
@@ -134,7 +136,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The txn_type prompt files and rules in `<schemas_path>/txn_type/v1/`."""
+    """The txn_type prompt files and rules in `<schemas_path>/txn_type/v2/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         rules = json.loads((folder / "rules.json").read_text(encoding="utf-8"))
@@ -569,6 +571,9 @@ def classify_rows(
         from app.statements.transfers import refresh_pairs  # it types rows with this module
 
         refresh_pairs(db, user_id, use_ai=use_ai)
+    from app.loans.detect import detect_loans  # it reads the types set here
+
+    detect_loans(db, user_id)
     return result
 
 
