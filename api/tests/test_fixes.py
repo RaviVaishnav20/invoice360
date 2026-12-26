@@ -22,6 +22,7 @@ from app.documents.fixes import (
     ONE_FILE,
     PAGE_MUST_BE_PHOTO,
     SAME_FILE,
+    TRY_AGAIN_ONLY,
 )
 from app.models import Document, DocumentPage, DocumentStatus, User
 from app.pipeline.preprocess import PASSWORD_PROTECTED
@@ -33,6 +34,7 @@ from tests.pipeline_helpers import (
     fake_triage,
     path_of,
     receipt,
+    skip_quality_gate,
     status_of,
     upload,
 )
@@ -260,6 +262,41 @@ def test_only_a_not_a_bill_document_can_be_processed_anyway(
     assert response.status_code == 409
     assert response.json()["detail"] == NOT_A_BILL_ONLY
     assert status_of(asha.id, document_id) == S.UNCLEAR_IMAGE
+
+
+def test_an_unclear_document_can_be_tried_again_with_its_own_file(
+    asha: User, asha_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # S-34.14: after the checks are fixed, a stopped document runs again from the same file.
+    document_id = upload(asha_client, BLURRED, "blurry.jpg")
+    before = document_of(asha.id, document_id)
+    assert before.status == S.UNCLEAR_IMAGE
+    skip_quality_gate(monkeypatch)  # stands in for the fixed checks
+
+    response = asha_client.post(f"/documents/{document_id}/try-again")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == S.PROCESSED
+    after = document_of(asha.id, document_id)
+    assert after.original_key == before.original_key
+    assert after.rejection_reason is None
+    assert any(
+        (e.details or {}).get("action") == "try_again" for e in events_of(asha.id, document_id)
+    )
+
+
+def test_only_a_stopped_document_can_be_tried_again(
+    asha: User, asha_client: TestClient, ben_client: TestClient
+) -> None:
+    done = upload(asha_client, SHARP)
+    assert status_of(asha.id, done) == S.PROCESSED
+    response = asha_client.post(f"/documents/{done}/try-again")
+    assert response.status_code == 409
+    assert response.json()["detail"] == TRY_AGAIN_ONLY
+
+    blurry = upload(asha_client, BLURRED)
+    assert ben_client.post(f"/documents/{blurry}/try-again").status_code == 404
+    assert status_of(asha.id, blurry) == S.UNCLEAR_IMAGE
 
 
 def test_a_not_a_bill_document_can_also_be_replaced(

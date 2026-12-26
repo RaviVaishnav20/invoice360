@@ -8,6 +8,7 @@ import io
 import uuid
 from collections.abc import Iterator
 
+import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw, ImageFont
@@ -25,8 +26,10 @@ from app.pipeline.quality import (
     UNCLEAR_NOTIFICATION,
     Grade,
     Metrics,
+    PageToGrade,
     UnreadablePage,
     grade,
+    grade_pages,
     measure,
     notify_unclear,
     quality_document,
@@ -127,6 +130,62 @@ def test_a_clean_white_scan_is_not_rejected_as_too_bright(settings: Settings) ->
         Grade.FAIL,
         TOO_BRIGHT,
     )
+
+
+# A browser's footer page ("2/2") and a sparse scanned contract page, as measured on real
+# samples (S-34.14).
+BLANK = Metrics(blur=24.0, brightness=254.0, contrast=4.4, short_edge=1653)
+SPARSE_SCAN = Metrics(blur=577.0, brightness=250.0, contrast=16.4, short_edge=1584)
+
+
+def test_a_blank_pdf_page_is_skipped_when_another_page_is_not_blank(settings: Settings) -> None:
+    text_page = PageToGrade(ok_metrics(), rendered=True, pdf_page=True)
+    footer = PageToGrade(BLANK, rendered=False, pdf_page=True)
+    first, last = grade_pages([text_page, footer], settings)
+    assert first.grade == Grade.PASS
+    assert (last.grade, last.blank, last.issues) == (Grade.PASS, True, {})
+    assert last.as_json()["blank"] is True
+
+
+def test_a_pdf_of_only_blank_pages_still_fails(settings: Settings) -> None:
+    footer = PageToGrade(BLANK, rendered=False, pdf_page=True)
+    grades = grade_pages([footer, footer], settings)
+    assert [(g.grade, g.reason, g.blank) for g in grades] == [(Grade.FAIL, TOO_BRIGHT, False)] * 2
+
+
+def test_a_blank_photo_is_not_skipped(settings: Settings) -> None:
+    # Only PDF pages can be blank pages: a washed-out photo still fails.
+    photo = PageToGrade(ok_metrics(), rendered=False, pdf_page=False)
+    white = PageToGrade(BLANK, rendered=False, pdf_page=False)
+    assert grade_pages([photo, white], settings)[1].grade == Grade.FAIL
+
+
+def test_a_blank_page_is_still_checked_for_size(settings: Settings) -> None:
+    text_page = PageToGrade(ok_metrics(), rendered=True, pdf_page=True)
+    tiny = PageToGrade(
+        Metrics(
+            blur=BLANK.blur, brightness=BLANK.brightness, contrast=BLANK.contrast, short_edge=200
+        ),
+        rendered=False,
+        pdf_page=True,
+    )
+    assert grade_pages([text_page, tiny], settings)[1].reason == TOO_SMALL
+
+
+def test_a_sharp_sparse_scanned_pdf_page_is_only_borderline(settings: Settings) -> None:
+    # No glare inside a PDF: sharp with some ink is a clean page with little on it.
+    assert grade(SPARSE_SCAN, settings, pdf_page=True).grade == Grade.BORDERLINE
+    # The same numbers from a camera may be glare, and still fail.
+    assert grade(SPARSE_SCAN, settings).grade == Grade.FAIL
+    # A soft, washed-out scanned page still fails.
+    soft = Metrics(blur=60.0, brightness=250.0, contrast=12.0, short_edge=1584)
+    assert grade(soft, settings, pdf_page=True).grade == Grade.FAIL
+
+
+def test_the_blank_threshold_is_a_setting_below_the_contrast_fail() -> None:
+    assert Settings(quality_blank_contrast=3.0).quality_blank_contrast == 3.0
+    with pytest.raises(ValueError, match="QUALITY_BLANK_CONTRAST"):
+        Settings(quality_blank_contrast=15.0)
 
 
 def test_the_first_failing_check_is_the_reason_and_all_are_recorded(settings: Settings) -> None:
@@ -274,6 +333,31 @@ def test_a_screenshot_skips_the_blur_check(asha: User, asha_client: TestClient) 
     assert status_of(asha.id, document_id) == DocumentStatus.PROCESSED
     [page] = page_quality(asha.id, document_id)
     assert page is not None and page["skipped"] == ["blur", "lighting"]
+
+
+def printed_email_pdf() -> bytes:
+    """An email printed to PDF from a browser: two pages of text, then a page with only the page
+    number in its corner (S-34.14)."""
+    pdf = pymupdf.open()
+    for page_no in (1, 2):
+        page = pdf.new_page(width=595, height=842)
+        for n in range(30):
+            page.insert_text(
+                (50, 60 + 24 * n), f"Order line {page_no}-{n}: item AED {n}.50", fontsize=12
+            )
+    pdf.new_page(width=595, height=842).insert_text((520, 820), "3/3", fontsize=8)
+    data: bytes = pdf.tobytes()
+    pdf.close()
+    return data
+
+
+def test_an_email_printed_to_pdf_passes_the_stage(asha: User, asha_client: TestClient) -> None:
+    document_id = upload(asha_client, printed_email_pdf(), "email.pdf")
+    assert status_of(asha.id, document_id) != DocumentStatus.UNCLEAR_IMAGE
+    quality = document_of(asha.id, document_id).quality
+    assert quality is not None and quality["grade"] == "pass"
+    *_, footer = page_quality(asha.id, document_id)
+    assert footer is not None and footer["blank"] is True
 
 
 def ios_screenshot_label() -> Image.Exif:

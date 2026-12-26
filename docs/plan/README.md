@@ -238,8 +238,14 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.11 | [One upload, several invoices on separate pages: split by page](M9-live-feedback.md) | E34 | none | L | Done |
 | S-34.12 | [Several receipts in one photo or page: crop each one](M9-live-feedback.md) | E34 | S-34.11 | L | Done |
 | S-34.13 | [Assets filters, and click a column to sort any table](M9-live-feedback.md) | E34 | none | L | To do |
-| S-34.14 | [Emails saved as PDF stopped as "unclear image"](M9-live-feedback.md) | E34 | none | M | To do |
+| S-34.14 | [Emails saved as PDF stopped as "unclear image"](M9-live-feedback.md) | E34 | none | M | Ready for test |
 | S-34.15 | [Email review: previous 50](M9-live-feedback.md) | E34 | none | S | To do |
 | S-34.16 | [Recurring: what I buy often, consumption by category](M9-live-feedback.md) | E34 | none | L | To do |
 | S-34.17 | [Insights: a visual report that doesn't repeat the Overview](M9-live-feedback.md) | E34 | S-34.16 | L | To do |
 | S-34.18 | [Merge two accounts into one](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.19 | [Loans from bank statements](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.20 | [Travel: every flight I've taken](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.21 | [Upload: say what the file is](M9-live-feedback.md) | E34 | none | M | To do |
+| S-34.22 | [Investments: stocks and funds from Groww and the UAE broker](M9-live-feedback.md) | E34 | S-34.21 | L | To do |
+| S-34.23 | [Yearly statement fails with "HTTP 400": survive one page's refusal](M9-live-feedback.md) | E34 | none | M | To do |
+| S-34.24 | [Read digital statements from their text, image only as backup](M9-live-feedback.md) | E34 | S-34.23 | L | To do |

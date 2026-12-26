@@ -345,6 +345,7 @@ describe("fixesFor", () => {
     expect(fixesFor(doc({ status: "triage" }))).toEqual({
       reason: null,
       replace: false,
+      tryAgain: false,
       processAnyway: false,
       isContract: false,
       retakePages: [],
@@ -359,6 +360,7 @@ describe("fixesFor", () => {
     expect(fixes).toEqual({
       reason,
       replace: true,
+      tryAgain: true,
       processAnyway: false,
       isContract: false,
       retakePages: [],
@@ -380,6 +382,7 @@ describe("fixesFor", () => {
     expect(fixes).toEqual({
       reason,
       replace: true,
+      tryAgain: false,
       processAnyway: true,
       isContract: true,
       retakePages: [],
@@ -387,9 +390,16 @@ describe("fixesFor", () => {
     });
   });
 
+  it("offers 'Try again' for unclear and failed documents only (S-34.14)", () => {
+    expect(fixesFor(doc({ status: "unclear_image" })).tryAgain).toBe(true);
+    expect(fixesFor(doc({ status: "failed" })).tryAgain).toBe(true);
+    expect(fixesFor(doc({ status: "not_a_bill" })).tryAgain).toBe(false);
+    expect(fixesFor(doc({ status: "password_needed" })).tryAgain).toBe(false);
+  });
+
   it("explains a failure that has no stored reason", () => {
     expect(fixesFor(doc({ status: "failed" })).reason).toBe(
-      "Something went wrong while processing — replace the file to try again",
+      "Something went wrong while processing — try again or replace the file",
     );
   });
 });

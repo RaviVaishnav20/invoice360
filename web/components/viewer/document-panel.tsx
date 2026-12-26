@@ -24,6 +24,7 @@ import {
   parseDocumentDetail,
   partLabel,
   processAnywayUrl,
+  tryAgainUrl,
   replaceUrl,
   retakeUrl,
   sendFix,
@@ -415,6 +416,16 @@ function FixBar({
               onClick={() => pick({ kind: "replace" })}
             >
               Replace file
+            </Button>
+          )}
+          {fixes.tryAgain && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void run(tryAgainUrl(doc.id))}
+            >
+              Try again
             </Button>
           )}
           {fixes.processAnyway && (

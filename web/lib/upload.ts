@@ -298,7 +298,7 @@ const STOPPED_WITH_REASON: Readonly<Record<string, string | null>> = {
   unclear_image: "The photo isn't clear enough to read — replace it with a sharper one",
   not_a_bill: "This doesn't look like a bill",
   password_needed: "Password protected. Enter its password to open it.",
-  failed: "Something went wrong while processing — replace the file to try again",
+  failed: "Something went wrong while processing — try again or replace the file",
   needs_review: null,
 };
 

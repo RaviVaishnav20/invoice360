@@ -129,6 +129,9 @@ class Settings(BaseSettings):
     # Standard deviation of the pixel values; low contrast counts as too dark or too bright.
     quality_contrast_fail: float = Field(default=10.0, ge=0)
     quality_contrast_borderline: float = Field(default=20.0, ge=0)
+    # A light PDF page with contrast below this and blur below QUALITY_BLUR_FAIL has almost no ink:
+    # a blank page, such as the footer page a browser adds when printing an email (S-34.14).
+    quality_blank_contrast: float = Field(default=6.0, ge=0)
     # Shorter side of the page image, in pixels: fails below the first, borderline below the second.
     quality_min_short_edge_fail: int = Field(default=300, ge=1)
     quality_min_short_edge: int = Field(default=600, ge=1)
@@ -375,6 +378,7 @@ class Settings(BaseSettings):
             ("quality_blur_fail", "quality_blur_borderline"),
             ("quality_dark_fail", "quality_dark_borderline"),
             ("quality_bright_borderline", "quality_bright_fail"),
+            ("quality_blank_contrast", "quality_contrast_fail"),
             ("quality_contrast_fail", "quality_contrast_borderline"),
             ("quality_min_short_edge_fail", "quality_min_short_edge"),
         )

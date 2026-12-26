@@ -25,6 +25,10 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
 - Recurring lists the groceries bought often and their spend by category.
 - Insights is a one-screen visual report that repeats nothing from the Overview.
 - Two accounts that are really one are merged, and the one left is renamed.
+- Personal loans found in bank statements show paid, left and closed.
+- Travel lists every flight since 2017 with route, airline and travellers.
+- An upload can say what the file is; Groww and UAE broker reports become an Investments page.
+- A one-year statement is read; digital statements are read from their text.
 
 ---
 
@@ -399,19 +403,25 @@ On Invoices, click "Amount" and go to page 2: the amounts keep going down.
 want it read, not stopped with "too blurry" or "too bright".
 
 **Tasks**
-- [ ] Reproduce first: upload the four samples through the app and note each one's status,
-  reason and failing pages.
-- [ ] Likely cause, to confirm: a browser-printed PDF ends on an almost empty page (a footer
+- [x] Reproduce first: the four samples through preprocessing and the quality checks as the
+  pipeline runs them. `amazon`, `amazon-india` and `email` (rendered by the app from Gmail, Chromium
+  producer) fail on their last page, a near-blank footer (blur 21 to 34, contrast 3 to 4); the
+  contract fails on page 5, a sharp but sparse scanned page (too bright, contrast 16).
+- [x] Likely cause, to confirm (confirmed, plus the sparse scanned page): a browser-printed PDF ends on an almost empty page (a footer
   such as "2/2", fewer than `PDF_TEXT_MIN_CHARS` characters), which is then treated as a scan,
   and a white page with a few characters fails the brightness and blur checks. A contract can
   also carry scanned pages after its digital ones.
-- [ ] Fix the cause found, for example: a page of a PDF whose other pages are digital, and that
+- [x] Fix the cause found (blank PDF pages skipped when another page isn't blank,
+  `QUALITY_BLANK_CONTRAST`; a sharp scanned PDF page with some ink is only borderline when
+  bright), for example: a page of a PDF whose other pages are digital, and that
   is almost blank, is skipped by the blur and lighting checks (only a blank page from a scanner
   is still graded); and a digital document never fails as a whole because one scanned page in it
   is borderline. Settings, not magic numbers.
-- [ ] The documents already stopped this way can be run again from the document panel ("Try
-  again") and go through.
-- [ ] Add the case to `make eval`'s quality set (`quality_tune`) so it stays fixed.
+- [x] The documents already stopped this way can be run again from the document panel ("Try
+  again", new: `POST /documents/{id}/try-again`, for `unclear_image` and `failed`) and go through.
+- [x] Add the case to `make eval`'s quality set (`quality_tune`) so it stays fixed: the four
+  samples are labelled `processed` in `evals/private/unclear/` (git-ignored), and the tuner grades
+  pages with the same `grade_pages` as the pipeline.
 
 **Acceptance criteria:** pytest: a fixture PDF with two text pages and an almost blank last page
 passes the quality stage; a blurry photo still fails; a PDF that is only blank scanned pages still
@@ -533,3 +543,209 @@ statements.
 **Test it:** on Accounts, open "ADCB Islamic saving account", merge it into "ADCB saving
 account", then edit that one: name "ADCB current account", type Current. Its statements and
 transactions are all there, and the Overview total is the same as before.
+
+### S-34.19 Loans from bank statements
+**Depends on:** none · **Size:** L · **Refs:** §9, §10 (transaction types, spend status), §13,
+`app.categorise`, `app.ledger`
+
+**Story:** As a user with personal loans, some paid off and some still running, I want them found
+in my bank statements: when each started, how much, the monthly payment, what's paid and what's
+left, and which are closed.
+
+**Tasks**
+- [ ] Ask when the story starts: should a loan payment count as spending (all of it, only the
+  interest when known, or none, like a card bill payment)? Proposed: not spend; shown on the Loans
+  page. And are there loan statements (PDFs from the lender) to read too, or only bank statement
+  rows?
+- [ ] New transaction types `loan_disbursal` (money in) and `loan_payment` (EMI out), from the
+  versioned rules (descriptions such as "LOAN REPAYMENT", "PL EMI", the loan account number) and
+  the model, as for the other types; a new version of the rules, not an edit of the live one.
+  A disbursal is never income, a payment never spend.
+- [ ] A `loans` table (user_id, RLS, isolation test): lender, masked loan number (last 4), type
+  (personal, car, home, other), start date, amount, monthly payment, rate when known, status
+  (active, closed). Payments and the disbursal link to their loan; a loan is made from the first
+  ones found and the user can edit or merge it.
+- [ ] A loan is closed when the paid total reaches the amount, when a "final" or "settlement" row
+  is seen, or when the user marks it; otherwise payments missing for 2 months ask the user.
+- [ ] Loans page (under Accounts): each loan with paid, left, next payment and a payments chart;
+  closed loans in their own list. Re-reading the user's existing statements finds past loans
+  (`make detect-loans`).
+- [ ] Admin never sees loans (§13): not in the `admin_spending_*` views or any admin API.
+
+**Acceptance criteria:** pytest: fixture statement rows give one loan with its disbursal and
+payments; payments are not spend and the disbursal is not income; a loan paid off is closed;
+running detection twice adds nothing; isolation; the admin API can't read loans. Playwright: the
+Loans page lists an active and a closed seeded loan.
+
+**Test it:** run `make detect-loans`, open Accounts then Loans: your personal loans show with
+paid and left, finished ones under Closed; the Overview total no longer counts the EMIs.
+
+### S-34.20 Travel: every flight I've taken
+**Depends on:** none · **Size:** L · **Refs:** §6 (`flight_ticket`), §11 (trips),
+`app.trips`, `schemas/categories/` (travel)
+
+**Story:** As a user, I want a Travel page listing every flight I've taken since 2017: from and
+to, dates, airline and flight number, who travelled, the price when known, and totals such as
+flights per year, countries and airlines, whether or not a flight is linked to an invoice.
+
+**Tasks**
+- [ ] A `flights` table (user_id, RLS, isolation test): one row per flight segment, with date,
+  from and to airport (IATA, with city and country from `airports.json`), airline, flight number,
+  booking reference, cabin, passengers' names, and the price and currency when known. A booking
+  for several people or legs is one row per segment, with its passengers.
+- [ ] Filled from documents read as `flight_ticket`: their segments and passengers (already in
+  the travel category's fields); the price is the booking's, shared over its segments when it
+  isn't given per leg.
+- [ ] Also from documents that aren't bills: boarding passes, itineraries and booking
+  confirmations with no price (today `not_a_bill`), and old Gmail airline emails back to 2017. A
+  new triage kind `travel_record` reads their flights without counting any spend (new versions of
+  the triage and travel prompts).
+- [ ] The same flight from two documents (ticket and boarding pass) is one row (booking reference,
+  flight number and date).
+- [ ] Travel page: a timeline by year, filters (year, person, airline, country), totals (flights,
+  countries, airlines, distance from airport coordinates), and a list where each flight opens its
+  documents. Add or edit a flight by hand.
+- [ ] Gmail: an "Airline emails since 2017" search preset for the Email tab.
+
+**Acceptance criteria:** pytest: a ticket fixture with 2 passengers and 2 legs gives 2 flights
+with both names; a boarding pass with no price adds a flight and no spend; the same flight from
+two documents is one row; isolation. Playwright: the Travel page shows the seeded flights by year
+and filters by person.
+
+**Test it:** on Email, search "Airline emails since 2017" and process them; upload an old
+e-ticket; open Travel: each flight shows its route, airline, date and travellers.
+
+### S-34.21 Upload: say what the file is
+**Depends on:** none · **Size:** M · **Refs:** §4.1 (triage), §5, `web/components/upload/`
+
+**Story:** As a user, when I upload a file I want to pick what it is from a short list (Detect
+automatically, Invoice or receipt, Bank or card statement, Investment statement, Flight or travel
+document, Contract, Other), so it's read the right way, with "Detect automatically" as today.
+
+**Tasks**
+- [ ] A "What is it?" choice on the Upload screen, for the whole batch, defaulting to "Detect
+  automatically"; the last choice is remembered on this device.
+- [ ] Saved on the document (`user_kind`), shown in its panel, and changeable there with "Read
+  again as…".
+- [ ] Triage is told the user's choice (a new prompt version) and follows it unless the file
+  clearly isn't that kind, which goes to `needs_review` saying so; a statement or contract chosen
+  skips the guess and goes to its own reading.
+- [ ] Choices for features not built yet (investment, travel) are hidden until their story is.
+
+**Acceptance criteria:** pytest: a chosen kind is saved and sent to triage; "Statement" goes to
+statement reading; a mismatch goes to review. Vitest: the choice is remembered. Playwright:
+uploading with "Bank or card statement" shows it on the document.
+
+**Test it:** upload a bank statement with "Bank or card statement" picked: it's read as a
+statement; upload a receipt with "Detect automatically": nothing changes from today.
+
+### S-34.22 Investments: stocks and funds from Groww and the UAE broker
+**Depends on:** S-34.21 · **Size:** L · **Refs:** §9 (statements), §10 (`investment` type),
+§12, §13
+
+**User task:** before planning, ask the user for one export of each kind from Groww (holdings,
+and trades or the P&L report; CSV, XLSX or PDF) and from the UAE broker ("YO" in the request:
+confirm which app, for example Wio Invest), in `evals/private/investments/`.
+
+**Story:** As a user who invests through Groww in India and a broker in the UAE, I want to upload
+their reports and see my holdings, what I put in, what they're worth and the profit or loss, in
+AED with the original currency next to it.
+
+**Tasks**
+- [ ] Tables `investment_accounts`, `holdings`, `investment_trades` (user_id, RLS, isolation
+  tests): broker, masked account, instrument (name, ISIN or ticker, kind: stock, fund, ETF), units,
+  average cost, buy and sell trades with dates and amounts, and the report's date.
+- [ ] Read the reports: CSV and XLSX by column mapping (as S-25.4), PDFs through a new
+  `schemas/investments/` type per broker; uploaded as "Investment statement" (S-34.21) or
+  recognised by triage (`investment_statement`, a new kind).
+- [ ] A newer holdings report replaces the holdings it covers; the same trade from two reports
+  is one row.
+- [ ] Value: the report's own value and date when it gives one (no live prices; a price feed goes
+  in the backlog). Profit and loss = value - cost; amounts in AED at the report date's rate with
+  INR or USD next to it.
+- [ ] Investments page: totals (invested, value, profit or loss), by broker and by kind, a
+  holdings table and the trades list; bank rows typed `investment` (money sent to the broker) are
+  shown as money in, not spending.
+- [ ] Admin never sees investments (§13).
+
+**Acceptance criteria:** pytest: Groww and UAE broker fixture reports (made up, not the user's)
+give the right holdings and trades; uploading the same report twice adds nothing; a newer report
+replaces holdings; isolation; no admin access. Playwright: the Investments page shows seeded
+holdings and totals.
+
+**Test it:** download the holdings report from Groww and upload it with "Investment statement":
+Investments shows each stock with units, cost, value and profit; then upload the UAE broker's.
+
+### S-34.23 Yearly statement fails with "HTTP 400": survive one page's refusal
+**Depends on:** none · **Size:** M · **Refs:** §9.3, §14, `app.llm`, `app.statements.extract`
+
+**Found while planning (2026-12-26):** the user's two HDFC one-year statements (12 pages each, in
+`evals/private/statements/hdfc/`, password `STATMENT_PASS` in `.env`) are scanned: no text layer
+on any page. In the user's run, 11 page calls to GPT (`gpt-6.1-terra`) succeeded and one got
+HTTP 400; the stage then failed the whole statement. Replaying all 24 page calls and a repair call
+with the same prompt, schema and images gave 200 every time, so the 400 is intermittent on Azure's
+side (for example an `invalid_prompt` safety flag or a prompt content filter), not a request we
+build wrong. What we do wrong: the provider's error code and message are dropped (only "GPT
+returned HTTP 400" is kept), a 400 is never retried, no fallback is set for statement reading, and
+one page's failure throws away the pages already read.
+
+**Story:** As a user, when I upload a one-year statement, I want it read even if the model refuses
+one page once, and when something does fail, a reason that says why.
+
+**Tasks**
+- [ ] Both providers keep the provider's error code, type and message (Azure's `code`,
+  `innererror.code` and content filter categories) in the error and in `llm_calls.error`, cut
+  short; never the document's text.
+- [ ] A 400 whose code says the content was refused (`invalid_prompt`, `content_filter`) is
+  retried once, then goes to the stage's fallback when one is set (`should_fall_back`). Other 400s
+  (a request we built wrong) are not retried. `.env.example` suggests Claude as the fallback for
+  statement reading.
+- [ ] Page answers already read are kept for the document (per page and prompt version), so a
+  stage put back on the queue, or "Try again", reads only the pages that failed.
+- [ ] A page still refused after that: the stage is put back on the queue like a rate limit, up to
+  `LLM_REQUEUE_MAX`; then the document fails with "Page 7 couldn't be read by the AI model" and
+  "Try again".
+- [ ] Before a call, the provider layer checks the request against each provider's limits (image
+  count and size, request bytes) and fails with a clear reason instead of sending it (Claude
+  refuses images over 2000 px in a request with more than 20 images, which triage can send).
+
+**Acceptance criteria:** pytest (recorded and mocked answers only): a page whose first call gets a
+400 `invalid_prompt` is read on the retry; one refused twice goes to the fallback; with no
+fallback, the other pages' answers are kept and a second run calls only the failed page; a 400 with
+another code is not retried; the error code is in `llm_calls`. The user's statements read through
+locally (not committed).
+
+**Test it:** open the failed one-year HDFC statement and press "Try again" (S-34.14): it's read,
+with its months and balances; on Settings then AI costs, any refused call shows its reason.
+
+### S-34.24 Read digital statements from their text, image only as backup
+**Depends on:** S-34.23 · **Size:** L · **Refs:** §9.3, `app.statements.extract`,
+`app.statements.checks` (S-25.3)
+
+**Story:** As a user, I want bank-made PDF statements read from the text in the PDF as tables, so
+long statements are cheaper, quicker and exact to the fils, with the page image used only when the
+text doesn't add up.
+
+**Tasks**
+- [ ] Note: the user's HDFC statements (S-34.23) are scanned, with no text layer, so they keep
+  being read from images; this story helps bank-made (digital) PDFs only.
+- [ ] For a digital page (`pdf_kind = digital`), turn the page into markdown with PyMuPDF (text
+  in reading order, and tables from `find_tables()` with their column headers kept); kept on the
+  page at preprocessing, never logged.
+- [ ] The statement extract call for a digital page sends that markdown only, no image (a new
+  user prompt version saying the table is the page's own text).
+- [ ] After the page is read, the balance checks (S-25.3) run on it: running balance, and the
+  page totals when printed. A page that fails is read again with its image as today; both calls
+  are logged, and the page records which way it was read.
+- [ ] Scanned pages, photos and screenshots go on as today.
+- [ ] `make eval` compares text-first and image reading on the statement samples: rows found,
+  amounts right, balance checks passed, tokens and cost per page. Text-first is the default only
+  if it is at least as accurate.
+
+**Acceptance criteria:** pytest: a fixture digital statement page becomes a markdown table with
+its columns; a text-first page that passes the checks makes no image call; one that fails is read
+again with its image; scanned pages are unchanged; isolation is unaffected. The eval report shows
+both ways on the samples.
+
+**Test it:** upload a one-year bank PDF: it's read with no page images sent except for pages that
+didn't add up (shown on the statement's review screen), and its balances match.
