@@ -74,6 +74,9 @@ class LLMCall(Base):
     status: Mapped[str] = mapped_column(String(20))
     http_status: Mapped[int | None] = mapped_column(Integer)
     error: Mapped[str | None] = mapped_column(String(500))
+    # The provider's own code for a failed call, e.g. `content_filter` (S-34.23). The only part of
+    # the error the admin's cost page shows.
+    error_code: Mapped[str | None] = mapped_column(String(64))
     attempts: Mapped[int | None] = mapped_column(Integer)  # unknown when the provider failed
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)

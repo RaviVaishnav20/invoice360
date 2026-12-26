@@ -18,8 +18,16 @@ from sqlalchemy.orm import Session
 
 from app.config import APP_ADMIN_ROLE, get_settings
 from app.db import get_engine, user_session
-from app.llm.base import LLMProviderError
-from app.models import Account, Document, Invoice, Statement, Transaction, User
+from app.llm.base import ContentRefused, LLMProviderError, LLMRefusalError
+from app.models import (
+    Account,
+    Document,
+    Invoice,
+    Statement,
+    StatementPageRead,
+    Transaction,
+    User,
+)
 from app.pipeline import tasks
 from app.registry.seed import seed_types
 from app.statements import extract
@@ -241,6 +249,143 @@ def test_an_ai_error_on_one_page_fails_the_document(
     assert statement_of(asha.id, document_id) is None
 
 
+# --- A page the model refuses (S-34.23) ---
+
+
+def refused(page: int) -> ContentRefused:
+    return ContentRefused(
+        f"GPT returned HTTP 400: invalid_prompt (page {page})",
+        status_code=400,
+        error_code="invalid_prompt",
+    )
+
+
+def kept_pages(user_id: uuid.UUID, document_id: uuid.UUID) -> list[int]:
+    with user_session(user_id) as db:
+        rows = db.scalars(
+            select(StatementPageRead).where(StatementPageRead.document_id == document_id)
+        )
+        return sorted(r.page_no for r in rows)
+
+
+def requeue_at_most(monkeypatch: pytest.MonkeyPatch, times: int) -> None:
+    limited = get_settings().model_copy(update={"llm_requeue_max": times})
+    monkeypatch.setattr(tasks, "get_settings", lambda: limited)
+
+
+def test_a_refused_page_is_put_back_on_the_queue_and_read_alone(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    good = ONE_PAGE[0]
+    router = fake_statement_pages(monkeypatch, [good, [refused(2), good], good])
+    document_id = upload_pdf(asha_client, monkeypatch, 3)
+
+    assert document_of(asha.id, document_id).status == "processed"
+    assert router.calls == {1: 1, 2: 2, 3: 1}  # the stage ran again for page 2 only
+    assert len(transactions_of(asha.id)) == 3
+    assert kept_pages(asha.id, document_id) == []  # saved: the kept answers are deleted
+
+
+def test_a_page_still_refused_fails_naming_it_and_try_again_reads_only_it(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    requeue_at_most(monkeypatch, 1)
+    good = ONE_PAGE[0]
+    refusals: list[dict[str, Any] | Exception] = [
+        refused(2),
+        LLMRefusalError("GPT declined to answer (statement_page)"),
+    ]
+    router = fake_statement_pages(monkeypatch, [good, refusals, good])
+    document_id = upload_pdf(asha_client, monkeypatch, 3)
+
+    document = document_of(asha.id, document_id)
+    assert document.status == "failed"
+    assert document.rejection_reason == "Page 2 couldn't be read by the AI model"
+    assert router.calls == {1: 1, 2: 2, 3: 1}
+    assert kept_pages(asha.id, document_id) == [1, 3]
+    assert statement_of(asha.id, document_id) is None
+
+    router.pages[1] = good  # the model reads it now
+    response = asha_client.post(f"/documents/{document_id}/try-again")
+    assert response.status_code == 200, response.text
+
+    assert document_of(asha.id, document_id).status == "processed"
+    assert router.calls == {1: 1, 2: 3, 3: 1}  # pages 1 and 3 were not read again
+    assert len(transactions_of(asha.id)) == 3
+    assert kept_pages(asha.id, document_id) == []
+
+
+def test_several_refused_pages_are_all_named(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    requeue_at_most(monkeypatch, 0)
+    good = ONE_PAGE[0]
+    fake_statement_pages(monkeypatch, [refused(1), good, refused(3), refused(4)])
+    document_id = upload_pdf(asha_client, monkeypatch, 4)
+
+    assert document_of(asha.id, document_id).rejection_reason == (
+        "Pages 1, 3 and 4 couldn't be read by the AI model"
+    )
+
+
+def test_after_another_ai_error_a_second_run_calls_only_the_failed_page(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    good = ONE_PAGE[0]
+    error = LLMProviderError("GPT returned HTTP 500", status_code=500)
+    router = fake_statement_pages(monkeypatch, [good, [error, good], good])
+    document_id = upload_pdf(asha_client, monkeypatch, 3)
+
+    # Not a refusal: no requeue, the document fails as before, but pages 1 and 3 are kept.
+    document = document_of(asha.id, document_id)
+    assert document.status == "failed"
+    assert document.rejection_reason is None
+    assert kept_pages(asha.id, document_id) == [1, 3]
+
+    run_extract_again(asha.id, document_id)
+
+    assert router.calls == {1: 1, 2: 2, 3: 1}
+    assert document_of(asha.id, document_id).status == "processed"
+
+
+def test_a_kept_page_is_read_again_when_the_request_changes(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    good = ONE_PAGE[0]
+    error = LLMProviderError("GPT returned HTTP 500", status_code=500)
+    router = fake_statement_pages(monkeypatch, [good, [error, good]])
+    document_id = upload_pdf(asha_client, monkeypatch, 2)
+    assert kept_pages(asha.id, document_id) == [1]
+
+    with user_session(asha.id) as db:  # as a new prompt version or a new file would
+        row = db.scalars(select(StatementPageRead)).one()
+        row.request_hash = "0" * 64
+        db.commit()
+    run_extract_again(asha.id, document_id)
+
+    assert router.calls == {1: 2, 2: 2}
+
+
+def _make_page_read(db: Session, user_id: uuid.UUID) -> uuid.UUID:
+    statement_id = _make_statement(db, user_id)
+    statement = db.scalars(select(Statement).where(Statement.id == statement_id)).one()
+    row = StatementPageRead(
+        user_id=user_id,
+        document_id=statement.document_id,
+        page_no=1,
+        prompt_version="types/generic_statement/v1",
+        request_hash="a" * 64,
+        answer={"transactions": []},
+    )
+    db.add(row)
+    db.flush()
+    return row.id
+
+
+def test_statement_page_reads_are_isolated(clean_state: None) -> None:
+    assert_isolated("statement_page_reads", _make_page_read)
+
+
 # --- Currency, other readings, the prompt files ---
 
 
@@ -359,7 +504,7 @@ def test_transactions_are_isolated(clean_state: None) -> None:
     assert_isolated("transactions", _make_transaction)
 
 
-@pytest.mark.parametrize("table", ["statements", "transactions"])
+@pytest.mark.parametrize("table", ["statements", "transactions", "statement_page_reads"])
 def test_app_admin_has_no_access(asha: User, table: str) -> None:
     with user_session(asha.id) as session:
         _make_transaction(session, asha.id)

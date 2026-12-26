@@ -5,6 +5,7 @@ Providers: `claude_foundry.ClaudeFoundryProvider` and `openai_foundry.GptFoundry
 
 from app.llm.base import (
     ChatMessage,
+    ContentRefused,
     ImageInput,
     JsonSchema,
     LLMConfigError,
@@ -13,12 +14,14 @@ from app.llm.base import (
     LLMProviderError,
     LLMRefusalError,
     RateLimited,
+    RequestTooLarge,
     SchemaValidationError,
     Usage,
 )
 
 __all__ = [
     "ChatMessage",
+    "ContentRefused",
     "ImageInput",
     "JsonSchema",
     "LLMConfigError",
@@ -27,6 +30,7 @@ __all__ = [
     "LLMProviderError",
     "LLMRefusalError",
     "RateLimited",
+    "RequestTooLarge",
     "SchemaValidationError",
     "Usage",
 ]

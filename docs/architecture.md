@@ -651,6 +651,12 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     totals printed on that page, that page's image and text), `STATEMENT_PAGE_CONCURRENCY` at a
     time; a page that fails the model check gets one repair call, and a page that still fails
     fails the document
+  - one page failing doesn't throw away the others (S-34.23): each answer is kept as soon as it is
+    read (`statement_page_reads`, keyed by a hash of the whole request), so a requeue or "Try
+    again" reads only the pages that failed; the kept answers are deleted once the statement is
+    saved. Pages the model refused (after the provider's retry and the fallback) put the stage
+    back on the queue like a rate limit, up to `LLM_REQUEUE_MAX`; then the document fails with
+    "Page 7 couldn't be read by the AI model"
   - the pages are joined in order and rows split across a page break are repaired: a row with no
     date and no amount continues the row before; a row with no date but an amount completes a row
     before it that has no amount; a page's first row equal to the previous page's last row,
@@ -1323,15 +1329,23 @@ written to the audit log (`export.spending`).
 - **Configuration:** provider and deployment per stage, from settings and `.env`. Prices per
   million tokens are in config.
 - **Fallback:** each stage may name a fallback provider and deployment. It is tried once when the
-  primary still fails after its retries, refuses, or returns output that fails the schema; never on
-  a configuration error (401/404). Usual pairing: Claude primary with a GPT fallback for the
-  document stages, and the reverse for the small classification stages.
+  primary still fails after its retries, refuses (including an HTTP 400 that refused the content,
+  such as Azure's `invalid_prompt` or `content_filter`), returns output that fails the schema, or
+  gets a request too large for its limits; never on a configuration error (401/404) or another 400.
+  Usual pairing: Claude primary with a GPT fallback for the document stages, and the reverse for
+  the small classification stages; statements read with GPT take Claude as their fallback.
 - **Logging and retries:** every call is logged in `llm_calls` (stage, provider, model, prompt
-  version, tokens, latency, cost, status). Retries back off on 429 and 5xx errors. A per-provider
-  rate limiter protects bulk runs.
+  version, tokens, latency, cost, status, and for a failed call the HTTP status, the provider's
+  error code and a short reason, never the document's text). Retries back off on 429 and 5xx
+  errors; a 400 that refused the content is retried once (S-34.23). A per-provider rate limiter
+  protects bulk runs.
+- **Limits (S-34.23):** before sending, each provider checks the request against its limits (image
+  count, pixel size, with Claude's stricter size past 20 images, image and request bytes) and
+  fails with a reason naming the limit instead of sending it.
 - **AI cost and budgets (S-33.2):** the admin page shows AI cost by user, stage, provider and model,
-  and by month (UAE calendar), with the average cost per document (the cost of calls made for a
-  document, over the documents that had calls). Every figure is a sum of `llm_calls.cost_aed`;
+  and by month (UAE calendar), the month's failed calls by stage, model and the provider's error
+  code (never its message, S-34.23), with the average cost per document (the cost of calls made
+  for a document, over the documents that had calls). Every figure is a sum of `llm_calls.cost_aed`;
   calls of a deployment with no price are counted with no cost. An admin may give a user a monthly
   budget in AED (`users.ai_budget_aed`, `app.budget`). Once the month's cost reaches it:
   - a bulk upload (one upload that stored two or more documents) or Gmail import document waits
@@ -1376,7 +1390,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `document_pages` | page_no, file_path, width, height, source_kind, quality |
 | `document_events` | from_status, to_status, at, details |
 | `merge_suggestions` | batch, first document, second document, signal (strong/weak), state (suggested/merged/dismissed/split) |
-| `llm_calls` | document, stage, provider, model, prompt_version, is_fallback, tokens in/out, latency_ms, cost in USD and AED (6 decimals: a call costs fractions of a cent), status; `user_id` NULL for system calls |
+| `llm_calls` | document, stage, provider, model, prompt_version, is_fallback, tokens in/out, latency_ms, cost in USD and AED (6 decimals: a call costs fractions of a cent), status, http_status, error_code and error (the provider's code and a short reason, S-34.23); `user_id` NULL for system calls |
 | `merchants` (G) | name, platform, country, tax_id, aliases |
 | `invoices` | document, type_version, merchant, doc_kind, invoice_no, order_no, booking_refs (every booking reference and PNR, normalised, S-22.2), date, country, currency, subtotal, tax_total, discount, shipping, grand_total, fx_rate, grand_total_aed, payment_method, card_last4, paid_by_type (card/bank/wallet from the paying link's account, S-28.3), extras (JSONB), raw_extraction (JSONB), validation (JSONB), review_status, provisional, counts_in_totals, linked_invoice (refunds, payment proofs) |
 | `line_items` | invoice, description_raw, product, qty, unit, unit_price, line_total, tax_rate, tax_amount, hsn_code, category, purchase_nature, brand, model, serial_no, parent_line (extended warranty) |
@@ -1412,6 +1426,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |
 | `contract_corrections` | contract, field, old, new (S-21.4) |
 | `statement_corrections` | statement, field (`closing_balance`, `rows.12.amount`), old, new (S-25.3) |
+| `statement_page_reads` | document, page_no, prompt_version, request_hash, answer (JSONB), repaired: a page's answer kept until the statement is saved (S-34.23) |
 
 **Views:**
 - `spend_ledger` (§10)

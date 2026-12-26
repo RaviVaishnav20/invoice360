@@ -102,6 +102,9 @@ def log_call(
     provider: str = "gpt",
     model: str = MODEL,
     status: str = "ok",
+    http_status: int | None = None,
+    error_code: str | None = None,
+    error: str | None = None,
 ) -> None:
     """One `llm_calls` row, written as the router writes it (scoped, or unscoped for system)."""
     from app.llm.router import call_log_session
@@ -116,6 +119,9 @@ def log_call(
                 model=model,
                 schema_name="test",
                 status=status,
+                http_status=http_status,
+                error_code=error_code,
+                error=error,
                 latency_ms=10,
                 input_tokens=1000,
                 output_tokens=100,
@@ -313,7 +319,8 @@ def test_the_cost_view_is_read_as_app_admin_only(clean_state: None, owner_engine
                 "WHERE table_name = 'admin_spending_ai_costs'"
             )
         ).all()
-    # Names, counts and costs only: never a prompt, an output or an error message.
+    # Names, counts, costs and the provider's error code only: never a prompt, an output or an
+    # error message (S-34.23).
     assert columns == [
         "id",
         "user_id",
@@ -328,8 +335,41 @@ def test_the_cost_view_is_read_as_app_admin_only(clean_state: None, owner_engine
         "output_tokens",
         "cost_usd",
         "cost_aed",
+        "http_status",
+        "error_code",
     ]
     assert APP_ADMIN_ROLE in grants and APP_USER_ROLE not in grants
+
+
+def test_failed_calls_show_their_code_never_their_message(
+    db: Session, root_client: TestClient
+) -> None:
+    asha = make_user(db, email="asha@example.com", name="Asha")
+    message = "Invalid prompt: flagged (filtered: self_harm)"
+    for _ in range(2):
+        log_call(
+            asha.id,
+            None,
+            stage="statement_extract",
+            status="refused",
+            http_status=400,
+            error_code="invalid_prompt",
+            error=f"GPT returned HTTP 400: invalid_prompt: {message}",
+        )
+    log_call(asha.id, None, stage="extract", status="error", http_status=503)
+    log_call(asha.id, Decimal("1.0"), stage="extract")  # ok: not a failure
+
+    response = root_client.get("/admin/ai-costs", params={"month": "2026-12"})
+    assert response.status_code == 200, response.text
+    failures = response.json()["failures"]
+
+    assert [
+        (f["stage"], f["status"], f["http_status"], f["error_code"], f["calls"]) for f in failures
+    ] == [
+        ("statement_extract", "refused", 400, "invalid_prompt", 2),
+        ("extract", "error", 503, None, 1),
+    ]
+    assert message not in response.text and "self_harm" not in response.text
 
 
 # --- Setting a budget ---

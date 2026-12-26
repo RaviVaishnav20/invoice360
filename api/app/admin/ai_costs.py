@@ -11,6 +11,8 @@ under "System". Months are budget months (`app.budget.service`, UAE calendar).
   had calls (calls with no document, like type generation, aren't in it)
 - each user's monthly budget, and how many of their documents are paused by it
   (`admin_spending_documents`, status only)
+- the month's failed calls by stage, model, status, HTTP status and the provider's error code
+  (e.g. `content_filter`), never the error's message (S-34.23)
 
 Costs are exact sums (six decimal places, as stored); the page rounds them for display.
 """
@@ -83,6 +85,18 @@ _BY_MONTH = text(
     GROUP BY 1
     """
 )
+# Why calls failed (S-34.23): the provider's error code only, never its message.
+_FAILURES = text(
+    """
+    SELECT stage, provider, model, status, http_status, error_code,
+           count(*) AS calls, max(created_at) AS last_at
+    FROM admin_spending_ai_costs
+    WHERE created_at >= :start AND created_at < :end AND status <> 'ok'
+    GROUP BY stage, provider, model, status, http_status, error_code
+    ORDER BY calls DESC, last_at DESC
+    LIMIT 50
+    """
+)
 _PAUSED = text(
     "SELECT user_id, count(*) AS paused FROM admin_spending_documents "
     "WHERE status = 'paused' GROUP BY user_id"
@@ -112,6 +126,20 @@ class Slice:
 
 
 @dataclass(frozen=True)
+class Failure:
+    """Failed calls of one kind in the month: where, with which model, and the provider's code."""
+
+    stage: str
+    provider: str
+    model: str
+    status: str
+    http_status: int | None
+    error_code: str | None
+    calls: int
+    last_at: dt.datetime
+
+
+@dataclass(frozen=True)
 class UserCost:
     cost_aed: Decimal = ZERO
     calls: int = 0
@@ -134,6 +162,7 @@ class AICosts:
     stages: list[Slice] = field(default_factory=list)
     providers: list[Slice] = field(default_factory=list)
     months: list[Slice] = field(default_factory=list)
+    failures: list[Failure] = field(default_factory=list)
 
 
 def ai_costs(db: Session, month: dt.date) -> AICosts:
@@ -159,6 +188,19 @@ def ai_costs(db: Session, month: dt.date) -> AICosts:
             for r in db.execute(_BY_MONTH, {"start": trend_start, "end": end, "tz": BUDGET_TZ.key})
         }
         paused = {r.user_id: r.paused for r in db.execute(_PAUSED)}
+        failures = [
+            Failure(
+                r.stage,
+                r.provider,
+                r.model,
+                r.status,
+                r.http_status,
+                r.error_code,
+                r.calls,
+                r.last_at,
+            )
+            for r in db.execute(_FAILURES, span)
+        ]
     months = []
     day = add_months(month, -(TREND_MONTHS - 1))
     while day <= month:
@@ -181,4 +223,5 @@ def ai_costs(db: Session, month: dt.date) -> AICosts:
         stages=stages,
         providers=providers,
         months=months,
+        failures=failures,
     )

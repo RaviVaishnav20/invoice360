@@ -1,7 +1,8 @@
 """Retries with exponential backoff and full jitter, shared by every provider.
 
-Each provider says which errors are worth retrying (429, 5xx, dropped connections) and may pass
-the server's `Retry-After`. Vendor SDK retries are turned off so this is the only retry loop.
+Each provider says which errors are worth retrying (429, 5xx, dropped connections, and once a 400
+that refused the content) and may pass the server's `Retry-After`. Vendor SDK retries are turned
+off so this is the only retry loop.
 """
 
 import logging
@@ -24,10 +25,13 @@ class RetryPolicy:
 
 @dataclass(frozen=True)
 class Retryable:
-    """A provider's verdict on an error: retry it, and wait at least `retry_after` if given."""
+    """A provider's verdict on an error: retry it, and wait at least `retry_after` if given.
+    `max_retries`, when set, caps the retries for this kind of error below the policy's (a
+    refused 400 is retried once, S-34.23)."""
 
     reason: str  # short and safe to log, e.g. "429" or "connection"
     retry_after: float | None = None
+    max_retries: int | None = None
 
 
 def backoff_seconds(policy: RetryPolicy, retry: int, retry_after: float | None) -> float:
@@ -58,7 +62,12 @@ def call_with_retries[T](
         except Exception as exc:
             verdict = classify(exc)
             retries_done = attempt - 1
-            if verdict is None or retries_done >= policy.max_retries:
+            if verdict is None:
+                raise
+            limit = policy.max_retries
+            if verdict.max_retries is not None:
+                limit = min(limit, verdict.max_retries)
+            if retries_done >= limit:
                 raise
             delay = backoff_seconds(policy, retries_done, verdict.retry_after)
             log.warning(

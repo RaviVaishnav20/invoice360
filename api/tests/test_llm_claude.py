@@ -1,12 +1,14 @@
 """Claude on Foundry through a mocked HTTP transport: no real AI calls."""
 
 import base64
+import io
 import json
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx2
 import pytest
+from PIL import Image
 from pydantic import AnyHttpUrl, SecretStr
 
 from app.config import Settings, Stage, get_settings
@@ -16,6 +18,7 @@ from app.llm import (
     LLMConfigError,
     LLMProviderError,
     LLMRefusalError,
+    RequestTooLarge,
     SchemaValidationError,
 )
 from app.llm.claude_foundry import ClaudeFoundryProvider
@@ -317,3 +320,59 @@ def test_bad_arguments_fail_before_any_request(settings: Settings) -> None:
     with pytest.raises(LLMConfigError):
         provider.complete_structured(Stage.EXTRACT, "s", MESSAGES, [], {"type": "string"}, "x")
     assert mock.requests == []
+
+
+# --- S-34.23: what a 400 says, and the limits checked before sending ---
+
+
+def _png(width: int, height: int) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("L", (width, height), 255).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_a_400_keeps_the_provider_type_and_message(settings: Settings) -> None:
+    body = {
+        "type": "error",
+        "error": {
+            "type": "invalid_request_error",
+            "message": "messages.0.content.1.image.source.base64: image exceeds 5 MB maximum",
+        },
+    }
+    mock = Recorder(httpx2.Response(400, json=body), _tool_reply(GOOD))
+
+    with pytest.raises(LLMProviderError) as excinfo:
+        _call(_provider(settings, mock))
+
+    assert excinfo.value.error_code == "invalid_request_error"
+    assert str(excinfo.value) == (
+        "Claude returned HTTP 400: invalid_request_error: "
+        "messages.0.content.1.image.source.base64: image exceeds 5 MB maximum"
+    )
+    assert len(mock.requests) == 1
+
+
+def test_a_large_image_among_more_than_20_fails_before_any_request(settings: Settings) -> None:
+    small = ImageInput(data=_png(100, 100), media_type="image/png")
+    large = ImageInput(data=_png(2100, 10), media_type="image/png")
+    mock = Recorder(_tool_reply(GOOD))
+
+    with pytest.raises(RequestTooLarge) as excinfo:
+        _call(_provider(settings, mock), [small] * 20 + [large])
+
+    assert str(excinfo.value) == (
+        "Claude: image 21 is 2100 px, the most it accepts is 2000 px in a request with more "
+        "than 20 images; not sent"
+    )
+    assert excinfo.value.error_code == "request_too_large"
+    assert mock.requests == []
+
+
+def test_the_same_large_image_in_a_short_request_is_sent(settings: Settings) -> None:
+    large = ImageInput(data=_png(2100, 10), media_type="image/png")
+    mock = Recorder(_tool_reply(GOOD))
+
+    data, _ = _call(_provider(settings, mock), [large] * 20)
+
+    assert data == GOOD
+    assert len(mock.requests) == 1

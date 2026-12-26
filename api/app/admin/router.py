@@ -106,6 +106,19 @@ class MonthCostOut(CostSliceOut):
     month: date
 
 
+class FailedCallsOut(BaseModel):
+    """Failed calls of one kind in the month, with the provider's error code only (S-34.23)."""
+
+    stage: str
+    provider: str
+    model: str
+    status: str
+    http_status: int | None
+    error_code: str | None
+    calls: int
+    last_at: datetime
+
+
 class UserCostOut(CostSliceOut):
     """One user's AI cost for the month (`user_id` None: system calls, no user)."""
 
@@ -133,6 +146,7 @@ class AICostsOut(BaseModel):
     stages: list[StageCostOut]
     providers: list[ProviderCostOut]
     months: list[MonthCostOut]
+    failures: list[FailedCallsOut]
 
 
 class TemporaryPassword(BaseModel):
@@ -398,6 +412,19 @@ def get_ai_costs(
         months=[
             MonthCostOut(month=date.fromisoformat(s.key), cost_aed=s.cost_aed, calls=s.calls)
             for s in costs.months
+        ],
+        failures=[
+            FailedCallsOut(
+                stage=f.stage,
+                provider=f.provider,
+                model=f.model,
+                status=f.status,
+                http_status=f.http_status,
+                error_code=f.error_code,
+                calls=f.calls,
+                last_at=f.last_at,
+            )
+            for f in costs.failures
         ],
     )
 

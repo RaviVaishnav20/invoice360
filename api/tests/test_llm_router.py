@@ -19,11 +19,13 @@ from app.config import ModelPrice, Provider, Settings, Stage, get_settings
 from app.db import get_sessionmaker, user_session
 from app.llm import (
     ChatMessage,
+    ContentRefused,
     LLMConfigError,
     LLMError,
     LLMProvider,
     LLMProviderError,
     LLMRefusalError,
+    RequestTooLarge,
     SchemaValidationError,
     Usage,
 )
@@ -337,8 +339,30 @@ def test_unexpected_errors_are_logged_without_their_message(
             None,
             800,
         ),
+        (
+            ContentRefused(
+                "Claude returned HTTP 400: content_filter", status_code=400, error_code="x"
+            ),
+            "refused",
+            400,
+            None,
+        ),
+        (
+            RequestTooLarge("Claude: 30 images; not sent", error_code="request_too_large"),
+            "error",
+            None,
+            None,
+        ),
     ],
-    ids=["exhausted_503", "exhausted_429", "timeout", "refusal", "invalid_output"],
+    ids=[
+        "exhausted_503",
+        "exhausted_429",
+        "timeout",
+        "refusal",
+        "invalid_output",
+        "refused_400",
+        "too_large",
+    ],
 )
 def test_a_failing_primary_falls_back_once(
     settings: Settings,
@@ -423,6 +447,24 @@ def test_when_the_fallback_fails_too_its_error_is_raised(
         ("claude", False, "error"),
         ("gpt", True, "refused"),
     ]
+
+
+def test_the_providers_error_code_and_reason_are_logged(
+    settings: Settings, owner_engine: Engine, clean_state: None
+) -> None:
+    refused = ContentRefused(
+        "GPT returned HTTP 400: invalid_prompt (invalid_request_error): Invalid prompt",
+        status_code=400,
+        error_code="invalid_prompt",
+    )
+    gpt = FakeProvider("gpt", refused)
+
+    with pytest.raises(ContentRefused):
+        _call(_router(settings, Stage.TRIAGE, gpt=gpt), CallContext(None))
+
+    [row] = _rows(owner_engine)
+    assert (row.status, row.http_status, row.error_code) == ("refused", 400, "invalid_prompt")
+    assert row.error == str(refused)
 
 
 # --- Isolation and system rows ------------------------------------------------------------------

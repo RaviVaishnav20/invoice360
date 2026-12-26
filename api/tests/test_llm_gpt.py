@@ -12,10 +12,12 @@ from pydantic import AnyHttpUrl, SecretStr
 from app.config import Settings, Stage, get_settings
 from app.llm import (
     ChatMessage,
+    ContentRefused,
     ImageInput,
     LLMConfigError,
     LLMProviderError,
     LLMRefusalError,
+    RequestTooLarge,
     SchemaValidationError,
 )
 from app.llm.openai_foundry import GptFoundryProvider
@@ -305,4 +307,117 @@ def test_bad_arguments_fail_before_any_request(settings: Settings) -> None:
     open_object = {"type": "object", "properties": {"x": {"type": "object"}}}
     with pytest.raises(LLMConfigError, match="open object"):
         provider.complete_structured(Stage.EXTRACT, "s", MESSAGES, [], open_object, "x")
+    assert mock.requests == []
+
+
+# --- S-34.23: what a 400 says, a refused 400 retried once, the limits checked before sending ---
+
+# What Azure sends back when its safety system flags a prompt, and when its content filter does.
+INVALID_PROMPT = {
+    "error": {
+        "message": "Invalid prompt: your prompt was flagged as potentially violating our usage "
+        "policy. Please try again with a different prompt.",
+        "type": "invalid_request_error",
+        "param": None,
+        "code": "invalid_prompt",
+    }
+}
+CONTENT_FILTER = {
+    "error": {
+        "message": "The response was filtered due to the prompt triggering Azure OpenAI's "
+        "content management policy.",
+        "type": None,
+        "param": "prompt",
+        "code": "content_filter",
+        "status": 400,
+        "innererror": {
+            "code": "ResponsibleAIPolicyViolation",
+            "content_filter_result": {
+                "hate": {"filtered": False, "severity": "safe"},
+                "self_harm": {"filtered": True, "severity": "medium"},
+                "violence": {"filtered": False, "severity": "safe"},
+            },
+        },
+    }
+}
+
+
+def _bad_request(body: dict[str, Any]) -> httpx2.Response:
+    return httpx2.Response(400, json=body)
+
+
+def test_a_400_invalid_prompt_is_retried_once_and_read(settings: Settings) -> None:
+    mock = Recorder(_bad_request(INVALID_PROMPT), json_reply(GOOD))
+    sleeps: list[float] = []
+
+    data, usage = _call(_provider(settings, mock, sleeps))
+
+    assert data == GOOD
+    assert usage.attempts == 2
+    assert len(sleeps) == 1
+
+
+def test_a_400_refused_twice_is_content_refused_with_its_code(settings: Settings) -> None:
+    mock = Recorder(*[_bad_request(INVALID_PROMPT) for _ in range(3)])
+
+    with pytest.raises(ContentRefused) as excinfo:
+        _call(_provider(settings, mock))
+
+    assert len(mock.requests) == 2  # one retry only, though llm_max_retries is 3
+    error = excinfo.value
+    assert error.status_code == 400
+    assert error.error_code == "invalid_prompt"
+    assert str(error).startswith("GPT returned HTTP 400: invalid_prompt (invalid_request_error): ")
+    assert "flagged as potentially violating" in str(error)
+
+
+def test_a_content_filter_400_names_the_filtered_categories(settings: Settings) -> None:
+    mock = Recorder(*[_bad_request(CONTENT_FILTER) for _ in range(2)])
+
+    with pytest.raises(ContentRefused) as excinfo:
+        _call(_provider(settings, mock))
+
+    assert excinfo.value.error_code == "content_filter"
+    assert "content_filter (ResponsibleAIPolicyViolation; filtered: self_harm)" in str(
+        excinfo.value
+    )
+
+
+def test_another_400_is_not_retried_and_keeps_its_code(settings: Settings) -> None:
+    body = {
+        "error": {
+            "message": "Invalid schema for response_format 'receipt'.",
+            "type": "invalid_request_error",
+            "param": "response_format",
+            "code": "invalid_json_schema",
+        }
+    }
+    mock = Recorder(_bad_request(body), json_reply(GOOD))
+
+    with pytest.raises(LLMProviderError) as excinfo:
+        _call(_provider(settings, mock))
+
+    assert not isinstance(excinfo.value, ContentRefused)
+    assert excinfo.value.error_code == "invalid_json_schema"
+    assert "Invalid schema for response_format" in str(excinfo.value)
+    assert len(mock.requests) == 1
+
+
+def test_a_long_provider_message_is_cut_short(settings: Settings) -> None:
+    body = {"error": {"code": "invalid_prompt", "message": "word " * 500}}
+    mock = Recorder(*[_bad_request(body) for _ in range(2)])
+
+    with pytest.raises(ContentRefused) as excinfo:
+        _call(_provider(settings, mock))
+
+    assert len(str(excinfo.value)) < 300
+
+
+def test_too_many_images_fail_before_any_request(settings: Settings) -> None:
+    mock = Recorder(json_reply(GOOD))
+    images = [ImageInput(data=PNG, media_type="image/png") for _ in range(51)]
+
+    with pytest.raises(RequestTooLarge, match="51 images, the most it accepts is 50"):
+        _call(_provider(settings, mock), images)
+
     assert mock.requests == []

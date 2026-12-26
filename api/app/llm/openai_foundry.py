@@ -36,14 +36,28 @@ from app.llm.base import (
     LLMProvider,
     LLMProviderError,
     LLMRefusalError,
+    ProviderLimits,
     SchemaValidationError,
     Usage,
+    check_limits,
     check_request,
     elapsed_ms,
+    is_refused_400,
+    status_error,
     validate_output,
 )
 from app.llm.retry import Retryable, RetryPolicy, call_with_retries, retry_after_seconds
 from app.llm.schema_adapter import from_strict, to_strict
+
+# What GPT on Azure accepts in one request (learn.microsoft.com/azure/ai-foundry/openai/
+# quotas-limits and how-to/gpt-with-vision, checked 2026-12-26): 50 images, 20 MB an image. No
+# published pixel limit (larger images are scaled down); the request cap is OpenAI's 50 MB payload.
+LIMITS = ProviderLimits(
+    max_images=50,
+    max_image_px=100_000,
+    max_image_bytes=20 * 1024 * 1024,
+    max_request_bytes=50 * 1024 * 1024,
+)
 
 # Documents carry small print: always send images at full detail.
 IMAGE_DETAIL: Final[Literal["high"]] = "high"
@@ -99,6 +113,7 @@ class GptFoundryProvider(LLMProvider):
         model: str | None = None,
     ) -> tuple[dict[str, Any], Usage]:
         check_request(messages, schema, schema_name)
+        check_limits("GPT", LIMITS, system, messages, images)
         strict_schema = to_strict(schema)
         model = model or self._settings.deployment("gpt", stage)
         response_format: ResponseFormatJSONSchema = {
@@ -125,10 +140,8 @@ class GptFoundryProvider(LLMProvider):
                 sleep=self._sleep,
             )
         except openai.APIStatusError as exc:
-            raise LLMProviderError(
-                f"GPT returned HTTP {exc.status_code} ({type(exc).__name__})",
-                status_code=exc.status_code,
-                retry_after=retry_after_seconds(exc.response.headers),
+            raise status_error(
+                "GPT", exc.status_code, exc.body, retry_after_seconds(exc.response.headers)
             ) from None
         except openai.APIConnectionError as exc:
             raise LLMProviderError(f"Could not reach GPT ({type(exc).__name__})") from None
@@ -199,11 +212,15 @@ def _read_output(response: ChatCompletion, schema: JsonSchema, schema_name: str)
 
 
 def _classify(exc: Exception) -> Retryable | None:
-    """Retry 429 and 5xx (honouring Retry-After) and dropped connections. A timeout is not
-    retried: each attempt already waited the full LLM_TIMEOUT_SECONDS."""
+    """Retry 429 and 5xx (honouring Retry-After) and dropped connections, and once a 400 that
+    refused the content (S-34.23): it often goes through on another try. Any other 4xx is a request
+    we built wrong and is not retried. A timeout is not retried: each attempt already waited the
+    full LLM_TIMEOUT_SECONDS."""
     if isinstance(exc, openai.APIStatusError):
         if exc.status_code == 429 or exc.status_code >= 500:
             return Retryable(str(exc.status_code), retry_after_seconds(exc.response.headers))
+        if is_refused_400(exc.status_code, exc.body):
+            return Retryable("400 refused", max_retries=1)
         return None
     if isinstance(exc, openai.APITimeoutError):
         return None

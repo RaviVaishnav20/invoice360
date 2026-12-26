@@ -17,26 +17,54 @@ Each call gets:
 
 The answer must load into `StatementPage` (real dates, amounts that fit NUMERIC(14,2), a debit or a
 credit per row). If it doesn't, one repair call is made with the failing paths and rule names
-(never the values). A second failure, or any AI error, propagates: the remaining pages are
-cancelled, and the stage gives up (or is put back on the queue after a rate limit). Page images
-and text are loaded before the calls start, so the worker threads never touch the database
-session; each call writes its own `llm_calls` row.
+(never the values).
+
+One page failing doesn't throw away the others (S-34.23). Every page is waited for, and each answer
+is kept as soon as it is read (`statement_page_reads`, in its own transaction, keyed by a hash of
+the whole request). Reading again, after a requeue or "Try again", reuses those answers and calls
+only the pages that failed; they are deleted once the statement is saved (`forget_page_reads`). An
+admin's "reprocess with…" reads every page again with the model asked for. When pages failed:
+
+- any error other than a refusal (a rate limit, a schema failure after the repair, a setup error)
+  propagates, the first by page number: the stage is put back on the queue after a rate limit, or
+  gives up;
+- otherwise the model refused them (after the provider's one retry and the fallback, if set):
+  `PagesNotRead`, which the pipeline puts back on the queue like a rate limit, and which names the
+  pages when the document finally fails.
+
+Page images and text are loaded before the calls start, so the worker threads never touch the
+stage's database session; each call writes its own `llm_calls` row.
 """
 
+import hashlib
+import json
 import logging
+import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
 from pydantic import ValidationError
+from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
+from app.db import user_session
 from app.extraction.statement_schema import compose_statement_schema, load_statement_region_rules
-from app.llm.base import ChatMessage, ImageInput, JsonSchema, LLMConfigError, SchemaValidationError
+from app.llm.base import (
+    ChatMessage,
+    ContentRefused,
+    ImageInput,
+    JsonSchema,
+    LLMConfigError,
+    LLMProviderError,
+    LLMRefusalError,
+    SchemaValidationError,
+)
 from app.llm.router import CallContext, StageRouter, get_provider
-from app.models import Document
+from app.models import Document, StatementPageRead
 from app.pipeline.extract import take_override
 from app.pipeline.pages import document_text, load_pages, page_images
 from app.registry.resolve import Resolution
@@ -82,6 +110,28 @@ class PageResult:
     page_no: int
     page: StatementPage
     repaired: bool
+
+
+class PagesNotRead(LLMProviderError):
+    """The AI model refused some pages of a statement, after its retry and the fallback
+    (S-34.23). The pages read are kept; the pipeline puts the stage back on the queue, and when it
+    gives up the document fails with `user_reason`."""
+
+    def __init__(self, pages: list[int]) -> None:
+        self.pages = sorted(pages)
+        super().__init__(f"statement pages {self.pages} refused by the AI model")
+
+    @property
+    def user_reason(self) -> str:
+        if len(self.pages) == 1:
+            return f"Page {self.pages[0]} couldn't be read by the AI model"
+        numbers = ", ".join(str(n) for n in self.pages[:-1]) + f" and {self.pages[-1]}"
+        return f"Pages {numbers} couldn't be read by the AI model"
+
+
+def is_refusal(exc: BaseException) -> bool:
+    """A page the model refused to read, rather than a call that failed."""
+    return isinstance(exc, ContentRefused | LLMRefusalError)
 
 
 @cache
@@ -177,6 +227,76 @@ def read_page(
         return PageResult(request.page_no, repaired, True)
 
 
+def request_hash(plan: Plan, request: PageRequest) -> str:
+    """SHA-256 of everything one page call sends: the same hash means the very same request."""
+    digest = hashlib.sha256()
+    head = {"system": plan.system, "schema": plan.schema, "messages": request.messages}
+    digest.update(json.dumps(head, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    for image in request.images:
+        digest.update(f"\0{image.media_type}\0{image.label or ''}\0".encode())
+        digest.update(image.data)
+    return digest.hexdigest()
+
+
+def saved_pages(db: Session, document: Document, hashes: dict[int, str]) -> dict[int, PageResult]:
+    """The pages of `document` already read with the very same request, by page number."""
+    rows = db.scalars(
+        select(StatementPageRead).where(StatementPageRead.document_id == document.id)
+    ).all()
+    found: dict[int, PageResult] = {}
+    for row in rows:
+        if hashes.get(row.page_no) != row.request_hash:
+            continue
+        try:
+            found[row.page_no] = PageResult(row.page_no, check_page(row.answer), row.repaired)
+        except SchemaValidationError:
+            continue  # the page model changed since: read it again
+    return found
+
+
+def keep_page(
+    user_id: uuid.UUID,
+    document_id: uuid.UUID,
+    prompt_version: str,
+    digest: str,
+    result: PageResult,
+) -> None:
+    """Save one page's answer in its own transaction, so it outlives a stage that fails. A lost
+    row only means the page is read again."""
+    try:
+        with user_session(user_id) as db:
+            db.execute(
+                delete(StatementPageRead).where(
+                    StatementPageRead.document_id == document_id,
+                    StatementPageRead.page_no == result.page_no,
+                )
+            )
+            db.add(
+                StatementPageRead(
+                    user_id=user_id,
+                    document_id=document_id,
+                    page_no=result.page_no,
+                    prompt_version=prompt_version,
+                    request_hash=digest,
+                    answer=result.page.model_dump(mode="json"),
+                    repaired=result.repaired,
+                )
+            )
+            db.commit()
+    except SQLAlchemyError as exc:
+        log.error(
+            "statement: could not keep page %s of document %s (%s)",
+            result.page_no,
+            document_id,
+            type(exc).__name__,
+        )
+
+
+def forget_page_reads(db: Session, document: Document) -> None:
+    """Delete the kept page answers of `document`, once its statement is saved."""
+    db.execute(delete(StatementPageRead).where(StatementPageRead.document_id == document.id))
+
+
 def extract_pages(
     db: Session,
     document: Document,
@@ -191,21 +311,60 @@ def extract_pages(
     prompt = load_prompt(settings.schemas_path)
     plan = plan_for(settings.schemas_path, prompt, resolution, account_type, country)
     requests = build_requests(prompt, db, document, storage or get_storage())
-    router = get_provider(
-        Stage.STATEMENT_EXTRACT, override=take_override(document, Stage.STATEMENT_EXTRACT)
-    )
+    override = take_override(document, Stage.STATEMENT_EXTRACT)
+    router = get_provider(Stage.STATEMENT_EXTRACT, override=override)
     context = CallContext(
         user_id=document.user_id, document_id=document.id, prompt_version=plan.prompt_version
     )
-    workers = min(settings.statement_page_concurrency, len(requests))
-    executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="statement-page")
-    futures: list[Future[PageResult]] = [
-        executor.submit(read_page, router, prompt, plan, request, context) for request in requests
-    ]
-    try:
-        results = [future.result() for future in futures]
-    except BaseException:
-        executor.shutdown(wait=True, cancel_futures=True)  # pages not started are not read
-        raise
-    executor.shutdown(wait=True)
-    return results, plan.prompt_version
+    hashes = {r.page_no: request_hash(plan, r) for r in requests}
+    # "Reprocess with…" reads every page with the model asked for.
+    done = {} if override is not None else saved_pages(db, document, hashes)
+    todo = [r for r in requests if r.page_no not in done]
+    if done:
+        log.info(
+            "statement: document %s reuses %d of %d pages already read",
+            document.id,
+            len(done),
+            len(requests),
+        )
+
+    def read_and_keep(request: PageRequest) -> PageResult:
+        result = read_page(router, prompt, plan, request, context)
+        keep_page(
+            document.user_id, document.id, plan.prompt_version, hashes[request.page_no], result
+        )
+        return result
+
+    failures: list[tuple[int, Exception]] = []
+    if todo:
+        workers = min(settings.statement_page_concurrency, len(todo))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="statement-page") as pool:
+            futures: list[tuple[int, Future[PageResult]]] = [
+                (request.page_no, pool.submit(read_and_keep, request)) for request in todo
+            ]
+            for page_no, future in futures:
+                try:
+                    done[page_no] = future.result()
+                except Exception as exc:  # noqa: BLE001 - re-raised below, after every page
+                    failures.append((page_no, exc))
+    if failures:
+        raise _failure(document, failures)
+    return [done[r.page_no] for r in requests], plan.prompt_version
+
+
+def _failure(document: Document, failures: list[tuple[int, Exception]]) -> Exception:
+    """The error to raise when pages failed: the first that isn't a refusal, else
+    `PagesNotRead` naming the refused pages."""
+    for page_no, exc in failures:
+        if not is_refusal(exc):
+            log.warning(
+                "statement: document %s page %s failed (%s); %d page(s) failed in all",
+                document.id,
+                page_no,
+                type(exc).__name__,
+                len(failures),
+            )
+            return exc
+    pages = [page_no for page_no, _ in failures]
+    log.warning("statement: document %s pages %s refused by the AI model", document.id, pages)
+    return PagesNotRead(pages)

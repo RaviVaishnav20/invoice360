@@ -36,14 +36,31 @@ from app.llm.base import (
     LLMProvider,
     LLMProviderError,
     LLMRefusalError,
+    ProviderLimits,
     SchemaValidationError,
     Usage,
+    check_limits,
     check_request,
     elapsed_ms,
+    is_refused_400,
+    status_error,
     validate_output,
 )
 from app.llm.retry import Retryable, RetryPolicy, call_with_retries, retry_after_seconds
 from app.llm.schema_adapter import flatten
+
+# What Claude accepts in one request (platform.claude.com/docs/en/build-with-claude/vision,
+# checked 2026-12-26): 600 images, 8000 px a side, 10 MB an image base64-encoded. Past 20 images a
+# stricter size applies; Foundry refused images over 2000 px then (S-34.23). The request cap is
+# kept below the first-party 128 MB: Foundry doesn't publish its own.
+LIMITS = ProviderLimits(
+    max_images=600,
+    max_image_px=8000,
+    max_image_bytes=10 * 1024 * 1024,
+    max_request_bytes=32 * 1024 * 1024,
+    many_images=20,
+    many_images_px=2000,
+)
 
 # The tool's description. Fixed protocol text, the same for every schema; stage prompts come in
 # through `system` and are versioned files under schemas/.
@@ -96,6 +113,7 @@ class ClaudeFoundryProvider(LLMProvider):
         model: str | None = None,
     ) -> tuple[dict[str, Any], Usage]:
         check_request(messages, schema, schema_name)
+        check_limits("Claude", LIMITS, system, messages, images)
         model = model or self._settings.deployment("claude", stage)
         tool: ToolParam = {
             "name": schema_name,
@@ -126,10 +144,8 @@ class ClaudeFoundryProvider(LLMProvider):
                 sleep=self._sleep,
             )
         except anthropic.APIStatusError as exc:
-            raise LLMProviderError(
-                f"Claude returned HTTP {exc.status_code} ({type(exc).__name__})",
-                status_code=exc.status_code,
-                retry_after=retry_after_seconds(exc.response.headers),
+            raise status_error(
+                "Claude", exc.status_code, exc.body, retry_after_seconds(exc.response.headers)
             ) from None
         except anthropic.APIConnectionError as exc:
             raise LLMProviderError(f"Could not reach Claude ({type(exc).__name__})") from None
@@ -191,11 +207,15 @@ def _read_tool_input(response: Message, schema: JsonSchema, schema_name: str) ->
 
 
 def _classify(exc: Exception) -> Retryable | None:
-    """Retry 429 and 5xx (honouring Retry-After) and dropped connections. A timeout is not
-    retried: each attempt already waited the full LLM_TIMEOUT_SECONDS."""
+    """Retry 429 and 5xx (honouring Retry-After) and dropped connections, and once a 400 that
+    refused the content (S-34.23): it often goes through on another try. Any other 4xx is a request
+    we built wrong and is not retried. A timeout is not retried: each attempt already waited the
+    full LLM_TIMEOUT_SECONDS."""
     if isinstance(exc, anthropic.APIStatusError):
         if exc.status_code == 429 or exc.status_code >= 500:
             return Retryable(str(exc.status_code), retry_after_seconds(exc.response.headers))
+        if is_refused_400(exc.status_code, exc.body):
+            return Retryable("400 refused", max_retries=1)
         return None
     if isinstance(exc, anthropic.APITimeoutError):
         return None
