@@ -17,7 +17,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips sync-flights name-merchants classify-transactions detect-loans match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-statements eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips sync-flights name-merchants classify-transactions detect-loans match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -213,6 +213,10 @@ eval-all: .env ## Real AI calls: every set through every stage, one summary repo
 eval-compare: .env ## Real AI calls, once per provider: Claude against GPT on the same samples: make eval-compare [SET=amazon_in] [STAGE=triage|extract|all]
 	$(EVAL_RUN) python -m app.evaluation compare --root /evals/private --reports /evals/reports \
 		--stage "$(STAGE)" $(if $(SET),--set "$(SET)")
+
+eval-statements: .env ## Real AI calls: read evals/private/statements samples from their images, then text first, and compare (S-34.24): make eval-statements [SET=hdfc]
+	$(EVAL_RUN) python -m app.evaluation statements --root /evals/private --reports /evals/reports \
+		$(if $(SET),--set "$(SET)")
 
 eval-draft-labels: .env ## Real AI calls: write expected.draft.json for a set's unlabelled samples: make eval-draft-labels SET=amazon_in
 	@test -n "$(SET)" || { echo 'Usage: make eval-draft-labels SET=amazon_in [PROVIDER=claude|gpt]'; exit 1; }

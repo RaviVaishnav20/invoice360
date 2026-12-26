@@ -70,7 +70,13 @@ from app.statements.accounts import (
 )
 from app.statements.checks import Check, Results
 from app.statements.classify import classify_statement
-from app.statements.extract import extract_pages, forget_page_reads
+from app.statements.extract import (
+    FROM_IMAGE,
+    FROM_TEXT,
+    FROM_TEXT_THEN_IMAGE,
+    extract_pages,
+    forget_page_reads,
+)
 from app.statements.identify import PROMPT_VERSION, identify_statement
 from app.statements.merchants import name_statement
 from app.statements.merge import PageCheck, merge_pages, split_parts
@@ -187,6 +193,10 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
         )
         parts = split_parts([r.page for r in results])
         merges = [merge_pages(p.pages, statement_type, p.first_page) for p in parts]
+        read_from = {r.page_no: r.read_from for r in results}
+        for merged in merges:
+            for page_summary in merged.pages:
+                page_summary.read_from = read_from.get(page_summary.page_no, FROM_IMAGE)
         drop_parts_after(db, document, len(parts))
         merchants: Counter[str] = Counter()
         types: Counter[str] = Counter()
@@ -215,6 +225,9 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             "repaired": sum(m.repaired for m in merges),
             "dropped": sum(m.dropped for m in merges),
             "pages_repaired_by_ai": sum(1 for r in results if r.repaired),
+            # S-34.24: pages read from their text, and those read again from their image.
+            "pages_from_text": sum(1 for r in results if r.read_from == FROM_TEXT),
+            "pages_text_then_image": sum(1 for r in results if r.read_from == FROM_TEXT_THEN_IMAGE),
             "page_checks": {
                 check.value: sum(1 for p in pages if p.check == check) for check in PageCheck
             },

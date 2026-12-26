@@ -12,6 +12,7 @@ import {
   isDirty,
   merchantPlace,
   parseStatement,
+  readFromLine,
   pickableAccounts,
   promptAccount,
   promptQuestion,
@@ -121,7 +122,7 @@ describe("parseStatement", () => {
       { name: "closing_balance", printed: "41508.42", expected: "41418.42", ok: false },
       { name: "bogus", printed: null, expected: null, ok: false },
     ]);
-    expect(s.pages).toEqual([{ pageNo: 1, check: "none" }]);
+    expect(s.pages).toEqual([{ pageNo: 1, check: "none", readFrom: "image" }]);
     expect(s.rows.map((r) => [r.rowNo, r.amountPageNo, r.check, r.duplicate])).toEqual([
       [1, 1, "ok", true],
       [2, 2, "failed", false],
@@ -512,5 +513,40 @@ describe("transfer prompts", () => {
     const ids = (p: TransferPrompt) => pickableAccounts(accounts, p, "own").map((a) => a.id);
     expect(ids(prompt({ bank: "HDFC", last4: null }))).toEqual(["nre", "nro", "adcb", "icici"]);
     expect(ids(prompt({ bank: null, last4: null }))).toEqual(["adcb", "nre", "nro", "icici"]);
+  });
+});
+
+describe("readFromLine", () => {
+  const pages = (...ways: string[]) =>
+    parseStatement({ ...body, pages: ways.map((w, i) => ({ page_no: i + 1, read_from: w })) })!
+      .pages;
+
+  it("says nothing when every page was read from its image", () => {
+    expect(readFromLine(pages("image", "image"))).toBeNull();
+    expect(readFromLine(pages())).toBeNull();
+    expect(pages("bogus")[0].readFrom).toBe("image");
+  });
+
+  it("counts the pages read from text", () => {
+    expect(readFromLine(pages("text", "text", "text"))).toBe("Read from text: all 3 pages.");
+    expect(readFromLine(pages("text"))).toBe("Read from its text.");
+  });
+
+  it("names the pages read from their image", () => {
+    expect(readFromLine(pages("text", "text_then_image", "text"))).toBe(
+      "Read from text: 2 of 3 pages; page 2 from its image.",
+    );
+    expect(readFromLine(pages("text", "text_then_image", "image", "text"))).toBe(
+      "Read from text: 2 of 4 pages; pages 2 and 3 from their image.",
+    );
+    expect(readFromLine(pages("text", ...Array<string>(7).fill("text_then_image")))).toBe(
+      "Read from text: 1 of 8 pages; 7 pages from their image.",
+    );
+  });
+
+  it("says when no page's text added up", () => {
+    expect(readFromLine(pages("text_then_image", "image"))).toBe(
+      "Read from the page images: the text didn't add up.",
+    );
   });
 });

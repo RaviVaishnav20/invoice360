@@ -117,7 +117,8 @@ export type Statement = {
   totals: Record<HeaderField, string | null>;
   checkStatus: RowCheck | null;
   checks: TotalCheck[];
-  pages: { pageNo: number; check: string }[];
+  /** Each page: its printed totals' check, and how it was read (S-34.24). */
+  pages: { pageNo: number; check: string; readFrom: ReadFrom }[];
   rows: StatementRow[];
   /** Probable own transfers on this statement (S-27.3), in row order. */
   transferPrompts: TransferPrompt[];
@@ -379,7 +380,7 @@ export function parseStatement(body: unknown): Statement | null {
     pages: (Array.isArray(b.pages) ? b.pages : []).flatMap((p: unknown) => {
       const r = record(p);
       return typeof r.page_no === "number"
-        ? [{ pageNo: r.page_no, check: text(r.check) ?? "none" }]
+        ? [{ pageNo: r.page_no, check: text(r.check) ?? "none", readFrom: readFrom(r.read_from) }]
         : [];
     }),
     rows: (Array.isArray(b.transactions) ? b.transactions : []).flatMap((r: unknown) => {
@@ -473,6 +474,41 @@ export function checkDetail(c: TotalCheck, currency: string | null): string | nu
 }
 
 /** The statement's summary line: what failed, or that every check passed. */
+/** How a statement page was read (S-34.24): from its text, from its image, or from its text and
+ * then its image because the text didn't add up. */
+export type ReadFrom = "text" | "image" | "text_then_image";
+
+function readFrom(value: unknown): ReadFrom {
+  return value === "text" || value === "text_then_image" ? value : "image";
+}
+
+function pageList(numbers: number[]): string {
+  if (numbers.length === 1) return `page ${numbers[0]}`;
+  return `pages ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+}
+
+/** Above this many, the pages read from their image are counted, not listed. */
+const LISTED_PAGES = 6;
+
+/**
+ * Which pages were read from their text and which from their image, when any was read from its
+ * text (S-34.24); null when every page was read from its image, as before text-first reading.
+ */
+export function readFromLine(pages: Statement["pages"]): string | null {
+  const fromText = pages.filter((p) => p.readFrom === "text").length;
+  if (fromText === 0 && !pages.some((p) => p.readFrom === "text_then_image")) return null;
+  const fromImage = pages.filter((p) => p.readFrom !== "text").map((p) => p.pageNo);
+  if (fromText === 0) return "Read from the page images: the text didn't add up.";
+  if (fromImage.length === 0) {
+    return fromText === 1 ? "Read from its text." : `Read from text: all ${fromText} pages.`;
+  }
+  const images =
+    fromImage.length > LISTED_PAGES
+      ? `${fromImage.length} pages from their image`
+      : `${pageList(fromImage)} from ${fromImage.length === 1 ? "its" : "their"} image`;
+  return `Read from text: ${fromText} of ${pages.length} pages; ${images}.`;
+}
+
 export function checkSummary(s: Statement): string {
   const rows = s.rows.filter((r) => r.check === "failed").length;
   const totals = s.checks.some((c) => !c.ok);

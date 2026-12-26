@@ -253,6 +253,32 @@ per document wins, or the faster one if any call is unpriced (add the deployment
 `LLM_PRICES`). With few samples a 2-point gap is one document, so label more before switching.
 The suggestion is advice only: nothing changes until you edit `.env` and restart.
 
+### Statements: images against text first
+
+```sh
+make eval-statements            # every bank under evals/private/statements/
+make eval-statements SET=enbd   # one bank
+```
+
+Reads each statement sample twice through the extract stage (S-34.24): once from its page images
+(`STATEMENT_TEXT_FIRST=false`), then text first (`true`). Each sample is uploaded as "Bank or card
+statement", so triage makes no call. It costs about two readings of every page.
+
+- **Layout:** one PDF per sample folder, `evals/private/statements/<bank>/<yyyy-mm>-<nn>/`, with
+  `expected.json` from `templates/statement.expected.json` when labelled. A PDF loose in the bank
+  folder isn't a sample.
+- **Unlocked copies only:** the eval user has no saved passwords, so a protected PDF stops at
+  "Password protected" and is listed under **Locked**. Save an unlocked copy (print to PDF) in
+  its place.
+- **Digital PDFs:** text first only changes bank-made PDFs, which have a text layer. A scanned
+  statement reads the same both ways.
+
+`evals/reports/statements-<timestamp>.md` has a conclusion (is text first at least as accurate on
+every sample: as many rows right, no more extra rows, balance checks not worse, same status), a
+table per way (pages, rows right, statements passing checks, tokens and USD per page, time), and
+one row per sample and way. Rows right needs a label; the other columns don't. Set
+`STATEMENT_TEXT_FIRST=true` in `.env` only when the conclusion says so.
+
 ## What to collect (user task)
 
 - [ ] 10–20 each: `amazon_in`, `amazon_ae`, `flipkart`, `myntra`

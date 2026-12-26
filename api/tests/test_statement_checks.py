@@ -28,9 +28,11 @@ from app.statements.checks import (
     Check,
     CheckRow,
     Header,
+    PageVerdict,
     Results,
     RowResult,
     StatementCheck,
+    check_page_read,
     check_rows,
     check_statement,
     run_checks,
@@ -501,3 +503,94 @@ def _make_correction(db: Session, user_id: uuid.UUID) -> uuid.UUID:
 
 def test_statement_corrections_are_isolated(clean_state: None) -> None:
     assert_isolated("statement_corrections", _make_correction)
+
+
+# --- One page as read, on its own (S-34.24) ---
+
+
+def _page(rows: list[dict[str, Any]], **fields: Any) -> StatementPage:
+    return StatementPage.model_validate({"transactions": rows, **fields})
+
+
+def test_a_page_whose_rows_follow_its_brought_forward_balance_is_ok() -> None:
+    page = _page(
+        [
+            {"date": "2026-11-02", "debit": "120.50", "balance": "879.50"},
+            {"date": "2026-11-05", "credit": "5000.00", "balance": "5879.50"},
+        ],
+        page_totals={"brought_forward": "1000.00"},
+    )
+    assert check_page_read(page, BANK_ACCOUNT) == PageVerdict.OK
+
+
+def test_a_page_with_a_debit_read_as_a_credit_fails() -> None:
+    page = _page(
+        [{"date": "2026-11-02", "credit": "120.50", "balance": "879.50"}],
+        opening_balance="1000.00",
+    )
+    assert check_page_read(page, BANK_ACCOUNT) == PageVerdict.FAILED
+
+
+def test_without_a_starting_balance_the_rows_are_checked_from_the_first_printed_one() -> None:
+    rows = [
+        {"date": "2026-11-02", "debit": "100.00", "balance": "900.00"},
+        {"date": "2026-11-03", "debit": "50.00", "balance": "850.00"},
+    ]
+    assert check_page_read(_page(rows), BANK_ACCOUNT) == PageVerdict.OK
+    rows[1]["balance"] = "805.00"
+    assert check_page_read(_page(rows), BANK_ACCOUNT) == PageVerdict.FAILED
+
+
+def test_rows_printed_newest_first_are_checked_from_the_bottom_up() -> None:
+    page = _page(
+        [
+            {"date": "2026-11-05", "debit": "50.00", "balance": "850.00"},
+            {"date": "2026-11-02", "debit": "100.00", "balance": "900.00"},
+        ],
+        opening_balance="1000.00",
+    )
+    assert check_page_read(page, BANK_ACCOUNT) == PageVerdict.OK
+
+
+def test_on_a_card_a_charge_adds_to_the_previous_balance() -> None:
+    row = {"date": "2026-11-02", "debit": "200.00", "balance": "1200.00"}
+    card = _page([row], account_fields={"previous_balance": "1000.00"})
+    assert check_page_read(card, CREDIT_CARD) == PageVerdict.OK
+    # On a bank account the same row takes money out: 1000.00 - 200.00 isn't 1200.00.
+    bank = _page([row], opening_balance="1000.00")
+    assert check_page_read(bank, CREDIT_CARD) == PageVerdict.OK
+    assert check_page_read(bank, BANK_ACCOUNT) == PageVerdict.FAILED
+
+
+def test_printed_page_totals_that_disagree_with_the_rows_fail() -> None:
+    rows = [{"date": "2026-11-02", "debit": "120.50"}, {"date": "2026-11-03", "debit": "10.00"}]
+    assert (
+        check_page_read(_page(rows, page_totals={"total_debits": "130.50"}), BANK_ACCOUNT)
+        == PageVerdict.OK
+    )
+    assert (
+        check_page_read(_page(rows, page_totals={"total_debits": "135.50"}), BANK_ACCOUNT)
+        == PageVerdict.FAILED
+    )
+
+
+def test_a_page_with_nothing_to_check_against_is_unchecked() -> None:
+    page = _page([{"date": "2026-11-02", "debit": "120.50"}])
+    assert check_page_read(page, BANK_ACCOUNT) == PageVerdict.UNCHECKED
+    summary = _page([], bank="Emirates NBD", period_end="2026-11-30")
+    assert check_page_read(summary, BANK_ACCOUNT) == PageVerdict.UNCHECKED
+
+
+def test_a_row_cut_by_the_page_edge_is_left_out() -> None:
+    page = _page(
+        [
+            {"date": "2026-11-02", "debit": "100.00", "balance": "900.00"},
+            {"description": "CONTINUED ON NEXT PAGE"},
+        ],
+        opening_balance="1000.00",
+    )
+    assert check_page_read(page, BANK_ACCOUNT) == PageVerdict.OK
+
+
+def test_a_page_that_gave_nothing_is_empty() -> None:
+    assert check_page_read(_page([]), BANK_ACCOUNT) == PageVerdict.EMPTY

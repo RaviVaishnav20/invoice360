@@ -616,6 +616,7 @@ class StatementPageRead(Base):
             name="uq_statement_page_reads_document_id_page_no_request_hash",
         ),
         CheckConstraint("page_no >= 1", name="page_no"),
+        CheckConstraint("read_from IN ('text', 'image', 'text_then_image')", name="read_from"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -626,6 +627,8 @@ class StatementPageRead(Base):
     request_hash: Mapped[str] = mapped_column(String(64))
     answer: Mapped[dict[str, Any]] = mapped_column(JSONB)
     repaired: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # How the page was read (S-34.24): text, image, or text_then_image. None on older rows: image.
+    read_from: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[dt.datetime] = _created_at()
 
     def __repr__(self) -> str:  # never shows the answer

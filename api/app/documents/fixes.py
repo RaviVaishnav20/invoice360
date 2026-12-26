@@ -270,7 +270,7 @@ def replace_page(
             row.source_key = row.file_key = stored.key
             row.mime = file_type.mime
             row.width = row.height = None
-            row.source_kind = row.text = row.pdf_kind = None
+            row.source_kind = row.text = row.markdown = row.pdf_kind = None
             row.quality = None
         document.sha256 = sha256
         document.mime = mime

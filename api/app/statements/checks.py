@@ -14,6 +14,9 @@ A misread amount or balance must be caught and shown, never quietly saved. Three
   - the printed total debits and credits equal the rows' sums
 - **Page checks** (`app.statements.merge.check_page`): each page's printed totals against its own
   rows, run again here so an edit can clear them.
+- **One page as read** (`check_page_read`, S-34.24): before a page read from its text is
+  accepted, its rows' running balances and its printed totals are checked on that page alone. A
+  page that fails, or gave nothing at all, is read again from its image.
 
 A check with a value missing on either side isn't run. Any failure sends the document to
 `needs_review` (`app.statements.review`).
@@ -34,7 +37,16 @@ from typing import Any
 from app.extraction.statement_schema import CREDIT_CARD
 from app.models.statement import Direction
 from app.statements.merge import PageCheck, check_page_totals
-from app.statements.models import PageTotals
+from app.statements.models import PageTotals, StatementPage
+
+
+class PageVerdict(StrEnum):
+    """One page as read, checked on its own (S-34.24)."""
+
+    OK = "ok"  # a running balance or a printed total was checked, and all agree
+    UNCHECKED = "unchecked"  # it gave rows or header values, but nothing to check them against
+    FAILED = "failed"  # a running balance or a printed total doesn't agree
+    EMPTY = "empty"  # it gave nothing at all
 
 
 class Check(StrEnum):
@@ -216,3 +228,47 @@ def run_checks(rows: Sequence[CheckRow], header: Header, pages: Sequence[PageTot
         if result == PageCheck.MISMATCH:
             statement.append(StatementCheck(f"page_{page_no}", None, None, ok=False))
     return Results(rows=row_results, statement=statement, pages=page_results)
+
+
+def _page_start(page: StatementPage, account_type: str) -> Decimal | None:
+    """The balance before a page's first row (in time), when the page prints it."""
+    if page.page_totals.brought_forward is not None:
+        return page.page_totals.brought_forward
+    if account_type == CREDIT_CARD and page.account_fields.previous_balance is not None:
+        return page.account_fields.previous_balance
+    return page.opening_balance
+
+
+def _gave_anything(page: StatementPage) -> bool:
+    header = page.model_dump(exclude={"transactions", "account_fields", "extras", "page_totals"})
+    return (
+        bool(page.transactions)
+        or any(v is not None for v in header.values())
+        or any(v is not None for v in page.account_fields.model_dump().values())
+        or bool(page.extras)
+        or page.page_totals.printed()
+    )
+
+
+def check_page_read(page: StatementPage, account_type: str) -> PageVerdict:
+    """One page as read, on its own: each row's running balance from the balance before it (the
+    page's brought forward, else its opening or previous balance, else the first printed one),
+    and the page's printed totals against its rows. A row cut by the page edge, with no amount,
+    is left out."""
+    rows: list[CheckRow] = []
+    for r in page.transactions:
+        amount, direction = (
+            (r.debit, Direction.DEBIT) if r.debit is not None else (r.credit, Direction.CREDIT)
+        )
+        if amount is not None:
+            rows.append(CheckRow(r.date or r.posting_date, amount, direction, r.balance, 1))
+    if not rows and not _gave_anything(page):
+        return PageVerdict.EMPTY
+    row_results = check_rows(rows, account_type, _page_start(page, account_type))
+    debits, credits = _sums(rows)
+    totals = check_page_totals(page.page_totals, debits, credits, account_type)
+    if totals == PageCheck.MISMATCH or any(r.check == Check.FAILED for r in row_results):
+        return PageVerdict.FAILED
+    if totals == PageCheck.OK or any(r.check == Check.OK for r in row_results):
+        return PageVerdict.OK
+    return PageVerdict.UNCHECKED

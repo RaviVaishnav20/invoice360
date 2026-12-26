@@ -84,6 +84,7 @@ class PageOut(BaseModel):
     page_no: int
     check: str  # ok, mismatch or none
     totals: dict[str, Decimal | None]
+    read_from: str = "image"  # text, image or text_then_image (S-34.24)
 
 
 class TransactionOut(BaseModel):
@@ -256,6 +257,7 @@ def _page_out(page: dict[str, Any]) -> PageOut:
         page_no=page["page_no"],
         check=page.get("check", "none"),
         totals=page.get("totals") or {},
+        read_from=page.get("read_from") or "image",
     )
 
 

@@ -718,6 +718,16 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     statements and names the months that don't add up, and its panel links to each month.
     Reading it again keeps the parts it finds again and deletes the others. Overlap with
     statements uploaded before (S-25.5) works per part, in page order
+  - text first (S-34.24, `STATEMENT_TEXT_FIRST`, off by default): preprocessing keeps a digital
+    page's markdown (`document_pages.markdown`: ruled tables as markdown tables with their
+    headers, other text with each word at its column). Such a page is read from that alone, with
+    no image. The answer is checked on its own (running balances from the page's brought-forward
+    or opening balance, and its printed totals). A page that fails, gives nothing, or whose text
+    call is refused or still fails the schema, is read again with its image, as above. Both calls
+    are logged; `+text` ends the text call's prompt version. Each page records how it was read
+    (`statements.pages[].read_from`: text, image or text_then_image), and the review screen says
+    so. Scanned pages, photos and screenshots are always read from their image. `make
+    eval-statements` compares the two ways on the samples
 - **CSV/XLSX (S-25.4):**
   - uploaded like any file, told by content: an Excel workbook, or text whose first lines split
     into the same columns. No pages are rendered, the quality gate has nothing to grade, and

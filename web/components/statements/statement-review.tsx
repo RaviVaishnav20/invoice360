@@ -34,6 +34,7 @@ import {
   checkDetail,
   checkLabel,
   checkSummary,
+  readFromLine,
   headerFieldsFor,
   headerForm,
   headerFormError,
@@ -194,6 +195,7 @@ function Summary({ statement }: { statement: Statement }) {
     statement.periodStart && statement.periodEnd
       ? `${formatDay(statement.periodStart)} to ${formatDay(statement.periodEnd)}`
       : null;
+  const readFrom = readFromLine(statement.pages);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -205,6 +207,11 @@ function Summary({ statement }: { statement: Statement }) {
         </span>
       </div>
       {period && <p className="-mt-1 text-sm text-muted-foreground">{period}</p>}
+      {readFrom && (
+        <p className="-mt-1 text-xs text-muted-foreground" data-testid="statement-read-from">
+          {readFrom}
+        </p>
+      )}
       <p
         role="status"
         data-testid="statement-check-summary"

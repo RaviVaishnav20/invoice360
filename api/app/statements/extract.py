@@ -15,6 +15,15 @@ Each call gets:
   own PDF text layer, wrapped as document data;
 - **image:** that page only, labelled "Page i of n".
 
+Text first (S-34.24, `STATEMENT_TEXT_FIRST`): a digital PDF page with markdown
+(`document_pages.markdown`) is read from that alone, with no image: the user message is
+`schemas/statements/extract/text/v1/user.md` and the page's markdown in its data wrapper, and
+`llm_calls.prompt_version` ends in `+text`. The answer is checked on its own
+(`app.statements.checks.check_page_read`). A page that doesn't add up, or gave nothing, is read
+again as above, with its image; so is one whose text call was refused or still failed the schema
+after its repair. Both calls are logged. Each page records how it was read (`read_from`: `text`,
+`image` or `text_then_image`). Scanned pages, photos and screenshots are read as above.
+
 The answer must load into `StatementPage` (real dates, amounts that fit NUMERIC(14,2), a debit or a
 credit per row). If it doesn't, one repair call is made with the failing paths and rule names
 (never the values).
@@ -41,7 +50,7 @@ import json
 import logging
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 
@@ -67,14 +76,25 @@ from app.llm.router import CallContext, StageRouter, get_provider
 from app.models import Document, StatementPageRead
 from app.pipeline.extract import take_override
 from app.pipeline.pages import document_text, load_pages, page_images
+from app.pipeline.preprocess import DIGITAL
 from app.registry.resolve import Resolution
+from app.statements.checks import PageVerdict, check_page_read
 from app.statements.models import StatementPage
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
 PROMPT_DIR = Path("statements") / "extract" / "v1"
+TEXT_PROMPT_DIR = Path("statements") / "extract" / "text" / "v1"
 SCHEMA_NAME = "statement_page"
+# Added to `llm_calls.prompt_version` for a page read from its text.
+TEXT_SUFFIX = "+text"
+_TEXT_END = "</page_text>"
+
+# How a page was read (`statement_page_reads.read_from`, `statements.pages[].read_from`).
+FROM_TEXT = "text"
+FROM_IMAGE = "image"
+FROM_TEXT_THEN_IMAGE = "text_then_image"
 
 # Text-layer caps for one page: a full page of rows, with room to spare.
 PAGE_TEXT_LIMIT = 16_000
@@ -87,6 +107,12 @@ class Prompt:
     document_text: str
     repair: str
     no_region: str
+
+
+@dataclass(frozen=True)
+class TextPrompt:
+    user: str
+    page_text: str
 
 
 @dataclass(frozen=True)
@@ -103,6 +129,12 @@ class PageRequest:
     page_no: int
     messages: list[ChatMessage]
     images: list[ImageInput]
+    # Text first (S-34.24): this request is the page's text, and `fallback` its image request.
+    fallback: "PageRequest | None" = None
+
+    @property
+    def from_text(self) -> bool:
+        return self.fallback is not None
 
 
 @dataclass(frozen=True)
@@ -110,6 +142,7 @@ class PageResult:
     page_no: int
     page: StatementPage
     repaired: bool
+    read_from: str = FROM_IMAGE
 
 
 class PagesNotRead(LLMProviderError):
@@ -132,6 +165,22 @@ class PagesNotRead(LLMProviderError):
 def is_refusal(exc: BaseException) -> bool:
     """A page the model refused to read, rather than a call that failed."""
     return isinstance(exc, ContentRefused | LLMRefusalError)
+
+
+@cache
+def load_text_prompt(schemas_path: Path) -> TextPrompt:
+    """The text-first prompt files in `<schemas_path>/statements/extract/text/v1/`."""
+    folder = schemas_path / TEXT_PROMPT_DIR
+    try:
+        return TextPrompt(
+            user=(folder / "user.md").read_text(encoding="utf-8").strip(),
+            page_text=(folder / "page_text.md").read_text(encoding="utf-8").strip(),
+        )
+    except OSError as exc:
+        raise LLMConfigError(
+            f"could not read the statement text prompt in {folder} ({type(exc).__name__}); "
+            "check SCHEMAS_PATH"
+        ) from None
 
 
 @cache
@@ -165,10 +214,25 @@ def plan_for(
     return Plan(system=system, schema=schema, prompt_version=resolution.prompt_version)
 
 
+def text_message(text_prompt: TextPrompt, markdown: str, number: int, count: int) -> ChatMessage:
+    """The text-first user message: the instructions, then the page's markdown as data. The
+    closing tag can't appear inside, so the text can't end the data block early."""
+    body = markdown.replace(_TEXT_END, "")[:PAGE_TEXT_LIMIT].strip()
+    content = text_prompt.user.replace("{number}", str(number)).replace("{count}", str(count))
+    wrapped = text_prompt.page_text.replace("{text}", body)
+    return {"role": "user", "content": f"{content}\n\n{wrapped}"}
+
+
 def build_requests(
-    prompt: Prompt, db: Session, document: Document, storage: Storage
+    prompt: Prompt,
+    db: Session,
+    document: Document,
+    storage: Storage,
+    text_prompt: TextPrompt | None = None,
 ) -> list[PageRequest]:
-    """One request per page, in page order: its message, its text layer and its image."""
+    """One request per page, in page order: its message, its text layer and its image. With
+    `text_prompt` (text first), a digital page with markdown is a text-only request whose
+    fallback is that image request."""
     pages = load_pages(db, document)
     count = str(len(pages))
     requests: list[PageRequest] = []
@@ -181,7 +245,11 @@ def build_requests(
         )
         if text is not None:
             content = f"{content}\n\n{text}"
-        requests.append(PageRequest(number, [{"role": "user", "content": content}], images))
+        request = PageRequest(number, [{"role": "user", "content": content}], images)
+        if text_prompt is not None and page.pdf_kind == DIGITAL and page.markdown:
+            message = text_message(text_prompt, page.markdown, number, len(pages))
+            request = PageRequest(number, [message], [], fallback=request)
+        requests.append(request)
     return requests
 
 
@@ -204,10 +272,16 @@ def repair_message(prompt: Prompt, error: SchemaValidationError) -> ChatMessage:
     return {"role": "user", "content": prompt.repair.replace("{errors}", lines)}
 
 
-def read_page(
+def text_context(context: CallContext) -> CallContext:
+    """The context of a text-first call: its prompt version ends in `+text`."""
+    version = f"{context.prompt_version or ''}{TEXT_SUFFIX}"[-64:]
+    return replace(context, prompt_version=version)
+
+
+def _read_once(
     router: StageRouter, prompt: Prompt, plan: Plan, request: PageRequest, context: CallContext
 ) -> PageResult:
-    """One page, with one repair call if the answer doesn't load."""
+    """One request, with one repair call if the answer doesn't load."""
 
     def ask(messages: list[ChatMessage]) -> StatementPage:
         data, _ = router.complete_structured(
@@ -225,6 +299,40 @@ def read_page(
         )
         repaired = ask([*request.messages, repair_message(prompt, exc)])
         return PageResult(request.page_no, repaired, True)
+
+
+def read_page(
+    router: StageRouter,
+    prompt: Prompt,
+    plan: Plan,
+    request: PageRequest,
+    context: CallContext,
+    account_type: str,
+) -> PageResult:
+    """One page. Read from its text first when the request is a text one (S-34.24): an answer
+    that doesn't add up, or gave nothing, or a text call refused or failing the schema after its
+    repair, is followed by the page's image request. A rate limit or a provider error isn't: the
+    image call would meet it too, so it propagates and the stage is retried."""
+    fallback = request.fallback
+    if fallback is None:
+        return _read_once(router, prompt, plan, request, context)
+    try:
+        result = _read_once(router, prompt, plan, request, text_context(context))
+    except (ContentRefused, LLMRefusalError, SchemaValidationError) as exc:
+        reason = type(exc).__name__
+    else:
+        verdict = check_page_read(result.page, account_type)
+        if verdict in (PageVerdict.OK, PageVerdict.UNCHECKED):
+            return replace(result, read_from=FROM_TEXT)
+        reason = f"checks {verdict.value}"
+    log.info(
+        "statement: document %s page %s read from text: %s; reading its image",
+        context.document_id,
+        request.page_no,
+        reason,
+    )
+    result = _read_once(router, prompt, plan, fallback, context)
+    return replace(result, read_from=FROM_TEXT_THEN_IMAGE)
 
 
 def request_hash(plan: Plan, request: PageRequest) -> str:
@@ -248,7 +356,9 @@ def saved_pages(db: Session, document: Document, hashes: dict[int, str]) -> dict
         if hashes.get(row.page_no) != row.request_hash:
             continue
         try:
-            found[row.page_no] = PageResult(row.page_no, check_page(row.answer), row.repaired)
+            found[row.page_no] = PageResult(
+                row.page_no, check_page(row.answer), row.repaired, row.read_from or FROM_IMAGE
+            )
         except SchemaValidationError:
             continue  # the page model changed since: read it again
     return found
@@ -280,6 +390,7 @@ def keep_page(
                     request_hash=digest,
                     answer=result.page.model_dump(mode="json"),
                     repaired=result.repaired,
+                    read_from=result.read_from,
                 )
             )
             db.commit()
@@ -310,7 +421,8 @@ def extract_pages(
     settings = get_settings()
     prompt = load_prompt(settings.schemas_path)
     plan = plan_for(settings.schemas_path, prompt, resolution, account_type, country)
-    requests = build_requests(prompt, db, document, storage or get_storage())
+    text_prompt = load_text_prompt(settings.schemas_path) if settings.statement_text_first else None
+    requests = build_requests(prompt, db, document, storage or get_storage(), text_prompt)
     override = take_override(document, Stage.STATEMENT_EXTRACT)
     router = get_provider(Stage.STATEMENT_EXTRACT, override=override)
     context = CallContext(
@@ -329,7 +441,7 @@ def extract_pages(
         )
 
     def read_and_keep(request: PageRequest) -> PageResult:
-        result = read_page(router, prompt, plan, request, context)
+        result = read_page(router, prompt, plan, request, context, account_type)
         keep_page(
             document.user_id, document.id, plan.prompt_version, hashes[request.page_no], result
         )

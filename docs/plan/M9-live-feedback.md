@@ -734,20 +734,21 @@ long statements are cheaper, quicker and exact to the fils, with the page image 
 text doesn't add up.
 
 **Tasks**
-- [ ] Note: the user's HDFC statements (S-34.23) are scanned, with no text layer, so they keep
+- [x] Note: the user's HDFC statements (S-34.23) are scanned, with no text layer, so they keep
   being read from images; this story helps bank-made (digital) PDFs only.
-- [ ] For a digital page (`pdf_kind = digital`), turn the page into markdown with PyMuPDF (text
+- [x] For a digital page (`pdf_kind = digital`), turn the page into markdown with PyMuPDF (text
   in reading order, and tables from `find_tables()` with their column headers kept); kept on the
   page at preprocessing, never logged.
-- [ ] The statement extract call for a digital page sends that markdown only, no image (a new
+- [x] The statement extract call for a digital page sends that markdown only, no image (a new
   user prompt version saying the table is the page's own text).
-- [ ] After the page is read, the balance checks (S-25.3) run on it: running balance, and the
+- [x] After the page is read, the balance checks (S-25.3) run on it: running balance, and the
   page totals when printed. A page that fails is read again with its image as today; both calls
   are logged, and the page records which way it was read.
-- [ ] Scanned pages, photos and screenshots go on as today.
-- [ ] `make eval` compares text-first and image reading on the statement samples: rows found,
+- [x] Scanned pages, photos and screenshots go on as today.
+- [x] `make eval` compares text-first and image reading on the statement samples: rows found,
   amounts right, balance checks passed, tokens and cost per page. Text-first is the default only
-  if it is at least as accurate.
+  if it is at least as accurate. (Built; `STATEMENT_TEXT_FIRST` stays off until `make
+  eval-statements` runs on unlocked digital samples.)
 
 **Acceptance criteria:** pytest: a fixture digital statement page becomes a markdown table with
 its columns; a text-first page that passes the checks makes no image call; one that fails is read

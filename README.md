@@ -151,6 +151,12 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **Statement pages (S-25.2):** a PDF statement is read one page per AI call, in parallel,
   `STATEMENT_PAGE_CONCURRENCY` (4) calls at a time per statement; the rate limits above still
   apply to each call. Its rows are saved in `statements` and `transactions`.
+- **Statements read from their text (S-34.24):** with `STATEMENT_TEXT_FIRST=true` (default
+  false), a bank-made (digital) PDF page is sent as markdown made from its text, with no image.
+  The page's balance checks run on the answer; a page that doesn't add up (or gives nothing) is
+  read again from its image. Scanned pages are always read from their image. The statement's
+  review screen says which pages were read which way. Turn it on once `make eval-statements`
+  shows it is as accurate on your banks' statements.
 - **Merchant names (S-26.1):** each transaction's description is parsed for POS, UPI, NEFT, IMPS,
   RTGS and ATM formats, then named from the brand list in `schemas/merchants/v1/rules.json`, the
   global `merchant_aliases` cache, or one batched `merchant` AI call (small model, up to 100 texts
