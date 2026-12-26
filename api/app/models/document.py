@@ -162,19 +162,25 @@ class Document(Base):
             name="fk_documents_split_from_documents",
             ondelete="CASCADE",
         ),
+        # A crop (S-34.12, `split_box`) holds one page and is never split again; a part cut by
+        # page may be, when its page held several receipts.
         CheckConstraint(
-            "(split_from IS NULL AND split_first_page IS NULL AND split_last_page IS NULL)"
+            "(split_from IS NULL AND split_first_page IS NULL AND split_last_page IS NULL"
+            " AND split_box IS NULL)"
             " OR (split_from IS NOT NULL AND split_first_page >= 1"
-            " AND split_last_page >= split_first_page AND status <> 'split')",
+            " AND split_last_page >= split_first_page"
+            " AND (split_box IS NULL"
+            " OR (split_last_page = split_first_page AND status <> 'split')))",
             name="split_pages",
         ),
         # The same pages of one original make one part only, so a split run again adds none.
+        # Crops are told apart by their box, which their id comes from.
         Index(
             "uq_documents_split_from_first_page",
             "split_from",
             "split_first_page",
             unique=True,
-            postgresql_where=text("split_from IS NOT NULL"),
+            postgresql_where=text("split_from IS NOT NULL AND split_box IS NULL"),
         ),
         # The AI stage a paused document waits before (S-33.2).
         CheckConstraint(
@@ -262,6 +268,11 @@ class Document(Base):
     split_from: Mapped[uuid.UUID | None] = mapped_column()
     split_first_page: Mapped[int | None] = mapped_column(Integer)
     split_last_page: Mapped[int | None] = mapped_column(Integer)
+    # On a crop (S-34.12): its box on that page, {left, top, right, bottom} in thousandths of the
+    # page's width and height, with the paper's rotated `corners` when its outline was found.
+    split_box: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # The boxes proposed for "Mark the receipts" while its receipts wait to be marked (S-34.12).
+    receipt_boxes: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     # The AI stage it goes on from when its user is under budget again, while `paused` (S-33.2).
     paused_stage: Mapped[str | None] = mapped_column(String(32))
     # Passwords the user typed that didn't open it (S-24.3): at most five, 0 again once it opens

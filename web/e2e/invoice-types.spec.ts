@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // Read-only: the e2e runs against the dev database, where a saved type version can never be
 // deleted. Creating, activating and rolling back versions is covered by the API tests
 // (api/tests/test_type_admin.py). `make e2e` seeds the admin and the invoice types first.
@@ -16,7 +18,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(ADMIN_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

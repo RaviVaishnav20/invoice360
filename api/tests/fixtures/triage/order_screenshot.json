@@ -17,6 +17,7 @@
   "receipts_per_page": [
     1
   ],
+  "receipt_boxes": [],
   "source_kind": "screenshot",
   "doc_kind": "order_screenshot",
   "merchant_name": "Amazon.ae",

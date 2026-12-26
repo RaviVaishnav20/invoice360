@@ -221,7 +221,7 @@ describe("documents list", () => {
   it("shows the model's reason for not a bill, and the note for several receipts", () => {
     const reason = "Restaurant menu, no purchase";
     expect(shownReason(doc({ status: "not_a_bill", reason }))).toBe(reason);
-    const several = "Several receipts on one page. Upload each one on its own";
+    const several = "Several receipts here. Mark each one to read it on its own";
     expect(shownReason(doc({ status: "needs_review", reason: several }))).toBe(several);
   });
 

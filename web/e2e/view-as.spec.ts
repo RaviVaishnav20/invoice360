@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // Admin "view as" (S-15.2). `make e2e` seeds the E2E admin and the E2E user, who has invoices
 // from "E2E Corner Shop" (app.cli E2E_INVOICES). View-as belongs to one session, so the desktop
 // and phone runs don't affect each other.
@@ -16,7 +18,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(ADMIN_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

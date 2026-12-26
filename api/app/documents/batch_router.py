@@ -84,6 +84,8 @@ class BatchDocumentOut(BaseModel):
     split_from: uuid.UUID | None = None
     split_first_page: int | None = None
     split_last_page: int | None = None
+    # On a crop of a photo or page holding several receipts: its box (S-34.12).
+    split_box: dict[str, object] | None = None
     # What triage said it is (`contract` for a service contract, S-21.4); None before triage.
     doc_kind: str | None
     # For a document imported from Gmail (S-34.2): the email's sender, subject and date, and the
@@ -185,6 +187,7 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
                 split_from=d.split_from,
                 split_first_page=d.split_first_page,
                 split_last_page=d.split_last_page,
+                split_box=d.split_box,
                 doc_kind=d.doc_kind,
                 source_email=SourceEmail.model_validate(d.source_email) if d.source_email else None,
                 gmail_account=gmail.get(d.connected_account_id) if d.connected_account_id else None,

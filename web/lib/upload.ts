@@ -2,6 +2,7 @@
 // not fetch, because only XHR reports upload progress.
 
 import { apiErrorMessage } from "@/lib/api";
+import type { Box } from "@/lib/receipt-boxes";
 import { parseDocumentSource, type SourceEmail } from "@/lib/source-email";
 
 /** Same limits as the API (api/app/documents/service.py). */
@@ -245,6 +246,8 @@ export type RecentDocument = {
   splitFrom?: string | null;
   splitFirstPage?: number | null;
   splitLastPage?: number | null;
+  /** On a crop of a photo or page holding several receipts: its box (S-34.12). */
+  splitBox?: Box | null;
   /** What triage said it is, e.g. `contract` (S-21.4). */
   docKind?: string | null;
   /** The email it was imported from and its Gmail account (S-34.2); null for an upload. */

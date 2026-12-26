@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // `make e2e` runs `python -m app.cli seed-e2e` first, which gives the E2E user exactly one unread
 // notification ("Welcome to Invoice 360") and the admin none.
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
@@ -16,7 +18,7 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
@@ -45,7 +47,7 @@ test("the user's bell shows 1 unread; marking it read clears the count", async (
 
   // Still read after a reload: it was saved, not just hidden.
   await page.reload();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await expect(bell(page)).toHaveAccessibleName("Notifications");
 });
 

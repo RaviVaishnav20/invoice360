@@ -3,6 +3,8 @@ import { deflateSync } from "node:zlib";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // The images are made here, with random pixels, so every run uploads new files: nothing from
 // evals/private/ is needed and duplicates of earlier runs don't get in the way.
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
@@ -17,7 +19,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(USER_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

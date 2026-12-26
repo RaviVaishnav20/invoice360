@@ -11,6 +11,7 @@ import { SourceEmailLines } from "@/components/upload/source-email-lines";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { PasswordPromptForm } from "@/components/viewer/password-prompt";
+import { ReceiptMarker } from "@/components/viewer/receipt-marker";
 import { callApi } from "@/lib/api";
 import { partOfLabel, splitIntoLabel } from "@/lib/splits";
 import { statementHref } from "@/lib/statements";
@@ -42,6 +43,8 @@ const PHOTO_ACCEPT = ".jpg,.jpeg,.png,.webp,.heic,.heif,image/*";
  * its fixes (S-6.3); `onChanged` is called after one is made. `retakePage`, from a failed quality
  * check's notification, puts the focus on that page's Retake button (S-16.3). `onOpenDocument`
  * opens another document in the panel: the parts of a split document and its original (S-34.11).
+ * A photo or page holding several receipts can have them marked here, each cropped into a part
+ * (S-34.12).
  */
 export function DocumentPanel({
   documentId,
@@ -59,6 +62,9 @@ export function DocumentPanel({
   onOpenDocument?: (id: string) => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [reloads, setReloads] = useState(0);
+  // "Mark the receipts" open: the document whose receipts are marked, from the one shown.
+  const [marking, setMarking] = useState<{ from: string; on: string } | null>(null);
 
   useEffect(() => {
     if (!documentId) return;
@@ -75,7 +81,7 @@ export function DocumentPanel({
     return () => {
       live = false;
     };
-  }, [documentId, liveStatus]);
+  }, [documentId, liveStatus, reloads]);
 
   // Until the new document arrives, don't show the one opened before.
   const current = loaded?.id === documentId ? loaded : null;
@@ -84,6 +90,20 @@ export function DocumentPanel({
   const changed = (next: ViewerDocument) => {
     setLoaded({ id: next.id, doc: next, error: null });
     onChanged?.();
+  };
+
+  const markingOn = marking && doc && marking.from === doc.id ? marking.on : null;
+
+  const marked = (next: ViewerDocument) => {
+    setMarking(null);
+    if (next.id === documentId) {
+      changed(next);
+      return;
+    }
+    // Marked on a crop's original: the crop may be gone; show the original.
+    onChanged?.();
+    if (onOpenDocument) onOpenDocument(next.id);
+    else setReloads((n) => n + 1);
   };
 
   return (
@@ -113,20 +133,31 @@ export function DocumentPanel({
                 />
               </div>
             )}
-            <SplitBar doc={doc} onOpen={onOpenDocument} />
-            <ContractBar doc={doc} />
-            <StatementBar doc={doc} />
-            <FixBar
-              key={`fix:${doc.id}:${doc.version}`}
-              doc={doc}
-              focusRetake={retakePage}
-              onChanged={changed}
-            />
-            <DocumentViewer
-              key={`view:${doc.id}:${doc.version}`}
-              source={viewSource(doc)}
-              openUrl={openUrl(doc)}
-            />
+            {markingOn ? (
+              <ReceiptMarker
+                documentId={markingOn}
+                onSaved={marked}
+                onCancel={() => setMarking(null)}
+              />
+            ) : (
+              <>
+                <SplitBar doc={doc} onOpen={onOpenDocument} />
+                <ContractBar doc={doc} />
+                <StatementBar doc={doc} />
+                <FixBar
+                  key={`fix:${doc.id}:${doc.version}`}
+                  doc={doc}
+                  focusRetake={retakePage}
+                  onChanged={changed}
+                />
+                <ReceiptsBar doc={doc} onMark={(on) => setMarking({ from: doc.id, on })} />
+                <DocumentViewer
+                  key={`view:${doc.id}:${doc.version}`}
+                  source={viewSource(doc)}
+                  openUrl={openUrl(doc)}
+                />
+              </>
+            )}
           </>
         ) : (
           <div aria-busy="true" className="m-4 flex-1 animate-pulse rounded-lg bg-muted" />
@@ -143,9 +174,23 @@ function SplitBar({ doc, onOpen }: { doc: ViewerDocument; onOpen?: (id: string) 
   if (doc.status === "split") {
     return (
       <div data-testid="split-bar" className="flex flex-col gap-2 border-b px-4 py-3">
-        <p className="text-sm text-muted-foreground">
-          {splitIntoLabel(doc.splitParts.length)}. Each one is read and counted on its own.
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">
+            {splitIntoLabel(doc.splitParts.length)}. Each one is read and counted on its own.
+          </p>
+          {/* A page cut from a longer upload, whose receipts were cropped in turn (S-34.12). */}
+          {onOpen && doc.splitFrom && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0"
+              onClick={() => onOpen(doc.splitFrom!)}
+            >
+              View original
+            </Button>
+          )}
+        </div>
         {onOpen && <PartLinks parts={doc.splitParts} onOpen={onOpen} />}
       </div>
     );
@@ -153,19 +198,51 @@ function SplitBar({ doc, onOpen }: { doc: ViewerDocument; onOpen?: (id: string) 
   if (!doc.splitFrom) return null;
   const original = doc.splitFrom;
   const part = partOfLabel(doc.id, doc.splitParts);
+  const crop = doc.splitParts.find((p) => p.id === doc.id)?.box;
   return (
     <div
       data-testid="split-bar"
       className="flex items-center justify-between gap-2 border-b px-4 py-3"
     >
       <p className="min-w-0 text-sm text-muted-foreground">
-        {part ?? "A part"} of {doc.splitFromFilename ?? "an upload"}
+        {part ?? "A part"} {crop ? "from" : "of"} {doc.splitFromFilename ?? "an upload"}
       </p>
       {onOpen && (
         <Button type="button" size="sm" variant="outline" onClick={() => onOpen(original)}>
           View original
         </Button>
       )}
+    </div>
+  );
+}
+
+/** "Mark the receipts" (S-34.12): on a photo or page whose receipts wait to be marked, once
+ * cropped (to mark them again), or on a crop that still holds several (marked on its original). */
+function ReceiptsBar({ doc, onMark }: { doc: ViewerDocument; onMark: (on: string) => void }) {
+  const on = doc.markReceiptsOn;
+  if (!on) return null;
+  const waiting = doc.status === "needs_review";
+  const note =
+    on !== doc.id
+      ? "Still several receipts here. Mark them on the photo this was cut from."
+      : waiting
+        ? null // the fix bar says why
+        : "Receipt cut wrong or one missing? Mark them again.";
+  return (
+    <div
+      data-testid="receipts-bar"
+      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+    >
+      {note && <p className="min-w-0 text-sm text-muted-foreground">{note}</p>}
+      <Button
+        type="button"
+        size="sm"
+        variant={waiting ? "default" : "outline"}
+        className="shrink-0"
+        onClick={() => onMark(on)}
+      >
+        Mark the receipts
+      </Button>
     </div>
   );
 }

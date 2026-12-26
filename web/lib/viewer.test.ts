@@ -42,6 +42,7 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   splitFrom: null,
   splitParts: [],
   splitFromFilename: null,
+  markReceiptsOn: null,
   sourceEmail: null,
   gmailAccount: null,
   ...over,
@@ -82,6 +83,7 @@ describe("parseDocumentDetail", () => {
       splitFrom: null,
       splitParts: [],
       splitFromFilename: null,
+      markReceiptsOn: null,
       sourceEmail: null,
       gmailAccount: null,
     });
@@ -103,8 +105,8 @@ describe("parseDocumentDetail", () => {
     expect(parsed?.splitFrom).toBe("orig");
     expect(parsed?.splitFromFilename).toBe("order.pdf");
     expect(parsed?.splitParts).toEqual([
-      { id: "p1", firstPage: 1, lastPage: 1 },
-      { id: "p2", firstPage: 2, lastPage: 2 },
+      { id: "p1", firstPage: 1, lastPage: 1, box: null },
+      { id: "p2", firstPage: 2, lastPage: 2, box: null },
     ]);
   });
 

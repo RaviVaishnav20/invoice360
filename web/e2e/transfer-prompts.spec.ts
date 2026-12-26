@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // Transfers to check: pick the account it went to (S-34.8). `make e2e` seeds the E2E user with
 // "e2e-prompt-statement.pdf": a current account's statement holding one probable own transfer per
 // project whose description names no account, and an "E2E Prompt savings ••5501" account. Each
@@ -17,7 +19,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(USER_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

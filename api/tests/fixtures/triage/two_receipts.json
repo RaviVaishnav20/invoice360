@@ -21,6 +21,7 @@
   "receipts_per_page": [
     2
   ],
+  "receipt_boxes": [],
   "source_kind": "photo",
   "doc_kind": "receipt",
   "merchant_name": "Carrefour",

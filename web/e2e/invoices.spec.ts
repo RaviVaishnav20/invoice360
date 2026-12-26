@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // The invoice list (S-8.1). `make e2e` seeds the E2E user with three invoices from
 // "E2E Corner Shop" (app.cli E2E_INVOICES): E2E-1 grocery 42.50, E2E-2 dining 118.00 (needs
 // review), E2E-3 grocery 7.25. Other specs may add invoices, so each check searches for the shop.
@@ -16,7 +18,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(USER_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
@@ -123,7 +125,7 @@ test("an admin approves the last invoice in review", async ({ page }, testInfo) 
   await page.getByLabel("Email").fill("e2e-admin@example.com");
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 
   await page.goto("/invoices");

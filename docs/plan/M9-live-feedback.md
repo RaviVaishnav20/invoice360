@@ -336,15 +336,15 @@ more than one receipt on it, I want each one read on its own, not a request to t
 again.
 
 **Tasks**
-- [ ] Find each receipt's box with OpenCV (paper outlines against the background) and check the
+- [x] Find each receipt's box with OpenCV (paper outlines against the background) and check the
   count against triage's; when they disagree, use the boxes from the model (a v4 triage field).
-- [ ] Crop and deskew each box; each becomes a part (`split_from` plus its box) that goes through
+- [x] Crop and deskew each box; each becomes a part (`split_from` plus its box) that goes through
   the quality gate and the normal pipeline. Works on a page handed over by S-34.11 too.
-- [ ] When boxes overlap, the counts still disagree, or a crop fails the quality gate, the document
+- [x] When boxes overlap, the counts still disagree, or a crop fails the quality gate, the document
   is `needs_review` with "Mark the receipts": draw or adjust a box on the image; saving the boxes
   makes the split.
-- [ ] The same boxes never make new parts; changed boxes replace the parts.
-- [ ] The "photograph separately" message is gone.
+- [x] The same boxes never make new parts; changed boxes replace the parts.
+- [x] The "photograph separately" message is gone.
 
 **Acceptance criteria:** pytest: fixture photos of 2 and 3 receipts give 2 and 3 crops; disagreeing
 counts give `needs_review`; saved boxes replace earlier parts without duplicates; isolation of the

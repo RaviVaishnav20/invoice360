@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // Statements joined in one PDF (S-34.7). `make e2e` seeds the E2E user with
 // "e2e-yearly-statement.pdf": a card statement PDF holding two monthly statements, January (adds
 // up) and February (doesn't), in an upload batch of its own. The Upload tab is narrowed to that
@@ -17,7 +19,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(USER_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

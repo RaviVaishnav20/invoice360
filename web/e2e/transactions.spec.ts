@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // The transactions list and reclassifying (S-29.3). `make e2e` seeds "E2E Current ••9191" with a
 // salary and an AED 600 own transfer per project ("E2E TRANSFER DESKTOP" / "E2E TRANSFER PHONE"),
 // so the desktop and phone runs each change their own row. The test puts it back at the end.
@@ -16,7 +18,7 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

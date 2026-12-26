@@ -14,6 +14,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.documents.keys import document_prefix
+from app.documents.splitting import in_part_order
 from app.documents.states import transition
 from app.models import Batch, Document, DocumentEvent, DocumentStatus, Invoice
 from app.pipeline.tasks import start_pipeline
@@ -83,7 +84,8 @@ def list_batches(
 
 def batch_documents(db: Session, user_id: uuid.UUID, batch_id: uuid.UUID) -> list[Document]:
     """The batch's documents in upload order (S-17.3), each part cut from a document right after
-    it, in page order (S-34.11)."""
+    it, in page order (S-34.11), and the receipts cropped from a part right after that part, in
+    reading order (S-34.12)."""
     documents = list(db.scalars(_documents_of(user_id, batch_id).order_by(Document.seq)).all())
     parts: dict[uuid.UUID, list[Document]] = {}
     for d in documents:
@@ -91,11 +93,15 @@ def batch_documents(db: Session, user_id: uuid.UUID, batch_id: uuid.UUID) -> lis
             parts.setdefault(d.split_from, []).append(d)
     ids = {d.id for d in documents}
     ordered: list[Document] = []
+
+    def add(document: Document) -> None:
+        ordered.append(document)
+        for part in in_part_order(parts.get(document.id, [])):
+            add(part)
+
     for d in documents:
-        if d.split_from is not None and d.split_from in ids:
-            continue  # listed after its original
-        ordered.append(d)
-        ordered.extend(sorted(parts.get(d.id, []), key=lambda p: p.split_first_page or 0))
+        if d.split_from is None or d.split_from not in ids:
+            add(d)  # its parts are listed after it
     return ordered
 
 

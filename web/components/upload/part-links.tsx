@@ -1,9 +1,10 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { pagesLabel, type SplitPart } from "@/lib/splits";
+import { partName, type SplitPart } from "@/lib/splits";
 
-/** One button per part of a split document (S-34.11), each opening that part. */
+/** One button per part of a split document (S-34.11), or per receipt cropped from it (S-34.12),
+ * each opening that part. */
 export function PartLinks({
   parts,
   onOpen,
@@ -15,7 +16,7 @@ export function PartLinks({
   return (
     <ul className="flex flex-wrap gap-1.5" aria-label="Parts">
       {parts.map((part, i) => {
-        const pages = pagesLabel(part);
+        const pages = partName(parts, i);
         return (
           <li key={part.id}>
             <Button

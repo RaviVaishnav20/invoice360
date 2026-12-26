@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { SIGN_IN_TIMEOUT } from "./timeouts";
+
 // Opening a "password needed" document with a saved password (S-34.5). `make e2e` seeds the E2E
 // admin's own statements, one per project ("E2ESavedBank_Statement_<project>.pdf"), locked with a
 // password made up for the run and saved for "E2E Saved Bank", plus a saved password for "E2E
@@ -20,7 +22,7 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(ADMIN_EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByTestId("app-shell")).toBeVisible({ timeout: SIGN_IN_TIMEOUT });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 

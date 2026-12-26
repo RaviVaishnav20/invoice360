@@ -15,6 +15,7 @@
   "receipts_per_page": [
     1
   ],
+  "receipt_boxes": [],
   "source_kind": "digital_pdf",
   "doc_kind": "tax_invoice",
   "merchant_name": "Amazon.ae",
