@@ -19,6 +19,12 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
   own balances.
 - A noon PDF with four invoices, one per page, becomes four invoices; a photo of three receipts
   becomes three.
+- Every table sorts by a click on a column; Assets has filters.
+- An email saved as PDF from the browser is read, not stopped as "unclear image".
+- Email review goes back with "Previous 50".
+- Recurring lists the groceries bought often and their spend by category.
+- Insights is a one-screen visual report that repeats nothing from the Overview.
+- Two accounts that are really one are merged, and the one left is renamed.
 
 ---
 
@@ -353,3 +359,177 @@ parts. Playwright: drawing 2 boxes on a seeded photo makes 2 parts.
 **Test it:** photograph three receipts on a table and upload it: Upload shows "Split into 3
 invoices" and each opens its own crop. For a photo where one receipt isn't found, "Mark the
 receipts" lets you draw it.
+
+### S-34.13 Assets filters, and click a column to sort any table
+**Depends on:** none · **Size:** L · **Refs:** §11 (assets), `web/components/assets/asset-list.tsx`
+
+**Story:** As a user, I want to filter the Assets tab, and on every table in the app click a
+column header to sort by it: A to Z for text, low to high for numbers and amounts, old to new for
+dates, and click again to reverse.
+
+**Tasks**
+- [ ] Ask when the story starts: which Assets filters are wanted. Proposed: search (name, brand,
+  model), category, shop, bought between, price between, beside the warranty chips there today.
+- [ ] Assets filters live in the URL like the warranty chip, and "Clear filters" resets them.
+- [ ] One shared sortable header (`web/components/ui/`): an arrow shows the column and direction,
+  a third click goes back to the table's default order, and the header is a button with
+  `aria-sort`. Text sorts with `localeCompare` (case and accents ignored), amounts by the AED
+  amount, dates by the date, blanks last in both directions.
+- [ ] Tables that load every row (Assets, Insights, Statement review, Invoice types, FX rates,
+  admin tables) sort in the browser. Paged tables (Invoices, Transactions) sort on the server,
+  so the whole list is sorted, not only the 50 rows shown: the API takes `sort` and `order` for an
+  allowed list of columns.
+- [ ] The sort is kept in the URL, so Back (S-34.10) returns to the same order.
+
+**Acceptance criteria:** Vitest: the sort helper orders text, numbers, dates and blanks as
+described. pytest: `/invoices` and `/transactions` sort by each allowed column both ways, and an
+unknown column is a 400. Playwright: on Assets, a filter narrows the list; clicking "Price" twice
+sorts high to low; on Invoices, sorting by amount sorts across pages.
+
+**Test it:** on Assets, search for a brand and filter by price; click "Price" and "Bought" headers.
+On Invoices, click "Amount" and go to page 2: the amounts keep going down.
+
+### S-34.14 Emails saved as PDF stopped as "unclear image"
+**Depends on:** none · **Size:** M · **Refs:** §4.1 (stage 3, quality), §5, `app.pipeline.quality`
+
+**User task:** the samples are four PDFs in `~/Downloads/unclear issue/`; copy them to
+`evals/private/unclear/` (never committed).
+
+**Story:** As a user, when I upload an email or an order page saved as PDF from the browser, I
+want it read, not stopped with "too blurry" or "too bright".
+
+**Tasks**
+- [ ] Reproduce first: upload the four samples through the app and note each one's status,
+  reason and failing pages.
+- [ ] Likely cause, to confirm: a browser-printed PDF ends on an almost empty page (a footer
+  such as "2/2", fewer than `PDF_TEXT_MIN_CHARS` characters), which is then treated as a scan,
+  and a white page with a few characters fails the brightness and blur checks. A contract can
+  also carry scanned pages after its digital ones.
+- [ ] Fix the cause found, for example: a page of a PDF whose other pages are digital, and that
+  is almost blank, is skipped by the blur and lighting checks (only a blank page from a scanner
+  is still graded); and a digital document never fails as a whole because one scanned page in it
+  is borderline. Settings, not magic numbers.
+- [ ] The documents already stopped this way can be run again from the document panel ("Try
+  again") and go through.
+- [ ] Add the case to `make eval`'s quality set (`quality_tune`) so it stays fixed.
+
+**Acceptance criteria:** pytest: a fixture PDF with two text pages and an almost blank last page
+passes the quality stage; a blurry photo still fails; a PDF that is only blank scanned pages still
+fails. The four samples pass the quality stage locally (not committed).
+
+**Test it:** upload `amazon.pdf`, `amazon-india.pdf`, `email.pdf` and `1679639271_eContract.pdf`
+from `~/Downloads/unclear issue/`: none stops at "Unclear image".
+
+### S-34.15 Email review: previous 50
+**Depends on:** none · **Size:** S · **Refs:** §8.3, `app.google.review`, `email-review.tsx`
+
+**Story:** As a user reviewing Gmail 50 emails at a time, I want "Previous 50" next to "Next 50",
+to go back to a page I've already seen and change a decision there.
+
+**Tasks**
+- [ ] "Previous 50" shows the page before the one in view, from the emails already saved
+  (`mail_messages.page_no`), with no Gmail call; hidden on page 1.
+- [ ] The page in view (`current_page`) moves back; "Next 50" then shows the following saved page
+  at once, and only asks Gmail when going past the last page fetched.
+- [ ] Decisions made on an earlier page show as they were saved and can be changed there.
+- [ ] The page number shows ("Page 2 of at least 3" style, with Gmail's estimate).
+
+**Acceptance criteria:** pytest: going back and forward between saved pages never calls Gmail and
+never duplicates emails; going back on page 1 is a 409. Playwright: next, previous, and next again
+show the same emails as before.
+
+**Test it:** on Email, search, press "Next 50" twice, then "Previous 50": page 2 shows the same
+emails and ticks as before.
+
+### S-34.16 Recurring: what I buy often, consumption by category
+**Depends on:** none · **Size:** L · **Refs:** §11, §12, `app.products.recurring`, `app.recurring`
+
+**Story:** As a user who uploads my noon grocery invoices, I want the Recurring tab to show the
+items I buy often (tomatoes, diapers and so on), how much of each I use and spend, and my
+consumption by category (groceries, vegetables, baby care), so I can see what my regular
+purchases cost.
+
+**Tasks**
+- [ ] Reproduce first with the user's 10 to 15 noon grocery invoices: find why their items aren't
+  listed (product names not normalised to the same product, the gap-regularity rule
+  `RECURRING_MAX_CV` too strict for online orders, detection only run nightly, or the lines not
+  extracted). Fix the cause found.
+- [ ] "Bought often": every product bought on at least 3 days in the last 6 months, whether or
+  not the gaps are regular, with times bought, total quantity, total spent, average price and last
+  bought. Products with a steady rhythm keep their "every N days" and "next due" hints.
+- [ ] Consumption by category: spend and quantity per category and sub-category of these items,
+  per month, with a filter by category; clicking a category opens its products.
+- [ ] Headline numbers: spent on recurring items this month, average per month, and share of all
+  spending.
+- [ ] Redesign the page around these: numbers at the top, the category chart, then the products
+  table (sortable, S-34.13 header when it's done), then subscriptions. Keep each product's detail
+  page.
+- [ ] Recurring products are worked out again after a document is processed, not only nightly.
+
+**Acceptance criteria:** pytest: products bought on 3 days at irregular gaps appear under "bought
+often"; per-category sums match the line items; normalised names group "Tomato 1kg" and
+"Tomatoes - 1 kg". Playwright: the seeded demo shows the numbers, the category chart and the
+products table, and a category click filters it.
+
+**Test it:** open Recurring: tomatoes and diapers appear with how often and how much; filter by
+Groceries; check the monthly spend against two of the noon invoices.
+
+### S-34.17 Insights: a visual report that doesn't repeat the Overview
+**Depends on:** S-34.16 · **Size:** L · **Refs:** §11, `web/components/insights/`,
+`web/components/overview/`
+
+**Story:** As a user, I want the Insights tab to be a visual report, like a Power BI page, that
+tells me something new about my spending, not the same charts and lists as the Overview, and not a
+long scroll of text.
+
+**Tasks**
+- [ ] List every panel on Overview, Insights and Recurring, and what each shows; agree with the
+  user (at the start of the story) which page owns what, so no chart or list appears twice.
+  Proposed: Overview answers "how much and where this month"; Insights answers "what changed and
+  why"; Recurring owns repeat purchases.
+- [ ] Proposed Insights panels: a row of KPI tiles with change against the previous period;
+  month-on-month change by category (what grew, what shrank); spending by weekday and time of
+  month (heatmap); dining and delivery; platforms; tax paid; trips. Top merchants moves out if the
+  Overview already shows it.
+- [ ] Text is cut to short labels and one-line takeaways; explanations go in tooltips.
+- [ ] A one-screen layout on desktop (grid of panels, no long scroll), stacking on the phone; every
+  chart opens the invoices behind it (as S-34.9 does on the Overview).
+- [ ] Every sum is worked out by the API, with the display currency as today.
+
+**Acceptance criteria:** Vitest for the new panels' formatting; pytest for any new API sums (the
+change by category and the weekday heatmap match the ledger). Playwright: Insights loads, has no
+panel with the same title or data as the Overview, and a heatmap cell opens its invoices.
+
+**Test it:** open Overview and Insights side by side: nothing is repeated; Insights fits on one
+screen on a laptop; click a category's change to see its invoices.
+
+### S-34.18 Merge two accounts into one
+**Depends on:** none · **Size:** L · **Refs:** §9, §10, §16 (`accounts`), `app.accounts`
+
+**Story:** As a user who ended up with two accounts that are really one (here "ADCB saving
+account" and "ADCB Islamic saving account", which are both my ADCB current account), I want to
+merge one into the other, then rename the one left and change its type, with every statement,
+transaction, invoice and saved password following it.
+
+**Tasks**
+- [ ] On an account's page, "Merge into another account": pick the account to keep, see what
+  will move (statements, transactions, invoices paid from it, passwords), and confirm.
+- [ ] One transaction moves every row that points at the merged account to the kept one:
+  `statements`, `transactions`, `invoices`, `documents`, `document_passwords`, `transfer_prompts`,
+  and any other table with an `account_id` (checked from the models, with a test that fails if a
+  new one is missed). Then the merged account is deleted.
+- [ ] Own transfers between the two accounts become nothing (a transfer from an account to
+  itself); transfer pairs, matches and the ledger are worked out again for the kept account.
+  Statements that overlap after the merge are shown in coverage (S-25.5), not silently dropped.
+- [ ] The kept account can then be renamed and its type changed (savings to current) from the
+  existing edit form; check the type change is allowed and its rules (card fields) hold.
+- [ ] Not offered in admin "view as"; written in the audit log; both accounts must be the user's.
+
+**Acceptance criteria:** pytest: after a merge every row points at the kept account and the
+totals are unchanged; transfers between the two disappear; a merge across users is a 404; the
+merged account is gone; isolation. Playwright: merging two seeded accounts leaves one with both
+statements.
+
+**Test it:** on Accounts, open "ADCB Islamic saving account", merge it into "ADCB saving
+account", then edit that one: name "ADCB current account", type Current. Its statements and
+transactions are all there, and the Overview total is the same as before.
