@@ -6,6 +6,7 @@
     python -m app.evaluation compare --root /evals/private --reports /evals/reports \
         [--set amazon_in] [--stage triage|extract|all]
     python -m app.evaluation all --root /evals/private --reports /evals/reports [--provider …]
+    python -m app.evaluation statements --root /evals/private --reports /evals/reports [--set hdfc]
 
 `run` scores the samples that have an `expected.json`, prints a per-set table with cost, and
 writes `<reports>/<timestamp>.md` and `.json`. `draft-labels` runs the full pipeline on the set's
@@ -14,6 +15,9 @@ samples that have no `expected.json` yet and writes `expected.draft.json` next t
 `<reports>/compare-<timestamp>.md` and `.json` with a suggested provider per stage.
 `all` (S-33.1, `make eval-all`) runs every set through every stage and writes one summary,
 `<reports>/all-<timestamp>.md` and `.json`, by stage, by type version and by set (`summary`).
+`statements` (S-34.24, `make eval-statements`) reads each sample in `<root>/statements/` from
+its page images, then text first, and writes `<reports>/statements-<timestamp>.md` comparing
+the two (`app.evaluation.statements`).
 
 Both use a temporary database that is dropped afterwards, and make real AI calls (they cost
 money). Only sample names, counts and scores are printed.
@@ -30,6 +34,7 @@ from pathlib import Path
 
 from app.evaluation import compare as comparison
 from app.evaluation import report, summary
+from app.evaluation import statements as statement_eval
 from app.evaluation.drafts import write_draft
 from app.evaluation.metrics import score_sample, summarise_sets, summarise_types
 from app.evaluation.runner import (
@@ -203,6 +208,40 @@ def draft_labels(
     return 0
 
 
+def statements(
+    root: Path, reports: Path, *, set_name: str | None = None, temp_db: bool = True
+) -> int:
+    """Read the statement samples from their images, then text first; returns the exit code."""
+    samples = statement_eval.find(root, set_name)
+    if not samples:
+        where = root / statement_eval.SET_FOLDER / (set_name or "")
+        print(
+            f"No statement samples in {where}: put each PDF in a folder of its own, "
+            f"<bank>/<yyyy-mm>-<nn>/. {GUIDE}",
+            file=sys.stderr,
+        )
+        return 1
+    now = dt.datetime.now(dt.UTC)
+    started = time.monotonic()
+    print(
+        f"Reading {len(samples)} statements two ways (images, then text first); real AI calls "
+        "cost money, about twice over."
+    )
+    results: list[statement_eval.WayResult] = []
+    with _database(temp_db):
+        for way in statement_eval.WAYS:
+            print(f"\n{way}:")
+            results += statement_eval.run_way(samples, way)
+    text = statement_eval.markdown(
+        now.strftime("%Y-%m-%d %H:%M:%S"), results, time.monotonic() - started
+    )
+    path = statement_eval.write(reports, now.strftime("%Y%m%d-%H%M%S"), text)
+    print()
+    print(text)
+    print(f"Report: {path}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.evaluation", description="Evaluation")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -225,6 +264,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     drafts.add_argument("--root", type=Path, required=True)
     drafts.add_argument("--set", dest="set_name", required=True)
     drafts.add_argument("--provider")
+    reading = commands.add_parser("statements", help="statements from images against text first")
+    reading.add_argument("--root", type=Path, required=True)
+    reading.add_argument("--reports", type=Path, required=True)
+    reading.add_argument("--set", dest="set_name")
     args = parser.parse_args(argv)
 
     # Stage logs name documents by ID only; keep the console to progress and the table.
@@ -240,6 +283,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         if args.command == "all":
             return evaluate(args.root, args.reports, provider=args.provider, combined=True)
+        if args.command == "statements":
+            return statements(args.root, args.reports, set_name=args.set_name or None)
         if args.command == "compare":
             return compare(
                 args.root, args.reports, set_name=args.set_name or None, stage=args.stage

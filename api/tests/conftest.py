@@ -47,6 +47,8 @@ os.environ["LLM_RATE_LIMITS"] = "{}"
 # tests/test_request_limits.py lowers them for its own tests.
 for _limit in ("SIGN_IN_FAILURES", "UPLOAD", "TOKENS", "TOKEN_UPLOAD"):
     os.environ[f"RATE_LIMIT_{_limit}_PER_MINUTE"] = "100000"
+# Statements are read from their images unless a test turns text-first on (S-34.24).
+os.environ["STATEMENT_TEXT_FIRST"] = "false"
 
 # Point the app at the test database before any test imports app code that caches settings.
 get_settings.cache_clear()

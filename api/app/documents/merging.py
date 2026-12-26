@@ -263,6 +263,7 @@ def _merge(
                 height=page.height,
                 source_kind=page.source_kind,
                 text=page.text,
+                markdown=page.markdown,
                 pdf_kind=page.pdf_kind,
                 quality=page.quality,
             )

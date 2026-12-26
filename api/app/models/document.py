@@ -334,6 +334,9 @@ class DocumentPage(Base):
     text: Mapped[str | None] = mapped_column(Text)
     # PDF pages only: `digital` (enough text to rely on) or `scanned` (a picture of a page).
     pdf_kind: Mapped[str | None] = mapped_column(String(16))
+    # A digital PDF page as markdown (S-34.24): text in reading order, tables with their column
+    # headers. Read from instead of the image when `STATEMENT_TEXT_FIRST` is on. Never log it.
+    markdown: Mapped[str | None] = mapped_column(Text)
     quality: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _created_at()
 

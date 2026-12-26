@@ -181,6 +181,10 @@ class Settings(BaseSettings):
     # A statement's pages are read in parallel, this many at a time (S-25.2). The rate limiter
     # still applies to each call.
     statement_page_concurrency: int = Field(default=4, ge=1, le=16)
+    # A digital statement page is read from its text, as markdown with no image, and read again
+    # from its image only when its balances don't add up (S-34.24). Off until `make
+    # eval-statements` shows it is as accurate as reading the images.
+    statement_text_first: bool = False
 
     # Deployment names per provider and model class.
     claude_deployment_small: str = "claude-haiku"

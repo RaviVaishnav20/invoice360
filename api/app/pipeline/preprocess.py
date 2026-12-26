@@ -32,6 +32,8 @@ A PDF becomes one page per PDF page (S-5.3):
   `IMAGE_MAX_PIXELS`), and its built-in text layer is stored with the page;
 - a page with at least `PDF_TEXT_MIN_CHARS` characters of text is `digital` and saved as PNG, so
   its text stays sharp; one with less is `scanned` (a picture of a page) and saved as JPEG.
+  A digital page also keeps its markdown (`app.pipeline.page_markdown`, S-34.24), which a
+  statement page can be read from instead of its image.
 
 The PDF itself is never changed, nor stored unlocked: all its pages keep it as their `source_key`.
 
@@ -58,6 +60,7 @@ from app.documents.keys import page_key
 from app.documents.states import transition
 from app.models import Document, DocumentPage, DocumentStatus
 from app.passwords.unlock import unlock as unlock_with_saved_passwords
+from app.pipeline.page_markdown import page_markdown
 from app.statements.tabular import TableUnreadable, read_table
 from app.storage import Storage, get_storage
 
@@ -141,6 +144,7 @@ class PageImage:
     text: str | None = None  # a PDF page's text layer
     pdf_kind: str | None = None  # a PDF page: DIGITAL or SCANNED
     source_kind: str | None = None  # SCREENSHOT, or None when not known
+    markdown: str | None = None  # a digital PDF page as markdown (S-34.24)
 
 
 def _flatten(image: Image.Image) -> Image.Image:
@@ -292,12 +296,17 @@ def prepare_pdf(
                 characters = len("".join(text.split())) if text else 0
                 kind = DIGITAL if characters >= text_min_chars else SCANNED
                 pixmap = _render(page, dpi=dpi, max_pixels=max_pixels)
+                markdown = page_markdown(page) if kind == DIGITAL else None
                 if kind == DIGITAL:
                     image, ext, mime = pixmap.tobytes("png"), "png", "image/png"
                 else:
                     image = pixmap.tobytes("jpg", jpg_quality=jpeg_quality)
                     ext, mime = "jpg", "image/jpeg"
-                pages.append(PageImage(image, ext, mime, pixmap.width, pixmap.height, text, kind))
+                pages.append(
+                    PageImage(
+                        image, ext, mime, pixmap.width, pixmap.height, text, kind, markdown=markdown
+                    )
+                )
         except (RuntimeError, ValueError):  # a damaged page; the error text can quote the file
             raise PdfRejected(PDF_UNREADABLE) from None
     return pages
@@ -343,6 +352,7 @@ def _replace_pages(
                 width=page.width,
                 height=page.height,
                 text=page.text,
+                markdown=page.markdown,
                 pdf_kind=page.pdf_kind,
             )
         )

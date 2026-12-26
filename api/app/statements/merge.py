@@ -160,6 +160,7 @@ class PageSummary:
     dates_filled: int = 0  # rows that took the date of the row before
     totals: PageTotals = field(default_factory=PageTotals)
     check: PageCheck = PageCheck.NONE
+    read_from: str = "image"  # text, image or text_then_image (S-34.24)
 
     def as_dict(self) -> dict[str, Any]:
         """Stored in `statements.pages`: counts, printed totals as strings, and the check."""
@@ -172,6 +173,7 @@ class PageSummary:
             "dates_filled": self.dates_filled,
             "totals": self.totals.model_dump(mode="json"),
             "check": self.check.value,
+            "read_from": self.read_from,
         }
 
 
