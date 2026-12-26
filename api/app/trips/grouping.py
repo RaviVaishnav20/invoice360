@@ -31,16 +31,13 @@ moved or removed. A trip with no rows left is deleted. Running it twice changes 
 """
 
 import datetime as dt
-import json
 import logging
 import re
 import uuid
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from functools import cache
 from itertools import pairwise
-from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Date, and_, cast, func, select
@@ -65,10 +62,10 @@ from app.models import (
     User,
 )
 from app.models.invoice import REFUND
+from app.trips.airports import airport
 
 log = logging.getLogger(__name__)
 
-AIRPORTS_FILE = Path(__file__).with_name("airports.json")
 HOME_CURRENCY = {"AE": "AED", "IN": "INR"}
 RIDES_CATEGORY = "fuel and transport"  # top-level category of rides, taxis and parking
 FUEL = "fuel"  # invoice category of fuel stations: never a ride
@@ -81,20 +78,14 @@ JOIN_GAP = dt.timedelta(days=1)
 _CODE = re.compile(r"^[A-Z]{3}$")
 
 
-@cache
-def airports() -> dict[str, tuple[str, str]]:
-    """IATA code → (city, country)."""
-    data: dict[str, list[str]] = json.loads(AIRPORTS_FILE.read_text(encoding="utf-8"))
-    return {code: (city, country) for code, (city, country) in data.items()}
-
-
 def place(value: str | None) -> tuple[str | None, str | None]:
     """The city and country of a printed place: an airport code, else the place as printed."""
     if not value or not value.strip():
         return None, None
     text = value.strip()
-    if _CODE.match(text.upper()) and text.upper() in airports():
-        return airports()[text.upper()]
+    known = airport(text)
+    if known is not None:
+        return known.city, known.country
     if _CODE.match(text):
         return text, None  # an airport we don't know: its code
     return text.title() if text.isupper() else text, None

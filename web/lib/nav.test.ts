@@ -15,6 +15,7 @@ describe("tabsFor", () => {
       "Assets",
       "Recurring",
       "Insights",
+      "Travel",
       "Accounts and statements",
       "Settings",
     ]);
@@ -73,6 +74,7 @@ describe("allowedWhileViewing", () => {
     "/invoices/review",
     "/invoice-types",
     "/assets",
+    "/travel",
     "/assets/abc",
     "/accounts",
   ])("closes %s", (path) => {

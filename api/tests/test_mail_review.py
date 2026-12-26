@@ -298,7 +298,15 @@ def test_months_before_keeps_to_real_days() -> None:
 def test_presets_are_listed(gmail: FakeGmail, asha_client: TestClient) -> None:
     answer = asha_client.get("/mail/presets").json()
     keys = [p["key"] for p in answer["presets"]]
-    assert keys == ["all_bills", "travel", "shopping", "payments", "statements", "custom"]
+    assert keys == [
+        "all_bills",
+        "travel",
+        "shopping",
+        "payments",
+        "statements",
+        "airline_emails",
+        "custom",
+    ]
     assert [r["key"] for r in answer["date_ranges"]] == ["12m", "3y", "all"]
 
 

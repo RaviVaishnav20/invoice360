@@ -1,0 +1,31 @@
+{
+  "booking_reference": "6EXY9Q",
+  "supplier_references": null,
+  "passengers": [
+    "Asha Example"
+  ],
+  "segments": [
+    {
+      "origin": "BOM",
+      "destination": "GOI",
+      "departure_date": "2019-02-03",
+      "departure_time": "06:10",
+      "arrival_date": "2019-02-03",
+      "airline": null,
+      "flight_number": "6E 345",
+      "cabin": null,
+      "pnr": null
+    },
+    {
+      "origin": "GOI",
+      "destination": "BOM",
+      "departure_date": "2019-02-07",
+      "departure_time": "21:05",
+      "arrival_date": "2019-02-07",
+      "airline": null,
+      "flight_number": "6E 346",
+      "cabin": null,
+      "pnr": null
+    }
+  ]
+}

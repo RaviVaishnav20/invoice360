@@ -17,7 +17,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips name-merchants classify-transactions detect-loans match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips sync-flights name-merchants classify-transactions detect-loans match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -135,6 +135,9 @@ detect-recurring: migrate ## Find the products each user buys regularly now, as 
 
 group-trips: migrate ## Group every user's trips again, as the nightly job does
 	$(API_RUN) python -m app.trips group
+
+sync-flights: migrate ## Work out every user's flights from their documents again, as the nightly job does: tickets read before Travel existed become flights (S-34.20, no AI)
+	$(API_RUN) python -m app.flights sync
 
 google-check: migrate ## Check every connected Gmail account's token now, as the hourly job does
 	$(API_RUN) python -m app.google check

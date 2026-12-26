@@ -1,0 +1,20 @@
+{
+  "booking_reference": "K7QX2M",
+  "supplier_references": null,
+  "passengers": [
+    "EXAMPLE/ASHA MS"
+  ],
+  "segments": [
+    {
+      "origin": "DXB",
+      "destination": "LHR",
+      "departure_date": "2027-01-14",
+      "departure_time": "07:45",
+      "arrival_date": null,
+      "airline": "Emirates",
+      "flight_number": "EK001",
+      "cabin": "Economy",
+      "pnr": null
+    }
+  ]
+}

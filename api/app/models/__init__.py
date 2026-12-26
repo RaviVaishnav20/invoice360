@@ -30,6 +30,7 @@ from app.models.document import (
     SourceChannel,
 )
 from app.models.document_password import DocumentPassword
+from app.models.flight import Flight, FlightDocument, FlightSource
 from app.models.fx_rate import FxRate, FxSource
 from app.models.invoice import Correction, Invoice, LineItem, Merchant
 from app.models.llm_call import LLMCall, LLMCallStatus
@@ -128,6 +129,9 @@ __all__ = [
     "DocumentPassword",
     "DocumentStatus",
     "ExcludedReason",
+    "Flight",
+    "FlightDocument",
+    "FlightSource",
     "FxRate",
     "FxSource",
     "GateStatus",

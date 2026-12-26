@@ -1,0 +1,20 @@
+{
+  "is_bill": false,
+  "not_a_bill_reason": "Boarding pass",
+  "legibility": "good",
+  "missing_parts": [],
+  "platform": null,
+  "language": "en",
+  "receipts_in_image": 0,
+  "bills": [],
+  "receipts_per_page": [
+    0
+  ],
+  "receipt_boxes": [],
+  "source_kind": "screenshot",
+  "doc_kind": "travel_record",
+  "merchant_name": "Emirates",
+  "country": "AE",
+  "currency": null,
+  "category": "travel"
+}

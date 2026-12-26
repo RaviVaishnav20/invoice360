@@ -4,10 +4,11 @@ The call gets every page image in page order, plus the text layer of digital PDF
 and wrapped as document data so text in a PDF can't pose as instructions). A PDF longer than
 `PDF_MAX_PAGES` (only a statement may be, S-34.7) sends its first `LONG_PDF_PAGES` pages only, and
 the user message says so (`first_pages.md`). The prompt, the user
-message and the schema are the versioned files in `schemas/triage/v5/` (v2 adds the `contract`
+message and the schema are the versioned files in `schemas/triage/v6/` (v2 adds the `contract`
 kind, S-21.4; v3 makes boarding passes and check-in reminders `not_a_bill`, S-22.1; v4 gives each
 bill's pages and the receipts on each page, S-34.11; v5 a box around each receipt when a page holds
-several, S-34.12; v1 to v4 stay for the evaluation comparison).
+several, S-34.12; v6 the `travel_record` kind for a boarding pass, itinerary or other document
+naming a flight with no price, S-34.20; v1 to v5 stay for the evaluation comparison).
 
 The answer is stored whole in `documents.triage`; `doc_kind` is copied to its column. Then the
 document is routed:
@@ -16,6 +17,8 @@ document is routed:
 - several bills on separate pages (not a statement or contract, not a part already, not longer
   than `PDF_MAX_PAGES`) → `split`: each bill's pages become a document of their own, triaged and
   read on its own (S-34.11, `app.documents.splitting`);
+- a travel record → stays in `triage`; the extract stage reads its flights instead of an invoice,
+  and it never counts as spend (S-34.20, `app.pipeline.travel_record`);
 - a bank or card statement → stays in `triage`; the extract stage matches its account and type
   instead of reading an invoice (S-25.1, `app.pipeline.statement`);
 - anything else longer than `PDF_MAX_PAGES` → `failed`, "PDF has too many pages", before any
@@ -64,11 +67,12 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("triage") / "v5"
-PROMPT_VERSION = "triage/v5"
+PROMPT_DIR = Path("triage") / "v6"
+PROMPT_VERSION = "triage/v6"
 SCHEMA_NAME = "triage"
 
 NOT_A_BILL = "not_a_bill"
+TRAVEL_RECORD = "travel_record"
 STATEMENT_KINDS = frozenset({"bank_statement", "card_statement"})
 CONTRACT = "contract"
 
@@ -96,7 +100,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The triage prompt files in `<schemas_path>/triage/v5/`."""
+    """The triage prompt files in `<schemas_path>/triage/v6/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(
@@ -150,7 +154,8 @@ def split_ranges(
     a statement or a contract, it is a part already, it is too long to have been seen whole, or
     its bills don't start on different pages. Outside a PDF, a bill can start a part only on a
     page that starts a new photo: the tiles of one tall screenshot overlap, and are never cut."""
-    if not result["is_bill"] or result["doc_kind"] in (NOT_A_BILL, CONTRACT, *STATEMENT_KINDS):
+    kinds = (NOT_A_BILL, CONTRACT, TRAVEL_RECORD, *STATEMENT_KINDS)
+    if not result["is_bill"] or result["doc_kind"] in kinds:
         return []
     if document.split_from is not None or len(pages) > get_settings().pdf_max_pages:
         return []
@@ -174,6 +179,8 @@ def route(
     """Where a triage result sends the document: a status that ends the pipeline and the reason
     shown with it, or (None, None) to go on to extraction. Several receipts are cropped by the
     caller when they can be (`app.documents.receipts`)."""
+    if result["doc_kind"] == TRAVEL_RECORD:
+        return None, None  # its flights are read by the extract stage (S-34.20)
     if not result["is_bill"] or result["doc_kind"] == NOT_A_BILL:
         return DocumentStatus.NOT_A_BILL, result.get("not_a_bill_reason") or NOT_A_BILL_DEFAULT
     if result["doc_kind"] in STATEMENT_KINDS:

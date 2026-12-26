@@ -92,6 +92,7 @@ def today() -> dt.date:
 class Choice(BaseModel):
     key: str
     label: str
+    since: dt.date | None = None  # a preset with a start date of its own: the range is ignored
 
 
 class PresetsOut(BaseModel):
@@ -240,7 +241,7 @@ def _session(db: UserDB, user_id: uuid.UUID, session_id: uuid.UUID) -> MailRevie
 def get_presets(user: CurrentUser) -> PresetsOut:
     found = presets()
     return PresetsOut(
-        presets=[Choice(key=p.key, label=p.label) for p in found.presets.values()],
+        presets=[Choice(key=p.key, label=p.label, since=p.after) for p in found.presets.values()],
         date_ranges=[Choice(key=r.key, label=r.label) for r in found.date_ranges.values()],
     )
 
