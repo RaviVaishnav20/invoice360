@@ -19,7 +19,6 @@ from app.assets.reminders import remind_all
 from app.config import APP_ADMIN_ROLE, get_settings
 from app.contracts.terms import add_months, last4, notice_by, term_end
 from app.db import get_engine, user_session
-from app.documents.fixes import NOT_A_BILL_ONLY_CONTRACT
 from app.documents.states import transition
 from app.llm.base import SchemaValidationError, check_request
 from app.llm.schema_adapter import to_strict
@@ -335,25 +334,26 @@ def test_a_document_read_again_as_the_other_kind_keeps_only_that_kind(
     assert invoices_of(asha.id) == 1 and contracts_of(asha.id) == []
 
 
-# --- "It is a contract" ---
+# --- "Read again as… Contract" (S-34.21; was "It is a contract") ---
 
 
-def test_a_not_a_bill_document_can_be_made_a_contract(
+def test_a_not_a_bill_document_can_be_read_again_as_a_contract(
     monkeypatch: pytest.MonkeyPatch, asha: User, client: TestClient
 ) -> None:
-    fake_triage(monkeypatch, "terms_leaflet")
+    router = fake_triage(monkeypatch, "terms_leaflet")
     document_id = upload(client)
     assert status_of(asha.id, document_id) == S.NOT_A_BILL
+    calls = len(router.requests)
 
-    response = client.post(f"/documents/{document_id}/is-contract")
+    response = client.post(f"/documents/{document_id}/read-as", json={"kind": "contract"})
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == S.PROCESSED and body["doc_kind"] == "contract"
-    assert body["contract_id"] is not None
+    assert body["user_kind"] == "contract" and body["contract_id"] is not None
+    assert len(router.requests) == calls  # a contract skips the triage call
     document = document_of(asha.id, document_id)
-    assert document.triage is not None and document.triage["user_says_contract"] is True
-    assert document.triage["doc_kind"] == "not_a_bill"  # the model's answer stays on record
+    assert document.triage == {"user_kind": "contract", "doc_kind": "contract", "skipped": True}
     assert document.rejection_reason is None
     assert path_of(asha.id, document_id)[-3:] == [
         ("not_a_bill", "triage"),
@@ -363,18 +363,13 @@ def test_a_not_a_bill_document_can_be_made_a_contract(
     assert len(contracts_of(asha.id)) == 1 and invoices_of(asha.id) == 0
 
 
-def test_only_a_not_a_bill_document_can_be_made_a_contract(
+def test_another_users_document_cant_be_read_again(
     asha: User, client: TestClient, ben_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bill = upload(client)
-    response = client.post(f"/documents/{bill}/is-contract")
-    assert response.status_code == 409
-    assert response.json()["detail"] == NOT_A_BILL_ONLY_CONTRACT
-    assert status_of(asha.id, bill) == S.PROCESSED
-
     fake_triage(monkeypatch, "terms_leaflet")
     leaflet = upload(client)
-    assert ben_client.post(f"/documents/{leaflet}/is-contract").status_code == 404
+    response = ben_client.post(f"/documents/{leaflet}/read-as", json={"kind": "contract"})
+    assert response.status_code == 404
     assert status_of(asha.id, leaflet) == S.NOT_A_BILL
 
 

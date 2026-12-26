@@ -4,6 +4,7 @@
 import { apiErrorMessage } from "@/lib/api";
 import type { Box } from "@/lib/receipt-boxes";
 import { parseDocumentSource, type SourceEmail } from "@/lib/source-email";
+import type { UserKind } from "@/lib/upload-kind";
 
 /** Same limits as the API (api/app/documents/service.py). */
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -120,18 +121,20 @@ export function archiveSummary(results: readonly Pick<FileResult, "status">[]): 
 }
 
 /**
- * Send `files` in one `POST /documents`. `onProgress` gets 0–1 as the body goes up. A 422 that
+ * Send `files` in one `POST /documents`, with what the user says they are (`kind`). `onProgress` gets 0–1 as the body goes up. A 422 that
  * carries per-file results (nothing was stored) is still a result, not an error.
  */
 export function uploadFiles(
   files: readonly File[],
-  options: { batchId?: string | null; combine?: boolean },
+  options: { batchId?: string | null; combine?: boolean; kind?: UserKind | null },
   onProgress: (fraction: number) => void,
 ): Promise<UploadAttempt> {
   const form = new FormData();
   for (const file of files) form.append("files", file, file.name);
   if (options.batchId) form.append("batch_id", options.batchId);
   if (options.combine) form.append("combine", "true");
+  // What the user says the files are (S-34.21); none is "Detect automatically".
+  if (options.kind) form.append("kind", options.kind);
 
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();

@@ -29,6 +29,9 @@ S-34.11 adds splitting: triage → split, for a document whose pages hold severa
 part starting at quality (its pages were checked as the original's), to be triaged on its own.
 S-34.12 adds cropping: needs_review → split, when the user marks the receipts of a photo or page
 holding several, and split → split, when they mark them again and the crops change.
+S-34.21 adds needs_review → not_a_bill, when the user keeps "Other" for a file that looked like a
+bill. "Read again as…" uses the edges above: → triage from processed, needs_review or not_a_bill,
+→ queued from unclear_image or failed.
 """
 
 import json
@@ -79,7 +82,10 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     # → merged: its pages were added to the document before it in its batch (S-17.3).
     # → duplicate: the same invoice as one uploaded earlier, in another form (S-17.4).
     # → split: its receipts were marked, and each one cropped into a part (S-34.12).
-    S.NEEDS_REVIEW: frozenset({S.PROCESSED, S.TRIAGE, S.MERGED, S.DUPLICATE, S.SPLIT}),
+    # → not_a_bill: the user said it isn't a bill, though it looked like one (S-34.21).
+    S.NEEDS_REVIEW: frozenset(
+        {S.PROCESSED, S.TRIAGE, S.MERGED, S.DUPLICATE, S.SPLIT, S.NOT_A_BILL}
+    ),
     S.PROCESSED: frozenset({S.NEEDS_REVIEW, S.TRIAGE, S.MERGED, S.DUPLICATE}),
     # → processed or needs_review: the user said it's not a duplicate (S-17.4).
     S.DUPLICATE: frozenset({S.PROCESSED, S.NEEDS_REVIEW}),

@@ -165,6 +165,7 @@ def split_document(
                 page_count=last - first + 1,
                 status=S.QUALITY,
                 llm_override=original.llm_override,
+                user_kind=original.user_kind,  # what the user said the upload is (S-34.21)
                 connected_account_id=original.connected_account_id,
                 source_email=original.source_email,
                 split_from=original.id,
@@ -240,6 +241,7 @@ def crop_document(
             page_count=1,
             status=S.QUALITY,
             llm_override=original.llm_override,
+            user_kind=original.user_kind,  # what the user said the upload is (S-34.21)
             connected_account_id=original.connected_account_id,
             source_email=original.source_email,
             split_from=original.id,

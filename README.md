@@ -289,6 +289,14 @@ file picker. Each file goes up as its own request, with its own progress bar, an
 one batch. Ticking "These are one invoice" sends them together with `combine=true`. Below, the
 recent documents list shows a thumbnail, the status and when each was uploaded.
 
+**What is it?** (S-34.21) Above the drop area, and on the Scan screen, the user picks what the
+batch is: Detect automatically (the default), Invoice or receipt, Bank or card statement, Flight
+or travel document, Contract or Other. The last choice is remembered on the device. It goes up as
+`kind` and is saved on each document as `user_kind`. A statement or contract skips triage; any
+other kind is passed to triage, and a file that clearly isn't that kind goes to review saying so.
+The document panel shows the kind and offers **Read again as…** (`POST /documents/{id}/read-as`)
+for a finished or stopped document.
+
 **Folders and ZIPs.** "Choose folder", or dropping a folder, sends every file in it (subfolders
 included) the same way, into one batch. Hidden files, `__MACOSX/`, `Thumbs.db` and `desktop.ini`
 are left out. A ZIP goes up in one request and is unpacked on the server
@@ -390,7 +398,9 @@ upload in place of the file of an `unclear_image`, `not_a_bill`, `failed` or `pa
 document, keeps its ID and runs the pipeline again. **Retake page N**
 (`POST /documents/{id}/pages/{n}/replace`) replaces one photo of a document combined from several.
 **It is a bill — process anyway** (`POST /documents/{id}/process-anyway`) sends a `not_a_bill`
-document on to extraction. A replacement with the same bytes as a file already uploaded is refused.
+document on to extraction. A document in review because it isn't what the user said has **Read as
+…** (what it looks like) and **It is …** (`POST /documents/{id}/keep-kind`, keep the user's kind).
+A replacement with the same bytes as a file already uploaded is refused.
 
 Every status change goes through the
 state machine in `api/app/documents/states.py`. It refuses invalid moves, writes a `document_events`

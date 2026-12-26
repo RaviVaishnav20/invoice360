@@ -5,6 +5,7 @@ import { FolderOpen, UploadCloud } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
+import { KindPicker, useKindChoice } from "@/components/upload/kind-picker";
 import { UploadRow, type Row } from "@/components/upload/upload-row";
 import { fromDrop, fromInput, type Picked } from "@/lib/folder";
 import {
@@ -20,6 +21,7 @@ import {
   type FileResult,
   type UploadAttempt,
 } from "@/lib/upload";
+import { uploadKind } from "@/lib/upload-kind";
 import { useHydrated } from "@/lib/use-hydrated";
 
 type Item = { key: string; file: File; name: string };
@@ -33,7 +35,8 @@ let nextKey = 0;
  * Drop area and file picker. Each file goes up as its own request (so each has a real progress
  * bar) and all of them join one batch: the first stored file's reply gives the batch id. With
  * "These are one invoice" ticked, the files go up together as one document. A folder's files go up
- * the same way; a ZIP goes up as one request and its reply lists each file in it (S-17.1).
+ * the same way; a ZIP goes up as one request and its reply lists each file in it (S-17.1). "What is
+ * it?" says what every file of the batch is (S-34.21).
  */
 export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
   const hydrated = useHydrated();
@@ -41,6 +44,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
   const folderRef = useRef<HTMLInputElement>(null);
   const combineId = useId();
   const [combine, setCombine] = useState(false);
+  const [kind, setKind] = useKindChoice();
   const [dragging, setDragging] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(0);
@@ -114,7 +118,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
     update(keys, { phase: "uploading" });
     const attempt = await uploadFiles(
       items.map((i) => i.file),
-      { batchId, combine: together },
+      { batchId, combine: together, kind: uploadKind(kind) },
       (fraction) => update(keys, { progress: fraction }),
     );
     settle(items, attempt);
@@ -178,6 +182,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <KindPicker value={kind} onChange={setKind} />
       <div
         data-testid="drop-zone"
         data-dragging={dragging || undefined}

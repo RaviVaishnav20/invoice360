@@ -280,3 +280,37 @@ test("uploading 10 files shows the batch counts moving live until done", async (
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await expect(page.getByTestId("batch-document").filter({ hasText: names[0] })).toHaveCount(0);
 });
+
+test("uploading with 'Bank or card statement' shows it on the document (S-34.21)", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/upload");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+
+  const kind = page.getByTestId("upload-kind");
+  await expect(kind).toHaveValue("auto");
+  await kind.selectOption({ label: "Bank or card statement" });
+
+  // Too small to pass the quality check: it stops before triage, so this needs no AI call.
+  const name = `statement-${tag()}.png`;
+  await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(16) });
+  const row = page.getByTestId("batch-document").filter({ hasText: name });
+  await expect(row.getByTestId("status-chip")).toHaveText("Unclear image", { timeout: 30_000 });
+
+  await row.click();
+  const panel = page.getByTestId("document-panel");
+  const bar = panel.getByTestId("kind-bar");
+  await expect(bar.getByTestId("kind-bar-kind")).toHaveText("Bank or card statement");
+
+  // "Read again as…" saves the new choice and reads the same file again.
+  await bar.getByTestId("read-again-as").click();
+  await page.getByRole("menuitem", { name: "Other" }).click();
+  await expect(bar.getByTestId("kind-bar-kind")).toHaveText("Other");
+  await expect(row.getByTestId("status-chip")).toHaveText("Unclear image", { timeout: 30_000 });
+
+  // The choice is remembered on this device.
+  await page.reload();
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  await expect(page.getByTestId("upload-kind")).toHaveValue("statement");
+});

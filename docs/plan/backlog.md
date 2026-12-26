@@ -209,3 +209,6 @@ comes up during a story that's outside its scope.
 | Cancelled flights on Travel | S-34.20 lists every segment of a flight ticket, even when a refund later cancelled the booking; a fully refunded booking's flights could be hidden or marked cancelled |
 | Trains and buses on Travel | S-34.20 lists flights only; train and bus legs (IRCTC, RTA) are skipped |
 | Travel record eval set | Triage v6's `travel_record` and `travel_record/v1` have recorded test fixtures only; add labelled boarding passes, itineraries and airline emails to `evals/` |
+| Region rules for a contract picked on upload | S-34.21 skips triage for a file the user says is a contract, so its terms are read without a country's date rules (`no_region`); the user's `home_country` could stand in |
+| E2E status chip test calls real AI | `upload.spec.ts` "status chip moves … to Processed" uploads random noise and the e2e stack triages it with the real model, which says "Not a bill"; the e2e stack should answer AI calls from fixtures |
+| E2E "Already uploaded" race | `upload.spec.ts` "the same image again" uploads a tiny image twice; when the first stops as `unclear_image` before the second arrives, the second re-runs it ("stored") instead of being a duplicate. Flaky on the phone project |

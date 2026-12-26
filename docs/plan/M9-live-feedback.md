@@ -628,14 +628,14 @@ automatically, Invoice or receipt, Bank or card statement, Investment statement,
 document, Contract, Other), so it's read the right way, with "Detect automatically" as today.
 
 **Tasks**
-- [ ] A "What is it?" choice on the Upload screen, for the whole batch, defaulting to "Detect
+- [x] A "What is it?" choice on the Upload screen, for the whole batch, defaulting to "Detect
   automatically"; the last choice is remembered on this device.
-- [ ] Saved on the document (`user_kind`), shown in its panel, and changeable there with "Read
+- [x] Saved on the document (`user_kind`), shown in its panel, and changeable there with "Read
   again as…".
-- [ ] Triage is told the user's choice (a new prompt version) and follows it unless the file
+- [x] Triage is told the user's choice (a new prompt version) and follows it unless the file
   clearly isn't that kind, which goes to `needs_review` saying so; a statement or contract chosen
   skips the guess and goes to its own reading.
-- [ ] Choices for features not built yet (investment, travel) are hidden until their story is.
+- [x] Choices for features not built yet (investment, travel) are hidden until their story is.
 
 **Acceptance criteria:** pytest: a chosen kind is saved and sent to triage; "Statement" goes to
 statement reading; a mismatch goes to review. Vitest: the choice is remembered. Playwright:

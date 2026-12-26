@@ -5,6 +5,14 @@ import { cn } from "cn";
 
 import { FromLink } from "@/components/shell/back-link";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { PartLinks } from "@/components/upload/part-links";
 import { SourceEmailLines } from "@/components/upload/source-email-lines";
@@ -12,18 +20,21 @@ import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentViewer } from "@/components/viewer/document-viewer";
 import { PasswordPromptForm } from "@/components/viewer/password-prompt";
 import { ReceiptMarker } from "@/components/viewer/receipt-marker";
-import { callApi } from "@/lib/api";
+import { callApi, type ApiResult } from "@/lib/api";
 import { partOfLabel, splitIntoLabel } from "@/lib/splits";
 import { statementHref } from "@/lib/statements";
 import { ACCEPT_ATTR, TABLE_ACCEPT_ATTR } from "@/lib/upload";
+import { KIND_CHOICES, kindLabel, type KindChoice, type UserKind } from "@/lib/upload-kind";
 import {
+  canReadAgain,
   contractHref,
   fixesFor,
-  isContractUrl,
+  keepKindUrl,
   openUrl,
   parseDocumentDetail,
   partLabel,
   processAnywayUrl,
+  readAgainAs,
   tryAgainUrl,
   replaceUrl,
   retakeUrl,
@@ -145,6 +156,7 @@ export function DocumentPanel({
                 <SplitBar doc={doc} onOpen={onOpenDocument} />
                 <ContractBar doc={doc} />
                 <StatementBar doc={doc} />
+                <KindBar key={`kind:${doc.id}`} doc={doc} onChanged={changed} />
                 <FixBar
                   key={`fix:${doc.id}:${doc.version}`}
                   doc={doc}
@@ -320,6 +332,101 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
   );
 }
 
+/** What the file was read as (S-34.21), and "Read again as…" once it is finished or stopped. */
+function KindBar({
+  doc,
+  onChanged,
+}: {
+  doc: ViewerDocument;
+  onChanged: (doc: ViewerDocument) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const again = canReadAgain(doc);
+  if (!again && !doc.userKind) return null;
+
+  const read = async (choice: KindChoice) => {
+    setBusy(true);
+    setError(null);
+    const result = await readAgainAs(doc.id, choice);
+    setBusy(false);
+    if (result.ok) onChanged(result.data);
+    else setError(result.message);
+  };
+
+  const current: KindChoice = doc.userKind ?? "auto";
+  return (
+    <div data-testid="kind-bar" className="flex flex-col gap-1 border-b px-4 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 text-sm text-muted-foreground">
+          What it is:{" "}
+          <span data-testid="kind-bar-kind" className="font-medium text-foreground">
+            {kindLabel(doc.userKind)}
+          </span>
+        </p>
+        {again && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              disabled={busy}
+              data-testid="read-again-as"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2.5 text-sm hover:bg-muted disabled:opacity-50"
+            >
+              Read again as…
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Read it again as</DropdownMenuLabel>
+                {KIND_CHOICES.map((c) => (
+                  <DropdownMenuItem
+                    key={c.value}
+                    disabled={busy}
+                    data-current={c.value === current || undefined}
+                    onClick={() => void read(c.value)}
+                  >
+                    {c.label}
+                    {c.value === current && (
+                      <span className="ml-auto pl-3 text-xs text-muted-foreground">Now</span>
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+      {busy && (
+        <p role="status" className="text-xs text-muted-foreground">
+          Sending…
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The button that reads a mismatched document as what it looks like. */
+function readAsLabel(kind: UserKind): string {
+  return kind === "other" ? "It isn't a bill" : `Read as ${kindLabel(kind).toLowerCase()}`;
+}
+
+/** The button that keeps what the user said, against what it looks like. */
+function keepLabel(kind: UserKind): string {
+  return kind === "other" ? "It isn't a bill" : `It is ${KIND_IN_A_SENTENCE[kind]}`;
+}
+
+const KIND_IN_A_SENTENCE: Record<UserKind, string> = {
+  invoice: "an invoice or receipt",
+  statement: "a bank or card statement",
+  investment: "an investment statement",
+  travel: "a flight or travel document",
+  contract: "a contract",
+  other: "something else",
+};
+
 type Target = { kind: "replace" } | { kind: "retake"; pageNo: number };
 
 /** Why the document stopped, and the ways to fix it: replace, retake a page, process anyway. */
@@ -343,10 +450,12 @@ function FixBar({
 
   if (!fixes.reason && !fixes.replace && !fixes.processAnyway) return null;
 
-  const run = async (path: string, file?: File) => {
+  const run = async (path: string, file?: File) => send(() => sendFix(path, file));
+
+  const send = async (call: () => Promise<ApiResult<ViewerDocument>>) => {
     setBusy(true);
     setError(null);
-    const result = await sendFix(path, file);
+    const result = await call();
     setBusy(false);
     if (result.ok) onChanged(result.data);
     else setError(result.message);
@@ -392,6 +501,25 @@ function FixBar({
           onTriesUsedUp={() => setTriesUsedUp(true)}
         />
       )}
+      {fixes.mismatch && (
+        <div className="flex flex-wrap gap-2" data-testid="kind-mismatch">
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() => void send(() => readAgainAs(doc.id, fixes.mismatch!.looksLike))}
+          >
+            {readAsLabel(fixes.mismatch.looksLike)}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void run(keepKindUrl(doc.id))}
+          >
+            {keepLabel(fixes.mismatch.said)}
+          </Button>
+        </div>
+      )}
       {(fixes.replace || fixes.processAnyway) && (
         <div className="flex flex-wrap gap-2">
           {fixes.retakePages.map((pageNo) => (
@@ -436,16 +564,6 @@ function FixBar({
               onClick={() => void run(processAnywayUrl(doc.id))}
             >
               It is a bill — process anyway
-            </Button>
-          )}
-          {fixes.isContract && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void run(isContractUrl(doc.id))}
-            >
-              It is a contract
             </Button>
           )}
           <input

@@ -8,6 +8,7 @@ import { CaptureTray } from "@/components/scan/capture-tray";
 import { InstallPrompt } from "@/components/scan/install-prompt";
 import { RecentScans } from "@/components/scan/recent-scans";
 import { Button } from "@/components/ui/button";
+import { KindPicker, useKindChoice } from "@/components/upload/kind-picker";
 import { UploadRow, type Row } from "@/components/upload/upload-row";
 import {
   addPage,
@@ -30,6 +31,7 @@ import {
   uploadIntoOneBatch,
   type UploadAttempt,
 } from "@/lib/upload";
+import { uploadKind } from "@/lib/upload-kind";
 import { useHydrated } from "@/lib/use-hydrated";
 
 type Item = { key: string; file: File };
@@ -66,6 +68,8 @@ export function ScanScreen() {
   const [trayError, setTrayError] = useState<string | null>(null);
   const combineId = useId();
   const [combine, setCombine] = useState(false);
+  // What the scans and files are (S-34.21), shared with the Upload screen's choice.
+  const [kind, setKind] = useKindChoice();
 
   // Thumbnails are blob URLs: let them go when the screen does.
   const pagesRef = useRef(pages);
@@ -97,8 +101,10 @@ export function ScanScreen() {
 
   async function send(item: Item, batchId: string | null): Promise<UploadAttempt> {
     update([item.key], { phase: "uploading" });
-    const attempt = await uploadFiles([item.file], { batchId }, (fraction) =>
-      update([item.key], { progress: fraction }),
+    const attempt = await uploadFiles(
+      [item.file],
+      { batchId, kind: uploadKind(kind) },
+      (fraction) => update([item.key], { progress: fraction }),
     );
     settle(item.key, attempt);
     return attempt;
@@ -206,8 +212,10 @@ export function ScanScreen() {
     update([key], { originalSize: plan.originalSize });
     setBusy((n) => n + 1);
     try {
-      const attempt = await uploadFiles(plan.files, { combine: plan.combine }, (fraction) =>
-        update([key], { progress: fraction }),
+      const attempt = await uploadFiles(
+        plan.files,
+        { combine: plan.combine, kind: uploadKind(kind) },
+        (fraction) => update([key], { progress: fraction }),
       );
       settle(key, attempt);
       if (attempt.ok) {
@@ -328,6 +336,7 @@ export function ScanScreen() {
             </span>
           </span>
         </label>
+        <KindPicker value={kind} onChange={setKind} />
         <p className="text-center text-xs text-muted-foreground">
           Photos, screenshots or PDFs · {ACCEPTED_TYPES}, up to 25 MB each
         </p>

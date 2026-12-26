@@ -4,11 +4,21 @@ The call gets every page image in page order, plus the text layer of digital PDF
 and wrapped as document data so text in a PDF can't pose as instructions). A PDF longer than
 `PDF_MAX_PAGES` (only a statement may be, S-34.7) sends its first `LONG_PDF_PAGES` pages only, and
 the user message says so (`first_pages.md`). The prompt, the user
-message and the schema are the versioned files in `schemas/triage/v6/` (v2 adds the `contract`
+message and the schema are the versioned files in `schemas/triage/v7/` (v2 adds the `contract`
 kind, S-21.4; v3 makes boarding passes and check-in reminders `not_a_bill`, S-22.1; v4 gives each
 bill's pages and the receipts on each page, S-34.11; v5 a box around each receipt when a page holds
 several, S-34.12; v6 the `travel_record` kind for a boarding pass, itinerary or other document
-naming a flight with no price, S-34.20; v1 to v5 stay for the evaluation comparison).
+naming a flight with no price, S-34.20; v7 tells the model what the user said the file is, S-34.21;
+v1 to v6 stay for the evaluation comparison).
+
+What the user said the file is (`user_kind`, S-34.21, `app.documents.kinds`) comes first:
+
+- a bank or card statement, or a contract: no call is made. The document is read as one, and the
+  stored triage says so (`skipped`);
+- anything else: the user message says it, and the model follows it unless the file clearly isn't
+  that. When its `doc_kind` doesn't fit the user's kind, the document goes to `needs_review` with
+  a reason saying both, and `kind_mismatch` in the stored triage, for the user to decide. It isn't
+  split or routed until then.
 
 The answer is stored whole in `documents.triage`; `doc_kind` is copied to its column. Then the
 document is routed:
@@ -48,6 +58,19 @@ from sqlalchemy.orm import Session
 
 from app.config import Stage, get_settings
 from app.documents.filetypes import PDF
+from app.documents.kinds import (
+    CONTRACT,
+    KIND_MISMATCH,
+    NOT_A_BILL,
+    OFFERED,
+    SKIPPED,
+    SKIPS_TRIAGE,
+    STATEMENT_KINDS,
+    TRAVEL_RECORD,
+    UserKind,
+    fits,
+    mismatch_reason,
+)
 from app.documents.receipts import (
     MARK_RECEIPTS,
     SEVERAL_ACROSS_PAGES,
@@ -67,14 +90,10 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("triage") / "v6"
-PROMPT_VERSION = "triage/v6"
+PROMPT_DIR = Path("triage") / "v7"
+PROMPT_VERSION = "triage/v7"
 SCHEMA_NAME = "triage"
 
-NOT_A_BILL = "not_a_bill"
-TRAVEL_RECORD = "travel_record"
-STATEMENT_KINDS = frozenset({"bank_statement", "card_statement"})
-CONTRACT = "contract"
 
 # A PDF longer than PDF_MAX_PAGES is sorted by its first pages only (S-34.7).
 LONG_PDF_PAGES = 5
@@ -96,11 +115,14 @@ class Prompt:
     first_pages: str
     document_text: str
     schema: JsonSchema
+    # "The person who uploaded it says it is {user_kind}." and the words for each kind (S-34.21).
+    user_kind: str
+    user_kinds: dict[str, str]
 
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The triage prompt files in `<schemas_path>/triage/v6/`."""
+    """The triage prompt files in `<schemas_path>/triage/v7/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(
@@ -109,6 +131,8 @@ def load_prompt(schemas_path: Path) -> Prompt:
             first_pages=(folder / "first_pages.md").read_text(encoding="utf-8").strip(),
             document_text=(folder / "document_text.md").read_text(encoding="utf-8").strip(),
             schema=json.loads((folder / "schema.json").read_text(encoding="utf-8")),
+            user_kind=(folder / "user_kind.md").read_text(encoding="utf-8").strip(),
+            user_kinds=json.loads((folder / "user_kinds.json").read_text(encoding="utf-8")),
         )
     except (OSError, json.JSONDecodeError) as exc:
         raise LLMConfigError(
@@ -123,13 +147,22 @@ def document_text(pages: list[DocumentPage], template: str) -> str | None:
 
 
 def build_request(
-    prompt: Prompt, pages: list[DocumentPage], storage: Storage, *, max_pages: int | None = None
+    prompt: Prompt,
+    pages: list[DocumentPage],
+    storage: Storage,
+    *,
+    max_pages: int | None = None,
+    user_kind: UserKind | None = None,
 ) -> tuple[list[ChatMessage], list[ImageInput]]:
     """The user message and page images for one document. With more than `max_pages` pages, only
-    the first `LONG_PDF_PAGES` are sent (S-34.7)."""
+    the first `LONG_PDF_PAGES` are sent (S-34.7). `user_kind` is what the user said it is
+    (S-34.21)."""
     shown = pages[:LONG_PDF_PAGES] if max_pages is not None and len(pages) > max_pages else pages
     images = page_images(shown, storage)
     content = prompt.user.replace("{page_count}", str(len(pages)))
+    if user_kind is not None:
+        said = prompt.user_kinds[user_kind.value]
+        content = f"{content}\n\n{prompt.user_kind.replace('{user_kind}', said)}"
     if len(shown) < len(pages):
         note = prompt.first_pages.replace("{shown}", str(len(shown)))
         content = f"{content}\n\n{note.replace('{page_count}', str(len(pages)))}"
@@ -194,14 +227,36 @@ def route(
     return None, None
 
 
+def answered_kind(result: dict[str, Any]) -> str:
+    """The doc_kind a triage answer routes by: `not_a_bill` for any non-bill but a travel
+    record."""
+    kind = str(result["doc_kind"])
+    return kind if result["is_bill"] or kind == TRAVEL_RECORD else NOT_A_BILL
+
+
+def stored_user_kind(document: Document) -> UserKind | None:
+    """What the user said the document is, or None for "Detect automatically". A kind that isn't
+    offered yet (investment, until S-34.22) has no reading of its own, so it is detected."""
+    if not document.user_kind:
+        return None
+    kind = UserKind(document.user_kind)
+    return kind if kind in OFFERED else None
+
+
 def triage_document(db: Session, document: Document, storage: Storage | None = None) -> None:
     """The triage stage's work for one document: classify it, store the result, and route it."""
     storage = storage or get_storage()
-    prompt = load_prompt(get_settings().schemas_path)
     pages = load_pages(db, document)
     max_pages = get_settings().pdf_max_pages
-    messages, images = build_request(prompt, pages, storage, max_pages=max_pages)
+    user_kind = stored_user_kind(document)
+    if user_kind in SKIPS_TRIAGE:
+        _as_the_user_says(db, document, storage, user_kind, pages, max_pages)
+        return
 
+    prompt = load_prompt(get_settings().schemas_path)
+    messages, images = build_request(
+        prompt, pages, storage, max_pages=max_pages, user_kind=user_kind
+    )
     result, _ = get_provider(Stage.TRIAGE).complete_structured(
         prompt.system,
         messages,
@@ -214,6 +269,16 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
     )
 
     document.triage = {**result, "prompt_version": PROMPT_VERSION}
+    kind = answered_kind(result)
+    if user_kind is not None:
+        document.triage["user_kind"] = user_kind.value
+        if not fits(user_kind, kind):
+            # Not what the user said: they decide, before it is split or read (S-34.21).
+            document.triage[KIND_MISMATCH] = True
+            why = mismatch_reason(user_kind, kind, result.get("not_a_bill_reason"))
+            _settle(db, document, storage, None, DocumentStatus.NEEDS_REVIEW, why)
+            return
+
     ranges = split_ranges(result, document, pages)
     if ranges:
         document.doc_kind = result["doc_kind"]
@@ -227,27 +292,62 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
         # Only a statement may be this long (S-34.7): an invoice would be read in one call.
         status, reason = DocumentStatus.FAILED, REASONS[TOO_MANY_PAGES]
     not_a_bill = status == DocumentStatus.NOT_A_BILL
-    document.doc_kind = NOT_A_BILL if not_a_bill else result["doc_kind"]
+    doc_kind = NOT_A_BILL if not_a_bill else result["doc_kind"]
+    _settle(db, document, storage, doc_kind, status, reason)
+
+
+def _as_the_user_says(
+    db: Session,
+    document: Document,
+    storage: Storage,
+    user_kind: UserKind,
+    pages: list[DocumentPage],
+    max_pages: int,
+) -> None:
+    """Read a document the user said is a statement or a contract as one, with no triage call
+    (S-34.21). A contract longer than `max_pages` fails as any other non-statement does."""
+    doc_kind = SKIPS_TRIAGE[user_kind]
+    document.triage = {"user_kind": user_kind.value, "doc_kind": doc_kind, SKIPPED: True}
+    status: DocumentStatus | None = None
+    reason: str | None = None
+    if doc_kind not in STATEMENT_KINDS and len(pages) > max_pages:
+        status, reason = DocumentStatus.FAILED, REASONS[TOO_MANY_PAGES]
+    _settle(db, document, storage, doc_kind, status, reason)
+
+
+def _settle(
+    db: Session,
+    document: Document,
+    storage: Storage,
+    doc_kind: str | None,
+    status: DocumentStatus | None,
+    reason: str | None,
+) -> None:
+    """Save where triage sends the document: its kind, and a status that ends the pipeline with
+    the reason shown (None: on to extraction). Several receipts are cropped when they can be."""
+    document.doc_kind = doc_kind
     document.rejection_reason = reason
     document.receipt_boxes = None
-    if document.doc_kind not in STATEMENT_KINDS:
+    if doc_kind not in STATEMENT_KINDS:
         document.account_id = None  # read as a statement before, but not any more
     db.flush()
     if status is None:
         return
     if reason == MARK_RECEIPTS:
         if croppable(document):
-            if crop_receipts(db, document, result, storage):
+            if crop_receipts(db, document, document.triage or {}, storage):
                 return  # cropped: each receipt is a part of its own (S-34.12)
         elif document.split_box is None:
             document.rejection_reason = SEVERAL_ACROSS_PAGES
 
     log.info("triage: document %s → %s (%s)", document.id, status.value, document.doc_kind)
-    details = {"stage": "triage", "doc_kind": document.doc_kind}
+    details: dict[str, str | None] = {"stage": "triage", "doc_kind": document.doc_kind}
     if status == DocumentStatus.UNCLEAR_IMAGE:
         details["reason"] = "total_not_visible"
     if status == DocumentStatus.FAILED:
         details["reason"] = TOO_MANY_PAGES
+    if (document.triage or {}).get(KIND_MISMATCH):
+        details["reason"] = KIND_MISMATCH
     transition(db, document, status, details)
     if status == DocumentStatus.UNCLEAR_IMAGE:
         notify_unclear(db, document, [], combined=False, title=SCREENSHOT_UNCLEAR_TITLE)

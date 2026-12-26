@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session
 from app.db import user_session
 from app.documents.filetypes import PDF
 from app.documents.keys import document_prefix, page_key
+from app.documents.kinds import STATEMENT_KINDS
 from app.documents.refs import normalise_ref
 from app.documents.states import transition
 from app.models import (
@@ -62,7 +63,6 @@ from app.models import (
 )
 from app.models.invoice import REVIEW_UNREVIEWED
 from app.pipeline.save import normalise_merchant_name
-from app.pipeline.triage import STATEMENT_KINDS
 from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
