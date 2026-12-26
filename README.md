@@ -473,11 +473,15 @@ or added lines are matched in the background after an edit. `make match-products
 invoices. `make split-products` undoes variant merges saved before that rule and matches those
 lines again.
 
-Every night (22:15 UTC, the `maintenance` queue) a job marks the products each user buys
-regularly: bought on at least `RECURRING_MIN_PURCHASES` (3) days, with gaps whose coefficient of
-variation is below `RECURRING_MAX_CV` (0.5). It stores the average gap in days in
-`recurring_products` and sets those items' purchase type to `consumable`. `make detect-recurring`
-runs it now.
+After each processed document, and every night for every user (22:15 UTC, the `maintenance`
+queue), the products each user buys often are worked out again: bought on at least
+`RECURRING_MIN_PURCHASES` (3) days in the last 6 calendar months, whatever the gaps. They're
+stored in `recurring_products` with the average gap and how regular it is, and those items'
+purchase type is set to `consumable`. A product whose gaps have a coefficient of variation below
+`RECURRING_MAX_CV` (0.5) has a steady rhythm: the Recurring tab shows "every N days" and when it's
+next due. `make detect-recurring` runs it now. Product keys compare word stems, so "Tomato 1kg"
+and "Tomatoes - 1 kg" are one product, and a weight range on a diaper pack ("9-14 kg") isn't read
+as its size.
 
 Each item's warranty is stored in `warranties` (`api/app/warranties/`), worked out again whenever
 an invoice is read or edited. A period printed on the invoice ("1 Year Manufacturer Warranty") is

@@ -462,21 +462,21 @@ consumption by category (groceries, vegetables, baby care), so I can see what my
 purchases cost.
 
 **Tasks**
-- [ ] Reproduce first with the user's 10 to 15 noon grocery invoices: find why their items aren't
+- [x] Reproduce first with the user's 10 to 15 noon grocery invoices: find why their items aren't
   listed (product names not normalised to the same product, the gap-regularity rule
   `RECURRING_MAX_CV` too strict for online orders, detection only run nightly, or the lines not
   extracted). Fix the cause found.
-- [ ] "Bought often": every product bought on at least 3 days in the last 6 months, whether or
+- [x] "Bought often": every product bought on at least 3 days in the last 6 months, whether or
   not the gaps are regular, with times bought, total quantity, total spent, average price and last
   bought. Products with a steady rhythm keep their "every N days" and "next due" hints.
-- [ ] Consumption by category: spend and quantity per category and sub-category of these items,
+- [x] Consumption by category: spend and quantity per category and sub-category of these items,
   per month, with a filter by category; clicking a category opens its products.
-- [ ] Headline numbers: spent on recurring items this month, average per month, and share of all
+- [x] Headline numbers: spent on recurring items this month, average per month, and share of all
   spending.
-- [ ] Redesign the page around these: numbers at the top, the category chart, then the products
+- [x] Redesign the page around these: numbers at the top, the category chart, then the products
   table (sortable, S-34.13 header when it's done), then subscriptions. Keep each product's detail
   page.
-- [ ] Recurring products are worked out again after a document is processed, not only nightly.
+- [x] Recurring products are worked out again after a document is processed, not only nightly.
 
 **Acceptance criteria:** pytest: products bought on 3 days at irregular gaps appear under "bought
 often"; per-category sums match the line items; normalised names group "Tomato 1kg" and

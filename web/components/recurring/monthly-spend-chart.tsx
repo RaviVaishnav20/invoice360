@@ -11,26 +11,34 @@ import {
   YAxis,
 } from "recharts";
 
-import { chartValue, monthLabel, shownAmount } from "@/lib/overview";
-import type { RecurringMonth } from "@/lib/recurring";
+import { chartValue, monthLabel, shownAmount, type Amount } from "@/lib/overview";
 
-/** Monthly consumables spend as bars; this month, still going, is lighter. Bars are plotted as
- * numbers; labels use the API's exact amounts. */
-export function ConsumablesChart({
+/** Spend per month on the things bought often, for the category the filter picks (S-34.16). One
+ * series, so no legend; this month, still going, is lighter. Bars are plotted as numbers; labels
+ * use the API's exact amounts. */
+export function MonthlySpendChart({
   months,
+  amounts,
   currency,
+  title,
 }: {
-  months: RecurringMonth[];
+  months: string[]; // first of each month, oldest first; the last is this month
+  amounts: Amount[];
   currency: string;
+  title: string;
 }) {
-  const bars = months.map((m) => ({
-    month: monthLabel(m.month),
-    value: chartValue(m.amount, currency),
-    label: shownAmount(m.amount, currency) + (m.partial ? " so far" : ""),
-    partial: m.partial,
-  }));
+  const bars = months.map((month, n) => {
+    const partial = n === months.length - 1;
+    const amount = amounts[n] ?? { aed: "0.00", display: null };
+    return {
+      month: monthLabel(month),
+      value: chartValue(amount, currency),
+      label: shownAmount(amount, currency) + (partial ? " so far" : ""),
+      partial,
+    };
+  });
   return (
-    <div className="h-56 w-full" data-testid="consumables-chart">
+    <div className="h-48 w-full" data-testid="monthly-chart">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={bars} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
@@ -44,12 +52,9 @@ export function ConsumablesChart({
           />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
-            formatter={(_value, _name, item) => [
-              (item.payload as { label: string }).label,
-              "Consumables",
-            ]}
+            formatter={(_value, _name, item) => [(item.payload as { label: string }).label, title]}
           />
-          <Bar dataKey="value" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48} isAnimationActive={false}>
             {bars.map((b) => (
               <Cell key={b.month} fill="var(--chart-2)" fillOpacity={b.partial ? 0.4 : 1} />
             ))}
@@ -57,7 +62,7 @@ export function ConsumablesChart({
         </BarChart>
       </ResponsiveContainer>
       <table className="sr-only">
-        <caption>Monthly consumables spend</caption>
+        <caption>{title} per month</caption>
         <tbody>
           {bars.map((b) => (
             <tr key={b.month}>

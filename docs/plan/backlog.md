@@ -198,3 +198,4 @@ comes up during a story that's outside its scope.
 | Keep a cropped PDF page's text | S-34.12 reads a receipt cropped from a digital PDF page from its image only; the text layer inside its box could be kept with PyMuPDF's clip |
 | Read repeat banks' PDF statements by code | Suggested with S-34.24: like the CSV layouts of S-25.4, save a bank's PDF column positions (word coordinates) once and read its later statements without an AI call, checked by the balance checks |
 | Sort on phones | S-34.13 sorts tables by their column headers, which show only on wider screens; on a phone the card lists keep the URL's sort but have no control to change it (a "Sort by" select above the list) |
+| Merge products that now share a stem | S-34.16 matches "Tomato" and "Tomatoes" as one product from now on; two products saved as separate ones before it stay apart until their lines and aliases are pointed at one |

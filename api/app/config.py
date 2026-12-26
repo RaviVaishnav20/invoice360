@@ -301,9 +301,10 @@ class Settings(BaseSettings):
     # An Electronics or Appliances item is durable from this value in AED up; cheaper is consumable.
     durable_min_aed: Decimal = Field(default=Decimal("500"), ge=0)
 
-    # --- Recurring purchases (S-19.2, architecture §11) ---
-    # A product bought on at least this many days, with gaps whose coefficient of variation
-    # (standard deviation / mean) is below the limit, is recurring.
+    # --- Recurring purchases (S-19.2, S-34.16, architecture §11) ---
+    # A product bought on at least this many days in the last 6 months is bought often. When the
+    # gaps' coefficient of variation (standard deviation / mean) is below the limit, it also has a
+    # steady rhythm: "every N days" and "next due" are shown for it.
     recurring_min_purchases: int = Field(default=3, ge=3)
     recurring_max_cv: Decimal = Field(default=Decimal("0.5"), gt=0)
 

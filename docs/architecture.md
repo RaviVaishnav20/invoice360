@@ -1011,8 +1011,8 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 
 - **Purchase type** (per line item):
   - durable (one-time): category default + a price threshold
-  - consumable (recurring): confirmed by history, i.e. the same product bought 3+ times at fairly
-    regular intervals
+  - consumable (recurring): confirmed by history, i.e. the same product bought on 3+ days in the
+    last 6 months, at any intervals (S-34.16; worked out after each document and nightly)
   - dining, service, travel, fee
   - every line of a travel booking (kind `flight_ticket` or `hotel_booking`, or read under the
     `travel` category) is travel, whatever its category, unless the user chose that line's
@@ -1021,7 +1021,9 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   and cached so each raw name is classified once. A near-identical name is merged without the AI
   only when the words that differ are spelling: a differing word with a digit ("s23"/"s24",
   "size 4"/"size 5") or an opposite ("salted"/"unsalted", "with"/"without") is asked of the AI.
-  `make split-products` undoes such merges saved before this rule.
+  `make split-products` undoes such merges saved before this rule. Keys compare word stems, so
+  singular and plural ("Tomato", "Tomatoes") are one product; a weight range ("9-14 kg") is a
+  variant, never the pack size (S-34.16).
 - **Warranties:**
   - the warranty stated on the invoice, plus extended warranties bought as separate lines
     (linked to their item)
@@ -1030,7 +1032,11 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   - serial or IMEI, return window, warranty card photos
   - reminder 30 days before expiry and before the return window closes
 - **Recurring:**
-  - monthly spend on consumables, how often each is bought, a next-month estimate
+  - (S-34.16) headline numbers for the items bought often: spent this month, average per complete
+    month, and share of all spending over the last 6 months; their spend and quantity per
+    category and sub-category per month, filterable by category; every product bought on 3+
+    days in 6 months with times bought, quantity, total spent, average price and last bought,
+    and "every N days" and "next due" when the gaps are steady
   - unit-price trends (per litre, kg or piece), one point per invoice over 12 months: the line's
     share of the invoice's AED amount divided by `qty x pack size` (else `qty` in the line's own
     unit, else pieces); lines in another unit than the product's are left out
@@ -1407,7 +1413,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `categories` (G) | parent, name, default_purchase_nature |
 | `item_category_cache` (G) + `user_category_overrides` | normalised description → category |
 | `products` (G) + `product_aliases` (G) | key (brand + variant), display name, category, base unit (L/kg/pcs); normalised raw name → product, match method. Line items carry `product_id`, `pack_size`, `pack_unit` |
-| `recurring_products` | product, purchases (distinct days), avg_gap_days, gap_cv, first/last bought; rewritten nightly |
+| `recurring_products` | products bought often (3+ days in 6 months): purchases (distinct days), avg_gap_days, gap_cv, first/last bought; rewritten after each document and nightly |
 | `warranties` | line_item, invoice, kind (standard/extended), start, end, period_months, source (invoice/default/user), provider, serial_no (serial or IMEI), return_by |
 | `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
 | `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice or transaction (statement-only spend, S-29.1; exactly one, each in one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user) (S-22.3) |

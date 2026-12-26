@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  UNCATEGORISED,
+  boughtQuantity,
+  categoryKey,
+  categoryLabel,
+  categoryRows,
   contractLabel,
-  estimateNote,
   frequencyLabel,
-  hasNoSpend,
+  itemsLabel,
   localToday,
+  monthlySpend,
+  pricePer,
+  productsIn,
+  rhythmLabel,
+  selectedCategory,
+  shareLabel,
   longMonth,
   parseProductPrices,
   parseRecurring,
@@ -28,73 +38,111 @@ import {
   type Subscription,
 } from "@/lib/recurring";
 
+const A = (aed: string, display: string | null = aed) => ({ aed, display });
+const MONTHS = ["2026-07-01", "2026-08-01", "2026-09-01", "2026-10-01", "2026-11-01", "2026-12-01"];
+const zero = (n: number) => Array.from({ length: n }, () => A("0.00"));
+
 const BODY = {
-  display_currency: "INR",
-  months: [
-    { month: "2026-11-01", amount: { aed: "330.00", display: "7500.00" }, partial: false },
-    { month: "2026-12-01", amount: { aed: "120.50", display: null }, partial: true },
+  display_currency: "AED",
+  months: MONTHS,
+  headline: { this_month: A("56.00"), average_month: A("56.00"), share: "15.0" },
+  categories: [
+    { id: "g", parent_id: null, name: "Groceries", total: A("168.00"), items: "12", months: [...zero(3), A("56.00"), A("56.00"), A("56.00")] },
+    { id: null, parent_id: null, name: null, total: A("15.00"), items: "3", months: [...zero(3), A("5.00"), A("5.00"), A("5.00")] },
+    { id: "d", parent_id: "g", name: "Dairy", total: A("30.00"), items: "6", months: [...zero(3), A("10.00"), A("10.00"), A("10.00")] },
+    { id: "g", parent_id: "g", name: "Groceries", total: A("120.00"), items: "3", months: [...zero(3), A("40.00"), A("40.00"), A("40.00")] },
+    { id: "p", parent_id: "g", name: "Produce", total: A("18.00"), items: "3", months: [...zero(3), A("6.00"), A("6.00"), A("6.00")] },
   ],
-  estimate: {
-    month: "2027-01-01",
-    amount: { aed: "315.00", display: "7159.09" },
-    based_on: ["2026-09-01", "2026-10-01", "2026-11-01"],
-  },
   products: [
-    {
-      id: "p1",
-      name: "Almarai Fresh Milk",
-      unit: "L",
-      purchases: 31,
-      avg_gap_days: "2.94",
-      last_bought_on: "2026-12-15",
-      monthly: { aed: "103.33", display: null },
-    },
-    {
-      id: "p2",
-      name: "Water",
-      unit: null,
-      purchases: 4,
-      avg_gap_days: "4.00",
-      last_bought_on: "2026-12-13",
-      monthly: null,
-    },
+    { id: "rice", name: "Rice", category_id: "g", top_category_id: "g", purchases: 3, quantity: "3", price_unit: null, spent: A("120.00"), average_price: A("40.00"), last_bought_on: "2026-12-03", avg_gap_days: null, next_due_on: null },
+    { id: "milk", name: "Milk", category_id: "d", top_category_id: "g", purchases: 7, quantity: "6", price_unit: null, spent: A("30.00"), average_price: A("5.00"), last_bought_on: "2026-12-13", avg_gap_days: "7.00", next_due_on: "2026-12-20" },
+    { id: "tomato", name: "Tomato", category_id: "p", top_category_id: "g", purchases: 3, quantity: "2.5", price_unit: "kg", spent: A("18.00"), average_price: A("7.20"), last_bought_on: "2026-12-03", avg_gap_days: null, next_due_on: null },
+    { id: "soap", name: "Soap", category_id: null, top_category_id: null, purchases: 3, quantity: "3", price_unit: null, spent: A("15.00"), average_price: null, last_bought_on: "2026-12-03", avg_gap_days: null, next_due_on: null },
   ],
-};
+}; // prettier-ignore
 
 describe("parseRecurring", () => {
   it("keeps amounts as decimal strings", () => {
     const data = parseRecurring(BODY);
-    expect(data.displayCurrency).toBe("INR");
-    expect(data.months).toEqual([
-      { month: "2026-11-01", amount: { aed: "330.00", display: "7500.00" }, partial: false },
-      { month: "2026-12-01", amount: { aed: "120.50", display: null }, partial: true },
-    ]);
-    expect(data.estimate).toEqual({
-      month: "2027-01-01",
-      amount: { aed: "315.00", display: "7159.09" },
-      basedOn: ["2026-09-01", "2026-10-01", "2026-11-01"],
+    expect(data.months).toEqual(MONTHS);
+    expect(data.headline).toEqual({
+      thisMonth: A("56.00"),
+      averageMonth: A("56.00"),
+      share: "15.0",
     });
-    expect(data.products[0]).toEqual({
-      id: "p1",
-      name: "Almarai Fresh Milk",
-      unit: "L",
-      purchases: 31,
-      avgGapDays: 2.94,
-      lastBoughtOn: "2026-12-15",
-      monthly: { aed: "103.33", display: null },
+    expect(data.categories[1]).toEqual({
+      id: null,
+      parentId: null,
+      name: null,
+      total: A("15.00"),
+      items: "3",
+      months: [...zero(3), A("5.00"), A("5.00"), A("5.00")],
     });
-    expect(data.products[1].monthly).toBeNull();
+    expect(data.products[1]).toEqual({
+      id: "milk",
+      name: "Milk",
+      categoryId: "d",
+      topCategoryId: "g",
+      purchases: 7,
+      quantity: "6",
+      priceUnit: null,
+      spent: A("30.00"),
+      averagePrice: A("5.00"),
+      lastBoughtOn: "2026-12-13",
+      avgGapDays: 7,
+      nextDueOn: "2026-12-20",
+    });
+    expect(data.products[3].averagePrice).toBeNull();
   });
 
-  it("copes with no estimate and a bad body", () => {
-    expect(parseRecurring({ ...BODY, estimate: null }).estimate).toBeNull();
+  it("copes with a bad body", () => {
     expect(parseRecurring(null)).toEqual({
       displayCurrency: "AED",
       months: [],
-      estimate: null,
+      headline: { thisMonth: { aed: "0.00", display: null }, averageMonth: null, share: null },
+      categories: [],
       products: [],
       subscriptions: { items: [], monthlyTotal: { aed: "0.00", display: null }, counted: 0 },
     });
+  });
+});
+
+describe("the category filter", () => {
+  const data = parseRecurring(BODY);
+  const ids = (rows: { id: string | null }[]) => rows.map((r) => r.id);
+
+  it("lists top-level categories, then a category's sub-categories", () => {
+    expect(ids(categoryRows(data.categories, null))).toEqual(["g", null]);
+    expect(ids(categoryRows(data.categories, "g"))).toEqual(["d", "g", "p"]);
+    expect(categoryRows(data.categories, "d")).toEqual([]);
+    expect(categoryRows(data.categories, UNCATEGORISED)).toEqual([]);
+  });
+
+  it("picks the chosen row", () => {
+    expect(selectedCategory(data.categories, "g")?.total.aed).toBe("168.00");
+    expect(selectedCategory(data.categories, "d")?.name).toBe("Dairy");
+    expect(selectedCategory(data.categories, UNCATEGORISED)?.total.aed).toBe("15.00");
+    expect(selectedCategory(data.categories, null)).toBeNull();
+    expect(selectedCategory(data.categories, "gone")).toBeNull();
+    expect(categoryKey({ id: null })).toBe(UNCATEGORISED);
+    expect(categoryLabel(null)).toBe("Uncategorised");
+  });
+
+  it("sums the months under the filter", () => {
+    expect(monthlySpend(data, null).map((m) => m.aed)).toEqual([
+      "0.00", "0.00", "0.00", "61.00", "61.00", "61.00",
+    ]); // prettier-ignore
+    expect(monthlySpend(data, "d").at(-1)).toEqual(A("10.00"));
+    expect(monthlySpend({ ...data, categories: [{ ...data.categories[0], months: [A("1.00", null)] }] }, null)).toEqual([
+      A("1.00", null), A("0.00"), A("0.00"), A("0.00"), A("0.00"), A("0.00"),
+    ]); // prettier-ignore
+  });
+
+  it("filters the products", () => {
+    expect(productsIn(data.products, null)).toHaveLength(4);
+    expect(productsIn(data.products, "g").map((p) => p.id)).toEqual(["rice", "milk", "tomato"]);
+    expect(productsIn(data.products, "d").map((p) => p.id)).toEqual(["milk"]);
+    expect(productsIn(data.products, UNCATEGORISED).map((p) => p.id)).toEqual(["soap"]);
   });
 });
 
@@ -117,24 +165,28 @@ describe("labels", () => {
     expect(purchasesLabel(31)).toBe("Bought 31 times");
   });
 
-  it("says what the estimate averages", () => {
-    expect(estimateNote(["2026-09-01", "2026-10-01", "2026-11-01"])).toBe(
-      "Average of the last 3 full months",
-    );
-    expect(estimateNote(["2026-11-01"])).toBe("Last full month");
-    expect(estimateNote([])).toBe("");
-  });
-
   it("names a month in full", () => {
     expect(longMonth("2027-01-01")).toBe("January 2027");
     expect(longMonth("bad")).toBe("bad");
   });
 
-  it("knows when there's nothing to chart", () => {
-    expect(hasNoSpend(parseRecurring(BODY).months)).toBe(false);
-    expect(
-      hasNoSpend([{ month: "2026-12-01", amount: { aed: "0.00", display: null }, partial: true }]),
-    ).toBe(true);
+  it("says the share, the quantity and what a price is per", () => {
+    expect(shareLabel("15.0")).toBe("15% of all spending");
+    expect(shareLabel("7.25")).toBe("7.3% of all spending");
+    expect(shareLabel(null)).toBe("No spending yet");
+    expect(boughtQuantity({ quantity: "2.500", priceUnit: "kg" })).toBe("2.5 kg");
+    expect(boughtQuantity({ quantity: "6", priceUnit: null })).toBe("6");
+    expect(itemsLabel("1")).toBe("1 item");
+    expect(itemsLabel("12")).toBe("12 items");
+    expect(pricePer("kg")).toBe("/ kg");
+    expect(pricePer(null)).toBe("each");
+  });
+
+  it("gives a rhythm only when the gaps are steady", () => {
+    expect(rhythmLabel({ avgGapDays: 7, nextDueOn: "2026-12-20" })).toBe(
+      "Every 7 days · next 20 Dec 2026",
+    );
+    expect(rhythmLabel({ avgGapDays: null, nextDueOn: null })).toBe("");
   });
 });
 

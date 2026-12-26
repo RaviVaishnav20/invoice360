@@ -1,6 +1,6 @@
-"""The Recurring tab's API (S-21.1): monthly consumables spend, next month's estimate, top recurring
-products, isolation and "view as". Rows are inserted directly; no pipeline or AI service is
-involved. The last tests seed the demo data and check the numbers against plain SQL.
+"""The Recurring tab's API (S-21.1, S-34.16): headline numbers, spend per category and month, the
+products bought often, isolation and "view as". Rows are inserted directly; no pipeline or AI
+service is involved. The last test seeds the demo data and checks the numbers against plain SQL.
 """
 
 import datetime as dt
@@ -19,6 +19,8 @@ from app.db import user_session
 from app.main import app
 from app.models import Document, DocumentStatus, Invoice, LineItem, PurchaseNature, User
 from app.overview import service as overview
+from app.products import recurring
+from app.registry.admin import system_session
 from tests.helpers import make_user, signed_in
 from tests.test_demo import TODAY as DEMO_TODAY
 from tests.test_demo import categories as categories
@@ -36,12 +38,23 @@ TODAY = dt.date(2026, 12, 15)
 C = PurchaseNature.CONSUMABLE
 D = PurchaseNature.DURABLE
 
-Line = tuple[str, PurchaseNature | None, uuid.UUID | None]  # line total, purchase type, product
+# line total, purchase type, product; then optionally the category and (quantity, unit)
+Line = (
+    tuple[str, PurchaseNature | None, uuid.UUID | None]
+    | tuple[
+        str,
+        PurchaseNature | None,
+        uuid.UUID | None,
+        uuid.UUID | None,
+        tuple[str, str | None] | None,
+    ]
+)
 
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(overview, "today", lambda: TODAY)
+    monkeypatch.setattr(recurring, "utc_today", lambda: TODAY)
 
 
 @pytest.fixture
@@ -66,7 +79,7 @@ def bill(
     converted: bool = True,
 ) -> None:
     """One AED invoice dated `on`; its total defaults to the sum of its lines."""
-    amount = Decimal(total) if total else sum((Decimal(t) for t, _, _ in lines), Decimal(0))
+    amount = Decimal(total) if total else sum((Decimal(line[0]) for line in lines), Decimal(0))
     with user_session(user_id) as db:
         document = Document(
             user_id=user_id,
@@ -92,7 +105,9 @@ def bill(
         )
         db.add(invoice)
         db.flush()
-        for line_no, (line_total, nature, product_id) in enumerate(lines, start=1):
+        for line_no, line in enumerate(lines, start=1):
+            line_total, nature, product_id = line[:3]
+            category_id, measure = (line[3], line[4]) if len(line) == 5 else (None, None)
             db.add(
                 LineItem(
                     user_id=user_id,
@@ -102,89 +117,12 @@ def bill(
                     line_total=Decimal(line_total),
                     purchase_nature=nature.value if nature else None,
                     product_id=product_id,
+                    category_id=category_id,
+                    qty=Decimal(measure[0]) if measure else None,
+                    unit=measure[1] if measure else None,
                 )
             )
         db.commit()
-
-
-def months(body: dict[str, Any]) -> dict[str, Decimal]:
-    return {m["month"]: Decimal(m["amount"]["aed"]) for m in body["months"]}
-
-
-# --- Monthly consumables spend -----------------------------------------------------------------
-
-
-def test_twelve_months_ending_this_month_zero_filled(client: TestClient, asha: User) -> None:
-    bill(asha.id, dt.date(2026, 12, 2), [("40.00", C, None)])
-    body = client.get("/recurring").json()
-    assert [m["month"] for m in body["months"]] == [
-        f"{y}-{m:02d}-01" for y, m in [(2026, n) for n in range(1, 13)]
-    ]
-    assert [m["partial"] for m in body["months"]] == [False] * 11 + [True]
-    assert months(body)["2026-12-01"] == Decimal("40.00")
-    assert sum(months(body).values()) == Decimal("40.00")
-    assert body["display_currency"] == "AED"
-
-
-def test_only_consumable_lines_count_with_tax_shared_out(client: TestClient, asha: User) -> None:
-    # 30 of consumables and 70 of a durable, with 10 of tax: the consumables carry 33.
-    bill(asha.id, dt.date(2026, 11, 5), [("30.00", C, None), ("70.00", D, None)], total="110.00")
-    # A negative line (a discount) is left out of the split, as on the Overview.
-    bill(asha.id, dt.date(2026, 11, 6), [("50.00", C, None), ("-5.00", None, None)], total="45.00")
-    # No purchase type yet: not a consumable.
-    bill(asha.id, dt.date(2026, 11, 7), [("20.00", None, None)])
-    assert months(client.get("/recurring").json())["2026-11-01"] == Decimal("78.00")
-
-
-def test_only_counted_invoices_count(client: TestClient, asha: User) -> None:
-    on = dt.date(2026, 11, 10)
-    bill(asha.id, on, [("10.00", C, None)])
-    bill(asha.id, on, [("100.00", C, None)], status=DocumentStatus.FAILED)
-    bill(asha.id, on, [("200.00", C, None)], counts=False)  # a replaced order screenshot
-    bill(asha.id, on, [("300.00", C, None)], converted=False)  # no AED rate yet
-    bill(asha.id, dt.date(2025, 12, 31), [("400.00", C, None)])  # before the chart
-    assert months(client.get("/recurring").json())["2026-11-01"] == Decimal("10.00")
-
-
-# --- Next month's estimate ---------------------------------------------------------------------
-
-
-def test_estimate_is_the_average_of_the_last_three_complete_months(
-    client: TestClient, asha: User
-) -> None:
-    for month, amount in [(8, "999.00"), (9, "300.00"), (10, "330.00"), (11, "360.00")]:
-        bill(asha.id, dt.date(2026, month, 10), [(amount, C, None)])
-    bill(asha.id, dt.date(2026, 12, 1), [("5000.00", C, None)])  # this month: not complete
-    estimate = client.get("/recurring").json()["estimate"]
-    assert estimate["month"] == "2027-01-01"
-    assert estimate["based_on"] == ["2026-09-01", "2026-10-01", "2026-11-01"]
-    assert Decimal(estimate["amount"]["aed"]) == Decimal("330.00")
-
-
-def test_a_quiet_month_inside_the_history_counts_as_zero(client: TestClient, asha: User) -> None:
-    bill(asha.id, dt.date(2026, 6, 1), [("1.00", C, None)])  # history starts long before
-    bill(asha.id, dt.date(2026, 9, 10), [("300.00", C, None)])
-    bill(asha.id, dt.date(2026, 11, 10), [("100.00", C, None)])
-    estimate = client.get("/recurring").json()["estimate"]
-    assert len(estimate["based_on"]) == 3
-    assert Decimal(estimate["amount"]["aed"]) == Decimal("133.33")
-
-
-def test_a_new_user_is_averaged_over_their_months_only(client: TestClient, asha: User) -> None:
-    bill(asha.id, dt.date(2026, 10, 20), [("100.00", C, None)])
-    bill(asha.id, dt.date(2026, 11, 10), [("200.00", C, None)])
-    estimate = client.get("/recurring").json()["estimate"]
-    assert estimate["based_on"] == ["2026-10-01", "2026-11-01"]
-    assert Decimal(estimate["amount"]["aed"]) == Decimal("150.00")
-
-
-def test_no_estimate_without_a_complete_month(client: TestClient, asha: User) -> None:
-    assert client.get("/recurring").json()["estimate"] is None
-    bill(asha.id, dt.date(2026, 12, 3), [("10.00", C, None)])
-    assert client.get("/recurring").json()["estimate"] is None
-
-
-# --- Recurring products ------------------------------------------------------------------------
 
 
 def every(start: dt.date, gap: int, until: dt.date) -> list[dt.date]:
@@ -195,43 +133,170 @@ def every(start: dt.date, gap: int, until: dt.date) -> list[dt.date]:
     return days
 
 
-def test_products_show_how_often_and_monthly_cost(client: TestClient, asha: User) -> None:
-    milk, bread, water = product("Milk"), product("Bread"), product("Water")
-    for day in every(dt.date(2026, 9, 1), 3, TODAY):  # 10 a time, about every 3 days
-        bill(asha.id, day, [("10.00", C, milk), ("4.00", C, bread)])
-    for day in every(dt.date(2026, 12, 1), 4, TODAY):  # only started this month
-        bill(asha.id, day, [("6.00", C, water)])
+def category(name: str) -> uuid.UUID:
+    with system_session() as db:
+        found: uuid.UUID = db.execute(
+            text("SELECT id FROM categories WHERE name = :n"), {"n": name}
+        ).scalar_one()
+        return found
+
+
+def get(client: TestClient) -> dict[str, Any]:
+    response = client.get("/recurring")
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def aed(amount: dict[str, Any] | None) -> Decimal | None:
+    return None if amount is None else Decimal(amount["aed"])
+
+
+# --- The window and the headline numbers -------------------------------------------------------
+
+
+def test_six_months_ending_this_month(client: TestClient) -> None:
+    body = get(client)
+    assert body["months"] == [f"2026-{m:02d}-01" for m in range(7, 13)]
+    assert body["display_currency"] == "AED"
+    assert body["headline"] == {
+        "this_month": {"aed": "0.00", "display": "0.00"},
+        "average_month": None,
+        "share": None,
+    }
+    assert body["categories"] == body["products"] == []
+
+
+def test_headline_numbers(client: TestClient, asha: User) -> None:
+    milk = product("Milk")
+    for on in (dt.date(2026, 10, 5), dt.date(2026, 11, 5), dt.date(2026, 12, 5)):
+        bill(asha.id, on, [("10.00", C, milk)])
+    bill(asha.id, dt.date(2026, 11, 10), [("170.00", D, None)])  # a TV: spending, not recurring
+    bill(asha.id, dt.date(2026, 6, 30), [("500.00", D, None)])  # before the window
     detect(asha.id)
 
-    products = client.get("/recurring").json()["products"]
-    assert [p["name"] for p in products] == ["Milk", "Bread", "Water"]
-    by_name = {p["name"]: p for p in products}
-    # 10 trips in September, 11 in October (1st to 31st), 10 in November: 31 trips / 3 months.
-    assert Decimal(by_name["Milk"]["monthly"]["aed"]) == Decimal("103.33")
-    assert Decimal(by_name["Bread"]["monthly"]["aed"]) == Decimal("41.33")
-    assert Decimal(by_name["Milk"]["avg_gap_days"]) == Decimal("3.00")
-    assert by_name["Milk"]["purchases"] == len(every(dt.date(2026, 9, 1), 3, TODAY))
-    assert by_name["Milk"]["last_bought_on"] == "2026-12-15"
-    assert by_name["Water"]["monthly"] is None
+    head = get(client)["headline"]
+    assert aed(head["this_month"]) == Decimal("10.00")
+    # October and November are complete; July to September came before the first purchase.
+    assert aed(head["average_month"]) == Decimal("10.00")
+    assert Decimal(head["share"]) == Decimal("15.0")  # 30 of 200
 
 
-def test_monthly_cost_counts_months_since_first_bought(client: TestClient, asha: User) -> None:
-    eggs = product("Eggs")
-    for day in every(dt.date(2026, 11, 1), 7, TODAY):
-        bill(asha.id, day, [("21.00", C, eggs)])
+def test_tax_is_shared_out_and_only_counted_invoices_count(client: TestClient, asha: User) -> None:
+    milk = product("Milk")
+    days = (dt.date(2026, 12, 1), dt.date(2026, 12, 2), dt.date(2026, 12, 3))
+    # 30 of milk and 70 of a durable, with 10 of tax: the milk carries 33.
+    bill(asha.id, days[0], [("30.00", C, milk), ("70.00", D, None)], total="110.00")
+    bill(asha.id, days[1], [("10.00", C, milk), ("-5.00", None, None)], total="5.00")
+    bill(asha.id, days[2], [("10.00", C, milk)])
+    bill(asha.id, days[2], [("100.00", C, milk)], status=DocumentStatus.FAILED)
+    bill(asha.id, days[2], [("200.00", C, milk)], counts=False)  # a replaced order screenshot
+    bill(asha.id, days[2], [("300.00", C, milk)], converted=False)  # no AED rate yet
     detect(asha.id)
-    (eggs_row,) = client.get("/recurring").json()["products"]
-    # November only: 5 weekly purchases of 21.
-    assert Decimal(eggs_row["monthly"]["aed"]) == Decimal("105.00")
+
+    body = get(client)
+    # 33 + 5 (a negative line is left out of the split: the milk carries the whole 5) + 10.
+    assert aed(body["headline"]["this_month"]) == Decimal("48.00")
+    (milk_row,) = body["products"]
+    assert aed(milk_row["spent"]) == Decimal("48.00")
 
 
-def test_top_ten_products_by_monthly_cost(client: TestClient, asha: User) -> None:
-    ids = [product(f"Item {n:02d}") for n in range(12)]
-    for day in every(dt.date(2026, 10, 1), 5, dt.date(2026, 11, 30)):
-        bill(asha.id, day, [(f"{n + 1}.00", C, pid) for n, pid in enumerate(ids)])
+# --- Bought often ------------------------------------------------------------------------------
+
+
+def test_bought_often_at_any_gaps_with_a_rhythm_only_when_steady(
+    client: TestClient, asha: User
+) -> None:
+    tomato, milk, tv = product("Tomato"), product("Milk"), product("TV")
+    for on in (dt.date(2026, 7, 2), dt.date(2026, 7, 4), dt.date(2026, 9, 20), TODAY):
+        bill(asha.id, on, [("8.00", C, tomato)])
+    for on in every(dt.date(2026, 11, 1), 7, TODAY):
+        bill(asha.id, on, [("12.00", C, milk)])
+    bill(asha.id, dt.date(2026, 8, 1), [("1500.00", D, tv)])
     detect(asha.id)
-    names = [p["name"] for p in client.get("/recurring").json()["products"]]
-    assert names == [f"Item {n:02d}" for n in range(11, 1, -1)]
+
+    products = {p["name"]: p for p in get(client)["products"]}
+    assert set(products) == {"Tomato", "Milk"}  # bought once: not often
+    tomato_row, milk_row = products["Tomato"], products["Milk"]
+    assert (tomato_row["purchases"], tomato_row["last_bought_on"]) == (4, "2026-12-15")
+    assert tomato_row["avg_gap_days"] is tomato_row["next_due_on"] is None
+    assert milk_row["purchases"] == 7
+    assert Decimal(milk_row["avg_gap_days"]) == Decimal("7.00")
+    assert milk_row["next_due_on"] == "2026-12-20"
+    assert milk_row["last_bought_on"] == "2026-12-13"
+
+
+def test_quantity_and_average_price(client: TestClient, asha: User) -> None:
+    tomato, diapers = product("Tomato"), product("Diapers")
+    days = (dt.date(2026, 11, 1), dt.date(2026, 11, 15), dt.date(2026, 12, 1))
+    for on, kg in zip(days, ("0.5", "1.5", "500"), strict=True):
+        unit = "g" if kg == "500" else "kg"
+        bill(
+            asha.id,
+            on,
+            [("6.00", C, tomato, None, (kg, unit)), ("90.00", C, diapers, None, ("2", None))],
+        )
+    detect(asha.id)
+
+    products = {p["name"]: p for p in get(client)["products"]}
+    t, d = products["Tomato"], products["Diapers"]
+    assert (Decimal(t["quantity"]), t["price_unit"]) == (Decimal("2.5"), "kg")
+    assert aed(t["spent"]) == Decimal("18.00")
+    assert aed(t["average_price"]) == Decimal("7.20")  # 18 for 2.5 kg
+    assert (Decimal(d["quantity"]), d["price_unit"]) == (Decimal("6"), None)
+    assert aed(d["average_price"]) == Decimal("45.00")  # per pack
+    assert [p["name"] for p in get(client)["products"]] == ["Diapers", "Tomato"]  # most spent
+
+
+# --- By category -------------------------------------------------------------------------------
+
+
+def test_category_sums_match_the_line_items(
+    client: TestClient, asha: User, categories: None
+) -> None:
+    groceries, dairy, produce = category("Groceries"), category("Dairy"), category("Produce")
+    milk, tomato, rice, soap = product("Milk"), product("Tomato"), product("Rice"), product("Soap")
+    days = (dt.date(2026, 10, 3), dt.date(2026, 11, 3), dt.date(2026, 12, 3))
+    for on in days:
+        bill(
+            asha.id,
+            on,
+            [
+                ("10.00", C, milk, dairy, ("2", None)),
+                ("6.00", C, tomato, produce, ("1.2", "kg")),
+                ("40.00", C, rice, groceries, None),
+                ("5.00", C, soap, None, None),
+                ("99.00", D, None, groceries, None),  # not a product bought often
+            ],
+        )
+    detect(asha.id)
+
+    rows = {(c["parent_id"], c["id"]): c for c in get(client)["categories"]}
+    g, d, p, r = str(groceries), str(dairy), str(produce), None
+    assert set(rows) == {(None, g), (None, r), (g, d), (g, p), (g, g)}
+    assert [c["id"] for c in get(client)["categories"]][:2] == [g, None]  # top level first
+    expected = {
+        (None, g): ("168.00", "12"),  # 3 x (10 + 6 + 40); 2 + 1 + 1 items a time
+        (None, r): ("15.00", "3"),
+        (g, d): ("30.00", "6"),
+        (g, p): ("18.00", "3"),  # a weighed line counts as one item
+        (g, g): ("120.00", "3"),  # rice sits on Groceries itself
+    }
+    for key, (total, items) in expected.items():
+        assert (aed(rows[key]["total"]), Decimal(rows[key]["items"])) == (
+            Decimal(total),
+            Decimal(items),
+        ), key
+        months = [aed(m) for m in rows[key]["months"]]
+        assert months[:3] == [Decimal("0.00")] * 3
+        assert sum(m for m in months if m is not None) == Decimal(total)
+    assert rows[(None, g)]["name"] == "Groceries"
+    assert rows[(None, r)]["name"] is None
+
+    products = {x["name"]: x for x in get(client)["products"]}
+    assert (products["Milk"]["category_id"], products["Milk"]["top_category_id"]) == (d, g)
+    assert (products["Rice"]["category_id"], products["Rice"]["top_category_id"]) == (g, g)
+    assert products["Soap"]["category_id"] is products["Soap"]["top_category_id"] is None
 
 
 # --- Isolation and view-as ---------------------------------------------------------------------
@@ -243,10 +308,10 @@ def test_another_users_spend_never_shows(client: TestClient, asha: User, db: Ses
     for day in every(dt.date(2026, 9, 1), 3, TODAY):
         bill(bob.id, day, [("10.00", C, milk)])
     detect(bob.id)
-    body = client.get("/recurring").json()
-    assert sum(months(body).values()) == 0
-    assert body["estimate"] is None
-    assert body["products"] == []
+    body = get(client)
+    assert aed(body["headline"]["this_month"]) == Decimal("0.00")
+    assert body["headline"]["average_month"] is None
+    assert body["categories"] == body["products"] == []
 
 
 def test_signed_out() -> None:
@@ -285,7 +350,7 @@ def test_view_as_matches_the_users_own(
     assert seen.json() == own.json()
     body = own.json()
     assert body["display_currency"] == "INR"
-    assert body["estimate"]["amount"]["display"] is not None
+    assert body["headline"]["this_month"]["display"] is not None
     assert len(body["products"]) == 2
 
     read = {name for s in statements for name in _RELATION.findall(s)}
@@ -326,33 +391,63 @@ GROCERIES_SQL = CONSUMABLES_SQL.replace(
     "LEFT JOIN categories p ON p.id = c.parent_id "
     "WHERE coalesce(p.name, c.name) = 'Groceries'",
 )
+# Products bought often, per top-level category (the demo tree is two levels deep).
+BOUGHT_OFTEN_SQL = (
+    CONSUMABLES_SQL.replace(
+        "SELECT invoice_id, purchase_nature, line_total,",
+        "SELECT invoice_id, purchase_nature, line_total, category_id, product_id,",
+    )
+    .replace(
+        "SELECT date_trunc('month', s.day)::date AS month,",
+        "SELECT coalesce(p.name, c.name) AS category,",
+    )
+    .replace(
+        "WHERE l.purchase_nature = 'consumable'",
+        "LEFT JOIN categories c ON c.id = l.category_id "
+        "LEFT JOIN categories p ON p.id = c.parent_id "
+        "WHERE l.product_id IN (SELECT r.product_id FROM recurring_products r "
+        "JOIN users ru ON ru.id = r.user_id WHERE ru.email = :email)",
+    )
+)
 
 
-def test_demo_grocery_spend_is_stable_and_the_estimate_sensible(
+def test_demo_bought_often_matches_the_line_items(
     db: Session,
     owner_engine: Engine,
     categories: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(overview, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(recurring, "utc_today", lambda: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
     for spec in demo.DEMO_USERS:
         with signed_in(spec.email, DEMO_PASSWORD) as c:
-            body = c.get("/recurring").json()
+            body = get(c)
 
+        start = dt.date.fromisoformat(body["months"][0])
         with owner_engine.connect() as conn:
-            expected: dict[dt.date, Decimal] = dict(
+            expected: dict[str | None, Decimal] = dict(
                 conn.execute(
-                    text(CONSUMABLES_SQL),
-                    {"email": spec.email, "start": dt.date(2026, 1, 1), "end": DEMO_TODAY},
+                    text(BOUGHT_OFTEN_SQL),
+                    {"email": spec.email, "start": start, "end": DEMO_TODAY},
                 ).all()
             )
-        got = {dt.date.fromisoformat(k): v for k, v in months(body).items() if v}
-        assert got == expected
+        top = {c["name"]: aed(c["total"]) for c in body["categories"] if c["parent_id"] is None}
+        assert top == expected
+        assert sum(aed(p["spent"]) or 0 for p in body["products"]) == sum(expected.values())
 
-        # Stable (S-21.1 acceptance: "a stable monthly grocery figure"): each complete month's
-        # groceries at home within 30% of their average. Fuel, the pharmacy and accessories come in
-        # fewer, larger purchases, so the consumables figure moves more from month to month.
+        head = body["headline"]
+        assert aed(head["this_month"]) and aed(head["average_month"])
+        assert Decimal("0") < Decimal(head["share"]) < Decimal("100")
+        names = [p["name"].casefold() for p in body["products"]]
+        assert any("milk" in n for n in names)
+        if spec.home == "AE":
+            assert any("tomato" in n for n in names)
+        assert any(p["next_due_on"] for p in body["products"])  # milk has a steady rhythm
+        assert any(p["next_due_on"] is None for p in body["products"])  # bought now and then
+
+        # Groceries at home are stable from month to month (S-21.1 acceptance). Months with a
+        # trip away are left out: no groceries are bought while away (S-22.3).
         with owner_engine.connect() as conn:
             groceries: dict[dt.date, Decimal] = dict(
                 conn.execute(
@@ -365,7 +460,6 @@ def test_demo_grocery_spend_is_stable_and_the_estimate_sensible(
                 ).all()
             )
         assert len(groceries) == 11, sorted(groceries)
-        # Months with a trip away are left out: no groceries are bought while away (S-22.3).
         away = {
             (first + dt.timedelta(days=n)).replace(day=1)
             for trip, first in demo.trip_days(demo.TRIPS[spec.home], DEMO_TODAY)
@@ -377,13 +471,3 @@ def test_demo_grocery_spend_is_stable_and_the_estimate_sensible(
         assert all(
             abs(m - grocery_average) <= grocery_average * Decimal("0.3") for m in at_home.values()
         ), at_home
-        complete = [Decimal(m["amount"]["aed"]) for m in body["months"] if not m["partial"]]
-        average = sum(complete, Decimal(0)) / len(complete)
-        # Sensible: the estimate is the last 3 months' average, near the yearly average.
-        estimate = Decimal(body["estimate"]["amount"]["aed"])
-        last3 = complete[-3:]
-        assert estimate == (sum(last3, Decimal(0)) / 3).quantize(Decimal("0.01"))
-        assert abs(estimate - average) <= average * Decimal("0.2")
-        names = [p["name"].casefold() for p in body["products"]]
-        assert any("milk" in n for n in names)
-        assert all(p["monthly"] and Decimal(p["monthly"]["aed"]) > 0 for p in body["products"])

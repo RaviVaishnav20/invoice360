@@ -7,7 +7,8 @@ of these that knows one wins:
 
 1. an alias (`product_aliases`): this raw name was matched before, for any user;
 2. exact: the name's key (brand and variant without size or pack words, `normalise.parse`) is a
-   known product's key;
+   known product's key, word stems compared, so a key stored before stems were used ("tomatoes")
+   is found by its singular (S-34.16);
 3. fuzzy: a known product with a compatible unit is near-identical (rapidfuzz `token_sort_ratio`
    ≥ `SURE_SCORE`), and the words that differ are only spelling: a differing word with a digit
    ("s23"/"s24", "size 4"/"size 5") or an opposite ("salted"/"unsalted", "with"/"without")
@@ -46,7 +47,7 @@ from app.config import Stage, get_settings
 from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
 from app.models import LineItem, MatchMethod, Product, ProductAlias, ProductUnit, PurchaseNature
-from app.products.normalise import ParsedName, parse
+from app.products.normalise import ParsedName, parse, stem_key
 from app.products.recurring import keep_recurring_consumable
 from app.registry.admin import system_session
 
@@ -247,18 +248,18 @@ class _Run:
     """Matching state for one call: the pool of products and what's been decided."""
 
     pool: list[Known]
-    by_key: dict[str, Known]
+    by_key: dict[str, Known]  # by `stem_key`: old keys were saved before stems were used
     created: dict[str, tuple[Known, uuid.UUID | None]] = field(default_factory=dict)
     # alias → (product, method, prompt version when the model was asked)
     decided: dict[str, tuple[Known, MatchMethod, str | None]] = field(default_factory=dict)
 
     def new_product(self, parsed: ParsedName, category_id: uuid.UUID | None) -> Known:
         """A product for `parsed`'s key, made now unless the key is already in the pool."""
-        if (known := self.by_key.get(parsed.key)) is not None:
+        if (known := self.by_key.get(stem_key(parsed.key))) is not None:
             return known
         known = Known(uuid.uuid4(), parsed.key, parsed.name or parsed.key, parsed.unit)
         self.pool.append(known)
-        self.by_key[known.key] = known
+        self.by_key[stem_key(known.key)] = known
         self.created[known.key] = (known, category_id)
         return known
 
@@ -362,11 +363,14 @@ def match_lines(
     todo = sorted(parsed.keys() - found.keys())
     if todo:
         pool = _load_pool(db)
-        run = _Run(pool=pool, by_key={k.key: k for k in pool})
+        by_key: dict[str, Known] = {}
+        for k in sorted(pool, key=lambda k: (k.key != stem_key(k.key), k.key)):
+            by_key.setdefault(stem_key(k.key), k)  # a key already stemmed wins
+        run = _Run(pool=pool, by_key=by_key)
         unclear: list[str] = []
         for alias in todo:
             name = parsed[alias]
-            if (known := run.by_key.get(name.key)) is not None:
+            if (known := run.by_key.get(stem_key(name.key))) is not None:
                 run.decided[alias] = (known, MatchMethod.EXACT, None)
                 continue
             similar = candidates(name, run.pool)

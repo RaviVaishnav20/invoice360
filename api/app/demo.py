@@ -1141,7 +1141,7 @@ def seed_demo(
             scoped.commit()
             lines = scoped.scalars(select(LineItem).where(LineItem.user_id == user.id)).all()
             match_lines(scoped, user.id, lines, use_ai=False)
-            seeded.recurring += detect_for_user(scoped, user.id).recurring
+            seeded.recurring += detect_for_user(scoped, user.id, today).recurring
             durable = {
                 line.invoice_id
                 for line in lines

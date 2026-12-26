@@ -2,10 +2,14 @@
 
     "AMUL TONED MILK 1 LTR"  → key "amul toned milk", name "Amul Toned Milk", 1 L
     "Almarai Laban 6 x 200ml" → key "almarai laban",   name "Almarai Laban",   1.2 L
-    "Eggs pack of 30"         → key "eggs",            name "Eggs",            30 pcs
+    "Eggs pack of 30"         → key "egg",             name "Eggs",            30 pcs
+    "Tomatoes - 1 kg"         → key "tomato",          name "Tomatoes",        1 kg
 
 The key is what products are matched on: brand and variant words, lower case, with the size, the
-unit and pack words (pack, pouch, btl, tetra…) taken out. Sizes are converted to a base unit
+unit and pack words (pack, pouch, btl, tetra…) taken out, and each word reduced to its stem
+(`stem`), so "Tomato" and "Tomatoes", or "Diaper" and "Diapers", are one product (S-34.16). A
+weight range ("9-14 kg" on a diaper pack) says who the product is for: it stays in the name and is
+never read as the pack size. Sizes are converted to a base unit
 (`L`, `kg` or `pcs`), so prices per litre or per kg can be compared across pack sizes. A
 multipack is its total ("6 x 200ml" is 1.2 L).
 """
@@ -45,12 +49,20 @@ PACK_WORDS = frozenset(
 _UNIT = "|".join(sorted(map(re.escape, _UNITS), key=len, reverse=True))
 _NUM = r"\d+(?:[.,]\d+)?"
 _START = r"(?<![\w.,])"  # not in the middle of a word or a number
+# Not the upper end of a range ("9-14 kg", "9 - 14 kg", or with an en dash): that's a variant,
+# not the pack size.
+_NOT_RANGE = "".join(
+    rf"(?<!\d{before}{dash}{after})"
+    for dash in ("-", "\u2013")
+    for before in ("", " ")
+    for after in ("", " ")
+)
 _END = r"(?![\w])"
 _TIMES = r"\s*[x\u00d7*]\s*"  # x, the multiplication sign or *
 # "6 x 200ml", "200ml x 6", "1L", "500 g", "30 pcs"; then counts: "pack of 6", "6 pack", "x6".
 _COUNT_THEN_SIZE = re.compile(rf"{_START}(\d+){_TIMES}({_NUM})\s*({_UNIT}){_END}", re.IGNORECASE)
 _SIZE_THEN_COUNT = re.compile(rf"{_START}({_NUM})\s*({_UNIT}){_TIMES}(\d+){_END}", re.IGNORECASE)
-_SIZE = re.compile(rf"{_START}({_NUM})\s*({_UNIT}){_END}", re.IGNORECASE)
+_SIZE = re.compile(rf"{_START}{_NOT_RANGE}({_NUM})\s*({_UNIT}){_END}", re.IGNORECASE)
 _PACK_OF = re.compile(r"(?<!\w)(?:pack|pk|pkt)\s*of\s*(\d+)(?!\w)", re.IGNORECASE)
 _N_PACK = re.compile(rf"{_START}(\d+)\s*-?\s*(?:pack|pk|pkt)(?!\w)", re.IGNORECASE)
 _X_COUNT = re.compile(r"(?<![\w.,])[x\u00d7]\s*(\d+)(?!\w)", re.IGNORECASE)
@@ -62,6 +74,35 @@ class ParsedName:
     name: str  # "Amul Taaza": for display
     pack_size: Decimal | None  # in `unit`; None when the description gives no size
     unit: ProductUnit | None
+
+
+def stem(word: str) -> str:
+    """A key word without its plural ending, so singular and plural read the same: "tomatoes"
+    and "tomato" → "tomato", "berries" and "berry" → "berry", "cookies" and "cookie" → "cooky",
+    "peaches" → "peach", "eggs" → "egg". Short words, words with a digit and words ending in
+    "ss", "us" or "is" (glass, hummus, iris) stay as they are. The stem is only compared, never
+    shown."""
+    if len(word) <= 3 or not word.isalpha() or word.endswith(("ss", "us", "is")):
+        return word
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"  # berries → berry, cookies → cooky
+    if word.endswith("ie") and len(word) > 4:
+        return word[:-2] + "y"  # cookie → cooky
+    if word.endswith(("ches", "shes", "xes", "sses")):
+        return word[:-2]  # peaches → peach, boxes → box
+    if word.endswith("oes"):
+        return word[:-2]  # tomatoes → tomato, shoes → sho
+    if word.endswith("oe"):
+        return word[:-1]  # shoe → sho
+    if word.endswith("s"):
+        return word[:-1]  # eggs → egg, diapers → diaper
+    return word
+
+
+def stem_key(key: str) -> str:
+    """`key` with every word stemmed: how two keys are compared, including keys stored before
+    stems were used ("tomatoes" then, "tomato" now)."""
+    return " ".join(stem(w) for w in key.split())
 
 
 def _number(text: str) -> Decimal | None:
@@ -149,5 +190,6 @@ def parse(description: str) -> ParsedName:
     name = " ".join(words)
     if name and not any(c.islower() for c in name):  # "AMUL TONED MILK" → "Amul Toned Milk"
         name = name.title()
-    key = " ".join(w for w in normalise(name).split() if w not in PACK_WORDS)[:KEY_MAX].strip()
+    key = " ".join(stem(w) for w in normalise(name).split() if w not in PACK_WORDS)
+    key = key[:KEY_MAX].strip()
     return ParsedName(key=key, name=name[:KEY_MAX].strip(), pack_size=pack_size, unit=unit)
