@@ -20,6 +20,7 @@ from app.db import user_session
 from app.llm.base import LLMProviderError, check_request
 from app.llm.schema_adapter import flatten, to_strict
 from app.models import Invoice, LineItem, Product, ProductAlias, ProductUnit, User
+from app.products import normalise as normalise_module
 from app.products import service
 from app.products.__main__ import main as products_cli
 from app.products.normalise import parse
@@ -148,10 +149,14 @@ def matches(*pairs: tuple[int, int]) -> dict[str, Any]:
         ("Al Ain Water 1,5L btl", "al ain water", "Al Ain Water", "1.5", L),
         ("Sunflower Oil 1,000 ml", "sunflower oil", "Sunflower Oil", "1", L),
         ("India Gate Basmati Rice 5kg", "india gate basmati rice", "India Gate Basmati Rice", "5", KG),  # noqa: E501
-        ("Britannia Marie 250 g pkt", "britannia marie", "Britannia Marie", "0.25", KG),
+        ("Britannia Marie 250 g pkt", "britannia mary", "Britannia Marie", "0.25", KG),
         ("Nescafe Classic Jar 200gm", "nescafe classic", "Nescafe Classic", "0.2", KG),
-        ("Eggs pack of 30", "eggs", "Eggs", "30", PCS),
-        ("Farm eggs 30 pcs", "farm eggs", "Farm eggs", "30", PCS),
+        ("Eggs pack of 30", "egg", "Eggs", "30", PCS),
+        ("Farm eggs 30 pcs", "farm egg", "Farm eggs", "30", PCS),
+        ("Tomato 1kg", "tomato", "Tomato", "1", KG),
+        ("Tomatoes - 1 kg", "tomato", "Tomatoes", "1", KG),
+        ("Pampers Baby Dry Diapers Size 4, 9-14 kg, 44 pcs", "pamper baby dry diaper size 4 9 14 kg", "Pampers Baby Dry Diapers Size 4 9-14 kg", "44", PCS),  # noqa: E501
+        ("Huggies Diaper Size 5 12 - 22 kg 40 pcs", "huggy diaper size 5 12 22 kg", "Huggies Diaper Size 5 12 22 kg", "40", PCS),  # noqa: E501
         ("Fine tissue box x6", "fine tissue", "Fine tissue", "6", PCS),
         ("Lipton Yellow Label tea", "lipton yellow label tea", "Lipton Yellow Label tea", None, None),  # noqa: E501
         ("Samsung Galaxy S24 256GB", "samsung galaxy s24 256gb", "Samsung Galaxy S24 256GB", None, None),  # noqa: E501
@@ -165,6 +170,29 @@ def test_names_are_read_into_key_name_and_pack_size(
     parsed = parse(raw)
     assert (parsed.key, parsed.name, parsed.unit) == (key, name, unit)
     assert parsed.pack_size == (Decimal(size) if size else None)
+
+
+@pytest.mark.parametrize(
+    ("words", "stem"),
+    [
+        (("tomato", "tomatoes"), "tomato"),
+        (("diaper", "diapers"), "diaper"),
+        (("berry", "berries"), "berry"),
+        (("cookie", "cookies"), "cooky"),
+        (("peach", "peaches"), "peach"),
+        (("box", "boxes"), "box"),
+        (("glass", "glasses"), "glass"),
+        (("egg", "eggs"), "egg"),
+        (("hummus",), "hummus"),
+        (("honey",), "honey"),
+        (("galaxy",), "galaxy"),
+        (("pie", "pies"), "pie"),
+        (("s24",), "s24"),
+        (("gas",), "gas"),
+    ],
+)
+def test_singular_and_plural_words_have_one_stem(words: tuple[str, ...], stem: str) -> None:
+    assert {normalise_module.stem(w) for w in words} == {stem}
 
 
 def test_sizes_inside_words_are_not_read() -> None:
@@ -313,6 +341,36 @@ def test_exact_keys_and_near_identical_names_need_no_ai(
         ("Almarai Fresh Milk", Decimal("1.000")),
         ("Lays", None),
     ]
+
+
+def test_tomato_and_tomatoes_are_one_product(monkeypatch: pytest.MonkeyPatch, asha: User) -> None:
+    # S-34.16 acceptance: "Tomato 1kg" and "Tomatoes - 1 kg" group, without asking the AI, in one
+    # invoice and across invoices.
+    router = fake_product_match(monkeypatch)
+    first = invoice_with(asha.id, "Tomato 1kg", "Tomatoes - 1 kg")
+    run(asha.id, first)
+    second = invoice_with(asha.id, "TOMATOES 500G")
+    run(asha.id, second)
+
+    assert router.requests == []
+    assert products() == [("tomato", "Tomato", "kg")]
+    assert len({*product_ids(asha.id, first), *product_ids(asha.id, second)}) == 1
+
+
+def test_a_plural_key_saved_before_stems_still_matches(
+    monkeypatch: pytest.MonkeyPatch, asha: User
+) -> None:
+    router = fake_product_match(monkeypatch)
+    with system_session() as db:
+        db.add(Product(key="tomatoes", name="Tomatoes", unit="kg"))
+        db.commit()
+    invoice_id = invoice_with(asha.id, "Tomato 1kg")
+
+    result = run(asha.id, invoice_id)
+
+    assert router.requests == []
+    assert result.by_method == {"exact": 1}
+    assert products() == [("tomatoes", "Tomatoes", "kg")]
 
 
 def test_a_new_product_by_ai_answer(monkeypatch: pytest.MonkeyPatch, asha: User) -> None:

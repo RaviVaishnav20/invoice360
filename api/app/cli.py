@@ -72,6 +72,8 @@ from app.models import (
 )
 from app.notifications.service import notify
 from app.pipeline.preprocess import PASSWORD_PROTECTED
+from app.products.recurring import detect_for_user
+from app.products.service import match_lines
 from app.redis_client import get_redis
 from app.storage import Storage, get_storage
 from app.validation.rules import Context, validate_invoice
@@ -94,6 +96,37 @@ E2E_INVOICES: tuple[tuple[dt.date, str, Decimal, DocumentStatus, str], ...] = (
     (dt.date(2026, 1, 10), "grocery", Decimal("42.50"), DocumentStatus.PROCESSED, "E2E-1"),
     (dt.date(2026, 2, 14), "dining", Decimal("118.00"), DocumentStatus.NEEDS_REVIEW, "E2E-2"),
     (dt.date(2026, 3, 3), "grocery", Decimal("7.25"), DocumentStatus.PROCESSED, "E2E-3"),
+)
+
+# The Recurring test (S-34.16): noon grocery orders this many days before the seed, each with
+# tomatoes (two spellings, one product) and diapers, so both are bought often at uneven gaps:
+# (days ago, [(description, category, qty, unit, AED)]).
+E2E_RECURRING_MERCHANT = "E2E Noon Grocery"
+E2E_DIAPERS = "Pampers Diapers Size 4, 9-14 kg, 44 pcs"
+E2E_RecurringItem = tuple[str, str, str, str | None, str]
+E2E_RECURRING_ORDERS: tuple[tuple[int, tuple[E2E_RecurringItem, ...]], ...] = (
+    (
+        100,
+        (
+            ("Tomatoes - 1 kg", "Produce", "1", "kg", "6.00"),
+            (E2E_DIAPERS, "Household", "1", None, "89.00"),
+        ),
+    ),
+    (
+        95,
+        (
+            ("Tomato 1kg", "Produce", "2", "kg", "12.00"),
+            (E2E_DIAPERS, "Household", "1", None, "89.00"),
+        ),
+    ),
+    (40, (("Tomatoes - 1 kg", "Produce", "1", "kg", "7.00"),)),
+    (
+        2,
+        (
+            ("Tomato 1kg", "Produce", "1", "kg", "6.50"),
+            (E2E_DIAPERS, "Household", "2", None, "178.00"),
+        ),
+    ),
 )
 
 # The sorting tests (S-34.13): durable items from `E2E_ASSET_MERCHANT` for the Assets filters
@@ -317,6 +350,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                     _e2e_merchant(db, E2E_ASSET_MERCHANT),
                     _e2e_merchant(db, E2E_PAGING_MERCHANT),
                 )
+                _seed_e2e_recurring(scoped, user.id, _e2e_merchant(db, E2E_RECURRING_MERCHANT))
                 _seed_e2e_delete_invoices(scoped, user.id, _e2e_merchant(db, E2E_DELETE_MERCHANT))
                 _seed_e2e_bulk(scoped, user.id, _e2e_merchant(db, E2E_BULK_MERCHANT))
                 _seed_e2e_review_invoice(scoped, user.id, _e2e_merchant(db, E2E_REVIEW_MERCHANT))
@@ -996,6 +1030,65 @@ def _seed_e2e_sorting(db: Session, user_id: uuid.UUID, gadgets: Merchant, paging
                     extras={"brand": brand, "model": model},
                 )
             )
+
+
+def _seed_e2e_recurring(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+    """The Recurring test's noon orders (S-34.16), dated back from today, matched to products
+    and worked out as bought often. Their documents carry `E2E_SEED_FILENAME`, so
+    `_seed_e2e_invoices` removed the earlier ones."""
+    today = dt.datetime.now(dt.UTC).date()
+    categories = {name: id_ for name, id_ in db.execute(select(Category.name, Category.id))}
+    lines: list[LineItem] = []
+    for n, (days_ago, items) in enumerate(E2E_RECURRING_ORDERS, start=1):
+        total = sum((Decimal(item[4]) for item in items), Decimal(0))
+        on = today - dt.timedelta(days=days_ago)
+        document = Document(
+            user_id=user_id,
+            source_channel="upload",
+            original_filename=E2E_SEED_FILENAME,
+            mime="image/jpeg",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:E2E-NOON-{n}".encode()).hexdigest(),
+            status=DocumentStatus.PROCESSED,
+            doc_kind="receipt",
+            created_at=dt.datetime.combine(on, dt.time(9), tzinfo=dt.UTC),
+        )
+        db.add(document)
+        db.flush()
+        invoice = Invoice(
+            user_id=user_id,
+            document_id=document.id,
+            merchant_id=merchant.id,
+            doc_kind="receipt",
+            invoice_no=f"E2E-NOON-{n}",
+            date=on,
+            country="AE",
+            currency="AED",
+            grand_total=total,
+            fx_rate=Decimal(1),
+            grand_total_aed=total,
+        )
+        db.add(invoice)
+        db.flush()
+        for line_no, (description, category, qty, unit, line_total) in enumerate(items, start=1):
+            if category not in categories:
+                raise CliError(f'The category "{category}" is missing. Run the migrations first.')
+            line = LineItem(
+                user_id=user_id,
+                invoice_id=invoice.id,
+                line_no=line_no,
+                description_raw=description,
+                qty=Decimal(qty),
+                unit=unit,
+                line_total=Decimal(line_total),
+                category_id=categories[category],
+                purchase_nature=PurchaseNature.CONSUMABLE.value,
+            )
+            db.add(line)
+            lines.append(line)
+    db.flush()
+    match_lines(db, user_id, lines, use_ai=False)
+    detect_for_user(db, user_id, today)
 
 
 def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:

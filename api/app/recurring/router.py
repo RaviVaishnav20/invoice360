@@ -1,9 +1,10 @@
 """The Recurring tab's API (S-21.1).
 
-    GET /recurring   monthly consumables spend for the last 12 months, next month's estimate and
-                     the top recurring products (`app.recurring.service`), and the user's
-                     subscriptions with their next renewal (S-21.3, `app.recurring.subscriptions`)
-                     and their contracts (S-21.4).
+    GET /recurring   what the products bought often cost over the last 6 months: headline numbers,
+                     spend per category and month, and every such product
+                     (`app.recurring.service`, S-34.16), and the user's subscriptions with
+                     their next renewal (S-21.3, `app.recurring.subscriptions`) and their
+                     contracts (S-21.4).
     GET /recurring/products/{product_id}/prices
                      a product's price per L, kg or piece over the last 12 months and its average
                      price per store over the last 90 days (S-21.2, `app.recurring.prices`). 404
@@ -32,26 +33,34 @@ router = APIRouter(prefix="/recurring", tags=["recurring"], responses={401: {}})
 PRODUCT_NOT_FOUND = "Product not found."
 
 
-class MonthOut(BaseModel):
-    month: dt.date  # the first of the month
-    amount: Amount
-    partial: bool  # this month, still going
+class HeadlineOut(BaseModel):
+    this_month: Amount
+    average_month: Amount | None  # None: no complete month yet
+    share: Decimal | None  # percent of all spending in the window; None when nothing was spent
 
 
-class EstimateOut(BaseModel):
-    month: dt.date  # the month estimated
-    amount: Amount
-    based_on: list[dt.date]  # the complete months averaged (1 to 3)
+class CategoryOut(BaseModel):
+    id: uuid.UUID | None  # None: uncategorised
+    parent_id: uuid.UUID | None  # None: a top-level row
+    name: str | None
+    total: Amount
+    items: Decimal  # items bought: packs or pieces, a weighed line counting as one
+    months: list[Amount]  # one per month of the window, oldest first
 
 
 class ProductOut(BaseModel):
     id: uuid.UUID
     name: str
-    unit: str | None
-    purchases: int
-    avg_gap_days: Decimal
+    category_id: uuid.UUID | None  # the category it was bought under most
+    top_category_id: uuid.UUID | None
+    purchases: int  # days bought in the window
+    quantity: Decimal
+    price_unit: str | None  # kg or L; None: packs or pieces
+    spent: Amount
+    average_price: Amount | None
     last_bought_on: dt.date
-    monthly: Amount | None  # None: no complete month since it was first bought
+    avg_gap_days: Decimal | None  # None: no steady rhythm
+    next_due_on: dt.date | None
 
 
 class SubscriptionOut(BaseModel):
@@ -85,9 +94,10 @@ class SubscriptionsOut(BaseModel):
 
 class RecurringOut(BaseModel):
     display_currency: str
-    months: list[MonthOut]
-    estimate: EstimateOut | None
-    products: list[ProductOut]
+    months: list[dt.date]  # the window's months, oldest first; the last is this month
+    headline: HeadlineOut
+    categories: list[CategoryOut]  # top-level rows by spend, then sub-category rows by spend
+    products: list[ProductOut]  # most spent first
     subscriptions: SubscriptionsOut
 
 
@@ -101,27 +111,40 @@ def get_recurring(scope: Spending, db: UserDB) -> RecurringOut:
     with scope.reading(db):
         result = service.recurring_spend(db, scope.user_id, scope.display_currency, scope.source)
         subs = subscriptions.subscriptions(db, scope.user_id, scope.display_currency, scope.source)
-    estimate = result.estimate
+    head = result.headline
     return RecurringOut(
         display_currency=result.display_currency,
-        months=[
-            MonthOut(month=m.month, amount=_amount(m.money), partial=m.partial)
-            for m in result.months
+        months=result.months,
+        headline=HeadlineOut(
+            this_month=_amount(head.this_month),
+            average_month=_amount(head.average_month) if head.average_month else None,
+            share=head.share,
+        ),
+        categories=[
+            CategoryOut(
+                id=c.id,
+                parent_id=c.parent_id,
+                name=c.name,
+                total=_amount(c.total),
+                items=c.items,
+                months=[_amount(m) for m in c.months],
+            )
+            for c in result.categories
         ],
-        estimate=EstimateOut(
-            month=estimate.month, amount=_amount(estimate.money), based_on=estimate.based_on
-        )
-        if estimate
-        else None,
         products=[
             ProductOut(
                 id=p.product_id,
                 name=p.name,
-                unit=p.unit,
+                category_id=p.category_id,
+                top_category_id=p.top_category_id,
                 purchases=p.purchases,
-                avg_gap_days=p.avg_gap_days,
+                quantity=p.quantity,
+                price_unit=p.price_unit,
+                spent=_amount(p.spent),
+                average_price=_amount(p.average_price) if p.average_price else None,
                 last_bought_on=p.last_bought_on,
-                monthly=_amount(p.monthly) if p.monthly else None,
+                avg_gap_days=p.avg_gap_days,
+                next_due_on=p.next_due_on,
             )
             for p in result.products
         ],

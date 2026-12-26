@@ -404,7 +404,8 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     # review, for deleting from the review queue (S-34.1); E2E-BULK-*: acting on several rows at
     # once (S-34.6); E2E-U-*: invoices with no merchant, opened from the Overview (S-34.9);
     # E2E-NEXT-*: two invoices in review per project, for "Next to fix" (S-34.10); E2E-A*: the
-    # Assets sort and filters, and E2E-P*: more than a page of invoices to sort (S-34.13).
+    # Assets sort and filters, and E2E-P*: more than a page of invoices to sort (S-34.13);
+    # E2E-NOON-*: noon orders for the Recurring tab (S-34.16).
     assert invoice_nos("e2e-user@example.com") == sorted(
         [
             *(f"E2E-A{n}" for n in range(1, len(cli.E2E_ASSETS) + 1)),
@@ -424,6 +425,7 @@ def test_seed_e2e_invoices_replace_earlier_ones(
             "E2E-NEXT-DESKTOP-2",
             "E2E-NEXT-PHONE-1",
             "E2E-NEXT-PHONE-2",
+            *(f"E2E-NOON-{n}" for n in range(1, len(cli.E2E_RECURRING_ORDERS) + 1)),
             "E2E-Q-DESKTOP",
             "E2E-Q-PHONE",
             "E2E-R1",
@@ -434,6 +436,16 @@ def test_seed_e2e_invoices_replace_earlier_ones(
         ]
     )
     assert invoice_nos("e2e-admin@example.com") == ["E2E-R1"]  # the review queue test (S-8.3)
+
+    # The noon orders' tomatoes (two spellings) and diapers are products bought often (S-34.16).
+    from app.models import Product, RecurringProduct
+
+    noon_user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()
+    with user_session(noon_user.id) as scoped:
+        often = scoped.scalars(
+            select(Product.name).join(RecurringProduct, RecurringProduct.product_id == Product.id)
+        ).all()
+    assert sorted(often) == ["Pampers Diapers Size 4 9-14 kg", "Tomato"]
 
     # Each seeded asset is one durable item on its own invoice (S-34.13).
     user = db.scalars(select(User).where(User.email == "e2e-user@example.com")).one()

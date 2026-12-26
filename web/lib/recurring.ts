@@ -1,20 +1,41 @@
-// The Recurring tab (S-21.1): parsing the API's answer and the labels it needs.
+// The Recurring tab (S-21.1, S-34.16): parsing the API's answer and the labels it needs.
 
 import { formatInvoiceDate, formatTotal } from "@/lib/invoices";
 import type { Amount } from "@/lib/overview";
 
 export const RECURRING_PATH = "/recurring";
 
-export type RecurringMonth = { month: string; amount: Amount; partial: boolean };
+/** The headline numbers for the things bought often (S-34.16). */
+export type RecurringHeadline = {
+  thisMonth: Amount;
+  averageMonth: Amount | null; // null: no complete month yet
+  share: string | null; // percent of all spending in the last 6 months
+};
 
+/** Spend on the things bought often in one category, per month of the window. */
+export type RecurringCategory = {
+  id: string | null; // null: uncategorised
+  parentId: string | null; // null: a top-level row
+  name: string | null;
+  total: Amount;
+  items: string; // packs or pieces; a weighed line counts as one
+  months: Amount[]; // one per month of the window
+};
+
+/** A product bought on 3 or more days in the last 6 months. */
 export type RecurringProduct = {
   id: string;
   name: string;
-  unit: string | null;
-  purchases: number;
-  avgGapDays: number;
+  categoryId: string | null;
+  topCategoryId: string | null;
+  purchases: number; // days bought
+  quantity: string;
+  priceUnit: string | null; // kg or L; null: packs or pieces
+  spent: Amount;
+  averagePrice: Amount | null;
   lastBoughtOn: string;
-  monthly: Amount | null; // null: first bought this month
+  avgGapDays: number | null; // null: no steady rhythm
+  nextDueOn: string | null;
 };
 
 export type SubscriptionPeriod = "weekly" | "monthly" | "quarterly" | "yearly";
@@ -49,9 +70,10 @@ export type Subscriptions = {
 
 export type Recurring = {
   displayCurrency: string;
-  months: RecurringMonth[];
-  estimate: { month: string; amount: Amount; basedOn: string[] } | null;
-  products: RecurringProduct[];
+  months: string[]; // the window's months, oldest first; the last is this month
+  headline: RecurringHeadline;
+  categories: RecurringCategory[]; // top-level rows by spend, then sub-category rows
+  products: RecurringProduct[]; // most spent first
   subscriptions: Subscriptions;
 };
 
@@ -98,37 +120,51 @@ function parseSubscription(v: unknown): Subscription {
   };
 }
 
+const num = (v: unknown): number | null => {
+  const text = str(v);
+  if (text === null) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+};
+
 export function parseRecurring(body: unknown): Recurring {
   const b = obj(body);
-  const estimate = b.estimate ? obj(b.estimate) : null;
+  const head = obj(b.headline);
   const subscriptions = obj(b.subscriptions);
   return {
     displayCurrency: str(b.display_currency) ?? "AED",
-    months: list(b.months).map((m) => {
-      const month = obj(m);
+    months: list(b.months).map((m) => str(m) ?? ""),
+    headline: {
+      thisMonth: amount(head.this_month),
+      averageMonth: head.average_month ? amount(head.average_month) : null,
+      share: str(head.share),
+    },
+    categories: list(b.categories).map((c) => {
+      const row = obj(c);
       return {
-        month: str(month.month) ?? "",
-        amount: amount(month.amount),
-        partial: month.partial === true,
+        id: str(row.id),
+        parentId: str(row.parent_id),
+        name: str(row.name),
+        total: amount(row.total),
+        items: str(row.items) ?? "0",
+        months: list(row.months).map(amount),
       };
     }),
-    estimate: estimate
-      ? {
-          month: str(estimate.month) ?? "",
-          amount: amount(estimate.amount),
-          basedOn: list(estimate.based_on).map((d) => str(d) ?? ""),
-        }
-      : null,
     products: list(b.products).map((p) => {
       const product = obj(p);
       return {
         id: str(product.id) ?? "",
         name: str(product.name) ?? "",
-        unit: str(product.unit),
+        categoryId: str(product.category_id),
+        topCategoryId: str(product.top_category_id),
         purchases: typeof product.purchases === "number" ? product.purchases : 0,
-        avgGapDays: Number(str(product.avg_gap_days) ?? 0),
+        quantity: str(product.quantity) ?? "0",
+        priceUnit: str(product.price_unit),
+        spent: amount(product.spent),
+        averagePrice: product.average_price ? amount(product.average_price) : null,
         lastBoughtOn: str(product.last_bought_on) ?? "",
-        monthly: product.monthly ? amount(product.monthly) : null,
+        avgGapDays: num(product.avg_gap_days),
+        nextDueOn: str(product.next_due_on),
       };
     }),
     subscriptions: {
@@ -137,6 +173,69 @@ export function parseRecurring(body: unknown): Recurring {
       counted: typeof subscriptions.counted === "number" ? subscriptions.counted : 0,
     },
   };
+}
+
+// --- Category filter (S-34.16) ---
+
+/** The filter value for uncategorised items, which have no category id. */
+export const UNCATEGORISED = "uncategorised";
+
+/** A category row's filter value. */
+export function categoryKey(c: { id: string | null }): string {
+  return c.id ?? UNCATEGORISED;
+}
+
+export function categoryLabel(name: string | null): string {
+  return name ?? "Uncategorised";
+}
+
+/** The rows to list under the filter: the top-level categories with no filter, else the chosen
+ * category's sub-categories (with the category itself for items placed directly on it). A
+ * category without sub-categories lists nothing more. */
+export function categoryRows(categories: RecurringCategory[], filter: string | null) {
+  if (filter === null) return categories.filter((c) => c.parentId === null);
+  const rows = categories.filter((c) => c.parentId === filter);
+  return rows.length === 1 && rows[0].id === filter ? [] : rows;
+}
+
+/** The row the filter picks (a top-level row, or a sub-category row), or null. */
+export function selectedCategory(
+  categories: RecurringCategory[],
+  filter: string | null,
+): RecurringCategory | null {
+  if (filter === null) return null;
+  return (
+    categories.find((c) => c.parentId === null && categoryKey(c) === filter) ??
+    categories.find((c) => c.parentId !== null && c.id === filter && c.parentId !== c.id) ??
+    null
+  );
+}
+
+/** Spend per month under the filter: every item bought often, or the chosen category's. */
+export function monthlySpend(
+  data: Pick<Recurring, "months" | "categories">,
+  filter: string | null,
+): Amount[] {
+  const picked = selectedCategory(data.categories, filter);
+  const rows = picked ? [picked] : data.categories.filter((c) => c.parentId === null);
+  return data.months.map((_, n) => {
+    let aed = 0;
+    let display: number | null = 0;
+    for (const row of rows) {
+      const m = row.months[n];
+      if (!m) continue;
+      aed += Number(m.aed);
+      display = display === null || m.display === null ? null : display + Number(m.display);
+    }
+    return { aed: aed.toFixed(2), display: display === null ? null : display.toFixed(2) };
+  });
+}
+
+/** The products under the filter: bought in that category, or one under it. */
+export function productsIn(products: RecurringProduct[], filter: string | null) {
+  if (filter === null) return products;
+  if (filter === UNCATEGORISED) return products.filter((p) => p.topCategoryId === null);
+  return products.filter((p) => p.topCategoryId === filter || p.categoryId === filter);
 }
 
 // --- Labels ---
@@ -159,14 +258,7 @@ export function purchasesLabel(purchases: number): string {
   return `Bought ${purchases} time${purchases === 1 ? "" : "s"}`;
 }
 
-/** What an estimate averages: "Average of the last 3 full months", or "Last full month". */
-export function estimateNote(basedOn: string[]): string {
-  if (basedOn.length === 0) return "";
-  if (basedOn.length === 1) return "Last full month";
-  return `Average of the last ${basedOn.length} full months`;
-}
-
-/** "2027-01-01" → "January 2027", the month an estimate is for. */
+/** "2027-01-01" → "January 2027". */
 export function longMonth(month: string): string {
   const [year, m] = month.split("-").map(Number);
   if (!year || !m) return month;
@@ -177,9 +269,39 @@ export function longMonth(month: string): string {
   });
 }
 
-/** True when there's nothing to chart: no consumables spend in any month. */
-export function hasNoSpend(months: RecurringMonth[]): boolean {
-  return months.every((m) => Number(m.amount.aed) === 0);
+/** "15.2% of all spending", over the last 6 months. */
+export function shareLabel(share: string | null): string {
+  if (share === null) return "No spending yet";
+  return `${Number(share).toFixed(1).replace(/\.0$/, "")}% of all spending`;
+}
+
+function shortNumber(value: string): string {
+  const n = Number(value);
+  return Number.isFinite(n) ? String(Number(n.toFixed(3))) : value;
+}
+
+/** "2.5 kg", "1 L", "6": how much of a product was bought. */
+export function boughtQuantity(p: Pick<RecurringProduct, "quantity" | "priceUnit">): string {
+  const shown = shortNumber(p.quantity);
+  return p.priceUnit ? `${shown} ${p.priceUnit}` : shown;
+}
+
+/** "12 items", "1 item": items bought in a category. */
+export function itemsLabel(items: string): string {
+  const shown = shortNumber(items);
+  return `${shown} item${Number(items) === 1 ? "" : "s"}`;
+}
+
+/** "/ kg", "/ L" or "each": what an average price is per. */
+export function pricePer(priceUnit: string | null): string {
+  return priceUnit ? `/ ${priceUnit}` : "each";
+}
+
+/** "Every 7 days · next 20 Dec 2026" for a product with a steady rhythm; empty otherwise. */
+export function rhythmLabel(p: Pick<RecurringProduct, "avgGapDays" | "nextDueOn">): string {
+  if (p.avgGapDays === null) return "";
+  const every = frequencyLabel(p.avgGapDays);
+  return p.nextDueOn ? `${every} · next ${formatInvoiceDate(p.nextDueOn)}` : every;
 }
 
 // --- Subscriptions (S-21.3) ---

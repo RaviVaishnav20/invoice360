@@ -281,7 +281,8 @@ def _finished(user_id: str, document_id: str) -> None:
     order screenshot of the same order (S-18.1); then link it with the payment proofs it matches
     (S-18.2); then count its booking once and link refunds to their purchases (S-22.2); then link
     the user's invoices with the transactions that paid them (S-28.1); then group the user's trips
-    again (S-22.3); then check it for near-duplicates (S-17.4).
+    again (S-22.3); then work out the products the user buys often again (S-34.16); then check it
+    for near-duplicates (S-17.4).
     Never fails the stage, which is already committed."""
     from app.documents.bookings import link_bookings
     from app.documents.duplicates import check_document
@@ -289,6 +290,7 @@ def _finished(user_id: str, document_id: str) -> None:
     from app.documents.payments import link_payments
     from app.documents.screenshots import replace_screenshots
     from app.matching.engine import link_transactions
+    from app.products.recurring import detect_user
     from app.registry.shadow import catch_up
     from app.trips.grouping import regroup
 
@@ -335,6 +337,14 @@ def _finished(user_id: str, document_id: str) -> None:
         regroup(uuid.UUID(user_id))
     except Exception as exc:  # noqa: BLE001 - logged by class name only
         log.error("could not group trips after document %s (%s)", document_id, type(exc).__name__)
+    try:
+        detect_user(uuid.UUID(user_id))
+    except Exception as exc:  # noqa: BLE001 - logged by class name only
+        log.error(
+            "could not update recurring products after document %s (%s)",
+            document_id,
+            type(exc).__name__,
+        )
     if not CHECK_DUPLICATES:
         return
     try:
