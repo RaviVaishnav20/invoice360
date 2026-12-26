@@ -24,7 +24,15 @@ import { cn } from "@/lib/utils";
  * Tax paid in Insights (S-23.2): GST parts and VAT, one table per country and currency, month by
  * month. AED first, the amount as printed under it. Every sum is worked out by the API.
  */
-export function TaxPanel({ data, range }: { data: TaxPaid; range: InsightsRange }) {
+export function TaxPanel({
+  data,
+  range,
+  title = "Tax paid",
+}: {
+  data: TaxPaid;
+  range: InsightsRange;
+  title?: string;
+}) {
   // One sort for every country's table: month, total, or a kind of tax (S-34.13).
   const keys = ["month", "total", ...new Set(data.groups.flatMap((g) => g.kinds))];
   const [sort, sortBy] = useUrlSort(keys, "tax-");
@@ -32,7 +40,7 @@ export function TaxPanel({ data, range }: { data: TaxPaid; range: InsightsRange 
     <Panel
       title={
         <span className="flex flex-wrap items-center justify-between gap-2">
-          <span>Tax paid</span>
+          <span>{title}</span>
           {data.groups.length > 0 && (
             <a
               href={taxCsvHref(range)}

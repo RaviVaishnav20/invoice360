@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CHANGES_PATH,
   DINING_PATH,
   MERCHANTS_PATH,
   TAX_PATH,
@@ -16,6 +17,16 @@ import {
   taxKindLabel,
   taxOriginalLabel,
   visitsLabel,
+  biggestMoves,
+  changeLabel,
+  changeTakeaway,
+  direction,
+  heatLevel,
+  heatTakeaway,
+  parseChanges,
+  pointsLabel,
+  purchasesLabel,
+  signedAmount,
 } from "@/lib/insights";
 
 const TALLY = {
@@ -182,5 +193,149 @@ describe("tax paid", () => {
     expect(taxCsvHref({ dateFrom: "2026-03-01", dateTo: "" })).toBe(
       "/api/insights/tax.csv?date_from=2026-03-01",
     );
+  });
+});
+
+// --- What changed (S-34.17) ---
+
+const CHANGES = {
+  date_from: "2026-12-01",
+  date_to: "2026-12-31",
+  before_from: "2026-10-31",
+  before_to: "2026-11-30",
+  display_currency: "INR",
+  now: {
+    spend: { aed: "220.00", display: "5000.00" },
+    purchases: 4,
+    average: { aed: "55.00", display: "1250.00" },
+    dining: { aed: "40.00", display: "909.09" },
+    dining_share: "18.2",
+  },
+  before: {
+    spend: { aed: "160.00", display: "3636.36" },
+    purchases: 3,
+    average: { aed: "53.33", display: "1212.05" },
+    dining: { aed: "60.00", display: "1363.64" },
+    dining_share: "37.5",
+  },
+  change: { spend: "37.5", purchases: "33.3", average: "3.1", dining_share: "-19.3" },
+  categories: [
+    {
+      id: "g",
+      name: "Groceries",
+      cash_unaccounted: false,
+      now: { aed: "150.00", display: "3409.09" },
+      before: { aed: "80.00", display: "1818.18" },
+      change: { aed: "70.00", display: "1590.91" },
+      percent: "87.5",
+      invoices: 2,
+      bank_rows: 0,
+    },
+    {
+      id: null,
+      name: null,
+      cash_unaccounted: true,
+      now: { aed: "0.00", display: "0.00" },
+      before: { aed: "25.00", display: "568.18" },
+      change: { aed: "-25.00", display: "-568.18" },
+      percent: "-100.0",
+      invoices: 0,
+      bank_rows: 0,
+    },
+  ],
+  cells: [
+    {
+      weekday: 5,
+      part: 1,
+      spend: { aed: "100.00", display: "2272.73" },
+      purchases: 1,
+      invoices: 1,
+      bank_rows: 0,
+    },
+    {
+      weekday: 1,
+      part: 1,
+      spend: { aed: "30.00", display: "681.82" },
+      purchases: 1,
+      invoices: 1,
+      bank_rows: 0,
+    },
+  ],
+};
+
+describe("what changed", () => {
+  it("parses the API's answer", () => {
+    const changes = parseChanges(CHANGES);
+    expect(insightsPath(CHANGES_PATH, { dateFrom: "2026-12-01", dateTo: "" })).toBe(
+      "/insights/changes?date_from=2026-12-01",
+    );
+    expect(changes.beforeFrom).toBe("2026-10-31");
+    expect(changes.now.purchases).toBe(4);
+    expect(changes.now.diningShare).toBe("18.2");
+    expect(changes.change).toEqual({
+      spend: "37.5",
+      purchases: "33.3",
+      average: "3.1",
+      diningShare: "-19.3",
+    });
+    expect(changes.categories[0]).toMatchObject({ id: "g", invoices: 2, bankRows: 0 });
+    expect(changes.categories[1].cashUnaccounted).toBe(true);
+    expect(changes.cells[0]).toMatchObject({ weekday: 5, part: 1, invoices: 1 });
+    expect(parseChanges(null).categories).toEqual([]);
+    expect(parseChanges({ now: {} }).now.average).toBeNull();
+  });
+
+  it("labels a change", () => {
+    expect(changeLabel("37.5")).toBe("+37.5%");
+    expect(changeLabel("-8.0")).toBe("-8%");
+    expect(changeLabel("-100.0")).toBe("-100%");
+    expect(changeLabel("99.9")).toBe("+99.9%");
+    expect(changeLabel("100.0")).toBe("2×");
+    expect(changeLabel("384.4")).toBe("4.8×");
+    expect(changeLabel("1623.4")).toBe("17×");
+    expect(changeLabel("135784.0")).toBe("1,359×");
+    expect(changeLabel("0.0")).toBe("No change");
+    expect(changeLabel(null)).toBe("New");
+    expect(pointsLabel("-19.3")).toBe("-19.3 pts");
+    expect(pointsLabel("2.0")).toBe("+2 pts");
+    expect(pointsLabel("0")).toBe("No change");
+    expect(pointsLabel(null)).toBeNull();
+    expect([direction("1"), direction("-1"), direction("0"), direction(null)]).toEqual([
+      "up",
+      "down",
+      "flat",
+      "up",
+    ]);
+    expect(purchasesLabel(1)).toBe("1 purchase");
+    expect(purchasesLabel(3)).toBe("3 purchases");
+  });
+
+  it("signs an amount in the shown currency", () => {
+    expect(signedAmount({ aed: "70.00", display: "1590.91" }, "AED")).toBe("+AED 70.00");
+    expect(signedAmount({ aed: "-20.00", display: null }, "AED")).toBe("-AED 20.00");
+    expect(signedAmount({ aed: "-25.00", display: "-568.18" }, "INR")).toBe("-₹568.18");
+    expect(signedAmount({ aed: "0.00", display: "0.00" }, "AED")).toBe("AED 0.00");
+  });
+
+  it("shades the heatmap against its biggest cell", () => {
+    expect(heatLevel("0.00", "100.00")).toBe(0);
+    expect(heatLevel("-5.00", "100.00")).toBe(0);
+    expect(heatLevel("1.00", "100.00")).toBe(1);
+    expect(heatLevel("50.00", "100.00")).toBe(2);
+    expect(heatLevel("51.00", "100.00")).toBe(3);
+    expect(heatLevel("100.00", "100.00")).toBe(4);
+    expect(heatLevel("10.00", "0")).toBe(0);
+  });
+
+  it("writes one-line takeaways", () => {
+    const changes = parseChanges(CHANGES);
+    const moves = biggestMoves(changes.categories);
+    expect([moves.up?.name, moves.down?.cashUnaccounted]).toEqual(["Groceries", true]);
+    expect(changeTakeaway(changes.categories, "AED")).toBe(
+      "Groceries grew most, +AED 70.00 · Cash (unaccounted) fell most, -AED 25.00",
+    );
+    expect(changeTakeaway([], "AED")).toBeNull();
+    expect(heatTakeaway(changes.cells, "AED")).toBe("Most spent on Fridays, days 1–7: AED 100.00");
+    expect(heatTakeaway([], "AED")).toBeNull();
   });
 });

@@ -5,6 +5,8 @@
     GET /insights/merchants  top merchants, and spend per platform and country
     GET /insights/tax        tax paid (GST parts, VAT) by country and month (S-23.2)
     GET /insights/tax.csv    the same as a CSV file, one row per country, currency and month
+    GET /insights/changes    the range against the period of the same length before it: headline
+                             figures, change per category, and a weekday heatmap (S-34.17)
 
 Filters: `date_from` and `date_to` (default: the last 12 calendar months). How spend is counted:
 `app.insights.service`; tax: `app.insights.tax`.
@@ -23,9 +25,11 @@ from pydantic import BaseModel
 
 from app.admin.view_as import view_as_allowed
 from app.auth.deps import Spending, UserDB
-from app.insights import service, tax
+from app.insights import changes, service, tax
 from app.insights.service import BadRange, Tally
-from app.overview.router import BAD_RANGE, Amount
+from app.overview import behind
+from app.overview.filters import CASH_CATEGORY, NO_FILTERS
+from app.overview.router import BAD_RANGE, CASH_UNACCOUNTED, Amount, RowCounts
 from app.overview.service import Money
 
 router = APIRouter(prefix="/insights", tags=["insights"], responses={401: {}})
@@ -106,6 +110,57 @@ class TaxOut(BaseModel):
     date_to: dt.date
     total_aed: Decimal
     groups: list[TaxGroupOut]  # one per country and currency, most tax first
+
+
+class HeadlineOut(BaseModel):
+    spend: Amount
+    purchases: int  # invoices and statement rows, refunds included
+    average: Amount | None  # spend per purchase; None with no purchases
+    dining: Amount
+    dining_share: Decimal | None  # dining's percent of spend; None with no spend
+
+
+class HeadlineChangeOut(BaseModel):
+    # Percent change; None with nothing before.
+    spend: Decimal | None
+    purchases: Decimal | None
+    average: Decimal | None
+    dining_share: Decimal | None  # in percentage points; None when a period has no spend
+
+
+class CategoryChangeOut(RowCounts):
+    """A top-level category's spend now and before. The counts are what is behind `now` (S-34.9:
+    `behind=category:<id>`, `category:none`, `category:cash`)."""
+
+    id: uuid.UUID | None  # None: uncategorised, or unaccounted cash
+    name: str | None  # None: uncategorised
+    cash_unaccounted: bool = False
+    now: Amount
+    before: Amount
+    change: Amount
+    percent: Decimal | None  # None when there was nothing before
+
+
+class CellOut(RowCounts):
+    """A heatmap cell; its counts are what `behind=when:<weekday>:<part>` lists."""
+
+    weekday: int  # ISO: Monday is 1
+    part: int  # of the month: 1 days 1-7, 2 days 8-14, 3 days 15-21, 4 day 22 to the end
+    spend: Amount
+    purchases: int
+
+
+class ChangesOut(BaseModel):
+    date_from: dt.date
+    date_to: dt.date
+    before_from: dt.date
+    before_to: dt.date
+    display_currency: str
+    now: HeadlineOut
+    before: HeadlineOut
+    change: HeadlineChangeOut
+    categories: list[CategoryChangeOut]  # most change first
+    cells: list[CellOut]  # 7 weekdays x 4 parts, Monday's first
 
 
 def _amount(money: Money) -> Amount:
@@ -193,6 +248,81 @@ def get_merchants(
                 **_tally(platform.tally),
             )
             for platform in result.platforms
+        ],
+    )
+
+
+def _headline(headline: changes.Headline) -> HeadlineOut:
+    return HeadlineOut(
+        spend=_amount(headline.spend),
+        purchases=headline.purchases,
+        average=_amount(headline.average) if headline.average else None,
+        dining=_amount(headline.dining),
+        dining_share=headline.dining_share,
+    )
+
+
+def _counts(found: dict[Any, behind.Counts], key: Any) -> dict[str, int]:
+    counts = found.get(key, behind.NO_COUNTS)
+    return {"invoices": counts.invoices, "bank_rows": counts.bank_rows}
+
+
+@router.get("/changes", response_model=ChangesOut)
+@view_as_allowed
+def get_changes(
+    scope: Spending,
+    db: UserDB,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+) -> ChangesOut:
+    try:
+        with scope.reading(db):
+            result = changes.changes(
+                db, scope.user_id, scope.display_currency, date_from, date_to, scope.source
+            )
+            counts = behind.row_counts(
+                db,
+                scope.source,
+                scope.user_id,
+                (),
+                NO_FILTERS,
+                result.date_from,
+                result.date_to,
+                None,
+            )
+    except BadRange:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_RANGE) from None
+    return ChangesOut(
+        date_from=result.date_from,
+        date_to=result.date_to,
+        before_from=result.before_from,
+        before_to=result.before_to,
+        display_currency=result.display_currency,
+        now=_headline(result.now),
+        before=_headline(result.before),
+        change=HeadlineChangeOut(**vars(changes.headline_change(result.now, result.before))),
+        categories=[
+            CategoryChangeOut(
+                id=c.key if isinstance(c.key, uuid.UUID) else None,
+                name=CASH_UNACCOUNTED if c.key == CASH_CATEGORY else c.name,
+                cash_unaccounted=c.key == CASH_CATEGORY,
+                now=_amount(c.now),
+                before=_amount(c.before),
+                change=_amount(c.change),
+                percent=c.percent,
+                **_counts(counts.categories, c.key),
+            )
+            for c in result.categories
+        ],
+        cells=[
+            CellOut(
+                weekday=cell.weekday,
+                part=cell.part,
+                spend=_amount(cell.spend),
+                purchases=cell.purchases,
+                **_counts(counts.slots, (cell.weekday, cell.part)),
+            )
+            for cell in result.cells
         ],
     )
 

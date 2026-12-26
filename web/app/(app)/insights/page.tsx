@@ -5,7 +5,8 @@ import { Insights } from "@/components/insights/insights";
 
 export const metadata: Metadata = { title: "Insights · Invoice 360" };
 
-// Dining, merchants and platforms (S-23.1), then trips (S-22.3); tax paid joins later (S-23.2).
+// What changed and why, on one screen (S-34.17): headline changes, change by category, a
+// weekday heatmap, dining, platforms, tax paid in short and trips.
 export default function InsightsPage() {
   return (
     <Suspense>

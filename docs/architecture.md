@@ -827,7 +827,7 @@ agree). Its kinds of line:
 - `cash`: unaccounted cash (§10.3), under "Cash".
 - `transfer_cost`: `transfer_pairs.cost_aed`, on the debit's date, under "Bank and transfer fees".
 
-The Overview, Insights (dining, top merchants), Recurring (subscriptions) and Trips read it.
+The Overview, Insights (dining, platforms, what changed), Recurring (subscriptions) and Trips read it.
 Purchases are the `invoice` and `statement` lines (the Overview's count and recent list).
 Insights, subscriptions and trips count an invoice at what was charged for it (its fee added).
 Statement-only merchants are their printed names, joined to an invoice merchant of the same name
@@ -1107,6 +1107,16 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   by calendar month, as printed and in AED at the invoice's rate; also a CSV export. The admin
   sees the parts through `admin_spending_invoices.gst_*` (migration 0045), never GSTINs or other
   type fields
+- **What changed** (S-34.17, `app.insights.changes`): the Insights tab is a one-screen report of
+  what changed and why; the Overview owns how much and where, Recurring owns repeat purchases,
+  and no panel repeats another page's. A range (default the last 12 months) is compared with the
+  period of the same number of days just before it, both counted exactly as the Overview counts
+  spend (no filters): spend, purchases, the average purchase and dining's share (percent change,
+  points for the share); spend per top-level category now and before (Cash (unaccounted)
+  included); and spend per ISO weekday and part of the month (days 1-7, 8-14, 15-21, 22 to the
+  end). A category or heatmap cell opens what is behind it (§12, S-34.9; a cell is
+  `behind=when:<weekday>:<part>`). The tax tables and their CSV moved to their own page
+  (`/insights/tax`); Insights shows each country's total by kind
 
 ## 12. Dashboard tabs
 
@@ -1117,7 +1127,7 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 | Upload and queue | Upload, phone scan, batches, rejected files with reasons | No |
 | Assets and warranties | Durables, warranty status, invoice download, paid with | Yes (payment type only) |
 | Recurring spend | Consumables, price trends, store comparison, subscriptions | Yes |
-| Insights | Dining, merchants and platforms, trips, tax paid | Yes |
+| Insights | One screen of what changed: headline changes, change by category, a weekday heatmap, dining, platforms, tax paid in short (tables on their own page), trips | Yes |
 | Accounts and statements | Accounts, balances, income vs spend, due dates, fees, coverage, transactions | **No** |
 | Email (Gmail) | Connected accounts, review screen, sync status | No |
 | Invoice types (admin) | Registry, versions, test on sample, proposals | Admin only |
@@ -1157,7 +1167,7 @@ and filters: `GET /invoices?behind=<kind>:<value>` lists the invoices and
 Selectors: `category:<id>` (with its sub-categories), `category:<id>:own` (a drilled-into
 category's own line), `category:none`, `category:cash`, `merchant:<id>`, `merchant:name:<printed
 name>`, `merchant:unknown`, `country:<CC>`, `country:unknown`, `account:<id>|cash|unlinked` (the
-user only). The lists are read from the same `split_lines` the Overview sums and grouped by the
+user only), and `when:<weekday>:<part>` (an Insights heatmap cell, S-34.17). The lists are read from the same `split_lines` the Overview sums and grouped by the
 same rules, so a row lists exactly what it counts; each row also carries `invoices` and
 `bank_rows` counts. A row with invoices opens the Invoices tab (with "Also N bank and card rows ·
 View in Transactions" when mixed), a row of bank rows only opens Transactions, and the rows of

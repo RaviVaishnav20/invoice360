@@ -10,6 +10,8 @@ import {
   fixLabel,
   merchantSelector,
   parseRowCounts,
+  slotLabel,
+  slotSelector,
   type BehindContext,
 } from "@/lib/behind";
 import { NO_EXCLUSIONS } from "@/lib/exclusions";
@@ -127,5 +129,26 @@ describe("parsing", () => {
   it("reads counts, defaulting bad ones to 0", () => {
     expect(parseRowCounts({ invoices: 2, bank_rows: 5 })).toEqual({ invoices: 2, bankRows: 5 });
     expect(parseRowCounts({ invoices: -1, bank_rows: "3" })).toEqual({ invoices: 0, bankRows: 0 });
+  });
+});
+
+describe("an Insights heatmap cell (S-34.17)", () => {
+  it("names a cell", () => {
+    expect(slotSelector(5, 2)).toBe("when:5:2");
+    expect(slotLabel(5, 2)).toBe("Fridays, days 8–14");
+    expect(slotLabel(7, 4)).toBe("Sundays, days 22–31");
+    expect(slotLabel(8, 1)).toBeNull();
+    expect(slotLabel(1, 5)).toBeNull();
+  });
+
+  it("is a selector the lists take, with its chip", () => {
+    expect(cleanSelector("when:1:4")).toBe("when:1:4");
+    expect(cleanSelector("when:8:1")).toBe("");
+    expect(cleanSelector("when:1:5")).toBe("");
+    expect(cleanSelector("when:1")).toBe("");
+    expect(behindLabel("when:5:1", null)).toBe("When: Fridays, days 1–7");
+    expect(behindHref("when:5:1", { invoices: 1, bankRows: 0 }, CONTEXT, false)).toBe(
+      "/invoices?behind=when%3A5%3A1&from=2026-01-01&to=2026-12-31",
+    );
   });
 });

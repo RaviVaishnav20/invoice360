@@ -1,13 +1,18 @@
-// Insights (S-23.1): dining, top merchants and platforms; tax paid (S-23.2). The date range lives in the URL, and
+// Insights (S-23.1): dining and platforms; tax paid (S-23.2); what changed against the period
+// before, by category and over the week and month (S-34.17). The date range lives in the URL, and
 // every sum is worked out by the API; amounts stay decimal strings, never floats.
 
 import { formatMoney, formatOriginal } from "@/lib/invoices";
-import type { Amount } from "@/lib/overview";
+import { slotLabel } from "@/lib/behind";
+import { categoryName, shownAmount, type Amount } from "@/lib/overview";
 
 export const DINING_PATH = "/insights/dining";
 export const MERCHANTS_PATH = "/insights/merchants";
 export const TAX_PATH = "/insights/tax";
 export const TAX_CSV_PATH = "/insights/tax.csv";
+export const CHANGES_PATH = "/insights/changes";
+/** The full tax tables and their CSV (S-34.17); Insights shows a summary. */
+export const TAX_PAGE = "/insights/tax";
 
 export type InsightsRange = {
   dateFrom: string; // YYYY-MM-DD or "" (the API's default: the last 12 months)
@@ -75,6 +80,57 @@ export type TaxPaid = {
   dateTo: string;
   totalAed: string;
   groups: TaxGroup[];
+};
+
+/** Headline figures for a period. */
+export type Headline = {
+  spend: Amount;
+  purchases: number;
+  average: Amount | null; // spend per purchase; null with none
+  dining: Amount;
+  diningShare: string | null; // dining's percent of spend
+};
+
+/** Now against before: percents (null with nothing before); dining's share in points. */
+export type HeadlineChange = {
+  spend: string | null;
+  purchases: string | null;
+  average: string | null;
+  diningShare: string | null;
+};
+
+/** What is behind an amount (S-34.9): how many invoices and bank and card rows. */
+type Behind = { invoices: number; bankRows: number };
+
+export type CategoryChange = Behind & {
+  id: string | null; // null: uncategorised, or unaccounted cash
+  name: string | null;
+  cashUnaccounted: boolean;
+  now: Amount;
+  before: Amount;
+  change: Amount;
+  percent: string | null; // null: nothing before
+};
+
+/** A heatmap cell: ISO weekday (Monday is 1) and part of the month (1-4). */
+export type HeatCell = Behind & {
+  weekday: number;
+  part: number;
+  spend: Amount;
+  purchases: number;
+};
+
+export type Changes = {
+  dateFrom: string;
+  dateTo: string;
+  beforeFrom: string;
+  beforeTo: string;
+  displayCurrency: string;
+  now: Headline;
+  before: Headline;
+  change: HeadlineChange;
+  categories: CategoryChange[]; // most change first
+  cells: HeatCell[];
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -210,7 +266,133 @@ export function parseMerchants(body: unknown): Merchants {
   };
 }
 
+function headline(v: unknown): Headline {
+  const h = obj(v);
+  return {
+    spend: amount(h.spend),
+    purchases: num(h.purchases),
+    average: h.average ? amount(h.average) : null,
+    dining: amount(h.dining),
+    diningShare: str(h.dining_share),
+  };
+}
+
+const behindCounts = (v: Json): Behind => ({
+  invoices: num(v.invoices),
+  bankRows: num(v.bank_rows),
+});
+
+export function parseChanges(body: unknown): Changes {
+  const b = obj(body);
+  const change = obj(b.change);
+  return {
+    dateFrom: str(b.date_from) ?? "",
+    dateTo: str(b.date_to) ?? "",
+    beforeFrom: str(b.before_from) ?? "",
+    beforeTo: str(b.before_to) ?? "",
+    displayCurrency: str(b.display_currency) ?? "AED",
+    now: headline(b.now),
+    before: headline(b.before),
+    change: {
+      spend: str(change.spend),
+      purchases: str(change.purchases),
+      average: str(change.average),
+      diningShare: str(change.dining_share),
+    },
+    categories: list(b.categories).map((c) => {
+      const row = obj(c);
+      return {
+        ...behindCounts(row),
+        id: str(row.id),
+        name: str(row.name),
+        cashUnaccounted: row.cash_unaccounted === true,
+        now: amount(row.now),
+        before: amount(row.before),
+        change: amount(row.change),
+        percent: str(row.percent),
+      };
+    }),
+    cells: list(b.cells).map((c) => {
+      const row = obj(c);
+      return {
+        ...behindCounts(row),
+        weekday: num(row.weekday),
+        part: num(row.part),
+        spend: amount(row.spend),
+        purchases: num(row.purchases),
+      };
+    }),
+  };
+}
+
 // --- Display ---
+
+/** "+12.5%", "-8%", "No change"; from double up, how many times: "4.8×", "17×"; "New" with
+ * nothing before (a null percent). */
+export function changeLabel(percent: string | null): string {
+  if (percent === null) return "New";
+  const value = Number(percent);
+  if (!Number.isFinite(value) || value === 0) return "No change";
+  if (value >= 100) {
+    const times = 1 + value / 100;
+    const shown =
+      times < 10 ? String(Math.round(times * 10) / 10) : Math.round(times).toLocaleString("en");
+    return `${shown}×`;
+  }
+  return `${value > 0 ? "+" : "-"}${Math.abs(value)}%`;
+}
+
+/** Dining's share, now against before, in percentage points: "+2.5 pts", "-19.3 pts". */
+export function pointsLabel(points: string | null): string | null {
+  if (points === null) return null;
+  const value = Number(points);
+  if (!Number.isFinite(value)) return null;
+  if (value === 0) return "No change";
+  return `${value > 0 ? "+" : "-"}${Math.abs(value)} pts`;
+}
+
+/** A change with its sign in front: "+AED 70.00", "-₹1,590.91", "AED 0.00". */
+export function signedAmount(change: Amount, currency: string): string {
+  const shown = shownAmount(change, currency);
+  const negative = shown.includes("-");
+  const plain = shown.replace("-", "");
+  if (negative) return `-${plain}`;
+  return Number(change.aed) > 0 ? `+${plain}` : plain;
+}
+
+/** Up, down or flat, from a signed decimal string; null (nothing before) reads as up. */
+export function direction(value: string | null): "up" | "down" | "flat" {
+  if (value === null) return "up";
+  const n = Number(value);
+  return n > 0 ? "up" : n < 0 ? "down" : "flat";
+}
+
+/** How dark a heatmap cell is: 0 (nothing) to 4 (the most spent), against the biggest cell. */
+export function heatLevel(value: string, max: string): 0 | 1 | 2 | 3 | 4 {
+  const v = Number(value);
+  const m = Number(max);
+  if (!(v > 0) || !(m > 0)) return 0;
+  return Math.min(4, Math.max(1, Math.ceil((v / m) * 4))) as 1 | 2 | 3 | 4;
+}
+
+/** The biggest change up and down, for a one-line takeaway; null when nothing moved. */
+export function biggestMoves(categories: CategoryChange[]): {
+  up: CategoryChange | null;
+  down: CategoryChange | null;
+} {
+  let up: CategoryChange | null = null;
+  let down: CategoryChange | null = null;
+  for (const c of categories) {
+    const n = Number(c.change.aed);
+    if (n > 0 && (!up || n > Number(up.change.aed))) up = c;
+    if (n < 0 && (!down || n < Number(down.change.aed))) down = c;
+  }
+  return { up, down };
+}
+
+export function purchasesLabel(count: number): string {
+  return `${count} ${count === 1 ? "purchase" : "purchases"}`;
+}
 
 export function visitsLabel(count: number, noun: "visit" | "order" = "visit"): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -255,4 +437,31 @@ export function taxOriginalLabel(amount: TaxAmount, currency: string | null): st
 /** Where the browser downloads the CSV of the range's tax (same-origin API pass-through). */
 export function taxCsvHref(range: InsightsRange): string {
   return `/api${insightsPath(TAX_CSV_PATH, range)}`;
+}
+
+/** "Groceries grew most, +AED 70.00 · Dining fell most, -AED 20.00"; null when nothing moved. */
+export function changeTakeaway(categories: CategoryChange[], currency: string): string | null {
+  const { up, down } = biggestMoves(categories);
+  const parts = [];
+  if (up) {
+    const name = categoryName(up.name, up.cashUnaccounted);
+    parts.push(`${name} grew most, ${signedAmount(up.change, currency)}`);
+  }
+  if (down) {
+    const name = categoryName(down.name, down.cashUnaccounted);
+    parts.push(`${name} fell most, ${signedAmount(down.change, currency)}`);
+  }
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/** "Most spent on Fridays, days 1–7: AED 100.00"; null with nothing spent. */
+export function heatTakeaway(cells: HeatCell[], currency: string): string | null {
+  let top: HeatCell | null = null;
+  for (const cell of cells) {
+    if (Number(cell.spend.aed) > 0 && (!top || Number(cell.spend.aed) > Number(top.spend.aed))) {
+      top = cell;
+    }
+  }
+  if (!top) return null;
+  return `Most spent on ${slotLabel(top.weekday, top.part)}: ${shownAmount(top.spend, currency)}`;
 }

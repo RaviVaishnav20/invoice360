@@ -55,6 +55,7 @@ ALLOWED = {
     ("GET", "/insights/merchants"),  # S-23.1
     ("GET", "/insights/tax"),  # S-23.2
     ("GET", "/insights/tax.csv"),  # S-23.2
+    ("GET", "/insights/changes"),  # S-34.17: spending only
     ("GET", "/export.xlsx"),  # S-33.4: spending only
     ("GET", "/export.zip"),  # S-33.4: spending only
 }
