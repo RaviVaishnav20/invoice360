@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Check, ChevronRight, Eye, EyeOff, RotateCw, Search, Undo2 } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  RotateCw,
+  Search,
+  Undo2,
+} from "lucide-react";
 
 import { EmailPreview } from "@/components/email/email-preview";
 import { EmailRow } from "@/components/email/email-row";
@@ -28,6 +37,7 @@ import {
   SESSIONS_PATH,
   SYNC_NEW_PATH,
   advancePath,
+  backPath,
   allTicked,
   decisionsPath,
   filterCounts,
@@ -69,7 +79,8 @@ const CUSTOM = "custom";
  * tick, and its group and markers; filter chips narrow the list, and the preview shows an email's
  * text and the first page of its attachment. "Process selected" and "Skip the rest" decide the
  * page; skipped emails stay hidden unless shown, with undo. A sender can be always skipped or
- * always processed. "Next 50" shows the next page, loaded in the background.
+ * always processed. "Next 50" shows the next page, loaded in the background; "Previous 50" goes
+ * back to a page already seen, to change a decision there (S-34.15).
  *
  * S-32.3: "New from Gmail" (`?view=new`) lists the emails ongoing sync found instead.
  */
@@ -141,10 +152,10 @@ export function EmailReview() {
     setRule,
   } = useReviewActions({ paths, emails, setEmails, setError, reload: reloadPage });
 
-  /** Show the page loaded ahead. */
-  const advance = useCallback(
-    async (id: string) => {
-      const moved = await callApi<unknown>("POST", advancePath(id));
+  /** Move to another page: the one loaded ahead (`advancePath`) or the one before (`backPath`). */
+  const move = useCallback(
+    async (path: string) => {
+      const moved = await callApi<unknown>("POST", path);
       setWaiting(false);
       if (!moved.ok) {
         setError(moved.message);
@@ -159,6 +170,7 @@ export function EmailReview() {
     },
     [loadPage, setNotice],
   );
+  const advance = useCallback((id: string) => move(advancePath(id)), [move]);
 
   useEffect(() => {
     let live = true;
@@ -233,6 +245,12 @@ export function EmailReview() {
   const shown = useMemo(() => filterRows(rows, filter), [rows, filter]);
   const selected = toProcess(allRows);
   const rest = toSkip(emails);
+
+  const goBack = async () => {
+    if (!session) return;
+    setError(null);
+    await move(backPath(session.id));
+  };
 
   const goNext = async () => {
     if (!session) return;
@@ -508,7 +526,13 @@ export function EmailReview() {
             >
               Skip the rest
             </Button>
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-2">
+              {view.page > 1 && (
+                <Button variant="outline" disabled={busy || waiting} onClick={() => void goBack()}>
+                  <ChevronLeft aria-hidden />
+                  Previous 50
+                </Button>
+              )}
               {step === "done" ? (
                 <p className="text-sm text-muted-foreground">That&apos;s every email found.</p>
               ) : (

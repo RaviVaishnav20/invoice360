@@ -324,11 +324,25 @@ describe("what a row shows", () => {
   });
 
   it("sums up the progress", () => {
-    const session = parseSession({ status: "ready", page_no: 3, estimate: 1240 });
-    expect(pageSummary(session, 3, 150)).toBe("Page 3 · 150 of ~1,240 reviewed");
-    expect(pageSummary({ ...session, estimate: null }, 1, 50)).toBe("Page 1 · 50 reviewed");
-    // Gmail's estimate is below what was read: no "of".
-    expect(pageSummary({ ...session, estimate: 100 }, 3, 120)).toBe("Page 3 · 120 reviewed");
+    const session = parseSession({
+      status: "ready",
+      page_no: 3,
+      current_page: 3,
+      estimate: 1240,
+      has_more: true,
+    });
+    expect(pageSummary(session, 3, 150)).toBe("Page 3 of ~25 · 150 of ~1,240 reviewed");
+    expect(pageSummary({ ...session, estimate: null }, 1, 50)).toBe(
+      "Page 1 of at least 4 · 50 reviewed",
+    );
+    // Gmail's estimate is below what was read: no "of" for the emails, "at least" for the pages.
+    expect(pageSummary({ ...session, estimate: 100 }, 3, 120)).toBe(
+      "Page 3 of at least 4 · 120 reviewed",
+    );
+    // Every page loaded: the count is exact, also when looking at an earlier page.
+    expect(pageSummary({ ...session, hasMore: false, estimate: 127 }, 2, 100)).toBe(
+      "Page 2 of 3 · 100 of ~127 reviewed",
+    );
     expect(emailCount(1)).toBe("1 email");
     expect(emailCount(1240)).toBe("1,240 emails");
   });

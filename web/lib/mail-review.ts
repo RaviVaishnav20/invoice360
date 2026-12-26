@@ -258,6 +258,11 @@ export function advancePath(id: string): string {
   return `${sessionPath(id)}/advance`;
 }
 
+/** "Previous 50": the page before, already saved (S-34.15). */
+export function backPath(id: string): string {
+  return `${sessionPath(id)}/back`;
+}
+
 export function senderRulePath(ruleId: string): string {
   return `${SENDER_RULES_PATH}/${encodeURIComponent(ruleId)}`;
 }
@@ -556,13 +561,29 @@ export function sentDate(iso: string | null): string {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** The line above the list: "Page 3 · 150 of ~1,240 reviewed". */
+/** Emails on one page of a search, as Gmail is asked for them. */
+export const PAGE_SIZE = 50;
+
+/**
+ * How many pages the search has, as a phrase after "Page 2": "of 3" when every page is loaded,
+ * "of ~25" from Gmail's estimate, or "of at least 3" when the estimate is no help (S-34.15).
+ */
+export function pagesText(session: Session): string {
+  if (!session.hasMore) return `of ${session.pageNo.toLocaleString("en-US")}`;
+  const known = session.pageNo + 1;
+  const estimated = session.estimate === null ? 0 : Math.ceil(session.estimate / PAGE_SIZE);
+  return estimated > known
+    ? `of ~${estimated.toLocaleString("en-US")}`
+    : `of at least ${known.toLocaleString("en-US")}`;
+}
+
+/** The line above the list: "Page 3 of ~25 · 150 of ~1,240 reviewed". */
 export function pageSummary(session: Session, page: number, reviewed: number): string {
   const of =
     session.estimate !== null && session.estimate > reviewed
       ? ` of ~${session.estimate.toLocaleString("en-US")}`
       : "";
-  return `Page ${page} · ${reviewed.toLocaleString("en-US")}${of} reviewed`;
+  return `Page ${page} ${pagesText(session)} · ${reviewed.toLocaleString("en-US")}${of} reviewed`;
 }
 
 /** A processed email whose import failed: it can be tried again. */

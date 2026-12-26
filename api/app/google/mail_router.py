@@ -14,6 +14,7 @@
                                             preview opens and never stored (S-31.4)
     POST /mail/sessions/{id}/decisions      process or skip emails, or undo a skip (S-31.5)
     POST /mail/sessions/{id}/advance        show the next page, loaded ahead (S-31.5)
+    POST /mail/sessions/{id}/back           show the page before, already saved (S-34.15)
     GET  /mail/sender-rules                 the senders always skipped or processed (S-31.5)
     PUT  /mail/sender-rules                 always skip or always process a sender (S-31.5)
     DELETE /mail/sender-rules/{id}          remove a rule; an "Always skip" brings its emails back
@@ -56,6 +57,7 @@ from app.google.review import (
     prepare_attachment,
     read_attachment,
     request_next_page,
+    retreat,
     reviewed,
     set_ticks,
     set_ticks_in,
@@ -520,6 +522,23 @@ def post_advance(session_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Sessio
         raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
     db.commit()
     tasks.load_ahead(user.id, row.id)
+    db.refresh(row)
+    return SessionOut.of(row)
+
+
+@router.post(
+    "/sessions/{session_id}/back",
+    response_model=SessionOut,
+    responses={404: {}, 409: {}},
+)
+def post_back(session_id: uuid.UUID, user: CurrentUser, db: UserDB) -> SessionOut:
+    """Show the page before, from the emails already saved: no Gmail call (S-34.15)."""
+    row = _session(db, user.id, session_id)
+    try:
+        retreat(db, row)
+    except NotReady as exc:
+        raise HTTPException(http.HTTP_409_CONFLICT, str(exc)) from None
+    db.commit()
     db.refresh(row)
     return SessionOut.of(row)
 

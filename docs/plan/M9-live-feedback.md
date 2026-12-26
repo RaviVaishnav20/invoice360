@@ -439,12 +439,12 @@ from `~/Downloads/unclear issue/`: none stops at "Unclear image".
 to go back to a page I've already seen and change a decision there.
 
 **Tasks**
-- [ ] "Previous 50" shows the page before the one in view, from the emails already saved
+- [x] "Previous 50" shows the page before the one in view, from the emails already saved
   (`mail_messages.page_no`), with no Gmail call; hidden on page 1.
-- [ ] The page in view (`current_page`) moves back; "Next 50" then shows the following saved page
+- [x] The page in view (`current_page`) moves back; "Next 50" then shows the following saved page
   at once, and only asks Gmail when going past the last page fetched.
-- [ ] Decisions made on an earlier page show as they were saved and can be changed there.
-- [ ] The page number shows ("Page 2 of at least 3" style, with Gmail's estimate).
+- [x] Decisions made on an earlier page show as they were saved and can be changed there.
+- [x] The page number shows ("Page 2 of at least 3" style, with Gmail's estimate).
 
 **Acceptance criteria:** pytest: going back and forward between saved pages never calls Gmail and
 never duplicates emails; going back on page 1 is a 409. Playwright: next, previous, and next again
