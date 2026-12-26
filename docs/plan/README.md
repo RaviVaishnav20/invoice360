@@ -243,3 +243,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.16 | [Recurring: what I buy often, consumption by category](M9-live-feedback.md) | E34 | none | L | To do |
 | S-34.17 | [Insights: a visual report that doesn't repeat the Overview](M9-live-feedback.md) | E34 | S-34.16 | L | To do |
 | S-34.18 | [Merge two accounts into one](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.19 | [Loans from bank statements](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.20 | [Travel: every flight I've taken](M9-live-feedback.md) | E34 | none | L | To do |
+| S-34.21 | [Upload: say what the file is](M9-live-feedback.md) | E34 | none | M | To do |
+| S-34.22 | [Investments: stocks and funds from Groww and the UAE broker](M9-live-feedback.md) | E34 | S-34.21 | L | To do |

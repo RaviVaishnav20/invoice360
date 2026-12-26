@@ -25,6 +25,9 @@ locked PDF needs, prices on Indian assets, and an Overview that can leave things
 - Recurring lists the groceries bought often and their spend by category.
 - Insights is a one-screen visual report that repeats nothing from the Overview.
 - Two accounts that are really one are merged, and the one left is renamed.
+- Personal loans found in bank statements show paid, left and closed.
+- Travel lists every flight since 2017 with route, airline and travellers.
+- An upload can say what the file is; Groww and UAE broker reports become an Investments page.
 
 ---
 
@@ -533,3 +536,135 @@ statements.
 **Test it:** on Accounts, open "ADCB Islamic saving account", merge it into "ADCB saving
 account", then edit that one: name "ADCB current account", type Current. Its statements and
 transactions are all there, and the Overview total is the same as before.
+
+### S-34.19 Loans from bank statements
+**Depends on:** none · **Size:** L · **Refs:** §9, §10 (transaction types, spend status), §13,
+`app.categorise`, `app.ledger`
+
+**Story:** As a user with personal loans, some paid off and some still running, I want them found
+in my bank statements: when each started, how much, the monthly payment, what's paid and what's
+left, and which are closed.
+
+**Tasks**
+- [ ] Ask when the story starts: should a loan payment count as spending (all of it, only the
+  interest when known, or none, like a card bill payment)? Proposed: not spend; shown on the Loans
+  page. And are there loan statements (PDFs from the lender) to read too, or only bank statement
+  rows?
+- [ ] New transaction types `loan_disbursal` (money in) and `loan_payment` (EMI out), from the
+  versioned rules (descriptions such as "LOAN REPAYMENT", "PL EMI", the loan account number) and
+  the model, as for the other types; a new version of the rules, not an edit of the live one.
+  A disbursal is never income, a payment never spend.
+- [ ] A `loans` table (user_id, RLS, isolation test): lender, masked loan number (last 4), type
+  (personal, car, home, other), start date, amount, monthly payment, rate when known, status
+  (active, closed). Payments and the disbursal link to their loan; a loan is made from the first
+  ones found and the user can edit or merge it.
+- [ ] A loan is closed when the paid total reaches the amount, when a "final" or "settlement" row
+  is seen, or when the user marks it; otherwise payments missing for 2 months ask the user.
+- [ ] Loans page (under Accounts): each loan with paid, left, next payment and a payments chart;
+  closed loans in their own list. Re-reading the user's existing statements finds past loans
+  (`make detect-loans`).
+- [ ] Admin never sees loans (§13): not in the `admin_spending_*` views or any admin API.
+
+**Acceptance criteria:** pytest: fixture statement rows give one loan with its disbursal and
+payments; payments are not spend and the disbursal is not income; a loan paid off is closed;
+running detection twice adds nothing; isolation; the admin API can't read loans. Playwright: the
+Loans page lists an active and a closed seeded loan.
+
+**Test it:** run `make detect-loans`, open Accounts then Loans: your personal loans show with
+paid and left, finished ones under Closed; the Overview total no longer counts the EMIs.
+
+### S-34.20 Travel: every flight I've taken
+**Depends on:** none · **Size:** L · **Refs:** §6 (`flight_ticket`), §11 (trips),
+`app.trips`, `schemas/categories/` (travel)
+
+**Story:** As a user, I want a Travel page listing every flight I've taken since 2017: from and
+to, dates, airline and flight number, who travelled, the price when known, and totals such as
+flights per year, countries and airlines, whether or not a flight is linked to an invoice.
+
+**Tasks**
+- [ ] A `flights` table (user_id, RLS, isolation test): one row per flight segment, with date,
+  from and to airport (IATA, with city and country from `airports.json`), airline, flight number,
+  booking reference, cabin, passengers' names, and the price and currency when known. A booking
+  for several people or legs is one row per segment, with its passengers.
+- [ ] Filled from documents read as `flight_ticket`: their segments and passengers (already in
+  the travel category's fields); the price is the booking's, shared over its segments when it
+  isn't given per leg.
+- [ ] Also from documents that aren't bills: boarding passes, itineraries and booking
+  confirmations with no price (today `not_a_bill`), and old Gmail airline emails back to 2017. A
+  new triage kind `travel_record` reads their flights without counting any spend (new versions of
+  the triage and travel prompts).
+- [ ] The same flight from two documents (ticket and boarding pass) is one row (booking reference,
+  flight number and date).
+- [ ] Travel page: a timeline by year, filters (year, person, airline, country), totals (flights,
+  countries, airlines, distance from airport coordinates), and a list where each flight opens its
+  documents. Add or edit a flight by hand.
+- [ ] Gmail: an "Airline emails since 2017" search preset for the Email tab.
+
+**Acceptance criteria:** pytest: a ticket fixture with 2 passengers and 2 legs gives 2 flights
+with both names; a boarding pass with no price adds a flight and no spend; the same flight from
+two documents is one row; isolation. Playwright: the Travel page shows the seeded flights by year
+and filters by person.
+
+**Test it:** on Email, search "Airline emails since 2017" and process them; upload an old
+e-ticket; open Travel: each flight shows its route, airline, date and travellers.
+
+### S-34.21 Upload: say what the file is
+**Depends on:** none · **Size:** M · **Refs:** §4.1 (triage), §5, `web/components/upload/`
+
+**Story:** As a user, when I upload a file I want to pick what it is from a short list (Detect
+automatically, Invoice or receipt, Bank or card statement, Investment statement, Flight or travel
+document, Contract, Other), so it's read the right way, with "Detect automatically" as today.
+
+**Tasks**
+- [ ] A "What is it?" choice on the Upload screen, for the whole batch, defaulting to "Detect
+  automatically"; the last choice is remembered on this device.
+- [ ] Saved on the document (`user_kind`), shown in its panel, and changeable there with "Read
+  again as…".
+- [ ] Triage is told the user's choice (a new prompt version) and follows it unless the file
+  clearly isn't that kind, which goes to `needs_review` saying so; a statement or contract chosen
+  skips the guess and goes to its own reading.
+- [ ] Choices for features not built yet (investment, travel) are hidden until their story is.
+
+**Acceptance criteria:** pytest: a chosen kind is saved and sent to triage; "Statement" goes to
+statement reading; a mismatch goes to review. Vitest: the choice is remembered. Playwright:
+uploading with "Bank or card statement" shows it on the document.
+
+**Test it:** upload a bank statement with "Bank or card statement" picked: it's read as a
+statement; upload a receipt with "Detect automatically": nothing changes from today.
+
+### S-34.22 Investments: stocks and funds from Groww and the UAE broker
+**Depends on:** S-34.21 · **Size:** L · **Refs:** §9 (statements), §10 (`investment` type),
+§12, §13
+
+**User task:** before planning, ask the user for one export of each kind from Groww (holdings,
+and trades or the P&L report; CSV, XLSX or PDF) and from the UAE broker ("YO" in the request:
+confirm which app, for example Wio Invest), in `evals/private/investments/`.
+
+**Story:** As a user who invests through Groww in India and a broker in the UAE, I want to upload
+their reports and see my holdings, what I put in, what they're worth and the profit or loss, in
+AED with the original currency next to it.
+
+**Tasks**
+- [ ] Tables `investment_accounts`, `holdings`, `investment_trades` (user_id, RLS, isolation
+  tests): broker, masked account, instrument (name, ISIN or ticker, kind: stock, fund, ETF), units,
+  average cost, buy and sell trades with dates and amounts, and the report's date.
+- [ ] Read the reports: CSV and XLSX by column mapping (as S-25.4), PDFs through a new
+  `schemas/investments/` type per broker; uploaded as "Investment statement" (S-34.21) or
+  recognised by triage (`investment_statement`, a new kind).
+- [ ] A newer holdings report replaces the holdings it covers; the same trade from two reports
+  is one row.
+- [ ] Value: the report's own value and date when it gives one (no live prices; a price feed goes
+  in the backlog). Profit and loss = value - cost; amounts in AED at the report date's rate with
+  INR or USD next to it.
+- [ ] Investments page: totals (invested, value, profit or loss), by broker and by kind, a
+  holdings table and the trades list; bank rows typed `investment` (money sent to the broker) are
+  shown as money in, not spending.
+- [ ] Admin never sees investments (§13).
+
+**Acceptance criteria:** pytest: Groww and UAE broker fixture reports (made up, not the user's)
+give the right holdings and trades; uploading the same report twice adds nothing; a newer report
+replaces holdings; isolation; no admin access. Playwright: the Investments page shows seeded
+holdings and totals.
+
+**Test it:** download the holdings report from Groww and upload it with "Investment statement":
+Investments shows each stock with units, cost, value and profit; then upload the UAE broker's.
