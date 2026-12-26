@@ -670,35 +670,47 @@ holdings and totals.
 **Test it:** download the holdings report from Groww and upload it with "Investment statement":
 Investments shows each stock with units, cost, value and profit; then upload the UAE broker's.
 
-### S-34.23 Yearly statement fails with "HTTP 400": fit the model's request limits
-**Depends on:** none · **Size:** S · **Refs:** §4.1 (triage), §9.3, `app.llm`, `app.pipeline.pages`
+### S-34.23 Yearly statement fails with "HTTP 400": survive one page's refusal
+**Depends on:** none · **Size:** M · **Refs:** §9.3, §14, `app.llm`, `app.statements.extract`
 
-**User task:** put the failing one-year statement in `evals/private/statements/` (never
-committed).
+**Found while planning (2026-12-26):** the user's two HDFC one-year statements (12 pages each, in
+`evals/private/statements/hdfc/`, password `STATMENT_PASS` in `.env`) are scanned: no text layer
+on any page. In the user's run, 11 page calls to GPT (`gpt-6.1-terra`) succeeded and one got
+HTTP 400; the stage then failed the whole statement. Replaying all 24 page calls and a repair call
+with the same prompt, schema and images gave 200 every time, so the 400 is intermittent on Azure's
+side (for example an `invalid_prompt` safety flag or a prompt content filter), not a request we
+build wrong. What we do wrong: the provider's error code and message are dropped (only "GPT
+returned HTTP 400" is kept), a 400 is never retried, no fallback is set for statement reading, and
+one page's failure throws away the pages already read.
 
-**Story:** As a user, when I upload a one-year account statement, I want it read, not stopped with
-"LLM provider error: returned HTTP 400".
+**Story:** As a user, when I upload a one-year statement, I want it read even if the model refuses
+one page once, and when something does fail, a reason that says why.
 
 **Tasks**
-- [ ] Reproduce first with the user's statement: find the stage and the request that fails (pages,
-  image sizes, request bytes). Likely cause, to confirm: PDF pages are sent at their 200 DPI size
-  (A4 about 1654 x 2339 px), and Anthropic refuses an image over 2000 px in a request with more
-  than 20 images; triage sends every page of a PDF up to `PDF_MAX_PAGES` (30), so a statement of
-  21 to 30 pages fails.
-- [ ] Page images are shrunk for the model to `LLM_IMAGE_MAX_LONG_EDGE` (1568 px, the size Claude
-  reads at; a setting), in `page_images`, for every stage. The stored page stays full size.
-- [ ] Before a call, the provider layer checks the request against each provider's limits
-  (image count, image size, request bytes) and fails with a clear reason instead of sending it.
-- [ ] `llm_calls.error` keeps the provider's own error message for 4xx answers, cut short and
-  cleaned of any document text, so the next failure says why.
-- [ ] Documents already failed this way can be tried again ("Try again", S-34.14).
+- [ ] Both providers keep the provider's error code, type and message (Azure's `code`,
+  `innererror.code` and content filter categories) in the error and in `llm_calls.error`, cut
+  short; never the document's text.
+- [ ] A 400 whose code says the content was refused (`invalid_prompt`, `content_filter`) is
+  retried once, then goes to the stage's fallback when one is set (`should_fall_back`). Other 400s
+  (a request we built wrong) are not retried. `.env.example` suggests Claude as the fallback for
+  statement reading.
+- [ ] Page answers already read are kept for the document (per page and prompt version), so a
+  stage put back on the queue, or "Try again", reads only the pages that failed.
+- [ ] A page still refused after that: the stage is put back on the queue like a rate limit, up to
+  `LLM_REQUEUE_MAX`; then the document fails with "Page 7 couldn't be read by the AI model" and
+  "Try again".
+- [ ] Before a call, the provider layer checks the request against each provider's limits (image
+  count and size, request bytes) and fails with a clear reason instead of sending it (Claude
+  refuses images over 2000 px in a request with more than 20 images, which triage can send).
 
-**Acceptance criteria:** pytest: 25 A4 PDF pages give triage images no larger than the limit; a
-request over a provider limit fails before any call with its reason; a recorded 400 keeps the
-provider's message. The user's statement reads through locally (not committed).
+**Acceptance criteria:** pytest (recorded and mocked answers only): a page whose first call gets a
+400 `invalid_prompt` is read on the retry; one refused twice goes to the fallback; with no
+fallback, the other pages' answers are kept and a second run calls only the failed page; a 400 with
+another code is not retried; the error code is in `llm_calls`. The user's statements read through
+locally (not committed).
 
-**Test it:** open the failed one-year statement and press "Try again": it's read, with its months
-and balances.
+**Test it:** open the failed one-year HDFC statement and press "Try again" (S-34.14): it's read,
+with its months and balances; on Settings then AI costs, any refused call shows its reason.
 
 ### S-34.24 Read digital statements from their text, image only as backup
 **Depends on:** S-34.23 · **Size:** L · **Refs:** §9.3, `app.statements.extract`,
@@ -709,6 +721,8 @@ long statements are cheaper, quicker and exact to the fils, with the page image 
 text doesn't add up.
 
 **Tasks**
+- [ ] Note: the user's HDFC statements (S-34.23) are scanned, with no text layer, so they keep
+  being read from images; this story helps bank-made (digital) PDFs only.
 - [ ] For a digital page (`pdf_kind = digital`), turn the page into markdown with PyMuPDF (text
   in reading order, and tables from `find_tables()` with their column headers kept); kept on the
   page at preprocessing, never logged.
