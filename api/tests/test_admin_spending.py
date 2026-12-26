@@ -68,6 +68,8 @@ BASE_TABLES = (
     # S-24.1, S-24.2: never shown to an admin.
     "accounts",
     "document_passwords",
+    # S-34.18: the identity of an account merged into another.
+    "account_aliases",
     # S-25.2, S-25.3: statements are never shown to an admin.
     "statements",
     "transactions",

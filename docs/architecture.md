@@ -596,6 +596,16 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   printed, only a last 4 that fits one account matches.
 - **Unknown account on a statement:** it's added automatically, with a notification. Nothing is
   added when the bank, the last 4 digits or the country can't be told.
+- **Merging two accounts (S-34.18):** from an account on the Accounts tab, "Merge into another
+  account" moves everything that points at it to the account kept, in one transaction: its
+  statements, transactions, documents, invoices paid from it, transfer prompts and saved password
+  (the kept account's password wins when both have one). Then it is deleted. Only accounts of the
+  same currency and statement kind merge. Transfers between the two become nothing (both sides
+  typed `own_transfer` by the user), and the kept account is worked out again: overlaps, spend,
+  transfer pairs and invoice links. The merged account's bank, type and last 4 stay as an alias
+  (`account_aliases`), so its later statements match the kept account instead of adding it again.
+  The kept account is then renamed or retyped with the edit form. Written in the audit log; not
+  available during view-as.
 - **Statement types:** a credit card's statements are read as `credit_card`, every other kind of
   account's as `bank_account`. Resolution tries the account's own bank type (`accounts.type_key`),
   then the bank's name (exact key, alias, fuzzy), then `generic.{cc}.{account_type}`.
@@ -1428,6 +1438,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
 | `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice or transaction (statement-only spend, S-29.1; exactly one, each in one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user) (S-22.3) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
+| `account_aliases` | account, bank, type, last4: an account merged into this one, so its statements still match (S-34.18) |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |
 | `statements` | document and part_no (several statements joined in one PDF, S-34.7), account, period_start/end, opening/closing balance, totals, card fields, check result (check_status, checks) |
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2) |

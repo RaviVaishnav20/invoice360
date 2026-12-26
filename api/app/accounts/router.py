@@ -3,6 +3,9 @@
     GET    /accounts          the signed-in user's accounts, active first
     POST   /accounts          add one
     PUT    /accounts/{id}     edit one; archive and restore set `status`
+    GET    /accounts/{id}/merge-preview?into={kept}  what merging it into `kept` would move
+    POST   /accounts/{id}/merge  merge it into another account and delete it (S-34.18,
+                              `app.accounts.merge`)
     GET    /accounts/coverage month by month, which months each account's statements cover
     GET    /accounts/summary  per account: spend, income vs spend, balances, card due, fees, money
                               moved between own accounts (S-29.2, `app.accounts.summary`)
@@ -21,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi import status as http
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.accounts import merge as merging
 from app.accounts import summary
 from app.accounts.service import (
     AccountError,
@@ -32,7 +36,7 @@ from app.accounts.service import (
 )
 from app.auth.deps import CurrentUser, UserDB
 from app.fx.convert import FILS
-from app.models import AccountStatus, AccountType
+from app.models import Account, AccountStatus, AccountType
 from app.overview import service as overview_service
 from app.overview.router import OverviewFilters
 from app.profile import DisplayCurrency, HomeCountry
@@ -179,6 +183,60 @@ def edit_account(
     except AccountError as exc:
         raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
     return AccountOut.model_validate(account)
+
+
+class MergePreviewOut(BaseModel):
+    statements: int
+    transactions: int
+    invoices: int
+    documents: int
+    password_moves: bool
+    password_dropped: bool
+    transfers: int
+
+
+class MergeIn(BaseModel):
+    into: uuid.UUID
+
+
+def _merge_pair(
+    db: UserDB, user: CurrentUser, account_id: uuid.UUID, into: uuid.UUID
+) -> tuple[Account, Account]:
+    merged = get_account(db, user.id, account_id)
+    kept = get_account(db, user.id, into)
+    if merged is None or kept is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
+    return merged, kept
+
+
+@router.get(
+    "/accounts/{account_id}/merge-preview",
+    response_model=MergePreviewOut,
+    responses={400: {}, 404: {}},
+)
+def get_merge_preview(
+    account_id: uuid.UUID, into: uuid.UUID, user: CurrentUser, db: UserDB
+) -> MergePreviewOut:
+    merged, kept = _merge_pair(db, user, account_id, into)
+    try:
+        found = merging.preview(db, merged, kept)
+    except merging.MergeError as exc:
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    return MergePreviewOut.model_validate(found, from_attributes=True)
+
+
+@router.post(
+    "/accounts/{account_id}/merge", response_model=AccountOut, responses={400: {}, 404: {}}
+)
+def merge_account(
+    account_id: uuid.UUID, body: MergeIn, user: CurrentUser, db: UserDB
+) -> AccountOut:
+    merged, kept = _merge_pair(db, user, account_id, body.into)
+    try:
+        kept = merging.merge(db, user, merged, kept)
+    except merging.MergeError as exc:
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    return AccountOut.model_validate(kept)
 
 
 BAD_RANGE = "The start date must be on or before the end date."

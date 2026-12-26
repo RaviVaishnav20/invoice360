@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, Loader2, Pencil, Plus } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,8 @@ type Editing = null | "new" | Account;
 
 /**
  * Settings → Accounts and cards (S-24.1): add, edit, archive and restore. Only the last 4 digits
- * of a number are taken; the full number is refused here and by the API.
+ * of a number are taken; the full number is refused here and by the API. `?edit=<id>` opens that
+ * account's edit form (the Accounts tab links here after a merge, S-34.18).
  */
 export function AccountsSettings({ homeCountry }: { homeCountry: string | null }) {
   const [accounts, setAccounts] = useState<Account[] | null>(null);
@@ -64,6 +66,15 @@ export function AccountsSettings({ homeCountry }: { homeCountry: string | null }
     }
     if (editing !== null && editing !== "new" && editing.id === account.id) setEditing(null);
     void load();
+  }
+
+  // `?edit=<id>` opens that account's form once, when the accounts have loaded.
+  const editId = useSearchParams().get("edit");
+  const [editedFor, setEditedFor] = useState<string | null>(null);
+  if (editId && editId !== editedFor && accounts !== null) {
+    setEditedFor(editId);
+    const found = accounts.find((a) => a.id === editId && a.status === "active");
+    if (found) setEditing(found);
   }
 
   const active = accounts?.filter((a) => a.status === "active") ?? [];
