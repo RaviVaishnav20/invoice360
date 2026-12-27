@@ -782,7 +782,7 @@ and the total stays the same.
 
 ### S-34.26 Correct the remaining money totals
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-34.25 · **Architecture:** §6.2, §10.1, §10.3,
+**Status:** Done · **Size:** M · **Depends on:** S-34.25 · **Architecture:** §6.2, §10.1, §10.3,
 §10.4, §13
 
 **Story:** As a user, I want my totals to leave out money I only moved, count an instalment
