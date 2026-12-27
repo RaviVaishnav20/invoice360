@@ -760,7 +760,7 @@ didn't add up (shown on the statement's review screen), and its balances match.
 
 ### S-34.25 Count every payment once
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
 **Files:** `app.statements.overlap`, `app.statements.special`, `app.documents.duplicates`
 
 **Story:** As a user, I want a payment printed on two statements, a second copy of an invoice, or a
