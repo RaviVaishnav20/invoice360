@@ -816,7 +816,7 @@ amount. Compare "spend this month" in Admin with that user's Overview.
 
 ### S-34.27 Close the privacy and sign-in gaps
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-34.26 · **Architecture:** §7, §13, §15
+**Status:** Done · **Size:** M · **Depends on:** S-34.26 · **Architecture:** §7, §13, §15
 
 **Story:** As a user, I want the admin never to see whom I send money to, and nobody else to be
 able to lock me out or keep using my account's old tokens; as the admin, I want a temporary
