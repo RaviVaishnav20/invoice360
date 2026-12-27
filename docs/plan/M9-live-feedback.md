@@ -757,3 +757,25 @@ both ways on the samples.
 
 **Test it:** upload a one-year bank PDF: it's read with no page images sent except for pages that
 didn't add up (shown on the statement's review screen), and its balances match.
+
+### S-34.25 Count every payment once
+
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
+**Files:** `app.statements.overlap`, `app.statements.special`, `app.documents.duplicates`
+
+**Story:** As a user, I want a payment printed on two statements, a second copy of an invoice, or a
+loan EMI never to add to my spending twice or by mistake.
+
+**Tasks**
+- [x] Rows of two statements of one account with the same direction, amount and running balance are
+  the same transaction, even when worded differently (up to 4 days apart; 15 with equal wording).
+- [x] Instalment plans are looked for on credit cards only: on a bank account "EMI 03/36" is a loan
+  payment and "IPP" an instant payment.
+- [x] When a copy of an invoice is marked as a duplicate, payments are matched again without it.
+
+**Acceptance criteria:** pytest covers each task; existing overlap, instalment, duplicate and
+matching tests still pass.
+
+**Test it:** upload a six-month statement that covers months already uploaded: Overview doesn't
+change. Upload a photo of an invoice already linked to a card charge: it's marked as a duplicate
+and the total stays the same.

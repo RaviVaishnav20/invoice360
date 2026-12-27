@@ -213,3 +213,22 @@ comes up during a story that's outside its scope.
 | Fake AI in the e2e stack | `make e2e` sends triage and extraction to the real Foundry models from `.env` (an upload of random pixels is really classified), so specs that go past the quality gate cost AI calls and can only check that a result arrives. A provider answering from recorded fixtures when `E2E_STACK=true` would make them exact |
 | Save a statement when one page is refused for good | S-34.23 fails the whole document when a page is still refused after the requeues (and the fallback, when set); the pages read could be saved, the refused page named on the review screen, and the statement left `needs_review` |
 | Text-first for borderless tables | S-34.24 takes only ruled tables as markdown tables; borderless ones are sent as column-aligned text. PyMuPDF's `pymupdf_layout` package, or a column finder of our own, could turn them into tables too |
+
+From the full scan of 2026-12-27 (each needs its own story):
+
+- Run the web app as a production build (`next build` + `next start`), not `next dev`, for the tunnel.
+- Widen `llm_calls.prompt_version` (64): long type keys lose the call's cost row (6 lost so far).
+- Celery: cap redeliveries of a task that kills its worker, and add task time limits.
+- One bad email (over 8 MB, or with a NUL) blocks its account's Gmail sync.
+- Admin "spend this month" leaves out card-only spending.
+- Correcting an exchange rate doesn't reconvert statement rows that used it.
+- A cash receipt later linked to a card still reduces the cash pool.
+- An invoice and its instalments both count when the purchase isn't on a statement.
+- Card bill payment emails (CRED, "Payment received on your credit card") and transfers to the
+  user's own account (Remitly) count as invoices; they should be left out.
+- Statements that print only 2 card digits (SBI Card) get no account.
+- A refused scan loses its photos; a stale invoice form can overwrite newer data; live status and
+  Gmail reading stop after one failed request; sign-out can fail silently.
+- Lock sign-in by email and IP, set `hide_parameters=True` on the engine, enforce the forced
+  password change in the API, revoke upload tokens on password reset.
+- `.gitattributes` with `* text=auto eol=lf`: `make lint` fails on Windows checkouts.

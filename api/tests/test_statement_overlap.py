@@ -88,6 +88,36 @@ def test_a_repeated_statement_marks_every_row_of_the_later_one() -> None:
     assert [found[r.id] for r in again] == [r.id for r in first]
 
 
+def with_balance(row: Transaction, balance: str) -> Transaction:
+    row.balance_after = D(balance)
+    return row
+
+
+def test_the_same_balance_is_the_same_row_whatever_it_is_called() -> None:
+    first = [with_balance(txn("5000.00", 3, "-01-2026 14:08:52 ABU DHABI AE"), "1200.00")]
+    atm = [with_balance(txn("5000.00", 5, "UAE SWITCH ATM WITHDRAWAL"), "1200.00")]
+    assert duplicates(first, atm) == [[False], [True]]
+    other = [with_balance(txn("5000.00", 5, "UAE SWITCH ATM WITHDRAWAL"), "900.00")]
+    assert duplicates(first, other) == [[False], [False]]
+
+
+def test_the_same_balance_far_apart_needs_the_same_wording() -> None:
+    first = [with_balance(txn("0.61", 1, "PROFIT PAID"), "19037.18")]
+    later = [with_balance(txn("0.61", 15, "PROFIT PAID"), "19037.18")]
+    assert duplicates(first, later) == [[False], [True]]
+    reworded = [with_balance(txn("0.61", 15, "CASHBACK"), "19037.18")]
+    assert duplicates(first, reworded) == [[False], [False]]
+
+
+def test_equal_payments_on_one_day_pair_by_their_balance() -> None:
+    first = [
+        with_balance(txn("26.00", 4, "YANGO"), "100.00"),
+        with_balance(txn("26.00", 4, "YANGO"), "74.00"),
+    ]
+    again = [with_balance(txn("26.00", 4, "YANGO"), "74.00")]
+    assert mark_duplicates([first, again])[again[0].id] == first[1].id
+
+
 def test_equal_rows_inside_one_statement_are_two_transactions() -> None:
     coffees = [txn("15.00", 4, "STARBUCKS"), txn("15.00", 4, "STARBUCKS")]
     again = [txn("15.00", 4, "STARBUCKS"), txn("15.00", 4, "STARBUCKS")]

@@ -13,6 +13,8 @@ whichever statement was saved, read again, corrected or deleted last:
 - a row repeats an earlier one when both have the same direction and amount, share a date (the
   transaction or posting date of either), and either have the same reference, or (when one has
   no reference) descriptions at least `SIMILAR` alike once normalised
+- rows with the same direction, amount and running balance are the same transaction even when the
+  two statements word it differently (S-34.25); these pair before the rule above
 - matching is one to one between two statements, and never inside one statement: two equal
   coffees on one day are two transactions, and a second copy of that day pairs with each once
 
@@ -33,6 +35,8 @@ from sqlalchemy.orm import Session
 from app.models import Document, Statement, Transaction
 
 SIMILAR = 0.8
+BALANCE_DAYS = 4
+BALANCE_DAYS_SAME_TEXT = 15
 _NOT_WORD = re.compile(r"[^0-9A-Z]+")
 
 
@@ -84,26 +88,52 @@ class _Pool:
         return self.rows.get((row.direction, row.amount), [])
 
 
+def _days_apart(a: Transaction, b: Transaction) -> int | None:
+    if a.txn_date is None or b.txn_date is None:
+        return None
+    return abs((a.txn_date - b.txn_date).days)
+
+
+def same_balance(later: Transaction, earlier: Transaction) -> bool:
+    """`later` left the account with the same balance as `earlier` (amount and direction already
+    equal): the same transaction, whatever each statement calls it. A bank can date it a few days
+    apart, and further apart only when the wording is the same."""
+    if later.balance_after is None or later.balance_after != earlier.balance_after:
+        return False
+    days = _days_apart(later, earlier)
+    if days is None:
+        return False
+    if days <= BALANCE_DAYS:
+        return True
+    return days <= BALANCE_DAYS_SAME_TEXT and normalise(later.description_raw) == normalise(
+        earlier.description_raw
+    )
+
+
 def mark_duplicates(statements: Iterable[list[Transaction]]) -> dict[uuid.UUID, uuid.UUID | None]:
     """For every row of `statements` (each in printed order, the statements in upload order), the
-    id of the earlier row it repeats, or None."""
+    id of the earlier row it repeats, or None. Rows with the same balance pair first, so two equal
+    payments on one day each find their own."""
     pool = _Pool()
     found: dict[uuid.UUID, uuid.UUID | None] = {}
     for rows in statements:
         used: set[uuid.UUID] = set()  # earlier rows already paired with a row of this statement
-        kept: list[Transaction] = []
+        matched: dict[uuid.UUID, uuid.UUID] = {}
+        for same in (same_balance, repeats):
+            for row in rows:
+                if row.id in matched:
+                    continue
+                match = next(
+                    (c for c in pool.candidates(row) if c.id not in used and same(row, c)), None
+                )
+                if match is not None:
+                    matched[row.id] = match.id
+                    used.add(match.id)
         for row in rows:
-            match = next(
-                (c for c in pool.candidates(row) if c.id not in used and repeats(row, c)), None
-            )
-            if match is None:
-                found[row.id] = None
-                kept.append(row)
-            else:
-                found[row.id] = match.id
-                used.add(match.id)
-        for row in kept:  # only after the statement: never matched inside it
-            pool.add(row)
+            found[row.id] = matched.get(row.id)
+        for row in rows:  # only after the statement: never matched inside it
+            if row.id not in matched:
+                pool.add(row)
     return found
 
 
