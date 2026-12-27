@@ -397,3 +397,12 @@ def test_a_reversal_and_a_foreign_purchase_end_to_end(
         D("100.00"),
         D("7.35"),
     )
+
+
+@pytest.mark.parametrize("description", ["LOAN EMI 03/36", "IPP CREDIT TRANSACTION IPP 1/2"])
+def test_a_bank_account_has_no_instalment_plans(description: str) -> None:
+    """There an EMI is a loan payment and IPP an instant payment (S-34.25)."""
+    row = txn("2500.00", 5, description)
+    assert link_rows([row])[row.id].txn_type == "instalment"
+    links = link_rows([row], card=False)[row.id]
+    assert (links.txn_type, links.instalment_no) == (None, None)

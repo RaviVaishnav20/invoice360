@@ -768,13 +768,16 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - a repeat has the same account, direction and amount, shares a date (transaction or posting
     date of either), and has the same reference, or, when one has none, a description at least
     80% alike (or one cut short from the other)
+  - before that, rows with the same amount, direction and running balance are the same transaction,
+    however each statement words it (at most 4 days apart, 15 with equal wording; S-34.25)
   - matching is one to one between two statements and never inside one: two equal coffees on one
     day are two transactions
   - the account is worked out again whenever one of its statements is saved, read again, has a
     row corrected or is deleted
 - **Special rows (S-25.6):** worked out per account across its statements, after the overlaps
   and whenever they are
-  - instalment plans (EMI / Easy Payment Plan): the original purchase is spend, and instalment
+  - instalment plans on a credit card (EMI / Easy Payment Plan; on a bank account an EMI is a
+    loan payment): the original purchase is spend, and instalment
     rows are excluded. An instalment ("EPP 03/12", read by the model or from the description) is
     `txn_type` `instalment` and linked (`instalment_of_id`) to an earlier debit for instalment ×
     count (within AED 1), or for the original amount of a plan the statement lists. The credit

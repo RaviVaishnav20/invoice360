@@ -20,6 +20,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db import user_session
+from app.documents.duplicates import check_document
 from app.matching.__main__ import main as matching_cli
 from app.matching.engine import link_transactions, refresh_links
 from app.models import (
@@ -198,6 +199,19 @@ def test_two_equal_invoices_for_one_charge_are_only_suggested(asha: User) -> Non
     second = bill(asha.id, "Starbucks", "32.00")  # a second coffee, the same day
 
     assert links(asha.id) == {(first, charge): SUGGESTED, (second, charge): SUGGESTED}
+
+
+def test_a_copy_marked_as_duplicate_gives_the_charge_back(asha: User) -> None:
+    (charge,) = card(Book(asha.id), [("STARBUCKS COFFEE DUBAI AE", "32.00", DEBIT, NOV)])
+    first = bill(asha.id, "Starbucks", "32.00")
+    second = bill(asha.id, "Starbucks", "32.00")  # the same receipt again
+    with user_session(asha.id) as db:
+        copy = db.scalar(select(Invoice.document_id).where(Invoice.id == second))
+    assert copy is not None
+
+    assert check_document(asha.id, copy) == [copy]
+
+    assert links(asha.id) == {(first, charge): AUTO}
 
 
 def test_two_charges_for_two_invoices_each_take_their_own(asha: User) -> None:

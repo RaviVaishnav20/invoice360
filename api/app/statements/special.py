@@ -48,7 +48,16 @@ from typing import Any
 from sqlalchemy import ColumnElement, and_, exists, not_, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from app.models import Document, PaymentLink, Statement, Transaction, TxnType, TxnTypeSource
+from app.models import (
+    Account,
+    AccountType,
+    Document,
+    PaymentLink,
+    Statement,
+    Transaction,
+    TxnType,
+    TxnTypeSource,
+)
 from app.models.payment_link import LinkStatus
 from app.models.statement import Direction
 from app.statements import spend
@@ -187,11 +196,14 @@ def link_rows(
     rows: Sequence[Transaction],
     plans: Sequence[dict[str, Any]] = (),
     paying: Set[uuid.UUID] = frozenset(),
+    *,
+    card: bool = True,
 ) -> dict[uuid.UUID, Links]:
     """What each of an account's rows is, its statements in upload order and each in printed order.
     `plans` are the instalment plans its statements list (`account_fields.instalment_plans`).
     Rows repeating an earlier statement's (`duplicate_of_id`) are never linked. Charges in `paying`
-    pay an invoice, so they are never reversed."""
+    pay an invoice, so they are never reversed. Only a credit card (`card`) has instalment plans: on
+    a bank account "EMI 03/36" is a loan payment and "IPP" an instant payment (S-34.25)."""
     found: dict[uuid.UUID, Links] = {}
     live = [r for r in rows if r.duplicate_of_id is None]
     for row in rows:
@@ -202,7 +214,7 @@ def link_rows(
             if row.direction == DEBIT
             else None
         )
-        kind = INSTALMENT if is_instalment(row) or is_booking(row) else None
+        kind = INSTALMENT if card and (is_instalment(row) or is_booking(row)) else None
         found[row.id] = Links(
             txn_type=kind,
             instalment_no=numbers[0] if kind and numbers else None,
@@ -378,7 +390,12 @@ def refresh_special(
             for plan in (fields or {}).get("instalment_plans") or []:
                 if isinstance(plan, dict) and plan not in plans:
                     plans.append(plan)
-        found = link_rows(rows, plans, paying)
+        account_type = db.scalar(
+            select(Account.type).where(Account.id == account_id, Account.user_id == user_id)
+        )
+        found = link_rows(
+            rows, plans, paying, card=account_type in (None, AccountType.CREDIT_CARD.value)
+        )
         for row in rows:
             links = found[row.id]
             if row.txn_type == INSTALMENT or links.txn_type == INSTALMENT:

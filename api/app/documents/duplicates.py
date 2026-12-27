@@ -212,6 +212,11 @@ def check_document(user_id: uuid.UUID, document_id: uuid.UUID) -> list[uuid.UUID
             for match in matches:
                 mark(db, match)
             marked = [m.duplicate.id for m in matches]
+        if marked:
+            from app.matching.engine import refresh_links  # it imports the pipeline
+
+            # A copy competed for the payment of the invoice it copies: match again without it.
+            refresh_links(db, user_id)
         db.commit()
         return marked
 
