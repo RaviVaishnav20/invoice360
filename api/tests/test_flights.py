@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import user_session
 from app.documents.service import delete_document
-from app.flights.service import person
+from app.flights.people import person
 from app.flights.sync import normalise_flight_number, share, sync_flights
 from app.google.label import default_tick
 from app.google.search import build_query
@@ -122,6 +122,7 @@ def test_flight_numbers_are_read_one_way() -> None:
     assert normalise_flight_number("AI 101A") == "AI101A"
     assert normalise_flight_number("Emirates") is None
     assert normalise_flight_number(None) is None
+    assert normalise_flight_number("IX000") is None  # S-34.28: no number was printed
 
 
 def test_a_price_is_shared_over_the_legs_to_the_cent() -> None:

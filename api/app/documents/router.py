@@ -76,6 +76,7 @@ from app.documents.service import (
     IncomingFile,
     UploadError,
     delete_document,
+    delete_documents,
     delete_files,
     upload_documents,
 )
@@ -528,19 +529,13 @@ class BulkDeleteOut(BaseModel):
 def remove_documents(
     body: BulkDeleteIn, user: CurrentUser, db: UserDB, storage: StorageDep
 ) -> BulkDeleteOut:
-    """Delete each of the user's documents in `ids`, as `DELETE /documents/{id}` does (S-34.6).
-    Each delete is committed on its own, so the ones done stay done if a later one fails. A
-    document merged into another one in the list goes with it and counts as missing."""
+    """Delete the user's documents in `ids`, as `DELETE /documents/{id}` does (S-34.6): all of them
+    or, on an error, none (S-34.28). A document that goes with an earlier one in the list (merged
+    into it, or cut from it) counts as missing."""
     ids = list(dict.fromkeys(body.ids))  # each once, in the order given
-    deleted = 0
-    for document_id in ids:
-        document = db.scalar(
-            select(Document).where(Document.id == document_id, Document.user_id == user.id)
-        )
-        if document is None:
-            continue
-        delete_document(db, storage, document)
-        deleted += 1
+    rows = db.scalars(select(Document).where(Document.id.in_(ids), Document.user_id == user.id))
+    found = {row.id: row for row in rows}
+    deleted = delete_documents(db, storage, [found[i] for i in ids if i in found])
     return BulkDeleteOut(deleted=deleted, missing=len(ids) - deleted)
 
 

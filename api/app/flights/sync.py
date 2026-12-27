@@ -13,8 +13,16 @@
 **One flight, one row.** Sightings of the same flight number on the same day (or, without a flight
 number, the same route on the same day) are one flight when their booking references meet, or
 when one of them has none: an e-ticket and its boarding pass are one row, two families on the same
-flight with different PNRs are two. A row takes the first value each sighting gives, the airline
-from the flight number's code when no name is printed (`airlines.json`), and every passenger.
+flight with different PNRs are two. Then, inside one booking (S-34.28, `settle_bookings`):
+
+- a flight printed without its number joins the numbered one on the same day and route;
+- a revised booking: of two flights from the same airport, or into the same one, on the same day
+  for the same travellers, the one in the latest email stays;
+- a whole journey printed without a number goes when the booking's legs cover it.
+
+What goes leaves its documents, travellers and price to the flight that stays. A row takes the first
+value each sighting gives, the airline from the flight number's code when no name is printed
+(`airlines.json`), and every passenger.
 
 **Keeping the user's edits.** `sync_flights` works out the whole list again (after every document
 finishes or is deleted, and by `make sync-flights`). A flight keeps the row already linked to one
@@ -32,7 +40,7 @@ import logging
 import re
 import uuid
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import ROUND_DOWN, Decimal
 from functools import cache
 from pathlib import Path
@@ -45,6 +53,7 @@ from app.categorise.nature import is_travel_booking
 from app.db import get_sessionmaker, user_session
 from app.documents.refs import normalise_ref
 from app.documents.screenshots import FINISHED, user_lock
+from app.flights.people import person_key
 from app.models import Document, DocumentStatus, Flight, FlightDocument, FlightSource, Invoice, User
 from app.models.invoice import REFUND
 
@@ -79,7 +88,7 @@ def normalise_flight_number(value: Any) -> str | None:
     if not isinstance(value, str):
         return None
     match = _FLIGHT_NUMBER.match(value.strip().upper())
-    if match is None:
+    if match is None or match.group(2).strip("0") == "":  # IX0: no number was printed
         return None
     return f"{match.group(1)}{match.group(2)}"
 
@@ -112,21 +121,17 @@ def _date(value: Any) -> dt.date | None:
         return None
 
 
-def _name_key(name: str) -> str:
-    return " ".join(name.casefold().replace("/", " ").split())
-
-
 def _names(values: Iterable[Any]) -> list[str]:
     names: dict[str, str] = {}
     for value in values:
         name = _text(value, NAME_MAX)
         if name is not None:
-            names.setdefault(_name_key(name), name)
+            names.setdefault(person_key(name), name)
     return list(names.values())
 
 
 def merge_names(*lists: Sequence[str]) -> list[str]:
-    """Every name once, in the order first seen (`SHARMA/ASHA` and `Sharma Asha` are one)."""
+    """Every name once, in the order first seen (`SHARMA/ASHA` and `Asha Sharma` are one)."""
     return _names(name for names in lists for name in names)
 
 
@@ -153,6 +158,7 @@ class Sighting:
     refs: frozenset[str] = frozenset()  # normalised, to tell bookings apart
     passengers: list[str] = field(default_factory=list)
     price: Price | None = None
+    sent_at: dt.datetime | None = None  # when its email was sent; None for an upload
 
     def key(self) -> str:
         return match_key(self.flight_date, self.flight_number, self.origin, self.destination)
@@ -272,6 +278,9 @@ class Found:
     """One flight: its sightings, the first one leading."""
 
     sightings: list[Sighting]
+    # Of a flight this one stands for (a whole journey, or the one before a revision): only their
+    # documents, travellers and price count.
+    absorbed: list[Sighting] = field(default_factory=list)
 
     @property
     def refs(self) -> frozenset[str]:
@@ -282,14 +291,33 @@ class Found:
         return not mine or not sighting.refs or bool(mine & sighting.refs)
 
     def document_ids(self) -> set[uuid.UUID]:
-        return {s.document_id for s in self.sightings}
+        return {s.document_id for s in [*self.sightings, *self.absorbed]}
+
+    def people(self) -> set[str]:
+        return {person_key(p) for s in self.sightings for p in s.passengers}
+
+    def shares_booking(self, other: "Found") -> bool:
+        return bool(self.refs & other.refs)
+
+    def may_share_travellers(self, other: "Found") -> bool:
+        mine, theirs = self.people(), other.people()
+        return not mine or not theirs or bool(mine & theirs)
+
+    def route(self) -> tuple[Any, Any]:
+        return self._first("origin"), self._first("destination")
+
+    def last_sent(self) -> dt.datetime | None:
+        return max((s.sent_at for s in self.sightings if s.sent_at), default=None)
+
+    def absorb(self, other: "Found") -> None:
+        self.absorbed += [*other.sightings, *other.absorbed]
 
     def _first(self, name: str) -> Any:
         return next((v for s in self.sightings if (v := getattr(s, name)) is not None), None)
 
     def values(self) -> dict[str, Any]:
         lead = self.sightings[0]
-        price = self._first("price")
+        price = next((s.price for s in [*self.sightings, *self.absorbed] if s.price), None)
         number = lead.flight_number
         return {
             "flight_date": lead.flight_date,
@@ -300,13 +328,135 @@ class Found:
             "airline": self._first("airline") or airline_of(number),
             "cabin": self._first("cabin"),
             "booking_reference": self._first("reference"),
-            "passengers": merge_names(*(s.passengers for s in self.sightings)),
+            "passengers": merge_names(*(s.passengers for s in [*self.sightings, *self.absorbed])),
             "amount": price.amount if price else None,
             "currency": price.currency if price else None,
             "fx_rate": price.fx_rate if price else None,
             "amount_aed": price.amount_aed if price else None,
             "invoice_id": price.invoice_id if price else None,
         }
+
+
+def _without_number(found: list[Found]) -> list[Found]:
+    """Flights printed without a number join the one numbered flight they can only be."""
+    numbered = [f for f in found if f.sightings[0].flight_number]
+    kept = list(numbered)
+    for flight in found:
+        lead = flight.sightings[0]
+        if lead.flight_number:
+            continue
+        same = [
+            f
+            for f in numbered
+            if f.sightings[0].flight_date == lead.flight_date
+            and f.route() == flight.route()
+            and (
+                f.shares_booking(flight)
+                or (not (f.refs and flight.refs) and f.may_share_travellers(flight))
+            )
+        ]
+        if len(same) == 1:
+            number = same[0].sightings[0].flight_number
+            same[0].sightings += [replace(s, flight_number=number) for s in flight.sightings]
+        else:
+            kept.append(flight)
+    return kept
+
+
+def _replaces(new: Found, old: Found) -> bool:
+    """Whether `new` is what `old` became when the booking was revised. Nobody leaves one airport,
+    or lands at one, twice in a day, unless one document says so (then only the very same route
+    twice is a revision: the old flight printed next to the new one)."""
+    if not (new.shares_booking(old) and new.may_share_travellers(old)):
+        return False
+    if new.sightings[0].flight_date != old.sightings[0].flight_date:
+        return False
+    (origin, destination), (old_origin, old_destination) = new.route(), old.route()
+    from_same = origin is not None and origin == old_origin
+    to_same = destination is not None and destination == old_destination
+    sent, old_sent = new.last_sent(), old.last_sent()
+    if sent is None or old_sent is None:
+        return False
+    if new.document_ids() & old.document_ids():
+        timed = [f._first("departure_time") is not None for f in (new, old)]
+        return from_same and to_same and (sent > old_sent or timed == [True, False])
+    return (from_same or to_same) and sent > old_sent
+
+
+def _latest_revisions(found: list[Found]) -> list[Found]:
+    oldest = dt.datetime.min.replace(tzinfo=dt.UTC)
+    newest_first = sorted(
+        found,
+        key=lambda f: (f.last_sent() or oldest, f._first("departure_time") is not None),
+        reverse=True,
+    )
+    kept: list[Found] = []
+    for flight in newest_first:
+        numbered = flight.sightings[0].flight_number is not None
+        winner = next(
+            (f for f in kept if numbered and f.sightings[0].flight_number and _replaces(f, flight)),
+            None,
+        )
+        if winner is None:
+            kept.append(flight)
+        else:
+            winner.absorb(flight)
+    return kept
+
+
+def _first_leg(journey: Found, legs: list[Found]) -> Found | None:
+    """The first of two or more `legs` that together make `journey`, each leaving where the one
+    before landed, on that day or the next."""
+    origin, destination = journey.route()
+
+    def reaches(leg: Found, seen: list[Found]) -> bool:
+        if leg.route()[1] == destination:
+            return bool(seen)
+        day = leg.sightings[0].flight_date
+        return any(
+            reaches(f, [*seen, leg])
+            for f in legs
+            if f is not leg
+            and f not in seen
+            and f.route()[0] == leg.route()[1]
+            and 0 <= (f.sightings[0].flight_date - day).days <= 1
+        )
+
+    day = journey.sightings[0].flight_date
+    starts = [f for f in legs if f.route()[0] == origin and f.sightings[0].flight_date == day]
+    return next((f for f in starts if reaches(f, [])), None)
+
+
+def _without_whole_journeys(found: list[Found]) -> list[Found]:
+    kept = [f for f in found if f.sightings[0].flight_number]
+    for flight in found:
+        if flight.sightings[0].flight_number:
+            continue
+        legs = [
+            f
+            for f in found
+            if f is not flight and f.shares_booking(flight) and f.may_share_travellers(flight)
+        ]
+        first = _first_leg(flight, legs)
+        if first is None:
+            kept.append(flight)
+        else:
+            first.absorb(flight)
+    return kept
+
+
+def settle_bookings(found: list[Found]) -> list[Found]:
+    """One flight for each a booking really has (see the module docstring)."""
+    return _without_whole_journeys(_latest_revisions(_without_number(found)))
+
+
+def _sent_at(source_email: Any) -> dt.datetime | None:
+    value = source_email.get("sent_at") if isinstance(source_email, dict) else None
+    try:
+        sent = dt.datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return sent.replace(tzinfo=dt.UTC) if sent and sent.tzinfo is None else sent
 
 
 def group_sightings(sightings: Iterable[Sighting]) -> list[Found]:
@@ -321,7 +471,7 @@ def group_sightings(sightings: Iterable[Sighting]) -> list[Found]:
             flights.append(Found([sighting]))
         else:
             target.sightings.append(sighting)
-    found = [f for flights in by_key.values() for f in flights]
+    found = settle_bookings([f for flights in by_key.values() for f in flights])
     for flight in found:  # the priced one leads, then the one with the most details
         flight.sightings.sort(key=lambda s: (s.price is None, s.departure_time is None))
     return found
@@ -354,6 +504,14 @@ def load_sightings(db: Session, user_id: uuid.UUID) -> list[Sighting]:
         data = (extraction or {}).get("data")
         if isinstance(data, dict):
             sightings += record_sightings(document_id, data)
+    emails = db.execute(
+        select(Document.id, Document.source_email).where(
+            Document.id.in_({s.document_id for s in sightings})
+        )
+    ).all()
+    sent = {document_id: _sent_at(email) for document_id, email in emails}
+    for sighting in sightings:
+        sighting.sent_at = sent.get(sighting.document_id)
     return sightings
 
 

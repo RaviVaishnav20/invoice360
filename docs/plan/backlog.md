@@ -228,3 +228,5 @@ From the full scan of 2026-12-27 (each needs its own story):
 - PostgreSQL's detail line ("Failing row contains (…)", a duplicate key's value) is still in a
   database error's text, so an uncaught one can put document values in the API or worker log; strip
   it in a log filter (found with S-34.27).
+- Flight tickets from Gmail stop at review for two harmless reasons: the email prints no invoice date
+  (use the date it was sent), and INR on a booking read as from the UAE (found with S-34.28).
