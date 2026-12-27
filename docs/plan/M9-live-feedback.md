@@ -849,7 +849,7 @@ still sign in.
 
 ### S-34.28 One row per flight and per traveller, and quick bulk deletes
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-34.27 · **Architecture:** §7, §11, §15
+**Status:** Done · **Size:** M · **Depends on:** S-34.27 · **Architecture:** §7, §11, §15
 
 **Story:** As a user who imports a year of travel emails, I want each flight and each traveller
 once, whatever the emails call them, and I want to delete many documents without an error.

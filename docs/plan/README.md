@@ -252,4 +252,4 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.25 | [Count every payment once](M9-live-feedback.md) | E34 | none | M | Done |
 | S-34.26 | [Correct the remaining money totals](M9-live-feedback.md) | E34 | S-34.25 | M | Done |
 | S-34.27 | [Close the privacy and sign-in gaps](M9-live-feedback.md) | E34 | S-34.26 | M | Done |
-| S-34.28 | [One row per flight and per traveller, and quick bulk deletes](M9-live-feedback.md) | E34 | S-34.27 | M | Ready for test |
+| S-34.28 | [One row per flight and per traveller, and quick bulk deletes](M9-live-feedback.md) | E34 | S-34.27 | M | Done |
