@@ -99,12 +99,12 @@ def test_seed_e2e_clears_lockout(db: Session, monkeypatch: pytest.MonkeyPatch) -
 
     lockout = get_lockout(get_redis())
     for _ in range(10):
-        lockout.record_failure("e2e-admin@example.com")
-    assert lockout.is_locked("e2e-admin@example.com")
+        lockout.record_failure("e2e-admin@example.com", "203.0.113.9")
+    assert lockout.is_locked("e2e-admin@example.com", "203.0.113.9")
 
     monkeypatch.setenv(cli.E2E_PASSWORD_ENV, PASSWORD)
     assert cli.main(["seed-e2e"]) == 0
-    assert not lockout.is_locked("e2e-admin@example.com")
+    assert not lockout.is_locked("e2e-admin@example.com", "203.0.113.9")
 
 
 def test_seed_e2e_needs_a_password(

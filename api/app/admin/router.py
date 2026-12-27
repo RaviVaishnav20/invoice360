@@ -37,6 +37,7 @@ from app.db import get_db
 from app.documents.states import publish
 from app.models import AuditAction, AuditLog, DocumentStatus, User, UserRole, UserStatus
 from app.pipeline.tasks import start_pipeline
+from app.upload_tokens.service import revoke_all_tokens
 
 router = APIRouter(prefix="/admin", tags=["admin"], responses={401: {}, 403: {}})
 
@@ -299,15 +300,18 @@ def reset_password(
     sessions: Sessions,
     lockout: Annotated[LoginLockout, Depends(get_lockout)],
 ) -> User:
+    """Give the user a temporary password. Ends their sessions and deletes their upload tokens: a
+    reset may follow a lost phone, so nothing from before it may still sign in or upload."""
     user = _get_user(db, user_id)
     # An admin's own password is changed in Settings, which asks for the current one.
     _not_self(admin, user)
     user.password_hash = hash_password(body.password)
     user.must_change_password = True
     record(db, admin, AuditAction.USER_RESET_PASSWORD, user)
+    revoke_all_tokens(db, user.id)
     db.commit()
     sessions.revoke_all(user.id)
-    lockout.clear(user.email)
+    lockout.clear_all(user.email)
     return user
 
 

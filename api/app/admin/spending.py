@@ -6,7 +6,8 @@ transaction, so even a mistake in a query can't reach balances, statements, file
 else outside those views: the database refuses it.
 
 The per-user figures use the Overview's rules (`app.overview.service`), so they match what each
-user sees on their own Overview with its default filters:
+user sees on their own Overview with its default filters, less money sent to others: those rows and
+transfer confirmations aren't in the views (S-34.27).
 
 - spend this month: every line of `admin_spending_ledger` (invoices, card and bank spend, cash and
   fees), day from the 1st of this month to today (the "This month" card, S-34.26)

@@ -13,9 +13,9 @@ from sqlalchemy.orm import Session
 from app.config import APP_ADMIN_ROLE, APP_USER_ROLE
 from app.db import user_session
 from app.main import app
-from app.models import Batch, Document, UploadToken, User, UserStatus
+from app.models import Batch, Document, UploadToken, User, UserRole, UserStatus
 from app.upload_tokens.service import MAX_TOKENS, hash_token
-from tests.helpers import make_user, signed_in
+from tests.helpers import PASSWORD, make_user, signed_in
 from tests.isolation import assert_isolated
 from tests.test_documents import files, jpeg, pdf
 
@@ -239,3 +239,34 @@ def test_an_unsupported_file_is_rejected(asha_client: TestClient, shortcut: Test
     response = upload(shortcut, token, ("notes.txt", b"hello"))
     assert response.status_code == 422
     assert response.json()["results"][0]["status"] == "rejected"
+
+
+# --- An admin's password reset ---
+
+
+def test_a_password_reset_revokes_the_users_tokens_only(
+    db: Session, asha_client: TestClient, ben_client: TestClient, shortcut: TestClient, asha: User
+) -> None:
+    make_user(db, email="root@example.com", name="Root", role=UserRole.ADMIN)
+    first, second = make_token(asha_client)["token"], make_token(asha_client, "iPad")["token"]
+    bens = make_token(ben_client)["token"]
+    with signed_in("root@example.com") as admin:
+        admins = make_token(admin)["token"]
+        response = admin.post(
+            f"/admin/users/{asha.id}/reset-password", json={"password": "temporary pass 1"}
+        )
+        assert response.status_code == 200, response.text
+        assert len(admin.get("/upload-tokens").json()) == 1  # still the admin's own rows
+    for token in (first, second):
+        assert upload(shortcut, token, ("a.pdf", pdf())).status_code == 401
+    for token in (bens, admins):
+        assert upload(shortcut, token, ("a.pdf", pdf())).status_code == 201
+
+
+def test_changing_your_own_password_keeps_your_tokens(
+    asha_client: TestClient, shortcut: TestClient
+) -> None:
+    token = make_token(asha_client)["token"]
+    body = {"current_password": PASSWORD, "new_password": "my own password"}
+    assert asha_client.post("/auth/password", json=body).status_code == 200
+    assert upload(shortcut, token, ("a.pdf", pdf())).status_code == 201

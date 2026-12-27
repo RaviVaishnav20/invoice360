@@ -37,7 +37,11 @@ class Base(DeclarativeBase):
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(get_settings().database_url.get_secret_value(), pool_pre_ping=True)
+    # A failed query's message leaves out its parameters: they are the user's data (§15). The
+    # database's own detail (a duplicate key's value) can still be in it, so don't log it whole.
+    return create_engine(
+        get_settings().database_url.get_secret_value(), pool_pre_ping=True, hide_parameters=True
+    )
 
 
 @lru_cache
@@ -81,6 +85,22 @@ def scoped_user_id(session: Session) -> uuid.UUID | None:
     """The user `session` is scoped to, if any."""
     user_id = session.info.get(_SCOPE_KEY)
     return uuid.UUID(user_id) if user_id is not None else None
+
+
+@contextmanager
+def acting_for(session: Session, user_id: uuid.UUID) -> Iterator[None]:
+    """Reach one other user's rows for the statements in the block, in the session's current
+    transaction, then go back to the session's own user. Only for an admin action that must commit
+    together with the change it belongs to; don't commit inside."""
+    session.flush()  # pending changes belong to the session's own user
+    connection = session.connection()
+    _set_user_id(connection, str(user_id))
+    try:
+        yield
+    except BaseException:
+        session.rollback()  # the setting ends with the transaction
+        raise
+    _set_user_id(connection, session.info.get(_SCOPE_KEY) or "")
 
 
 @contextmanager

@@ -190,7 +190,9 @@ TRIP_ITEMS = Table(  # S-22.3: items the user took out are left out
     Column("role", String),
     Column("line_id", Uuid),  # S-29.4: a statement-only item's ledger line (no invoice)
 )
-LEDGER = Table(  # S-29.4: spend ledger lines, payment type only (never the account)
+# S-29.4: spend ledger lines, payment type only (never the account), and none of the money sent to
+# others (S-34.27, migration 0089).
+LEDGER = Table(
     "admin_spending_ledger",
     _views,
     Column("kind", String),  # a transfer's cost shows as `fx_fee`, with no invoice

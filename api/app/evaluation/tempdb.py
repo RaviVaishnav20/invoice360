@@ -48,7 +48,10 @@ def _check_name(name: str) -> None:
 def _admin(sql: str, name: str) -> None:
     _check_name(name)
     engine = create_engine(
-        superuser_url(get_settings(), "postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+        superuser_url(get_settings(), "postgres"),
+        isolation_level="AUTOCOMMIT",
+        poolclass=NullPool,
+        hide_parameters=True,
     )
     try:
         with engine.connect() as conn:

@@ -813,3 +813,36 @@ admin still sees no transfers, accounts or income.
 **Test it:** upload a "payment received on your credit card" screenshot: it's marked as not a
 bill. Change an exchange rate by hand: statement rows of that currency and day show the new AED
 amount. Compare "spend this month" in Admin with that user's Overview.
+
+### S-34.27 Close the privacy and sign-in gaps
+
+**Status:** Ready for test · **Size:** M · **Depends on:** S-34.26 · **Architecture:** §7, §13, §15
+
+**Story:** As a user, I want the admin never to see whom I send money to, and nobody else to be
+able to lock me out or keep using my account's old tokens; as the admin, I want a temporary
+password to be good for one thing only: choosing a new one.
+
+**Tasks**
+- [x] Money sent to others is hidden from the admin in the database: statement rows typed
+  `sent_to_others` and transfer confirmations (triage `money_moved` = `transfer`) are left out of
+  every `admin_spending_*` view that shows them or their payee (new migration; `spend_ledger` and
+  the user's own pages don't change). "Spend this month" in Admin says it leaves them out.
+- [x] While `must_change_password` is set, the API answers only `GET /auth/me`,
+  `POST /auth/password` and sign-out; everything else, the live status stream included, is 403.
+- [x] An admin's password reset deletes the user's upload tokens, in the same transaction.
+- [x] The sign-in lock counts failures per email and client IP, so failures from one address don't
+  lock the user out at another. A higher limit per email over all addresses still stops guessing
+  from many. A password reset clears both.
+- [x] Database errors leave out query parameters (`hide_parameters=True` on every engine the app
+  and the migrations make). PostgreSQL's own detail line is a backlog item.
+
+**Acceptance criteria:** pytest covers each task: in view-as no payee name, amount or line of money
+sent to others appears in Overview, Insights, Invoices, Trips or the export; the admin's figure
+equals the user's Overview less money sent to others; an endpoint sweep shows every signed-in route
+but the allowed ones refuses a temporary password; a reset token gets 401 and other users' tokens
+still work; the lock at one IP doesn't stop another; a failed query's message has no parameters.
+
+**Test it:** as admin, view a user who sent money to someone: no such line or name appears. Reset
+that user's password: their Shortcut upload stops working, and after signing in they can only
+choose a new password. Fail sign-in 5 times on the phone's mobile data: the laptop on Wi-Fi can
+still sign in.

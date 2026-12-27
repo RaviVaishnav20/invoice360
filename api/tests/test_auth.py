@@ -153,6 +153,35 @@ def test_lock_expires(client: TestClient, db: Session) -> None:
     assert login(client, "asha@example.com").status_code == 200
 
 
+def login_from(client: TestClient, address: str, password: str = PASSWORD) -> int:
+    response = client.post(
+        "/auth/login",
+        json={"email": "asha@example.com", "password": password},
+        headers={"X-Forwarded-For": address},
+    )
+    return response.status_code
+
+
+def test_failures_at_one_address_dont_lock_another(client: TestClient, db: Session) -> None:
+    make_user(db)
+    for _ in range(6):
+        login_from(client, "198.51.100.7", "wrong")
+    assert login_from(client, "198.51.100.7") == 429
+    assert login_from(client, "203.0.113.9") == 200
+    assert login_from(client, "198.51.100.7") == 429  # the user's sign-in doesn't free it
+
+
+def test_guessing_from_many_addresses_locks_the_email(client: TestClient, db: Session) -> None:
+    make_user(db)
+    allowed = get_settings().login_max_failures_all_ips
+    assert allowed == 50
+    for n in range(allowed):
+        assert login_from(client, f"198.51.100.{n}", "wrong") == 401
+        if n == 25:  # a sign-in by the user doesn't start the count over
+            assert login_from(client, "203.0.113.9") == 200
+    assert login_from(client, "203.0.113.9") == 429
+
+
 def test_disabled_user_cannot_sign_in(client: TestClient, db: Session) -> None:
     make_user(db, status=UserStatus.DISABLED)
     response = login(client, "asha@example.com")

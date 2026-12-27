@@ -143,7 +143,8 @@ class Settings(BaseSettings):
     # --- Sign-in (architecture §13) ---
     session_cookie_name: str = "i360_session"
     session_ttl_seconds: int = 60 * 60 * 24 * 7  # sliding: renewed on each request
-    login_max_failures: int = 5
+    login_max_failures: int = 5  # per email and client IP
+    login_max_failures_all_ips: int = Field(default=50, ge=1)  # per email, from every address
     login_lockout_seconds: int = 15 * 60
 
     # --- Request rate limits, per minute (S-33.5, architecture §15; 429 when over) ---

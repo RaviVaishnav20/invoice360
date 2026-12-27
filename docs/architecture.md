@@ -1356,7 +1356,12 @@ written to the audit log (`export.spending`).
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.
 - **Sign-in:** email + password (argon2), server-side sessions in Redis with an httpOnly secure
-  cookie, and rate-limited login.
+  cookie, and rate-limited login. Failures lock an email per client address (5), so nobody else can
+  lock a user out, and over all addresses together (50); see `app.auth.lockout` (S-34.27).
+- **Temporary passwords** (a new account, or an admin's reset): until the user chooses their own,
+  only `GET /auth/me`, `POST /auth/password` and sign-out answer; every other endpoint is 403
+  (`app.auth.temporary`, deny by default). A reset also ends the user's sessions and deletes their
+  upload tokens; changing your own password keeps the tokens (S-34.27).
 - **Admin abilities:**
   - create, disable and reset users
   - view any user's dashboard read-only (with a banner); every view is written to the audit log
@@ -1387,8 +1392,14 @@ written to the audit log (`export.spending`).
     `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
     `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
     overview (S-15.1) reads the same views; its "spend this month" sums `admin_spending_ledger`, so
-    it equals the user's own Overview (S-34.26).
-  - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041, 0045, 0061, 0065): `admin_spending_invoices` (with the
+    it equals the user's own Overview (S-34.26) less money sent to others.
+  - **Money sent to others** is in the user's totals (§10.1) but in no admin view (S-34.27,
+    migration 0089): not its statement rows (`sent_to_others`), not a transfer confirmation read as
+    an invoice (triage `money_moved` is `transfer`) or its fees, not either in a trip, and not the
+    payee's name in `admin_spending_merchants` unless an ordinary bill or contract names it too. A
+    migration that replaces `spend_ledger` must rebuild the admin ledger with 0089's
+    `replace_admin_ledger`.
+  - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041, 0045, 0061, 0065, 0089): `admin_spending_invoices` (with the
     service, plan, period and renewal date of subscription bills only),
     `admin_spending_line_items` (with the matched product and pack size), `admin_spending_documents` (id, owner, status and time only) and
     `admin_spending_recurring_products` and `admin_spending_contracts` (provider, service, plan,
@@ -1477,7 +1488,9 @@ written to the audit log (`export.spending`).
 
 - **Encryption:** secrets are encrypted with Fernet using `APP_ENCRYPTION_KEY` from `.env`. This
   covers Google refresh tokens and statement passwords.
-- **Never logged:** passwords, tokens, document contents. Account and card numbers are masked to
+- **Never logged:** passwords, tokens, document contents. A failed query's message leaves out its
+  parameters (`hide_parameters`, S-34.27), though PostgreSQL's own detail line may still name a
+  duplicate key's value. Account and card numbers are masked to
   the last 4 digits everywhere. Accounts take only the last 4 digits; a full number is refused,
   and no validation error (422) repeats the values it rejected (S-24.1).
 - **Never sent to the AI:** passwords or tokens. Stored few-shot examples have personal details

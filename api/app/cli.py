@@ -1477,9 +1477,14 @@ def _seed_e2e_review_invoice(
 
 def _clear_e2e_lockouts() -> None:
     settings = get_settings()
-    lockout = LoginLockout(get_redis(), settings.login_max_failures, settings.login_lockout_seconds)
+    lockout = LoginLockout(
+        get_redis(),
+        settings.login_max_failures,
+        settings.login_max_failures_all_ips,
+        settings.login_lockout_seconds,
+    )
     for email, _, _ in E2E_USERS:
-        lockout.clear(email)
+        lockout.clear_all(email)
 
 
 def _prompt_password() -> str:

@@ -11,10 +11,10 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from app.db import scope_to_user
+from app.db import acting_for, scope_to_user
 from app.models import UploadToken, User, UserStatus
 
 PREFIX = "i360_"
@@ -71,6 +71,13 @@ def revoke_token(db: Session, user_id: uuid.UUID, token_id: uuid.UUID) -> bool:
     db.delete(row)
     db.commit()
     return True
+
+
+def revoke_all_tokens(db: Session, user_id: uuid.UUID) -> None:
+    """Delete every token of `user_id`, in the caller's transaction (not committed). For an admin's
+    password reset, whose session is scoped to the admin."""
+    with acting_for(db, user_id):
+        db.execute(delete(UploadToken).where(UploadToken.user_id == user_id))
 
 
 def authenticate(db: Session, token: str) -> User | None:

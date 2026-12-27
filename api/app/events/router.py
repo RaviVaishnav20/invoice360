@@ -25,6 +25,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.auth.deps import NOT_SIGNED_IN, NOT_WHILE_VIEWING, get_session_store, get_view_as_store
+from app.auth.temporary import CHOOSE_PASSWORD
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.documents.states import user_channel
@@ -48,6 +49,12 @@ def _active_user(token: str) -> uuid.UUID | None:
     with get_sessionmaker()() as db:
         user = db.get(User, user_id)
         return user.id if user is not None and user.status == UserStatus.ACTIVE else None
+
+
+def _has_temporary_password(user_id: uuid.UUID) -> bool:
+    with get_sessionmaker()() as db:
+        user = db.get(User, user_id)
+        return user is not None and user.must_change_password
 
 
 def _viewing_as(token: str) -> bool:
@@ -108,6 +115,8 @@ async def events(request: Request) -> StreamingResponse:
     user_id = await run_in_threadpool(_active_user, token) if token else None
     if token is None or user_id is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
+    if await run_in_threadpool(_has_temporary_password, user_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CHOOSE_PASSWORD)
     if await run_in_threadpool(_viewing_as, token):
         raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_WHILE_VIEWING)
     session_token: str = token

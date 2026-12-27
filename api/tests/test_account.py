@@ -114,3 +114,18 @@ def test_guessing_the_current_password_locks(client: TestClient) -> None:
     response = change(client)
     assert response.status_code == 429
     assert response.json() == {"detail": LOCKED}
+
+
+def test_guessing_the_current_password_locks_whatever_the_address(client: TestClient) -> None:
+    body = {"current_password": "wrong", "new_password": NEW_PASSWORD}
+    for n in range(5):
+        headers = {"X-Forwarded-For": f"198.51.100.{n}"}
+        assert client.post("/auth/password", json=body, headers=headers).status_code == 400
+    assert change(client).status_code == 429
+
+
+def test_failed_sign_ins_dont_stop_a_password_change(client: TestClient, user: User) -> None:
+    with TestClient(app) as other:
+        for _ in range(6):
+            login(other, user.email, "wrong")
+    assert change(client).status_code == 200

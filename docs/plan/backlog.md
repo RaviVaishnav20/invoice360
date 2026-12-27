@@ -220,12 +220,11 @@ From the full scan of 2026-12-27 (each needs its own story):
 - Widen `llm_calls.prompt_version` (64): long type keys lose the call's cost row (6 lost so far).
 - Celery: cap redeliveries of a task that kills its worker, and add task time limits.
 - One bad email (over 8 MB, or with a NUL) blocks its account's Gmail sync.
-- Admin "view as" shows statement rows of money sent to others, with the payee's name, though
-  architecture §13 says the admin never sees them (found with S-34.26).
 - A corrected exchange rate doesn't reconvert a contract's fee in AED (found with S-34.26).
 - Statements that print only 2 card digits (SBI Card) get no account.
 - A refused scan loses its photos; a stale invoice form can overwrite newer data; live status and
   Gmail reading stop after one failed request; sign-out can fail silently.
-- Lock sign-in by email and IP, set `hide_parameters=True` on the engine, enforce the forced
-  password change in the API, revoke upload tokens on password reset.
 - `.gitattributes` with `* text=auto eol=lf`: `make lint` fails on Windows checkouts.
+- PostgreSQL's detail line ("Failing row contains (…)", a duplicate key's value) is still in a
+  database error's text, so an uncaught one can put document values in the API or worker log; strip
+  it in a log filter (found with S-34.27).

@@ -192,8 +192,9 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **Secrets** (URLs with passwords, keys, client secrets) are masked as `**********` when the
   settings object is printed or logged.
 - **Sign-in:** sessions live in Redis behind an httpOnly, SameSite=Lax cookie, marked Secure
-  when `APP_BASE_URL` is `https`. After `LOGIN_MAX_FAILURES` (5) failed attempts an email is
-  locked for `LOGIN_LOCKOUT_SECONDS` (900). Sessions last `SESSION_TTL_SECONDS` (7 days) and are
+  when `APP_BASE_URL` is `https`. After `LOGIN_MAX_FAILURES` (5) failed attempts from
+  one address an email is locked there for `LOGIN_LOCKOUT_SECONDS` (900), and after
+  `LOGIN_MAX_FAILURES_ALL_IPS` (50) from all addresses together it is locked everywhere. Sessions last `SESSION_TTL_SECONDS` (7 days) and are
   renewed on use. Tests use Redis database 15, never the dev data.
 - **Request rate limits (S-33.5):** per minute, then 429 until the minute is over. Failed
   sign-ins `RATE_LIMIT_SIGN_IN_FAILURES_PER_MINUTE` (10, per client IP; successful ones don't

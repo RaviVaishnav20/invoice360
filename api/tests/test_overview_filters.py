@@ -360,12 +360,19 @@ def viewing(db: Session, asha: User) -> Iterator[TestClient]:
 def test_view_as_uses_category_and_merchant_filters(
     client: TestClient, viewing: TestClient, december: December
 ) -> None:
+    transfers = str(category("Transfers to others"))
     for params in (
         {},
         {"exclude_category": str(december.groceries)},
         {"exclude_merchant": [str(december.sharaf), "name:Emarat"]},
     ):
-        own, seen = overview(client, **params), overview(viewing, **params)
+        # The admin sees what the user does without money sent to others (S-34.27).
+        excluded = [
+            transfers,
+            *([params["exclude_category"]] if "exclude_category" in params else []),
+        ]
+        own = overview(client, **{**params, "exclude_category": excluded})
+        seen = overview(viewing, **params)
         assert seen["cards"] == own["cards"], params
         # Without the counts behind each row: the admin sees no transfer's bank row (S-34.9,
         # `tests.test_overview_behind`).
