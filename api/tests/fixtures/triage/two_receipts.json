@@ -27,5 +27,7 @@
   "merchant_name": "Carrefour",
   "country": "AE",
   "currency": "AED",
-  "category": "grocery"
+  "category": "grocery",
+  "money_moved": null,
+  "transfer_to": null
 }

@@ -21,5 +21,7 @@
   "merchant_name": "Etisalat by e&",
   "country": "AE",
   "currency": "AED",
-  "category": "utility"
+  "category": "utility",
+  "money_moved": null,
+  "transfer_to": null
 }

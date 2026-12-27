@@ -8,8 +8,8 @@ else outside those views: the database refuses it.
 The per-user figures use the Overview's rules (`app.overview.service`), so they match what each
 user sees on their own Overview with its default filters:
 
-- spend this month: AED amounts of invoices that count as spend, spend day from the 1st of this
-  month to today (the "This month" card)
+- spend this month: every line of `admin_spending_ledger` (invoices, card and bank spend, cash and
+  fees), day from the 1st of this month to today (the "This month" card, S-34.26)
 - invoice count: invoices with an AED amount in the last 12 calendar months up to today (the
   "Invoices in range" card)
 - needs review: invoices whose document needs review, any date (the alert)
@@ -62,12 +62,16 @@ _INVOICES = text(
                WHERE counts_in_totals AND grand_total_aed IS NOT NULL
                  AND spend_day BETWEEN :range_from AND :today
            ) AS invoice_count,
-           coalesce(sum(grand_total_aed) FILTER (
-               WHERE counts_in_totals AND grand_total_aed IS NOT NULL
-                 AND spend_day BETWEEN :month_from AND :today
-           ), 0) AS spend_this_month_aed,
            count(*) FILTER (WHERE document_status = 'needs_review') AS needs_review
     FROM admin_spending_invoices
+    GROUP BY user_id
+    """
+)
+_SPEND = text(
+    """
+    SELECT user_id, coalesce(sum(aed), 0) AS aed
+    FROM admin_spending_ledger
+    WHERE day BETWEEN :month_from AND :today
     GROUP BY user_id
     """
 )
@@ -81,18 +85,18 @@ def user_activity(db: Session) -> dict[uuid.UUID, UserActivity]:
     """Activity of every user with any document, by user ID. Users without one aren't listed."""
     today = service.today()
     range_from, _ = service.default_range(today)
-    params = {"today": today, "range_from": range_from, "month_from": service.month_start(today)}
+    year = {"today": today, "range_from": range_from}
+    month = {"today": today, "month_from": service.month_start(today)}
     with as_app_admin(db):
-        invoices = {r.user_id: r for r in db.execute(_INVOICES, params)}
+        invoices = {r.user_id: r for r in db.execute(_INVOICES, year)}
+        spend = {r.user_id: r.aed for r in db.execute(_SPEND, month)}
         uploads = {r.user_id: r.last_upload_at for r in db.execute(_UPLOADS)}
     result = {}
-    for user_id in uploads.keys() | invoices.keys():
+    for user_id in uploads.keys() | invoices.keys() | spend.keys():
         row = invoices.get(user_id)
         result[user_id] = UserActivity(
             invoice_count=row.invoice_count if row else 0,
-            spend_this_month_aed=Decimal(row.spend_this_month_aed if row else 0).quantize(
-                Decimal("0.01")
-            ),
+            spend_this_month_aed=Decimal(spend.get(user_id, 0)).quantize(Decimal("0.01")),
             needs_review=row.needs_review if row else 0,
             last_upload_at=uploads.get(user_id),
         )

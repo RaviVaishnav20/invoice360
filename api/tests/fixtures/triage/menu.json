@@ -16,5 +16,7 @@
   "merchant_name": "Al Mallah",
   "country": "AE",
   "currency": "AED",
-  "category": null
+  "category": null,
+  "money_moved": null,
+  "transfer_to": null
 }

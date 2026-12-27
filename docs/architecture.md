@@ -352,6 +352,9 @@ their proposal (`{bank}.{cc}.{account_type}`); no type is generated for them yet
 - **Currencies ECB doesn't cover:** the admin enters rates by hand.
 - **Rate used:** each document uses the rate for its date, or the closest earlier business day.
   The rate and the AED amount are stored on the document.
+- **Corrected rates (S-34.26):** when a rate is added, corrected or removed, every invoice and
+  statement row is converted again at the rate for its date, then transfer costs and payment links
+  are worked out again.
 - **Card transactions:** the AED amount actually charged is the true cost (§10).
 - **Display currency:** each user has one (default AED). It's for display only; stored amounts
   stay in AED.
@@ -855,9 +858,9 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 | Payment proof matched to an invoice | Not counted separately |
 | Payment proof with no invoice | Spend, marked "no item details" |
 | Refund, cashback, credit note | Negative, linked to the original purchase where possible |
-| Transfer between the user's own accounts | Excluded |
-| Credit card bill paid from a bank account | Excluded (the card purchases are already counted) |
-| Instalment rows | Excluded (the original purchase is counted) |
+| Transfer between the user's own accounts | Excluded. A confirmation that names the user as the recipient is `not_a_bill` too; the name is compared in code, never sent to the model (`app.documents.money_moved`). To someone else it counts, under "Transfers to others" |
+| Credit card bill paid from a bank account | Excluded (the card purchases are already counted). A confirmation of it (CRED, "Payment received on your credit card") is `not_a_bill` (triage v8, S-34.26) |
+| Instalment rows | Excluded (the original purchase is counted). When the purchase is on no statement, they are linked to the invoice they pay off, and the invoice counts (§10.4) |
 | Salary, interest, other income | Income (user only, never shown to the admin) |
 | Savings and investments | Excluded, shown separately |
 | Loan received and loan payments (EMIs) | Excluded (`loan`), shown on the Loans page (S-34.19). The disbursal is never income |
@@ -973,7 +976,8 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 
 - **Withdrawals** count as spend under "Cash", tracked separately per currency (AED cash, INR
   cash).
-- **Cash receipts:** invoices with `payment_method = cash` draw down that month's cash pool in the
+- **Cash receipts:** invoices with `payment_method = cash`, unless a charge is linked to them or the
+  user picked the account that paid (migration 0088), draw down that month's cash pool in the
   same currency. Example: withdrawing AED 500 and uploading a AED 120 cash restaurant receipt shows
   as Restaurants 120 plus Cash (unaccounted) 380, so the total stays 500.
 - **More receipts than cash:** the pool never goes below zero. The extra counts as normal invoice
@@ -1007,6 +1011,11 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   - users can always link or unlink by hand
 - **Many-to-many:** links carry an allocated amount, so one charge can cover several invoices
   (split shipments) and one invoice can be paid several ways (gift card + card).
+- **Instalments (S-34.26, `app.matching.instalments`):** a plan whose purchase is on no statement
+  (one account, amount and count) is linked to the invoice of the same currency whose total is the
+  instalment × the count (within 1.00), when the merchant or the card agrees and nothing else fits;
+  otherwise its first instalment is suggested, and accepting it links the rest. A charge that pays
+  the invoice comes first.
 - **Results:** invoices and their line items show "Paid with <nickname> ••last4 on <date>".
   Payment proofs are linked to transactions the same way.
 - **Paid with, set by hand (S-34.9):** while no row is linked, the invoice's payments panel lets
@@ -1377,7 +1386,8 @@ written to the audit log (`export.spending`).
     and can't write.
     `app_admin` can't log in: the API switches to it for one transaction (`SET LOCAL ROLE`).
     `app_user` may switch but doesn't inherit its grants (`INHERIT FALSE`). The admin's users
-    overview (S-15.1) reads the same views.
+    overview (S-15.1) reads the same views; its "spend this month" sums `admin_spending_ledger`, so
+    it equals the user's own Overview (S-34.26).
   - The views (migrations 0026, 0027, 0038, 0039, 0040, 0041, 0045, 0061, 0065): `admin_spending_invoices` (with the
     service, plan, period and renewal date of subscription bills only),
     `admin_spending_line_items` (with the matched product and pack size), `admin_spending_documents` (id, owner, status and time only) and

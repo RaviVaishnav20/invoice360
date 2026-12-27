@@ -193,6 +193,20 @@ def names_of(values: Iterable[str | None]) -> list[frozenset[str]]:
     return found
 
 
+def own_names(
+    db: Session, user_id: uuid.UUID, members: Iterable[str | None] = ()
+) -> list[frozenset[str]]:
+    """The user's names: their display name and the holders their statements print, with any card
+    `members` given."""
+    holders = db.scalars(
+        select(Statement.account_fields["account_holder"].astext).where(
+            Statement.user_id == user_id
+        )
+    ).all()
+    display = db.scalar(select(User.display_name).where(User.id == user_id))
+    return names_of([display, *holders, *members])
+
+
 def names_user(description: str | None, names: Sequence[frozenset[str]]) -> bool:
     """Two words of one of the user's names appear as whole words of the description."""
     words = set(normalise(description or "").split())
@@ -441,13 +455,7 @@ def _sides(db: Session, user_id: uuid.UUID) -> tuple[list[Transaction], list[Sid
         )
         .where(Transaction.user_id == user_id)
     ).all()
-    holders = db.scalars(
-        select(Statement.account_fields["account_holder"].astext).where(
-            Statement.user_id == user_id
-        )
-    ).all()
-    display = db.scalar(select(User.display_name).where(User.id == user_id))
-    names = names_of([display, *holders, *(member for _r, _t, _l, member in result)])
+    names = own_names(db, user_id, (member for _r, _t, _l, member in result))
     settings = get_settings()
     rules = load_prompt(settings.schemas_path).types
     signals = load_remittance(settings.schemas_path)

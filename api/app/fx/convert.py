@@ -5,9 +5,11 @@ day with a rate). An invoice without a date uses the day its document was upload
 used (`fx_rate`, AED per 1 unit of the invoice currency) and the result (`grand_total_aed`) are
 stored on the invoice, next to the original total and currency.
 
-Statement rows are converted when they are saved (`app.statements.save`). A row left without an
-AED amount (no rate for its currency yet) is filled in by `recompute_user` too, at the rate for
-its own date (or its statement's last day, or the upload day), the same way it was saved.
+Statement rows are converted when they are saved (`app.statements.save`). `recompute_user` converts
+them again too, at the rate for their own date (or their statement's last day, or the upload day),
+the same way they were saved: a row that had no rate gets its AED amount, and one whose rate was
+corrected follows it (S-34.26). Rows in AED never change. When any amount changed, the transfer
+pairs with their costs, and the payment links, are worked out again.
 
 Both stay None when there is no total, no currency, or no rate for that currency yet (an admin can
 enter one; `python -m app.fx recompute` then fills them in). The document is not failed for it.
@@ -22,7 +24,7 @@ import uuid
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import FromClause
 
@@ -129,12 +131,16 @@ class RecomputeResult:
     invoices: int
     changed: int  # invoices
     without_rate: int  # invoices and statement rows still without an AED amount
-    transactions: int = 0  # statement rows given the AED amount they were missing
+    transactions: int = 0  # statement rows whose AED amount changed or was filled in
 
 
 def recompute_user(db: Session, user_id: uuid.UUID) -> RecomputeResult:
-    """Reconvert every invoice of one user, and convert the statement rows still without an AED
-    amount. `db` must be scoped to that user. The caller commits."""
+    """Reconvert every invoice and statement row of one user. `db` must be scoped to that user. The
+    caller commits."""
+    from app.statements.classify import lock_transactions  # they import this module
+    from app.statements.transfers import refresh_pairs
+
+    lock_transactions(db, user_id)
     rows = db.execute(
         select(Invoice, Document.created_at)
         .join(Document, (Document.id == Invoice.document_id) & (Document.user_id == user_id))
@@ -147,14 +153,18 @@ def recompute_user(db: Session, user_id: uuid.UUID) -> RecomputeResult:
             refresh_invoice_natures(db, user_id, invoice.id)  # the AED threshold (S-13.3)
         if invoice.grand_total_aed is None and invoice.grand_total is not None:
             without_rate += 1
-    filled, rows_without_rate = _fill_transactions(db, user_id)
+    converted, rows_without_rate = _convert_transactions(db, user_id)
     db.flush()
-    return RecomputeResult(len(rows), changed, without_rate + rows_without_rate, filled)
+    if changed or converted:
+        refresh_pairs(db, user_id)  # transfer costs, then payment links, use the AED amounts
+    return RecomputeResult(len(rows), changed, without_rate + rows_without_rate, converted)
 
 
-def _fill_transactions(db: Session, user_id: uuid.UUID) -> tuple[int, int]:
-    """Convert the user's statement rows that have no AED amount yet. Returns how many were filled
-    in and how many still have no rate."""
+def _convert_transactions(db: Session, user_id: uuid.UUID) -> tuple[int, int]:
+    """Convert the user's statement rows in another currency than AED, and any row with no AED
+    amount yet. Returns how many changed and how many have no rate."""
+    from app.statements.save import convert_amount  # it imports this module
+
     rows = db.execute(
         select(Transaction, Statement.period_end, Document.created_at)
         .join(
@@ -164,26 +174,30 @@ def _fill_transactions(db: Session, user_id: uuid.UUID) -> tuple[int, int]:
         .join(Document, (Document.id == Statement.document_id) & (Document.user_id == user_id))
         .where(
             Transaction.user_id == user_id,
-            Transaction.amount_aed.is_(None),
             Transaction.currency.is_not(None),
+            or_(Transaction.currency != AED, Transaction.amount_aed.is_(None)),
         )
     ).all()
-    filled = 0
+    changed = without_rate = 0
+    rates: dict[str | None, dict[dt.date, Conversion]] = {}
     for row, period_end, uploaded_at in rows:
         on = row.txn_date or period_end or uploaded_at.astimezone(dt.UTC).date()
-        result = to_aed(db, row.amount, row.currency, on)
-        if result.grand_total_aed is not None:
+        by_day = rates.setdefault(row.currency, {})
+        result = convert_amount(db, by_day, row.amount, row.currency, on)
+        if result.grand_total_aed is None:
+            without_rate += 1
+        if (row.fx_rate, row.amount_aed) != (result.fx_rate, result.grand_total_aed):
             row.fx_rate, row.amount_aed = result.fx_rate, result.grand_total_aed
-            filled += 1
-    return filled, len(rows) - filled
+            changed += 1
+    return changed, without_rate
 
 
 def recompute_all() -> RecomputeResult:
-    """Reconvert every invoice, and fill in statement rows without an AED amount, of every user, one
-    user (and one database transaction) at a time."""
+    """Reconvert every invoice and statement row of every user, one user (and one database
+    transaction) at a time."""
     with get_sessionmaker()() as db:
         user_ids = list(db.scalars(select(User.id).order_by(User.created_at)))
-    total = changed = without_rate = filled = 0
+    total = changed = without_rate = converted = 0
     for user_id in user_ids:
         with user_session(user_id) as db:
             result = recompute_user(db, user_id)
@@ -191,14 +205,14 @@ def recompute_all() -> RecomputeResult:
         total += result.invoices
         changed += result.changed
         without_rate += result.without_rate
-        filled += result.transactions
+        converted += result.transactions
     log.info(
-        "fx: recomputed %d invoice(s) for %d user(s): %d changed, %d statement row(s) filled in, "
+        "fx: recomputed %d invoice(s) for %d user(s): %d changed, %d statement row(s) changed, "
         "%d without a rate",
         total,
         len(user_ids),
         changed,
-        filled,
+        converted,
         without_rate,
     )
-    return RecomputeResult(total, changed, without_rate, filled)
+    return RecomputeResult(total, changed, without_rate, converted)

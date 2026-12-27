@@ -16,5 +16,7 @@
   "merchant_name": null,
   "country": null,
   "currency": null,
-  "category": null
+  "category": null,
+  "money_moved": null,
+  "transfer_to": null
 }

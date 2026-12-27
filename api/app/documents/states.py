@@ -86,7 +86,8 @@ TRANSITIONS: dict[S | None, frozenset[S]] = {
     S.NEEDS_REVIEW: frozenset(
         {S.PROCESSED, S.TRIAGE, S.MERGED, S.DUPLICATE, S.SPLIT, S.NOT_A_BILL}
     ),
-    S.PROCESSED: frozenset({S.NEEDS_REVIEW, S.TRIAGE, S.MERGED, S.DUPLICATE}),
+    # → not_a_bill: a card bill payment or own transfer read before triage v8 (S-34.26).
+    S.PROCESSED: frozenset({S.NEEDS_REVIEW, S.TRIAGE, S.MERGED, S.DUPLICATE, S.NOT_A_BILL}),
     # → processed or needs_review: the user said it's not a duplicate (S-17.4).
     S.DUPLICATE: frozenset({S.PROCESSED, S.NEEDS_REVIEW}),
     # → triage: split off again, and read on its own (S-17.3).

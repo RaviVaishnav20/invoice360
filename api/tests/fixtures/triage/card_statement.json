@@ -21,5 +21,7 @@
   "merchant_name": "HDFC Bank",
   "country": "IN",
   "currency": "INR",
-  "category": null
+  "category": null,
+  "money_moved": null,
+  "transfer_to": null
 }

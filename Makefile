@@ -17,7 +17,7 @@ STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
 EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
 
-.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-statements eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips sync-flights name-merchants classify-transactions detect-loans match-transactions match-report google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-statements eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips sync-flights name-merchants classify-transactions detect-loans match-transactions match-report leave-out-moved google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -123,6 +123,9 @@ detect-loans: migrate ## Find loans in every user's bank statements: types exist
 
 match-transactions: migrate ## Link every user's invoices to the card or bank transactions that paid them again (no AI)
 	$(API_RUN) python -m app.matching refresh $(if $(EMAIL),--email "$(EMAIL)")
+
+leave-out-moved: migrate ## List a user's invoices that are card bill payments or own transfers (no AI; changes nothing): make leave-out-moved EMAIL=… [APPLY=1 leaves the sure ones out] [IDS="a b" leaves those out]
+	$(API_RUN) python -m app.documents leave-out-moved --email "$(EMAIL)" $(if $(IDS),--ids $(IDS),$(if $(APPLY),--apply))
 
 match-report: migrate ## Per user, how the latest statement month's card-paid invoices matched: linked, suggested, missed, wrong (demo): make match-report [EMAIL=…]
 	$(API_RUN) python -m app.matching report $(if $(EMAIL),--email "$(EMAIL)")

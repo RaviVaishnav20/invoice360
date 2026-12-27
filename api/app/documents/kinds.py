@@ -16,7 +16,7 @@ is built (S-34.22).
 
 from enum import StrEnum
 
-# Triage's kinds of document that record spending (`schemas/triage/v7/schema.json`).
+# Triage's kinds of document that record spending (`schemas/triage/v8/schema.json`).
 SPENDING_KINDS = frozenset(
     {
         "tax_invoice",

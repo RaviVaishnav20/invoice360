@@ -4,12 +4,12 @@ The call gets every page image in page order, plus the text layer of digital PDF
 and wrapped as document data so text in a PDF can't pose as instructions). A PDF longer than
 `PDF_MAX_PAGES` (only a statement may be, S-34.7) sends its first `LONG_PDF_PAGES` pages only, and
 the user message says so (`first_pages.md`). The prompt, the user
-message and the schema are the versioned files in `schemas/triage/v7/` (v2 adds the `contract`
+message and the schema are the versioned files in `schemas/triage/v8/` (v2 adds the `contract`
 kind, S-21.4; v3 makes boarding passes and check-in reminders `not_a_bill`, S-22.1; v4 gives each
 bill's pages and the receipts on each page, S-34.11; v5 a box around each receipt when a page holds
 several, S-34.12; v6 the `travel_record` kind for a boarding pass, itinerary or other document
 naming a flight with no price, S-34.20; v7 tells the model what the user said the file is, S-34.21;
-v1 to v6 stay for the evaluation comparison).
+v8 names card bill payments and transfers, S-34.26; v1 to v7 stay for the evaluation comparison).
 
 What the user said the file is (`user_kind`, S-34.21, `app.documents.kinds`) comes first:
 
@@ -24,6 +24,8 @@ The answer is stored whole in `documents.triage`; `doc_kind` is copied to its co
 document is routed:
 
 - not a bill → `not_a_bill`, with the model's short reason as `rejection_reason`;
+- a card bill payment, or a transfer to the user's own name → `not_a_bill` too: money moved, not
+  spent (S-34.26, `app.documents.money_moved`);
 - several bills on separate pages (not a statement or contract, not a part already, not longer
   than `PDF_MAX_PAGES`) → `split`: each bill's pages become a document of their own, triaged and
   read on its own (S-34.11, `app.documents.splitting`);
@@ -71,6 +73,7 @@ from app.documents.kinds import (
     fits,
     mismatch_reason,
 )
+from app.documents.money_moved import as_not_a_bill, left_out_reason
 from app.documents.receipts import (
     MARK_RECEIPTS,
     SEVERAL_ACROSS_PAGES,
@@ -90,8 +93,8 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("triage") / "v7"
-PROMPT_VERSION = "triage/v7"
+PROMPT_DIR = Path("triage") / "v8"
+PROMPT_VERSION = "triage/v8"
 SCHEMA_NAME = "triage"
 
 
@@ -122,7 +125,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The triage prompt files in `<schemas_path>/triage/v7/`."""
+    """The triage prompt files in `<schemas_path>/triage/v8/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         return Prompt(
@@ -269,6 +272,9 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
     )
 
     document.triage = {**result, "prompt_version": PROMPT_VERSION}
+    moved = left_out_reason(db, document.user_id, result)
+    if moved is not None:
+        result = as_not_a_bill(result, moved)  # the model's own answer stays stored
     kind = answered_kind(result)
     if user_kind is not None:
         document.triage["user_kind"] = user_kind.value
