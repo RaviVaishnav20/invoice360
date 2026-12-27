@@ -779,3 +779,37 @@ matching tests still pass.
 **Test it:** upload a six-month statement that covers months already uploaded: Overview doesn't
 change. Upload a photo of an invoice already linked to a card charge: it's marked as a duplicate
 and the total stays the same.
+
+### S-34.26 Correct the remaining money totals
+
+**Status:** Ready for test · **Size:** M · **Depends on:** S-34.25 · **Architecture:** §6.2, §10.1, §10.3,
+§10.4, §13
+
+**Story:** As a user, I want my totals to leave out money I only moved, count an instalment
+purchase once, and follow a corrected exchange rate; as the admin, I want "spend this month" to
+match what each user sees.
+
+**Tasks**
+- [x] Triage v8: a card bill payment confirmation (CRED, "Payment received on your credit card")
+  is `not_a_bill`, with the reason shown; "Process anyway" still works.
+- [x] A transfer confirmation (Remitly, a bank transfer) sent to the user's own name doesn't count.
+  The name is compared in code and never sent to the model. One to somebody else counts under
+  "Transfers to others".
+- [x] Instalments whose purchase isn't on a statement are linked to the invoice they pay off
+  (instalment × count = total, same currency, and the same card or merchant), so only the invoice
+  counts. Unsure matches are suggested, not linked.
+- [x] After a rate changes, every statement row that used it is converted again, then transfer
+  costs and payment links are worked out again.
+- [x] A cash receipt paid by a linked charge, or by an account the user picked, no longer draws
+  down the cash pool (migration: `spend_ledger` and `admin_spending_ledger` rebuilt together).
+- [x] `make leave-out-moved` lists the card bill payments and own transfers read before, and leaves
+  them out only when asked (agreed with the plan; no AI).
+- [x] The admin's "spend this month" is summed from `admin_spending_ledger`.
+
+**Acceptance criteria:** pytest covers each task; running each step twice changes nothing; the
+admin figure equals the user's own Overview for the month; the two ledger views still agree; the
+admin still sees no transfers, accounts or income.
+
+**Test it:** upload a "payment received on your credit card" screenshot: it's marked as not a
+bill. Change an exchange rate by hand: statement rows of that currency and day show the new AED
+amount. Compare "spend this month" in Admin with that user's Overview.

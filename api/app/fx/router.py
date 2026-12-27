@@ -129,7 +129,7 @@ def set_manual_rate(body: ManualRateIn, admin: AdminUser) -> ManualRateOut:
         )
         db.commit()
         saved = ManualRateOut.model_validate(row)
-    queue_recompute()  # rows that had no rate get one now
+    queue_recompute()  # amounts that used the old rate, or had none, follow it
     return saved
 
 
@@ -151,6 +151,7 @@ def delete_manual_rate(rate_id: uuid.UUID, admin: AdminUser) -> None:
         )
         db.delete(row)
         db.commit()
+    queue_recompute()  # amounts that used it go back to the rate before it
 
 
 @router.get("/fx-rates/convert", response_model=RateOut, responses={404: {}})

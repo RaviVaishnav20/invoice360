@@ -23,5 +23,7 @@
   "merchant_name": "Amazon.ae",
   "country": "AE",
   "currency": "AED",
-  "category": "ecommerce"
+  "category": "ecommerce",
+  "money_moved": null,
+  "transfer_to": null
 }

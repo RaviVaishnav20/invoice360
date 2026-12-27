@@ -200,7 +200,7 @@ def test_the_chosen_kind_is_sent_to_triage(
 
     [request] = router.requests
     assert "The person who uploaded it says it is an invoice or receipt" in hint(request)
-    assert request["context"].prompt_version == PROMPT_VERSION == "triage/v7"
+    assert request["context"].prompt_version == PROMPT_VERSION == "triage/v8"
     assert "What they say is a hint" in request["system"]
     document = document_of(asha.id, document_id)
     assert document.triage is not None and document.triage["user_kind"] == "invoice"

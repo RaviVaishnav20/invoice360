@@ -167,7 +167,7 @@ def merchant_similarity(names: Iterable[str], texts: Iterable[str]) -> Decimal:
     return max((name_similarity(n, t) for n in names for t in texts), default=Decimal(0))
 
 
-def _other_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
+def other_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
     """The transaction is on another card than the invoice prints, or in another account than
     the one the user said paid it (S-34.9): it can't be the payment."""
     if invoice.account_id is not None and txn.account_id not in (None, invoice.account_id):
@@ -179,7 +179,7 @@ def _other_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
     )
 
 
-def _same_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
+def same_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
     """The transaction is on the card the invoice prints, or in the account it was paid with."""
     if invoice.account_id is not None and invoice.account_id == txn.account_id:
         return True
@@ -189,7 +189,7 @@ def _same_card(invoice: InvoiceSide, txn: TxnSide) -> bool:
 def late_score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
     """The score of a payment made after `max_days` but within `late_days`: only for exactly the
     invoice's amount at its merchant, named in full. None otherwise."""
-    if rules.late_days <= rules.max_days or _other_card(invoice, txn):
+    if rules.late_days <= rules.max_days or other_card(invoice, txn):
         return None
     if days_after(invoice, txn, rules.max_days) is not None:
         return None  # in the normal window: `score` decides
@@ -202,14 +202,14 @@ def late_score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | No
     if merchant_similarity(invoice.names, txn.texts) < 1:
         return None
     total = W_AMOUNT + W_MERCHANT
-    if _same_card(invoice, txn):
+    if same_card(invoice, txn):
         total += W_CARD
     return min(Decimal(1), total).quantize(SCORE_PLACES)
 
 
 def score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
     """The pair's score, or None when the transaction can't be the invoice's payment."""
-    if _other_card(invoice, txn):
+    if other_card(invoice, txn):
         return None
     gap = days_after(invoice, txn, rules.max_days)
     if gap is None:
@@ -222,6 +222,6 @@ def score(invoice: InvoiceSide, txn: TxnSide, rules: Rules) -> Decimal | None:
         + W_DATE * date_part(gap, rules.max_days)
         + W_MERCHANT * merchant_similarity(invoice.names, txn.texts)
     )
-    if _same_card(invoice, txn):
+    if same_card(invoice, txn):
         total += W_CARD
     return min(Decimal(1), total).quantize(SCORE_PLACES)

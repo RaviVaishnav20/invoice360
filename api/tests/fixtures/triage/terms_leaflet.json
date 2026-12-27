@@ -16,5 +16,7 @@
   "merchant_name": "du",
   "country": "AE",
   "currency": null,
-  "category": null
+  "category": null,
+  "money_moved": null,
+  "transfer_to": null
 }

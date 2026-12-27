@@ -21,5 +21,7 @@
   "merchant_name": "Emirates",
   "country": "AE",
   "currency": "AED",
-  "category": "travel"
+  "category": "travel",
+  "money_moved": null,
+  "transfer_to": null
 }

@@ -3,7 +3,7 @@
 python -m app.fx backfill --from 2015-01-01   load the ECB history from a date
 python -m app.fx update                       load the latest ECB day now (as the daily job)
 python -m app.fx rate 2024-03-09 INR AED      print a rate
-python -m app.fx recompute                    reconvert invoices and unconverted statement rows
+python -m app.fx recompute                    reconvert invoices and statement rows
 """
 
 import argparse
@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     show.add_argument("on", type=dt.date.fromisoformat)
     show.add_argument("from_currency")
     show.add_argument("to_currency")
-    commands.add_parser("recompute", help="reconvert every invoice to AED at its date's rate")
+    commands.add_parser("recompute", help="reconvert invoices and statement rows to AED")
     args = parser.parse_args(argv)
 
     try:

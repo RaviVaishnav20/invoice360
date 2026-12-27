@@ -73,7 +73,7 @@ so the session cookie belongs to the web app's address.
 | `make clear-demo` | Deletes the demo users with all their data and files, and the merchants only demo data uses. A merchant a real invoice also uses is kept |
 | `make fx-backfill FROM=2015-01-01` | Downloads the ECB history file and loads every reference rate from that date. Safe to run again: rates are updated in place, never duplicated. See [Exchange rates](#exchange-rates) |
 | `make fx-update` | Loads the latest ECB day now, as the daily job does |
-| `make recompute-fx` | Reconverts every invoice to AED at the rate for its date, and fills in statement rows that had no rate. Runs by itself after each rate load; run it by hand only to force it |
+| `make recompute-fx` | Reconverts every invoice and statement row to AED at the rate for its date, then works transfer costs and payment links out again. Runs by itself after each rate load or change; run it by hand only to force it |
 | `make match-products` | Matches line items saved before products existed (or left unmatched) to products. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make name-merchants` | Names the merchants of statement transactions saved before merchant names existed (or left with their printed text). Makes real AI calls for texts the rules and the cache don't know; `NO_AI=1` skips them |
 | `make classify-transactions` | Types and categorises statement transactions saved before types existed (or left without one), and sets their spend status. Names missing merchants first, and pairs own transfers (also across currencies and through exchange houses) and card bill payments last, flagging transfers to own accounts not in the app yet. Makes real AI calls for rows the rules and the caches don't know; `NO_AI=1` skips them |
@@ -87,6 +87,7 @@ so the session cookie belongs to the web app's address.
 | `make gmail-sync` | Syncs every connected Gmail account now, as the 5-minute job does: the workers read new bill emails, label them, process always-process senders' and notify (real Gmail and AI calls). Without it, sync runs every 5 minutes |
 | `make google-check` | Checks every connected Gmail account's token now, as the hourly job does. An account Google no longer accepts becomes "Needs reconnecting" and its user gets one notification |
 | `make match-transactions` | Links every user's invoices to the card or bank transactions that paid them again (`EMAIL=` for one user). This also runs on its own when a document finishes, an invoice is edited or a statement's rows change. No AI. See [Matching invoices and transactions](#matching-invoices-and-transactions-s-281) |
+| `make leave-out-moved EMAIL=…` | Lists the user's invoices that are card bill payments or transfers to their own accounts, read before triage left these out. Changes nothing until `APPLY=1` (leaves the sure ones out) or `IDS="a b"` (exactly those). "Process anyway" counts one again. No AI. |
 | `make match-report` | For each user (`EMAIL=` for one), lists the card-paid invoices of their latest statement's month: how many were linked, suggested or missed, and the ones not linked. On demo data it also counts wrong links |
 | `make eval [SET=…] [STAGE=triage\|extract\|all] [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs the pipeline on the samples in `evals/private/` that have an `expected.json`, in a temporary database that is dropped afterwards. Prints a per-set table (status, triage, not-a-bill precision/recall, field accuracy, line-item F1, cost, latency) and writes `evals/reports/<timestamp>.md` and `.json`, scores only. `PROVIDER` pins triage and extraction to one provider with no fallback; without it the configured routing is used. See `evals/README.md` |
 | `make eval-all [PROVIDER=claude\|gpt]` | **Real AI calls.** Runs every labelled sample of every set through every stage, in a temporary database with the seeded invoice types, and writes one summary, `evals/reports/all-<timestamp>.md` and `.json`: overall scores, then by stage (triage, extract, validate, each with its AI cost and latency), by type version (`amazon.in.tax_invoice v2`) and by set. Scores only. See `evals/README.md` |
@@ -458,7 +459,9 @@ a new month starts (checked every 10 minutes).
   stay empty and only the original amount is shown. Statement rows are converted the same way at
   their own date. Anything without a rate is left out of spend and counted on the Overview as
   "not counted: no rate yet". It is filled in after the daily ECB update, a history backfill or an
-  admin's manual rate, or by `make recompute-fx`.
+  admin's manual rate, or by `make recompute-fx`. The same run converts again every invoice and
+  statement row whose rate was corrected or removed, then works transfer costs and payment links
+  out again (S-34.26).
 
 From a shell (`make shell-api`):
 

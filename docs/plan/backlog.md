@@ -220,12 +220,9 @@ From the full scan of 2026-12-27 (each needs its own story):
 - Widen `llm_calls.prompt_version` (64): long type keys lose the call's cost row (6 lost so far).
 - Celery: cap redeliveries of a task that kills its worker, and add task time limits.
 - One bad email (over 8 MB, or with a NUL) blocks its account's Gmail sync.
-- Admin "spend this month" leaves out card-only spending.
-- Correcting an exchange rate doesn't reconvert statement rows that used it.
-- A cash receipt later linked to a card still reduces the cash pool.
-- An invoice and its instalments both count when the purchase isn't on a statement.
-- Card bill payment emails (CRED, "Payment received on your credit card") and transfers to the
-  user's own account (Remitly) count as invoices; they should be left out.
+- Admin "view as" shows statement rows of money sent to others, with the payee's name, though
+  architecture §13 says the admin never sees them (found with S-34.26).
+- A corrected exchange rate doesn't reconvert a contract's fee in AED (found with S-34.26).
 - Statements that print only 2 card digits (SBI Card) get no account.
 - A refused scan loses its photos; a stale invoice form can overwrite newer data; live status and
   Gmail reading stop after one failed request; sign-out can fail silently.

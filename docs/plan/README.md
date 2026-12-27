@@ -250,3 +250,4 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.23 | [Yearly statement fails with "HTTP 400": survive one page's refusal](M9-live-feedback.md) | E34 | none | M | Done |
 | S-34.24 | [Read digital statements from their text, image only as backup](M9-live-feedback.md) | E34 | S-34.23 | L | Done |
 | S-34.25 | [Count every payment once](M9-live-feedback.md) | E34 | none | M | Done |
+| S-34.26 | [Correct the remaining money totals](M9-live-feedback.md) | E34 | S-34.25 | M | Ready for test |

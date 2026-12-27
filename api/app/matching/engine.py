@@ -11,7 +11,8 @@
   money sent to others), or whose type isn't known yet. A charge left out only because a credit
   reversed it takes part too: once it pays an invoice it is no longer reversed, and the credit is
   a refund (`app.statements.special.unreverse_paying`, REVIEW.md H6). Duplicates, reversal
-  credits, instalments, transfers, card bill payments and cash withdrawals never take part.
+  credits, transfers, card bill payments and cash withdrawals never take part, and instalments
+  only as below.
 - **Refunds** (REVIEW.md H7): a refund document (stored negative) is matched the same way, at its
   size, against card and bank credits that count as a refund. Only a certain pair is linked
   (`auto`), never suggested: linking a refund by hand isn't offered. The spend ledger then counts
@@ -20,6 +21,8 @@
   after `MATCH_MAX_DAYS` but within `MATCH_SUGGEST_MAX_DAYS`, is a candidate too
   (`app.matching.score.late_score`), but only ever suggested. Until the user decides, the
   Overview counts it as a possible double count (`app.overview.service`).
+- **Instalments** (S-34.26): a plan whose purchase is on no statement is linked to the invoice it
+  pays off (`app.matching.instalments`), unless an ordinary charge already pays that invoice.
 - **Pairs:** every candidate pair is scored (`app.matching.score`). A pair scoring at least
   `MATCH_AUTO_SCORE`, and the only such pair of both its invoice and its transaction, is linked
   (`auto`). Every other pair from `MATCH_SUGGEST_SCORE` up is a suggestion, unless its invoice or
@@ -54,6 +57,7 @@ from app.config import get_settings
 from app.db import user_session
 from app.documents.payments import merchant_names
 from app.documents.screenshots import FINISHED
+from app.matching.instalments import Instalment, plan_links
 from app.matching.paid_with import refresh_payment_types
 from app.matching.score import InvoiceSide, Rules, TxnSide, late_score, score
 from app.models import Account, Document, Invoice, Merchant, PaymentLink, Transaction
@@ -220,6 +224,35 @@ def transactions_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
     return [txn_side(txn, last4) for txn, last4 in rows]
 
 
+def instalments_of(db: Session, user_id: uuid.UUID) -> list[Instalment]:
+    """Instalments that count because their purchase is on no statement (S-34.26)."""
+    rows = db.execute(
+        select(Transaction, Account.last4)
+        .outerjoin(
+            Account,
+            and_(Account.id == Transaction.account_id, Account.user_id == Transaction.user_id),
+        )
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.direction == Direction.DEBIT.value,
+            Transaction.amount > 0,
+            or_(Transaction.txn_date.is_not(None), Transaction.post_date.is_not(None)),
+            Transaction.duplicate_of_id.is_(None),
+            Transaction.txn_type == TxnType.INSTALMENT.value,
+            Transaction.instalment_of_id.is_(None),
+            Transaction.spend_status == SpendStatus.SPEND.value,
+            Transaction.instalment_no.is_not(None),
+            Transaction.instalments_total > 1,
+        )
+        .order_by(Transaction.txn_date, Transaction.id)
+    ).all()
+    return [
+        Instalment(txn_side(txn, last4), txn.instalment_no, txn.instalments_total)
+        for txn, last4 in rows
+        if txn.instalment_no is not None and txn.instalments_total is not None
+    ]
+
+
 def credits_of(db: Session, user_id: uuid.UUID) -> list[TxnSide]:
     """Credits with a date that count as a refund: what a refund document can be matched to."""
     rows = db.execute(
@@ -327,10 +360,12 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
     )
     txns = transactions_of(db, user_id)
     credits = credits_of(db, user_id)
+    instalments = instalments_of(db, user_id)
+    invoices = invoices_of(db, user_id)
     taken_invoices = frozenset(link.invoice_id for link in kept)
     taken_txns = frozenset(link.txn_id for link in kept)
     wanted = work_out(
-        invoices_of(db, user_id),
+        invoices,
         txns,
         rules(),
         auto_score=settings.match_auto_score,
@@ -339,6 +374,17 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         taken_txns=taken_txns,
         rejected=rejected,
     )
+    in_plans = {row.txn.id for row in instalments}
+    plans = plan_links(
+        invoices,
+        instalments,
+        taken={inv for (inv, _), (status, _) in wanted.items() if status == LinkStatus.AUTO.value}
+        | {link.invoice_id for link in kept if link.txn_id not in in_plans},
+        chosen=[(link.invoice_id, link.txn_id) for link in kept if link.txn_id in in_plans],
+        rejected=rejected,
+    )
+    in_full = {inv for (inv, _), (status, _) in plans.items() if status == LinkStatus.AUTO.value}
+    wanted = {pair: v for pair, v in wanted.items() if pair[0] not in in_full} | plans
     refunds = work_out(
         refund_invoices_of(db, user_id),
         credits,
@@ -350,7 +396,7 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
         rejected=rejected,
     )
     wanted |= {pair: v for pair, v in refunds.items() if v[0] == LinkStatus.AUTO.value}
-    amounts = {t.id: t.amount for t in (*txns, *credits)}
+    amounts = {t.id: t.amount for t in (*txns, *credits, *(row.txn for row in instalments))}
     result = Result(pairs=wanted)
     current = {
         (link.invoice_id, link.txn_id): link for link in stored if link.status in ENGINE_STATUSES

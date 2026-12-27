@@ -186,12 +186,13 @@ class StatementOut(BaseModel):
     transfer_prompts: list[TransferPromptOut] = []
 
 
-def _instalment(row: Transaction) -> str | None:
+def _instalment(row: Transaction, payment: str | None = None) -> str | None:
+    """`linked` also when it pays off an invoice (S-34.26): the invoice counts instead."""
     if row.txn_type != TxnType.INSTALMENT.value:
         return None
     if row.direction == Direction.CREDIT.value:
         return "booking"
-    return "linked" if row.instalment_of_id is not None else "not_found"
+    return "linked" if row.instalment_of_id is not None or payment == "linked" else "not_found"
 
 
 def _transaction_out(
@@ -202,7 +203,7 @@ def _transaction_out(
     payments: dict[uuid.UUID, str],
 ) -> TransactionOut:
     debit = row.direction == Direction.DEBIT.value
-    instalment = _instalment(row)
+    instalment = _instalment(row, payments.get(row.id))
     reversal = (
         "reverses"
         if row.reversal_of_id is not None
