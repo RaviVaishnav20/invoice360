@@ -1,5 +1,5 @@
 {
-  "description": "Gmail search presets for the review screen (S-31.1, architecture §8.3, app.google.search). A preset matches an email when any of its terms matches, or when the email comes from one of its sender domains and Gmail hasn't filed it under Promotions. `after` (optional, S-34.20) fixes a preset's start date instead of the chosen date range. Terms are Gmail search terms, written as Gmail expects them (quotes for phrases). `include` adds the terms and domains of other presets. The date range is added by code. The custom preset is the user's own query.",
+  "description": "Gmail search presets for the review screen (S-31.1, architecture §8.3, app.google.search). A preset matches an email when any of its terms matches, or when the email comes from one of its sender domains. Code leaves out what Gmail files under Promotions, unless it has a PDF or is also under Purchases (S-34.29). `after` (optional, S-34.20) fixes a preset's start date instead of the chosen date range. Terms are Gmail search terms, written as Gmail expects them (quotes for phrases). `include` adds the terms and domains of other presets. The date range is added by code. The custom preset is the user's own query.",
   "presets": {
     "all_bills": {
       "label": "All bills",

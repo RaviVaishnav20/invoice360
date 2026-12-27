@@ -29,7 +29,7 @@ from app.google.gmail import (
     parse_message,
 )
 from app.google.oauth import TOKEN_URL, GoogleError
-from app.google.search import build_query, months_before
+from app.google.search import NO_PROMOTIONS, build_query, months_before, presets
 from app.models import (
     ConnectedAccount,
     ConnectionStatus,
@@ -272,8 +272,7 @@ def test_all_bills_last_12_months_query() -> None:
     for term in ("category:purchases", "invoice", "receipt", '"tax invoice"', "فاتورة"):
         assert term in query
     assert "has:attachment filename:pdf" in query
-    # Known senders of the other presets, without their promotions.
-    assert "from:(" in query and "-category:promotions" in query
+    assert "from:(" in query  # known senders of the other presets
     for domain in ("emirates.com", "amazon.ae", "noon.com", "dewa.gov.ae", "hdfcbank.net"):
         assert domain in query
     assert query.count("amazon.ae") == 1
@@ -287,6 +286,22 @@ def test_presets_and_ranges() -> None:
     assert build_query("custom", "12m", "  from:noon.com   invoice ", TODAY) == (
         "(from:noon.com invoice) after:2025/12/23"
     )
+
+
+def test_every_preset_leaves_promotions_out_but_keeps_misfiled_bills() -> None:
+    assert "-category:promotions" in NO_PROMOTIONS
+    for kept in ("category:purchases", "has:attachment filename:pdf"):
+        assert f"OR {kept}" in NO_PROMOTIONS or f"OR ({kept})" in NO_PROMOTIONS
+    for key in presets().presets:
+        if key == "custom":
+            continue
+        # Applied to the whole search, not to one of its alternatives.
+        query = build_query(key, "all", None, TODAY)
+        what = query.split(" after:")[0]
+        assert what.endswith(f") {NO_PROMOTIONS}")
+        assert query.count("-category:promotions") == 1
+    # What the user typed is searched as it is.
+    assert build_query("custom", "all", "sale", TODAY) == "(sale)"
 
 
 def test_months_before_keeps_to_real_days() -> None:

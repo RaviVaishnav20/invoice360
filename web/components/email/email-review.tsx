@@ -42,7 +42,7 @@ import {
   decisionsPath,
   filterCounts,
   filterRows,
-  isSkipped,
+  isHidden,
   nextStep,
   pagePath,
   pageSummary,
@@ -78,7 +78,7 @@ const CUSTOM = "custom";
  * which of the page's 50 emails to process. Each email comes with the AI quick read, its default
  * tick, and its group and markers; filter chips narrow the list, and the preview shows an email's
  * text and the first page of its attachment. "Process selected" and "Skip the rest" decide the
- * page; skipped emails stay hidden unless shown, with undo. A sender can be always skipped or
+ * page; skipped emails and promotions stay hidden unless shown, with undo. A sender can be always skipped or
  * always processed. "Next 50" shows the next page, loaded in the background; "Previous 50" goes
  * back to a page already seen, to change a decision there (S-34.15).
  *
@@ -101,7 +101,7 @@ export function EmailReview() {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [preview, setPreview] = useState<Email | null>(null);
-  const [showSkipped, setShowSkipped] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
   const [waiting, setWaiting] = useState(false); // "Next 50" asked; the page isn't loaded yet
 
   /** Show the page in view of `next`. */
@@ -163,7 +163,7 @@ export function EmailReview() {
       }
       setFilter("all");
       setExpanded(new Set());
-      setShowSkipped(false);
+      setShowHidden(false);
       setNotice(null);
       await loadPage(parseSession(moved.data));
       window.scrollTo({ top: 0 });
@@ -239,8 +239,8 @@ export function EmailReview() {
   }, [session, pageLabel, waiting, refresh, advance]);
 
   const allRows = useMemo(() => rowsOf(emails), [emails]);
-  const rows = useMemo(() => visibleRows(allRows, showSkipped), [allRows, showSkipped]);
-  const skippedCount = allRows.filter(isSkipped).length;
+  const rows = useMemo(() => visibleRows(allRows, showHidden), [allRows, showHidden]);
+  const hiddenCount = allRows.filter(isHidden).length;
   const counts = useMemo(() => filterCounts(rows), [rows]);
   const shown = useMemo(() => filterRows(rows, filter), [rows, filter]);
   const selected = toProcess(allRows);
@@ -275,7 +275,7 @@ export function EmailReview() {
     setEmails([]);
     setFilter("all");
     setExpanded(new Set());
-    setShowSkipped(false);
+    setShowHidden(false);
     setWaiting(false);
     setNotice(null);
     setSearching(false);
@@ -394,16 +394,16 @@ export function EmailReview() {
                 Couldn&apos;t sort these emails. Tick the ones to process yourself.
               </p>
             )}
-            {(skippedCount > 0 || showSkipped) && (
+            {(hiddenCount > 0 || showHidden) && (
               <Button
                 variant="ghost"
                 size="sm"
                 className="ml-auto"
-                aria-pressed={showSkipped}
-                onClick={() => setShowSkipped((on) => !on)}
+                aria-pressed={showHidden}
+                onClick={() => setShowHidden((on) => !on)}
               >
-                {showSkipped ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-                {showSkipped ? "Hide skipped" : `Show skipped (${skippedCount})`}
+                {showHidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                {showHidden ? "Hide again" : `Show hidden (${hiddenCount})`}
               </Button>
             )}
           </div>

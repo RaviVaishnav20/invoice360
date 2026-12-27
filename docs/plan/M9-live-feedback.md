@@ -881,3 +881,25 @@ works things out once; after `make sync-flights` the existing flights follow the
 
 **Test it:** run `make sync-flights` and open Travel: each flight is listed once, and the traveller
 filter has each person once. Tick 20 documents in Invoices and delete them: no error.
+
+### S-34.29 No promotions in the email list
+
+**Status:** Ready for test · **Size:** S · **Depends on:** S-34.28 · **Architecture:** §8.3
+
+**Story:** As a user who reviews 50 emails at a time, I don't want promotions among them.
+
+**Found on 2026-12-27 (live data):** 96 of the 150 emails the searches loaded were promotions, none
+of them processed. Only known senders' promotions were left out, so any offer that says "invoice"
+or "receipt" got in.
+
+**Tasks**
+- [x] Every preset, and sync, leaves out what Gmail files under Promotions, except an email with a
+  PDF or one also under Purchases. A custom search is sent as typed.
+- [x] An email the quick read calls a promotion is hidden, with the skipped ones, behind "Show
+  hidden", and isn't counted as waiting in "New from Gmail". A ticked one stays on screen.
+
+**Acceptance criteria:** pytest covers the query of every preset; Vitest covers what is hidden and
+counted; Playwright shows and hides a promotion.
+
+**Test it:** on the Email tab start a new "All bills" search (an old one keeps its old query): the
+list has no promotions, and "Show hidden" shows any that got past Gmail.
