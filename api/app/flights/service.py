@@ -17,7 +17,7 @@ documents (`excluded`), so sync never brings it back.
 
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -26,27 +26,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.documents.screenshots import user_lock
+from app.flights.people import person_key, spellings
 from app.flights.sync import airline_of, match_key, merge_names
 from app.fx.convert import to_aed
 from app.models import Document, Flight, FlightDocument, FlightSource, Invoice
 from app.trips.airports import Airport, airport, distance_km
-
-_TITLES = frozenset({"MR", "MRS", "MS", "MISS", "MSTR", "MASTER", "DR", "PROF", "CHD", "INF"})
-
-
-def person(name: str) -> str:
-    """A passenger name as "First Last": `SHARMA/ASHA MS` → `Asha Sharma`."""
-    text = " ".join(name.replace(".", " ").split())
-    if "/" in text:
-        last, _, first = text.partition("/")
-        text = f"{first} {last}"
-    words = [w for w in text.split() if w.upper() not in _TITLES]
-    joined = " ".join(words) or text
-    return joined.title() if joined.isupper() or joined.islower() else joined
-
-
-def _person_key(name: str) -> str:
-    return person(name).casefold()
 
 
 @dataclass
@@ -112,11 +96,14 @@ class Travel:
     options_countries: list[str]
 
 
-def view_of(flight: Flight, documents: Sequence[LinkedDocument] = ()) -> FlightView:
+def view_of(
+    flight: Flight, shown: dict[str, str], documents: Sequence[LinkedDocument] = ()
+) -> FlightView:
+    """`shown`: how each traveller's name is spelled (`_spellings`)."""
     origin, from_airport = place_of(flight.origin)
     destination, to_airport = place_of(flight.destination)
     distance = round(distance_km(from_airport, to_airport)) if from_airport and to_airport else None
-    people = list(dict.fromkeys(person(p) for p in flight.passengers or []))
+    people = list(dict.fromkeys(shown[person_key(p)] for p in flight.passengers or []))
     return FlightView(flight, origin, destination, distance, people, list(documents))
 
 
@@ -144,6 +131,11 @@ def _documents(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, list[LinkedDo
     return found
 
 
+def _spellings(flights: Iterable[Flight]) -> dict[str, str]:
+    """One spelling for each traveller over all of the user's flights."""
+    return spellings(name for flight in flights for name in flight.passengers or [])
+
+
 def views(db: Session, user_id: uuid.UUID) -> list[FlightView]:
     """Every flight the user hasn't removed, newest first."""
     flights = db.scalars(
@@ -152,14 +144,15 @@ def views(db: Session, user_id: uuid.UUID) -> list[FlightView]:
         .order_by(Flight.flight_date.desc(), Flight.departure_time.desc().nulls_last(), Flight.id)
     ).all()
     documents = _documents(db, user_id)
-    return [view_of(f, documents.get(f.id, ())) for f in flights]
+    shown = _spellings(flights)
+    return [view_of(f, shown, documents.get(f.id, ())) for f in flights]
 
 
 def _matches(view: FlightView, filters: Filters, *, year: bool = True) -> bool:
     flight = view.flight
     if year and filters.year is not None and flight.flight_date.year != filters.year:
         return False
-    if filters.person and filters.person.casefold() not in {p.casefold() for p in view.people}:
+    if filters.person and person_key(filters.person) not in map(person_key, view.people):
         return False
     if filters.airline and (flight.airline or "").casefold() != filters.airline.casefold():
         return False
@@ -179,10 +172,7 @@ def travel(db: Session, user_id: uuid.UUID, filters: Filters) -> Travel:
     every = views(db, user_id)
     shown = [v for v in every if _matches(v, filters)]
     by_year = Counter(v.flight.flight_date.year for v in every if _matches(v, filters, year=False))
-    people: dict[str, str] = {}
-    for view in every:
-        for name in view.people:
-            people.setdefault(name.casefold(), name)
+    people = {name for view in every for name in view.people}
     airlines: dict[str, str] = {}
     for view in every:
         if view.flight.airline:
@@ -192,7 +182,7 @@ def travel(db: Session, user_id: uuid.UUID, filters: Filters) -> Travel:
         totals=totals_of(shown),
         years=sorted(by_year.items(), reverse=True),
         options_years=sorted({v.flight.flight_date.year for v in every}, reverse=True),
-        options_people=sorted(people.values(), key=str.casefold),
+        options_people=sorted(people, key=str.casefold),
         options_airlines=sorted(airlines.values(), key=str.casefold),
         options_countries=sorted({c for v in every for c in v.countries}),
     )
@@ -209,7 +199,8 @@ def get_flight(db: Session, user_id: uuid.UUID, flight_id: uuid.UUID) -> Flight 
 
 
 def one_view(db: Session, user_id: uuid.UUID, flight: Flight) -> FlightView:
-    return view_of(flight, _documents(db, user_id).get(flight.id, ()))
+    flights = db.scalars(select(Flight).where(Flight.user_id == user_id)).all()
+    return view_of(flight, _spellings(flights), _documents(db, user_id).get(flight.id, ()))
 
 
 def _priced(db: Session, values: dict[str, Any]) -> dict[str, Any]:

@@ -1178,6 +1178,16 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   by year, traveller (names read as "First Last", without titles), airline and country. A flight
   is never spend: its ticket is. Flights are the user's own data: no `admin_spending_*` view, and
   the API refuses "view as" (§13)
+  Inside one booking (S-34.28): a flight printed without its number joins the numbered one of that
+  day and route; of two flights from, or into, the same airport on one day for the same travellers,
+  the one in the latest email stays (only emails are compared, by when they were sent); and a whole
+  journey without a number goes when the booking's legs cover it. The flight that stays takes the
+  other's documents, travellers and price. Travellers are compared by `app.flights.people`: titles,
+  capitals, spaces, name order and usual spelling variants (dh/d, sh/s, ee/i, double letters) don't
+  make a new person, "one letter apart" does; the most used spelling is shown.
+- **Deleting documents** (S-34.28): a bulk delete, and disconnecting a Gmail account with its
+  documents, is one commit that works out transfers, links, trips and flights once at the end. One
+  pass per document would outlast the web proxy's 30 s limit.
 - **Dining and merchants** (S-23.1, `app.insights`), counted as the Overview counts spend, over a
   date range:
   - dining is an invoice of category `restaurant`, or one whose lines are mostly dining

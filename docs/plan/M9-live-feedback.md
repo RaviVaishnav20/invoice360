@@ -846,3 +846,38 @@ still work; the lock at one IP doesn't stop another; a failed query's message ha
 that user's password: their Shortcut upload stops working, and after signing in they can only
 choose a new password. Fail sign-in 5 times on the phone's mobile data: the laptop on Wi-Fi can
 still sign in.
+
+### S-34.28 One row per flight and per traveller, and quick bulk deletes
+
+**Status:** Ready for test · **Size:** M · **Depends on:** S-34.27 · **Architecture:** §7, §11, §15
+
+**Story:** As a user who imports a year of travel emails, I want each flight and each traveller
+once, whatever the emails call them, and I want to delete many documents without an error.
+
+**Found on 2026-12-27 (live data):** deleting takes about 4 s a document, because every delete
+works out transfers, payment links, trips and flights again; the web proxy gives up after 30 s and
+shows an error, though the API finishes the deletes. Flights are told apart by number, else by
+route, so one flight shows twice when only one email prints its number; a whole journey (BBI to
+AUH) shows next to its legs; `IX0` was read as a flight number; and a revised booking shows its old
+and new flights. Travellers are compared by exact spelling.
+
+**Tasks**
+- [x] Bulk delete removes every document first, then works everything out again once, so 100
+  documents take about as long as one.
+- [x] A flight number of zero is no number. A flight without a number joins the numbered one of
+  the same booking, day and route.
+- [x] A whole journey without a flight number is dropped when the same booking has all its legs;
+  its documents stay linked to them.
+- [x] Revised bookings: when one booking has two flights from the same airport, or into the same
+  one, on the same day, for the same travellers, the one in the latest email stays. The price paid
+  and the documents of the old one move to it.
+- [x] Travellers: titles, order, spaces and common spelling variants (dh/d, sh/s, ee/i, double
+  letters) don't make a new person. The most used spelling is shown everywhere, the filter included.
+- [x] Two groups on the same flight with different bookings and travellers stay two rows.
+
+**Acceptance criteria:** pytest covers each task with made-up emails, and running the sync twice
+changes nothing; rows the user added or edited keep their details; a bulk delete of 50 documents
+works things out once; after `make sync-flights` the existing flights follow the new rules.
+
+**Test it:** run `make sync-flights` and open Travel: each flight is listed once, and the traveller
+filter has each person once. Tick 20 documents in Invoices and delete them: no error.

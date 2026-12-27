@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.crypto import decrypt, encrypt
 from app.db import get_sessionmaker, user_session
-from app.documents.service import delete_document
+from app.documents.service import delete_documents as delete_together
 from app.google.oauth import INVALID_GRANT, INVALID_TOKEN, GoogleClient, GoogleError, Http
 from app.models import (
     ConnectedAccount,
@@ -167,24 +167,15 @@ def disconnect(
             raise
     deleted = 0
     if delete_documents:
-        ids = list(
-            db.scalars(
-                select(Document.id).where(
-                    Document.user_id == account.user_id,
-                    Document.connected_account_id == account.id,
-                )
+        documents = db.scalars(
+            select(Document)
+            .where(
+                Document.user_id == account.user_id,
+                Document.connected_account_id == account.id,
             )
-        )
-        for document_id in ids:
-            # Looked up again: one deleted earlier may have taken this one with it (merged pages).
-            document = db.scalars(
-                select(Document).where(
-                    Document.user_id == account.user_id, Document.id == document_id
-                )
-            ).one_or_none()
-            if document is not None:
-                delete_document(db, storage, document)  # commits
-                deleted += 1
+            .order_by(Document.seq)
+        ).all()
+        deleted = delete_together(db, storage, documents)  # commits
     account_id = account.id
     db.delete(account)
     db.commit()

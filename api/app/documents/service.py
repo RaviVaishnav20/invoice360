@@ -568,12 +568,30 @@ def delete_document(db: Session, storage: Storage, document: Document) -> None:
     delete_files(storage, prefixes)
 
 
+def delete_documents(db: Session, storage: Storage, documents: Sequence[Document]) -> int:
+    """Delete one user's documents as `delete_document` does, all in one commit, working out
+    transfers, trips and flights once at the end: that takes seconds, whatever the number
+    (S-34.28). Returns how many were deleted; one that went with an earlier one isn't counted."""
+    if not documents:
+        return 0
+    deleted, prefixes = _remove(db, documents)
+    db.commit()
+    delete_files(storage, prefixes)
+    return deleted
+
+
 def remove_document(db: Session, document: Document) -> list[str]:
     """Delete `document`'s rows as `delete_document` does, without committing. Returns the storage
     prefixes of its files and of the documents that go with it, to delete after the commit."""
+    return _remove(db, [document])[1]
+
+
+def _with_parts(db: Session, document: Document) -> list[uuid.UUID]:
+    """The document, those merged into it and the parts cut from it, at any depth: a merged
+    document may hold merged ones, and a part parts of its own (S-34.12)."""
     ids = [document.id]
     level = [document.id]
-    while level:  # a merged document may hold merged ones, and a part parts of its own (S-34.12)
+    while level:
         level = list(
             db.scalars(
                 select(Document.id).where(
@@ -583,16 +601,31 @@ def remove_document(db: Session, document: Document) -> list[str]:
             ).all()
         )
         ids += level
-    prefixes = [document_prefix(document.user_id, d) for d in ids]
-    restore_for_deleted(db, document.user_id, ids)  # its invoice no longer replaces a screenshot
-    regroup_for_deleted(db, document.user_id, ids)  # nor stands for a booking or a purchase
-    account_id = statement_account(db, document.id)
-    db.delete(document)
-    db.flush()  # its invoice, statement and trip items go with it
-    refresh_accounts(db, document.user_id, [account_id])  # rows it held count on other statements
-    group_trips(db, document.user_id)  # trips keep their dates without it, or go
-    sync_flights(db, document.user_id)  # its flights go, unless another document names them
-    return prefixes
+    return ids
+
+
+def _remove(db: Session, documents: Sequence[Document]) -> tuple[int, list[str]]:
+    user_id = documents[0].user_id
+    ids: dict[uuid.UUID, None] = {}  # in order, each once
+    chosen: list[Document] = []
+    for document in documents:
+        if document.id not in ids:
+            chosen.append(document)
+            ids.update(dict.fromkeys(_with_parts(db, document)))
+    prefixes = [document_prefix(user_id, d) for d in ids]
+    restore_for_deleted(db, user_id, list(ids))  # their invoices no longer replace a screenshot
+    regroup_for_deleted(db, user_id, list(ids))  # nor stand for a booking or a purchase
+    account_ids = list(dict.fromkeys(statement_account(db, d.id) for d in chosen))
+    db.execute(
+        delete(Document)
+        .where(Document.user_id == user_id, Document.id.in_(list(ids)))
+        .execution_options(synchronize_session="fetch")
+    )
+    db.flush()  # the invoices, statements and trip items go with them
+    refresh_accounts(db, user_id, account_ids)  # rows they held count on other statements
+    group_trips(db, user_id)  # trips keep their dates without them, or go
+    sync_flights(db, user_id)  # their flights go, unless another document names them
+    return len(chosen), prefixes
 
 
 def forget_readings(db: Session, document: Document) -> None:
