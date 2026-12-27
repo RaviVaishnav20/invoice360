@@ -10,9 +10,13 @@ files are read, not run, to find those names: a literal first argument, or the t
 import ast
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
+from sqlalchemy.exc import DBAPIError
 
+from app import health
+from app.db import get_engine
 from app.main import app
 
 TESTS = Path(__file__).parent
@@ -106,3 +110,11 @@ def test_errors_carry_them_too() -> None:
         response = client.get("/auth/me")
     assert response.status_code == 401
     assert response.headers["x-frame-options"] == "DENY"
+
+
+def test_a_failed_query_never_repeats_its_values(clean_state: None) -> None:
+    """Its message can reach a log, and its values are the user's data (S-34.27)."""
+    for engine in (get_engine(), health._engine()):
+        with engine.connect() as conn, pytest.raises(DBAPIError) as failed:
+            conn.execute(text("SELECT :name FROM no_such_table"), {"name": "Lata Menon"})
+        assert "Lata Menon" not in str(failed.value)

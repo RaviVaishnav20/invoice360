@@ -19,7 +19,7 @@ from app.auth.deps import (
     get_view_as_store,
 )
 from app.auth.e2e import is_e2e_account
-from app.auth.lockout import LoginLockout
+from app.auth.lockout import SIGNED_IN, LoginLockout
 from app.auth.passwords import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -29,11 +29,12 @@ from app.auth.passwords import (
     verify_password,
 )
 from app.auth.sessions import SessionStore
+from app.auth.temporary import temporary_password_allowed
 from app.config import get_settings
 from app.db import get_db
 from app.models import User, UserStatus
 from app.profile import DisplayCurrency, HomeCountry
-from app.ratelimit import limit_sign_in, record_sign_in_failure
+from app.ratelimit import client_ip, limit_sign_in, record_sign_in_failure
 from app.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
@@ -116,8 +117,9 @@ def login(
 ) -> User:
     settings = get_settings()
     email = normalize_email(body.email)
+    address = client_ip(request)
 
-    if lockout.is_locked(email):
+    if lockout.is_locked(email, address):
         logger.info("Login refused: account locked")
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, LOCKED)
 
@@ -131,7 +133,7 @@ def login(
         password_ok = verify_password(user.password_hash, body.password)
 
     if user is None or not password_ok:
-        lockout.record_failure(email)
+        lockout.record_failure(email, address)
         record_sign_in_failure(client, request)
         logger.info("Login failed")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, BAD_CREDENTIALS)
@@ -140,7 +142,7 @@ def login(
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(status.HTTP_403_FORBIDDEN, DISABLED)
 
-    lockout.clear(email)
+    lockout.clear(email, address)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
         db.commit()
@@ -189,6 +191,7 @@ def logout(
 
 @router.get("/me", response_model=UserOut, responses={401: {}})
 @view_as_allowed
+@temporary_password_allowed
 def me(request: Request, user: CurrentUser, db: Annotated[Session, Depends(get_db)]) -> UserOut:
     out = UserOut.model_validate(user)
     state = current_view_as(request)
@@ -226,6 +229,7 @@ def update_me(
 
 
 @router.post("/password", response_model=UserOut, responses={400: {}, 401: {}, 429: {}})
+@temporary_password_allowed
 def change_password(
     body: PasswordChange,
     request: Request,
@@ -235,15 +239,16 @@ def change_password(
     lockout: Annotated[LoginLockout, Depends(get_lockout)],
 ) -> User:
     """Change your own password. Ends your other sessions and keeps this one. Wrong current
-    passwords count towards the same lockout as sign-in, so a stolen session can't guess it."""
-    if lockout.is_locked(user.email):
+    passwords lock it as sign-in locks, whatever the address, so a stolen session can't guess
+    it."""
+    if lockout.is_locked(user.email, SIGNED_IN):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, LOCKED)
     if not verify_password(user.password_hash, body.current_password):
-        lockout.record_failure(user.email)
+        lockout.record_failure(user.email, SIGNED_IN)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, WRONG_CURRENT_PASSWORD)
     if body.new_password == body.current_password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, SAME_PASSWORD)
-    lockout.clear(user.email)
+    lockout.clear(user.email, SIGNED_IN)
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
     db.commit()

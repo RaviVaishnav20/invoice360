@@ -28,7 +28,7 @@ async function Shell({ children }: { children: ReactNode }) {
   const viewing = user.viewAs !== null;
   return (
     <ViewAsProvider viewAs={user.viewAs}>
-      <NotificationsProvider enabled={!viewing}>
+      <NotificationsProvider enabled={!viewing && !user.mustChangePassword}>
         <div className="flex min-h-dvh flex-1" data-testid="app-shell">
           <Sidebar user={user} />
           <div className="flex min-w-0 flex-1 flex-col">

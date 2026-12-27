@@ -16,6 +16,7 @@ from app.admin.views import ADMIN_VIEWS, USER_TABLES, Source
 from app.auth.e2e import is_e2e_account
 from app.auth.lockout import LoginLockout
 from app.auth.sessions import SessionStore
+from app.auth.temporary import CHOOSE_PASSWORD, is_temporary_password_allowed
 from app.config import get_settings
 from app.db import get_db, scope_to_user
 from app.models import User, UserRole, UserStatus
@@ -37,7 +38,12 @@ def get_view_as_store(client: Annotated[redis.Redis, Depends(get_redis)]) -> Vie
 
 def get_lockout(client: Annotated[redis.Redis, Depends(get_redis)]) -> LoginLockout:
     settings = get_settings()
-    return LoginLockout(client, settings.login_max_failures, settings.login_lockout_seconds)
+    return LoginLockout(
+        client,
+        settings.login_max_failures,
+        settings.login_max_failures_all_ips,
+        settings.login_lockout_seconds,
+    )
 
 
 def get_current_user(
@@ -51,6 +57,9 @@ def get_current_user(
 
     Scopes the request's database session to this user (`SET LOCAL app.user_id` in each
     transaction), so row-level security shows only their rows for the rest of the request.
+
+    A user who still has a temporary password gets 403 from every endpoint not marked with
+    `@temporary_password_allowed` (S-34.27).
 
     While an admin's session is viewing as another user (S-15.2), only endpoints marked with
     `@view_as_allowed` answer; every other one gets 403. The view-as is kept on `request.state`."""
@@ -66,13 +75,16 @@ def get_current_user(
     ):
         sessions.delete(token)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, NOT_SIGNED_IN)
+    endpoint = request.scope.get("endpoint")
+    if user.must_change_password and not is_temporary_password_allowed(endpoint):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, CHOOSE_PASSWORD)
     scope_to_user(db, user.id)
     view_as = view_as_store.get(token)
     if view_as is not None and user.role != UserRole.ADMIN:  # no longer an admin
         view_as_store.end(token)
         view_as = None
     request.state.view_as = view_as
-    if view_as is not None and not is_view_as_allowed(request.scope.get("endpoint")):
+    if view_as is not None and not is_view_as_allowed(endpoint):
         raise HTTPException(status.HTTP_403_FORBIDDEN, NOT_WHILE_VIEWING)
     return user
 

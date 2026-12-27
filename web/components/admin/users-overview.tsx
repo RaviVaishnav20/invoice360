@@ -28,8 +28,8 @@ const COLUMNS: { key: SortKey; label: string; numeric?: boolean }[] = [
 
 /**
  * Each user's invoices (last 12 months), spend this month in AED, invoices to review and last
- * upload: the same figures as their own Overview (S-15.1). Spending only, never balances or
- * documents (architecture §13). "View as" opens a user's dashboard read-only (S-15.2).
+ * upload: the same figures as their own Overview (S-15.1), less money sent to others (S-34.27).
+ * Spending only, never balances or documents (architecture §13). "View as" opens a user's dashboard read-only (S-15.2).
  */
 export function UsersOverview({
   rows,
@@ -115,7 +115,8 @@ export function UsersOverview({
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Invoices from the last 12 months, as on each user&apos;s Overview.
+        Invoices from the last 12 months, as on each user&apos;s Overview. Money sent to others
+        isn&apos;t included.
       </p>
     </section>
   );

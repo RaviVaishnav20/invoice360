@@ -517,5 +517,13 @@ def test_app_admin_has_no_access(asha: User, table: str) -> None:
 
 
 def test_no_admin_view_shows_statements_or_transactions(owner_engine: Any) -> None:
-    # Only the admin ledger, which shows statement spend lines and none of their columns (S-29.4).
-    assert admin_views_reading(owner_engine, "statements", "transactions") == ADMIN_LEDGER
+    # Only the admin ledger, which shows statement spend lines and none of their columns (S-29.4),
+    # and trip items, which read a row's type only to leave out money sent to others (S-34.27).
+    assert admin_views_reading(owner_engine, "statements") == []
+    assert admin_views_reading(owner_engine, "transactions") == [
+        *ADMIN_LEDGER,
+        "admin_spending_trip_items",
+    ]
+    with owner_engine.connect() as conn:
+        items = conn.execute(text("SELECT * FROM admin_spending_trip_items LIMIT 0"))
+        assert list(items.keys()) == ["id", "user_id", "trip_id", "invoice_id", "role", "line_id"]

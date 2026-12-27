@@ -329,6 +329,8 @@ def test_view_as(viewing: TestClient, client: TestClient, scenario: Scenario) ->
     # The admin never sees that a transfer exists (§13): its cost is a fee with no bank row.
     assert own.pop("Bank and transfer fees") == (0, 1)
     assert shown.pop("Bank and transfer fees") == (0, 0)
+    # Nor money sent to others (S-34.27).
+    assert own.pop("Transfers to others") == (0, 1)
     assert shown == own
     assert viewing.put(
         f"/invoices/{s.unlinked}/paid-with", json={"account_id": None}
