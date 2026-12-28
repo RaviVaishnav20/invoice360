@@ -963,7 +963,7 @@ Press "Continue without it": it becomes "Processed" with "Page 16 left out." (Or
 
 ### S-34.32 Text files as documents
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-34.31 · **Architecture:** §4.1, §11
+**Status:** Done · **Size:** M · **Depends on:** S-34.31 · **Architecture:** §4.1, §11
 
 **Story:** As a user whose travel bookings exist only as text copied from Flipkart, I want to
 upload a `.txt` file like any other bill.
@@ -987,7 +987,7 @@ and the flights show in Travel in the right year.
 
 ### S-34.33 Fees that are also shipping count once
 
-**Status:** Ready for test · **Size:** S · **Depends on:** S-34.32 · **Architecture:** §6.3
+**Status:** Done · **Size:** S · **Depends on:** S-34.32 · **Architecture:** §6.3
 
 **Story:** As a user, I don't want correct Flipkart invoices in review.
 
