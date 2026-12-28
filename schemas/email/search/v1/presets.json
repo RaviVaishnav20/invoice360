@@ -189,6 +189,7 @@
   "date_ranges": {
     "12m": {"label": "Last 12 months", "months": 12},
     "3y": {"label": "Last 3 years", "months": 36},
-    "all": {"label": "All time", "months": null}
+    "all": {"label": "All time", "months": null},
+    "custom": {"label": "Custom dates", "months": null, "custom": true}
   }
 }

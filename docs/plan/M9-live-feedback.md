@@ -884,7 +884,7 @@ filter has each person once. Tick 20 documents in Invoices and delete them: no e
 
 ### S-34.29 No promotions in the email list
 
-**Status:** Ready for test · **Size:** S · **Depends on:** S-34.28 · **Architecture:** §8.3
+**Status:** Done · **Size:** S · **Depends on:** S-34.28 · **Architecture:** §8.3
 
 **Story:** As a user who reviews 50 emails at a time, I don't want promotions among them.
 
@@ -903,3 +903,24 @@ counted; Playwright shows and hides a promotion.
 
 **Test it:** on the Email tab start a new "All bills" search (an old one keeps its old query): the
 list has no promotions, and "Show hidden" shows any that got past Gmail.
+
+### S-34.30 Search email between two dates
+
+**Status:** Ready for test · **Size:** S · **Depends on:** S-34.29 · **Architecture:** §8.3
+
+**Story:** As a user looking for one period's bills, I want to search Gmail from one day to
+another, not only the last 12 months, 3 years or all time.
+
+**Tasks**
+- [x] "Dates" has "Custom dates", with From and To (To starts at today). Both days are included,
+  with any preset but one that fixes its own start date, and with a custom Gmail search.
+- [x] The day's edges are midnight in Dubai, sent to Gmail as Unix seconds, since Gmail reads plain
+  dates in Pacific time.
+- [x] A missing date, From after To, or From in the future is refused with a short message, in the
+  browser and by the API.
+
+**Acceptance criteria:** pytest covers the query, the day edges and the refusals; Vitest covers the
+form's check; Playwright sends a custom-date search and a preset-range one.
+
+**Test it:** on the Email tab press "New search", choose "Custom dates" and a From and To a few
+weeks apart, and search: every email listed was sent between those days.

@@ -107,6 +107,8 @@ def _search(args: argparse.Namespace) -> int:
                 date_range=args.range,
                 custom_query=args.query,
                 today=dt.datetime.now(dt.UTC).date(),
+                date_from=args.date_from,
+                date_to=args.date_to,
             )
         except SearchError as exc:
             raise SystemExit(str(exc)) from None
@@ -156,6 +158,12 @@ def main(argv: list[str] | None = None) -> int:
     search.add_argument("--preset", default="all_bills", choices=list(found.presets))
     search.add_argument("--range", default="12m", choices=list(found.date_ranges))
     search.add_argument("--query", help="the Gmail search, for --preset custom")
+    search.add_argument(
+        "--from", dest="date_from", type=dt.date.fromisoformat, help="YYYY-MM-DD, --range custom"
+    )
+    search.add_argument(
+        "--to", dest="date_to", type=dt.date.fromisoformat, help="YYYY-MM-DD, --range custom"
+    )
     search.add_argument("--pages", type=int, default=1, help="pages of 50 to load")
     following = commands.add_parser("next", help="load the next page of a search")
     following.add_argument("--email", required=True, help="the user")

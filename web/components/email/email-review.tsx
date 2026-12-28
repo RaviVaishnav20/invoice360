@@ -30,6 +30,7 @@ import {
   type ConnectedAccount,
 } from "@/lib/connected-accounts";
 import {
+  CUSTOM_DATES,
   FILTERS,
   LATEST_SESSION_PATH,
   POLL_MS,
@@ -39,10 +40,12 @@ import {
   advancePath,
   backPath,
   allTicked,
+  customDatesError,
   decisionsPath,
   filterCounts,
   filterRows,
   isHidden,
+  localToday,
   nextStep,
   pagePath,
   pageSummary,
@@ -624,19 +627,26 @@ function SearchForm({
   const [preset, setPreset] = useState(presets.presets[0]?.key ?? "");
   const [dateRange, setDateRange] = useState(presets.dateRanges[0]?.key ?? "");
   const [query, setQuery] = useState("");
+  const today = localToday();
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState(today);
   const since = presets.presets.find((p) => p.key === preset)?.since ?? null;
+  const ownDates = !since && dateRange === CUSTOM_DATES;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    const wrong = ownDates ? customDatesError(dateFrom, dateTo, today) : null;
+    setError(wrong);
+    if (wrong) return;
     setBusy(true);
-    setError(null);
     const result = await callApi<unknown>("POST", SESSIONS_PATH, {
       account_id: accountId,
       preset,
       date_range: dateRange,
       query: preset === CUSTOM ? query : null,
+      ...(ownDates ? { date_from: dateFrom, date_to: dateTo } : {}),
     });
     setBusy(false);
     if (!result.ok) setError(result.message);
@@ -708,6 +718,32 @@ function SearchForm({
           )}
         </div>
       </div>
+      {ownDates && (
+        <div className="grid grid-cols-2 gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="mail-from">From</Label>
+            <Input
+              id="mail-from"
+              type="date"
+              value={dateFrom}
+              max={dateTo || today}
+              onChange={(e) => setDateFrom(e.target.value)}
+              required
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="mail-to">To</Label>
+            <Input
+              id="mail-to"
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) => setDateTo(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+      )}
       {preset === CUSTOM && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="mail-query">Gmail search</Label>

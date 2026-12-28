@@ -25,6 +25,8 @@ import {
   pageSummary,
   parseEmail,
   parsePage,
+  customDatesError,
+  localToday,
   parsePresets,
   parseSession,
   previewKind,
@@ -509,5 +511,32 @@ describe("new from Gmail (S-32.3)", () => {
   it("has no New chip inside the New view", () => {
     expect(NEW_FILTERS.map((f) => f.key)).not.toContain("new");
     expect(NEW_FILTERS[0].key).toBe("all");
+  });
+});
+
+describe("custom dates (S-34.30)", () => {
+  const today = "2026-12-28";
+
+  it("accepts a range, a single day and a range ending in the future", () => {
+    expect(customDatesError("2026-03-01", "2026-04-30", today)).toBeNull();
+    expect(customDatesError(today, today, today)).toBeNull();
+    expect(customDatesError("2026-12-01", "2027-01-31", today)).toBeNull();
+  });
+
+  it("says what is wrong, in the API's words", () => {
+    expect(customDatesError("", "2026-04-30", today)).toBe("Choose the from and to dates.");
+    expect(customDatesError("2026-03-01", "", today)).toBe("Choose the from and to dates.");
+    expect(customDatesError("2026-05-01", "2026-04-30", today)).toBe(
+      "The from date must be on or before the to date.",
+    );
+    expect(customDatesError("2026-12-29", "2026-12-30", today)).toBe(
+      "The from date can't be in the future.",
+    );
+  });
+
+  it("takes today from this device's clock, not UTC", () => {
+    // 01:30 on 1 Jan in this device's time zone, whatever UTC says.
+    expect(localToday(new Date(2027, 0, 1, 1, 30))).toBe("2027-01-01");
+    expect(localToday(new Date(2026, 8, 5))).toBe("2026-09-05");
   });
 });

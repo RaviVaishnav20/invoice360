@@ -463,7 +463,9 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    attachment searches (invoice, receipt, tax invoice, فاتورة) and known sender domains (S-31.1:
    the presets are data, `schemas/email/search/v1/presets.json`; what Gmail files
    under Promotions is left out of every preset and of sync, unless it has a PDF or is also under
-   Purchases, S-34.29; a custom query is sent as typed). Date range: last 12 months, 3 years, or all. A preset may fix its own start date
+   Purchases, S-34.29; a custom query is sent as typed). Date range: last 12 months, 3 years, all, or custom dates (S-34.30): from one day to
+   another, both included, sent as `after:` and `before:` in Unix seconds at midnight in Dubai,
+   because Gmail reads plain dates in Pacific time. A preset may fix its own start date
    (`after`): "Airline emails since 2017" (S-34.20) always searches from 1 Jan 2017, and the date
    range is shown as "Since 2017". In that search boarding passes and flight bookings with no
    price are ticked by default: they are read as travel records, for the Travel page.
