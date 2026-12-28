@@ -225,7 +225,7 @@ def test_a_page_that_fails_the_model_check_is_repaired_once(
     assert len(transactions_of(asha.id)) == 2
 
 
-def test_a_page_that_still_fails_fails_the_document_and_saves_nothing(
+def test_a_page_that_still_fails_the_schema_is_saved_without_it(
     monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
 ) -> None:
     good = ONE_PAGE[0]
@@ -234,9 +234,25 @@ def test_a_page_that_still_fails_fails_the_document_and_saves_nothing(
     fake_statement_pages(monkeypatch, [good, bad, good])
     document_id = upload_pdf(asha_client, monkeypatch, 3)
 
+    document = document_of(asha.id, document_id)
+    assert document.status == "needs_review"  # S-34.31: the other pages are saved
+    assert document.rejection_reason is not None
+    assert document.rejection_reason.endswith("Page 2 couldn't be read by the AI model.")
+    assert len(transactions_of(asha.id)) == 2
+    assert kept_pages(asha.id, document_id) == [1, 3]
+
+
+def test_a_statement_with_no_page_read_still_fails(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    good = ONE_PAGE[0]
+    assert isinstance(good, dict)
+    bad = {**good, "transactions": [{"date": "not a date", "debit": "1.00", "credit": None}]}
+    fake_statement_pages(monkeypatch, [bad, bad])
+    document_id = upload_pdf(asha_client, monkeypatch, 2)
+
     assert document_of(asha.id, document_id).status == "failed"
     assert statement_of(asha.id, document_id) is None
-    assert transactions_of(asha.id) == []
 
 
 def test_an_ai_error_on_one_page_fails_the_document(
@@ -286,7 +302,7 @@ def test_a_refused_page_is_put_back_on_the_queue_and_read_alone(
     assert kept_pages(asha.id, document_id) == []  # saved: the kept answers are deleted
 
 
-def test_a_page_still_refused_fails_naming_it_and_try_again_reads_only_it(
+def test_a_page_still_refused_is_saved_without_it_and_retry_reads_only_it(
     monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
 ) -> None:
     requeue_at_most(monkeypatch, 1)
@@ -298,21 +314,30 @@ def test_a_page_still_refused_fails_naming_it_and_try_again_reads_only_it(
     router = fake_statement_pages(monkeypatch, [good, refusals, good])
     document_id = upload_pdf(asha_client, monkeypatch, 3)
 
+    # S-34.31: on its last try the statement is saved from pages 1 and 3.
     document = document_of(asha.id, document_id)
-    assert document.status == "failed"
-    assert document.rejection_reason == "Page 2 couldn't be read by the AI model"
+    assert document.status == "needs_review"
+    assert document.rejection_reason == (
+        "Added Emirates NBD credit card ••4821 from this statement. 2 transactions read. "
+        "Page 2 couldn't be read by the AI model."
+    )
     assert router.calls == {1: 1, 2: 2, 3: 1}
     assert kept_pages(asha.id, document_id) == [1, 3]
-    assert statement_of(asha.id, document_id) is None
+    assert len(transactions_of(asha.id)) == 2
+    detail = asha_client.get(f"/documents/{document_id}").json()
+    assert detail["unread_pages"] == [2]
 
     router.pages[1] = good  # the model reads it now
-    response = asha_client.post(f"/documents/{document_id}/try-again")
+    response = asha_client.post(f"/documents/{document_id}/retry-pages")
     assert response.status_code == 200, response.text
 
-    assert document_of(asha.id, document_id).status == "processed"
+    document = document_of(asha.id, document_id)
+    assert document.status == "processed"
+    assert "couldn't be read" not in (document.rejection_reason or "")
     assert router.calls == {1: 1, 2: 3, 3: 1}  # pages 1 and 3 were not read again
     assert len(transactions_of(asha.id)) == 3
     assert kept_pages(asha.id, document_id) == []
+    assert asha_client.get(f"/documents/{document_id}").json()["unread_pages"] == []
 
 
 def test_several_refused_pages_are_all_named(
@@ -323,9 +348,136 @@ def test_several_refused_pages_are_all_named(
     fake_statement_pages(monkeypatch, [refused(1), good, refused(3), refused(4)])
     document_id = upload_pdf(asha_client, monkeypatch, 4)
 
-    assert document_of(asha.id, document_id).rejection_reason == (
-        "Pages 1, 3 and 4 couldn't be read by the AI model"
+    document = document_of(asha.id, document_id)
+    assert document.status == "needs_review"
+    assert document.rejection_reason is not None
+    assert document.rejection_reason.endswith("Pages 1, 3 and 4 couldn't be read by the AI model.")
+
+
+def test_a_statement_with_every_page_refused_fails_naming_them(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    requeue_at_most(monkeypatch, 3)
+    router = fake_statement_pages(monkeypatch, [refused(1), refused(2)])
+    document_id = upload_pdf(asha_client, monkeypatch, 2)
+
+    document = document_of(asha.id, document_id)
+    assert document.status == "failed"
+    assert document.rejection_reason == "Pages 1 and 2 couldn't be read by the AI model"
+    # Requeued STATEMENT_REFUSED_REQUEUE_MAX (2) times, not LLM_REQUEUE_MAX (3).
+    assert router.calls == {1: 3, 2: 3}
+    assert statement_of(asha.id, document_id) is None
+
+
+# --- One failed page doesn't fail the statement (S-34.31) ---
+
+
+def test_refused_pages_are_requeued_only_statement_refused_requeue_max_times(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    limited = get_settings().model_copy(
+        update={"llm_requeue_max": 10, "statement_refused_requeue_max": 1}
     )
+    monkeypatch.setattr(tasks, "get_settings", lambda: limited)
+    good = ONE_PAGE[0]
+    router = fake_statement_pages(monkeypatch, [good, good, refused(3)])
+    document_id = upload_pdf(asha_client, monkeypatch, 3)
+
+    assert router.calls == {1: 1, 2: 1, 3: 2}  # one requeue, then saved without page 3
+    assert document_of(asha.id, document_id).status == "needs_review"
+    assert len(transactions_of(asha.id)) == 2
+
+
+def test_a_missing_middle_page_keeps_the_page_numbers(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    requeue_at_most(monkeypatch, 0)
+    good = ONE_PAGE[0]
+    fake_statement_pages(monkeypatch, [good, refused(2), good])
+    document_id = upload_pdf(asha_client, monkeypatch, 3)
+
+    statement = statement_of(asha.id, document_id)
+    assert statement is not None
+    pages = {p["page_no"]: p for p in statement.pages}
+    assert sorted(pages) == [1, 2, 3]
+    assert pages[2]["read_from"] == extract.UNREAD
+    assert pages[2]["rows"] == 0
+    assert [t.amount_page_no for t in transactions_of(asha.id)] == [1, 3]
+
+
+def test_continue_without_the_page_settles_the_statement(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    requeue_at_most(monkeypatch, 0)
+    good = ONE_PAGE[0]
+    router = fake_statement_pages(monkeypatch, [good, good, refused(3)])
+    document_id = upload_pdf(asha_client, monkeypatch, 3)
+    assert document_of(asha.id, document_id).status == "needs_review"
+
+    response = asha_client.post(f"/documents/{document_id}/skip-pages")
+    assert response.status_code == 200, response.text
+    assert response.json()["unread_pages"] == []
+
+    document = document_of(asha.id, document_id)
+    assert document.status == "processed"
+    assert document.rejection_reason is not None
+    assert document.rejection_reason.endswith("2 transactions read. Page 3 left out.")
+    assert (document.extraction or {})["statement"]["read"]["pages_skipped"] == [3]
+    assert kept_pages(asha.id, document_id) == []
+    assert router.calls == {1: 1, 2: 1, 3: 1}  # no AI call to go on without it
+    assert len(transactions_of(asha.id)) == 2
+
+    # Nothing left to retry or skip.
+    assert asha_client.post(f"/documents/{document_id}/skip-pages").status_code == 409
+    assert asha_client.post(f"/documents/{document_id}/retry-pages").status_code == 409
+
+
+def test_a_page_still_refused_on_retry_is_listed_again_at_once(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    requeue_at_most(monkeypatch, 0)
+    good = ONE_PAGE[0]
+    router = fake_statement_pages(monkeypatch, [good, refused(2)])
+    document_id = upload_pdf(asha_client, monkeypatch, 2)
+    requeue_at_most(monkeypatch, 5)  # a retry is never requeued, however high the limit
+
+    response = asha_client.post(f"/documents/{document_id}/retry-pages")
+    assert response.status_code == 200, response.text
+
+    assert router.calls == {1: 1, 2: 2}  # page 2 once more, page 1 reused
+    assert document_of(asha.id, document_id).status == "needs_review"
+    assert asha_client.get(f"/documents/{document_id}").json()["unread_pages"] == [2]
+    assert len(transactions_of(asha.id)) == 1  # replaced, not added again
+
+
+def test_a_page_left_out_stays_left_out_when_read_again(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    requeue_at_most(monkeypatch, 0)
+    good = ONE_PAGE[0]
+    fake_statement_pages(monkeypatch, [good, refused(2)])
+    document_id = upload_pdf(asha_client, monkeypatch, 2)
+    assert asha_client.post(f"/documents/{document_id}/skip-pages").status_code == 200
+
+    run_extract_again(asha.id, document_id)
+
+    document = document_of(asha.id, document_id)
+    assert document.status == "processed"
+    assert document.rejection_reason is not None
+    assert document.rejection_reason.endswith("Page 2 left out.")
+
+
+def test_retry_and_skip_need_a_statement_with_unread_pages(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    fake_statement_pages(monkeypatch, [ONE_PAGE[0]])
+    document_id = upload_pdf(asha_client, monkeypatch, 1)
+    assert document_of(asha.id, document_id).status == "processed"
+
+    for action in ("retry-pages", "skip-pages"):
+        response = asha_client.post(f"/documents/{document_id}/{action}")
+        assert response.status_code == 409
+        assert response.json()["detail"] == "This statement has no pages waiting to be read."
 
 
 def test_after_another_ai_error_a_second_run_calls_only_the_failed_page(

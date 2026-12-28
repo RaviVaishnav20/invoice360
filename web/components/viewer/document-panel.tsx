@@ -36,6 +36,9 @@ import {
   processAnywayUrl,
   readAgainAs,
   tryAgainUrl,
+  retryPagesUrl,
+  skipPagesUrl,
+  unreadPagesActions,
   replaceUrl,
   retakeUrl,
   sendFix,
@@ -285,12 +288,14 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
   const href = statementHref(doc.statementId, doc.status);
   if (!href) return null;
   const review = doc.status === "needs_review";
+  // In review for pages that couldn't be read (S-34.31), not always for balances.
+  const unbalanced = review && doc.statements.some((part) => part.checkStatus === "failed");
   if (doc.statements.length > 1) {
     return (
       <div data-testid="statement-bar" className="flex flex-col gap-2 border-b px-4 py-3">
         <p className="text-sm text-muted-foreground">
           {doc.statements.length} statements in this PDF.
-          {review && " Some balances don't add up. Check the marked months."}
+          {unbalanced && " Some balances don't add up. Check the marked months."}
         </p>
         <ul className="flex flex-wrap gap-2" aria-label="Statements">
           {doc.statements.map((part) => {
@@ -320,7 +325,7 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
       className="flex items-center justify-between gap-2 border-b px-4 py-3"
     >
       <p className="text-sm text-muted-foreground">
-        {review ? "Some balances don't add up. Check the rows." : "A statement."}
+        {unbalanced ? "Some balances don't add up. Check the rows." : "A statement."}
       </p>
       <FromLink
         href={href}
@@ -448,7 +453,9 @@ function FixBar({
   const [triesUsedUp, setTriesUsedUp] = useState(false);
   const prompt = triesUsedUp ? null : fixes.password;
 
-  if (!fixes.reason && !fixes.replace && !fixes.processAnyway) return null;
+  if (!fixes.reason && !fixes.replace && !fixes.processAnyway && fixes.unreadPages.length === 0)
+    return null;
+  const unread = fixes.unreadPages.length > 0 ? unreadPagesActions(fixes.unreadPages) : null;
 
   const run = async (path: string, file?: File) => send(() => sendFix(path, file));
 
@@ -517,6 +524,21 @@ function FixBar({
             onClick={() => void run(keepKindUrl(doc.id))}
           >
             {keepLabel(fixes.mismatch.said)}
+          </Button>
+        </div>
+      )}
+      {unread && (
+        <div className="flex flex-wrap gap-2" data-testid="unread-pages">
+          <Button size="sm" disabled={busy} onClick={() => void run(retryPagesUrl(doc.id))}>
+            {unread.retry}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void run(skipPagesUrl(doc.id))}
+          >
+            {unread.skip}
           </Button>
         </div>
       )}

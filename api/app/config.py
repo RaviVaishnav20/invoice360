@@ -182,6 +182,10 @@ class Settings(BaseSettings):
     # A statement's pages are read in parallel, this many at a time (S-25.2). The rate limiter
     # still applies to each call.
     statement_page_concurrency: int = Field(default=4, ge=1, le=16)
+    # How often a statement whose pages the AI model refused is put back on the queue before it
+    # is saved without those pages, for the user to retry or leave out (S-34.31). A model's
+    # guardrail refuses the same page every time, so keep it low.
+    statement_refused_requeue_max: int = Field(default=2, ge=0)
     # A digital statement page is read from its text, as markdown with no image, and read again
     # from its image only when its balances don't add up (S-34.24). Off until `make
     # eval-statements` shows it is as accurate as reading the images.

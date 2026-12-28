@@ -35,7 +35,9 @@ A stage whose AI call hits a rate limit (a 429 from the provider after its own r
 limiter having no room, S-17.2), or a statement some of whose pages the model refused (S-34.23,
 `PagesNotRead`), is put back on the queue with a growing, jittered delay, up to
 `LLM_REQUEUE_MAX` times; the document keeps its status meanwhile. A statement that still has
-refused pages then fails saying which ("Page 7 couldn't be read by the AI model"). Database and
+refused pages after `STATEMENT_REFUSED_REQUEUE_MAX` requeues is saved without them, for the user to
+retry or leave them out (S-34.31); one none of whose pages were read fails saying which ("Page 7
+couldn't be read by the AI model"). Database and
 Redis connection errors are retried with backoff. A bulk or Gmail document whose user's monthly AI
 budget is reached waits as `paused` instead of running `triage` or `extract` (S-33.2,
 `app.budget`); it goes on from that stage later. When a stage gives up, the document
@@ -74,7 +76,7 @@ from app.pipeline.statement import route_statement
 from app.pipeline.travel_record import extract_travel_record
 from app.pipeline.triage import triage_document
 from app.pipeline.validate import validate_document
-from app.statements.extract import PagesNotRead
+from app.statements.extract import LAST_TRY, PagesNotRead
 from app.statements.tables import is_table, triage_table
 from app.worker import celery_app
 
@@ -372,11 +374,19 @@ def _finished(user_id: str, document_id: str) -> None:
 
 def _make_task(stage: Stage) -> Task[Any, Any]:
     def run(self: UserDocumentTask, user_id: str, document_id: str) -> bool:
+        settings = get_settings()
+        # Refused statement pages are left out on this try, not requeued again (S-34.31).
+        last_try = self.request.retries >= min(
+            settings.statement_refused_requeue_max, settings.llm_requeue_max
+        )
+        token = LAST_TRY.set(last_try)
         try:
             return run_stage(stage, user_id, document_id)
         except LLMProviderError as exc:
             if not is_requeued(exc):
                 raise
+            if isinstance(exc, PagesNotRead) and last_try:
+                raise  # no page of the statement could be read: it fails now
             delay = requeue_delay(self.request.retries, exc.retry_after)
             log.warning(
                 "stage %s: %s for document %s; back on the queue in %.0fs",
@@ -387,8 +397,10 @@ def _make_task(stage: Stage) -> Task[Any, Any]:
             )
             # Past LLM_REQUEUE_MAX this raises `exc`, and on_failure marks the document failed.
             raise self.retry(
-                exc=exc, countdown=delay, max_retries=get_settings().llm_requeue_max
+                exc=exc, countdown=delay, max_retries=settings.llm_requeue_max
             ) from None
+        finally:
+            LAST_TRY.reset(token)
 
     run.__name__ = stage.name
     return celery_app.task(

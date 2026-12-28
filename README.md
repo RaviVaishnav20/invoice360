@@ -152,6 +152,10 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **Statement pages (S-25.2):** a PDF statement is read one page per AI call, in parallel,
   `STATEMENT_PAGE_CONCURRENCY` (4) calls at a time per statement; the rate limits above still
   apply to each call. Its rows are saved in `statements` and `transactions`.
+- **Unreadable statement pages (S-34.31):** a page the AI model refuses (for example Foundry's
+  guardrail) is retried by putting the stage back on the queue `STATEMENT_REFUSED_REQUEUE_MAX` (2)
+  times; then the statement is saved without it and waits in review with "Retry page N" and
+  "Continue without it".
 - **Statements read from their text (S-34.24):** with `STATEMENT_TEXT_FIRST=true` (default
   false), a bank-made (digital) PDF page is sent as markdown made from its text, with no image.
   The page's balance checks run on the answer; a page that doesn't add up (or gives nothing) is

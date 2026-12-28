@@ -45,6 +45,12 @@ Running the stage again makes new calls and replaces the statement's values and 
 finds the account it added the first time, so no second account or notification is made. Only
 after a page failed are some answers kept (S-34.23, `app.statements.extract`): the next run reads
 just the failed pages, and the kept answers are deleted once the statement is saved.
+
+A page that couldn't be read doesn't fail the statement (S-34.31): it is saved from the other
+pages, the unread ones are listed in `read.pages_unread`, and the document ends `needs_review`
+with a note naming them. The kept answers stay until no page is unread, so "Retry page"
+(`app.documents.fixes.retry_unread_pages`) reads only those pages again, and "Continue without it"
+(`skip_unread_pages`) moves them to `read.pages_skipped` and settles the document on its checks.
 """
 
 import logging
@@ -74,13 +80,14 @@ from app.statements.extract import (
     FROM_IMAGE,
     FROM_TEXT,
     FROM_TEXT_THEN_IMAGE,
+    UNREAD,
     extract_pages,
     forget_page_reads,
 )
 from app.statements.identify import PROMPT_VERSION, identify_statement
 from app.statements.merchants import name_statement
 from app.statements.merge import PageCheck, merge_pages, split_parts
-from app.statements.review import check_saved, note, settle
+from app.statements.review import check_saved, missing_pages, note, settle
 from app.statements.save import drop_parts_after, drop_statement, save_statement
 from app.statements.tables import TableStatement, is_table, read_table_statement, remember_layout
 from app.storage import Storage
@@ -188,9 +195,21 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
         if table.from_ai:
             remember_layout(table.layout, resolution.version_id, country)
     elif resolution is not None and country is not None:
+        earlier_unread, earlier_skipped = missing_pages(document)
         results, page_prompt = extract_pages(
-            db, document, resolution, statement_type, country, storage
+            db,
+            document,
+            resolution,
+            statement_type,
+            country,
+            storage,
+            # Pages already missing once (S-34.31): "Retry page" reads them once, with no requeue.
+            missing_ok=bool(earlier_unread or earlier_skipped),
         )
+        missing = [r.page_no for r in results if r.read_from == UNREAD]
+        # A page the user left out stays left out when it can't be read again.
+        skipped = [n for n in missing if n in earlier_skipped]
+        unread = [n for n in missing if n not in earlier_skipped]
         parts = split_parts([r.page for r in results])
         merges = [merge_pages(p.pages, statement_type, p.first_page) for p in parts]
         read_from = {r.page_no: r.read_from for r in results}
@@ -216,7 +235,8 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             types.update(classify_statement(db, statement, document_id=document.id).by_source)
             checked = check_saved(db, statement)
             statuses.append(checked.status.value)
-        forget_page_reads(db, document)  # saved: the kept page answers are done with (S-34.23)
+        if not unread:  # saved: the kept page answers are done with (S-34.23)
+            forget_page_reads(db, document)
         pages = [page for merged in merges for page in merged.pages]
         summary = {
             "pages": len(results),
@@ -228,6 +248,10 @@ def route_statement(db: Session, document: Document, storage: Storage | None = N
             # S-34.24: pages read from their text, and those read again from their image.
             "pages_from_text": sum(1 for r in results if r.read_from == FROM_TEXT),
             "pages_text_then_image": sum(1 for r in results if r.read_from == FROM_TEXT_THEN_IMAGE),
+            # S-34.31: pages that couldn't be read, waiting for "Retry" or "Continue without";
+            # and those the user left out.
+            "pages_unread": unread,
+            "pages_skipped": skipped,
             "page_checks": {
                 check.value: sum(1 for p in pages if p.check == check) for check in PageCheck
             },

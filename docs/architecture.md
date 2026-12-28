@@ -699,13 +699,19 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - each page is its own call (the type's prompt, the statement layers plus a page layer for the
     totals printed on that page, that page's image and text), `STATEMENT_PAGE_CONCURRENCY` at a
     time; a page that fails the model check gets one repair call, and a page that still fails
-    fails the document
+    is left unread (S-34.31)
   - one page failing doesn't throw away the others (S-34.23): each answer is kept as soon as it is
     read (`statement_page_reads`, keyed by a hash of the whole request), so a requeue or "Try
     again" reads only the pages that failed; the kept answers are deleted once the statement is
     saved. Pages the model refused (after the provider's retry and the fallback) put the stage
-    back on the queue like a rate limit, up to `LLM_REQUEUE_MAX`; then the document fails with
-    "Page 7 couldn't be read by the AI model"
+    back on the queue like a rate limit, up to `STATEMENT_REFUSED_REQUEUE_MAX` (S-34.31)
+  - one unread page doesn't fail the statement (S-34.31): it is saved from the pages read, an
+    unread page counts as an empty page (so page numbers stay right), and the document ends
+    `needs_review` with "Page 16 couldn't be read by the AI model." and two actions: "Retry page
+    16" reads only that page again (the kept answers stay until no page is unread; a page still
+    refused is listed again at once), and "Continue without it" leaves it out
+    (`read.pages_skipped`, "Page 16 left out.") and settles the document on its balance checks. A
+    statement none of whose pages could be read still fails, naming them
   - the pages are joined in order and rows split across a page break are repaired: a row with no
     date and no amount continues the row before; a row with no date but an amount completes a row
     before it that has no amount; a page's first row equal to the previous page's last row,

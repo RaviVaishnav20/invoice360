@@ -254,4 +254,5 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.27 | [Close the privacy and sign-in gaps](M9-live-feedback.md) | E34 | S-34.26 | M | Done |
 | S-34.28 | [One row per flight and per traveller, and quick bulk deletes](M9-live-feedback.md) | E34 | S-34.27 | M | Done |
 | S-34.29 | [No promotions in the email list](M9-live-feedback.md) | E34 | S-34.28 | S | Done |
-| S-34.30 | [Search email between two dates](M9-live-feedback.md) | E34 | S-34.29 | S | Ready for test |
+| S-34.30 | [Search email between two dates](M9-live-feedback.md) | E34 | S-34.29 | S | Done |
+| S-34.31 | [One failed page doesn't fail the statement](M9-live-feedback.md) | E34 | S-34.23 | M | Ready for test |

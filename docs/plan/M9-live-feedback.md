@@ -906,7 +906,7 @@ list has no promotions, and "Show hidden" shows any that got past Gmail.
 
 ### S-34.30 Search email between two dates
 
-**Status:** Ready for test · **Size:** S · **Depends on:** S-34.29 · **Architecture:** §8.3
+**Status:** Done · **Size:** S · **Depends on:** S-34.29 · **Architecture:** §8.3
 
 **Story:** As a user looking for one period's bills, I want to search Gmail from one day to
 another, not only the last 12 months, 3 years or all time.
@@ -924,3 +924,40 @@ form's check; Playwright sends a custom-date search and a preset-range one.
 
 **Test it:** on the Email tab press "New search", choose "Custom dates" and a From and To a few
 weeks apart, and search: every email listed was sent between those days.
+
+### S-34.31 One failed page doesn't fail the statement
+
+**Status:** Ready for test · **Size:** M · **Depends on:** S-34.23 · **Architecture:** §9.3
+
+**Found in use (2026-12-28):** a 16-page one-year statement failed because Foundry's guardrail
+refused its last page, which holds only the account holder's details. The fallback model is behind
+the same guardrail, so it is refused too. The 15 pages read were kept but nothing was saved.
+
+**Story:** As a user, when one page of a statement can't be read, I want the rest saved and to be
+told which page failed, so I can retry only that page or go on without it.
+
+**Tasks**
+- [x] A page refused, or still failing the schema after its repair, no longer fails the statement
+  when other pages were read: it is saved from those, the unread page counting as an empty page so
+  page numbers stay right, and the document ends `needs_review` with "Page 16 couldn't be read by
+  the AI model." A statement with no page read fails as before.
+- [x] Refused pages put the stage back on the queue at most `STATEMENT_REFUSED_REQUEUE_MAX` times
+  (default 2, in `.env.example`), not `LLM_REQUEUE_MAX`: a guardrail refuses the same page every
+  time.
+- [x] "Retry page 16" (`POST /documents/{id}/retry-pages`) reads only the unread pages again,
+  reusing the kept answers; a page still refused is listed again at once, with no requeue.
+- [x] "Continue without it" (`POST /documents/{id}/skip-pages`) leaves the pages out: the document
+  settles on its balance checks with "Page 16 left out.", and a later reading keeps it left out.
+- [x] The document panel shows both buttons; its statement bar says balances don't add up only
+  when a check failed.
+
+**Acceptance criteria:** pytest (mocked answers): a refused or failing page is saved without it;
+every page refused fails naming them; the requeue cap; page numbers after a missing middle page;
+retry reads only that page; continue settles the document; both answer 409 with nothing waiting.
+Vitest covers the parsing and the button labels.
+
+**Test it:** open the failed 16-page statement and press "Try again": after about a minute it is
+"Needs review" with "Page 16 couldn't be read by the AI model." and the other pages' transactions.
+Press "Continue without it": it becomes "Processed" with "Page 16 left out." (Or press "Retry page
+16" to send only that page again.)
+
