@@ -984,3 +984,21 @@ reasons and the dates; Vitest covers the picker and the viewer.
 
 **Test it:** upload a Flipkart travel `.txt` file: its flights, travellers, PNR and total are read,
 and the flights show in Travel in the right year.
+
+### S-34.33 Fees that are also shipping count once
+
+**Status:** Ready for test · **Size:** S · **Depends on:** S-34.32 · **Architecture:** §6.3
+
+**Story:** As a user, I don't want correct Flipkart invoices in review.
+
+**Found on 2026-12-28 (live data):** 44 Flipkart invoices stopped at review because their fee is a
+line and the shipping, and the totals check added both (224.03 for a printed 112.01).
+
+**Tasks**
+- [x] When the shipping amount is also one of the lines, the totals check also tries the total
+  without adding it again. Shipping that isn't a line must still be in the total.
+
+**Acceptance criteria:** pytest covers a fee invoice with and without a subtotal, a wrong total, and
+shipping that isn't a line.
+
+**Test it:** upload a Flipkart order PDF with a delivery or platform fee invoice: it isn't in review.
