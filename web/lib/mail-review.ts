@@ -3,6 +3,7 @@
 // their counts, and what "Select all" ticks. S-31.5 adds deciding (process, skip, undo), sender
 // rules, skipped emails and promotions hidden unless shown, and "Next 50" with the next page loaded ahead.
 // S-32.3 adds the "New from Gmail" view: the emails ongoing sync found, from every account.
+// S-34.30 adds "Custom dates": a search from one day to another.
 
 import { formatMoney } from "./invoices";
 
@@ -24,6 +25,23 @@ export const NEW_POLL_MS = 60_000;
  * which ignores the date range. */
 export type Choice = { key: string; label: string; since?: string | null };
 export type Presets = { presets: Choice[]; dateRanges: Choice[] };
+
+/** The date range searched from one day to another, both included (S-34.30). */
+export const CUSTOM_DATES = "custom";
+
+/** Today on this device as YYYY-MM-DD: the latest day a custom date range can start. */
+export function localToday(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** What is wrong with custom dates (YYYY-MM-DD), the API's words; null when they can be searched. */
+export function customDatesError(from: string, to: string, today: string): string | null {
+  if (!from || !to) return "Choose the from and to dates.";
+  if (from > to) return "The from date must be on or before the to date.";
+  if (from > today) return "The from date can't be in the future.";
+  return null;
+}
 
 export type SessionStatus = "loading" | "ready" | "failed";
 export type LabelStatus = "pending" | "done" | "failed" | null;

@@ -100,10 +100,14 @@ def start_session(
     date_range: str,
     custom_query: str | None,
     today: dt.date,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
 ) -> MailReviewSession:
     """A new search of `account`, `loading` its first page. Raises `SearchError` for an unknown
-    preset or range. The caller commits, then queues the fetch."""
-    query = build_query(preset, date_range, custom_query, today)
+    preset or range, or bad custom dates. The caller commits, then queues the fetch."""
+    query = build_query(
+        preset, date_range, custom_query, today, date_from=date_from, date_to=date_to
+    )
     row = MailReviewSession(
         user_id=account.user_id,
         connected_account_id=account.id,

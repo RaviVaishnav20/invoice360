@@ -105,6 +105,8 @@ class SessionIn(BaseModel):
     preset: str = Field(max_length=32)
     date_range: str = Field(max_length=16)
     query: str | None = Field(default=None, max_length=MAX_CUSTOM_QUERY)
+    date_from: dt.date | None = None  # with date_range "custom" (S-34.30)
+    date_to: dt.date | None = None
 
 
 class SessionOut(BaseModel):
@@ -266,6 +268,8 @@ def create_session(body: SessionIn, user: CurrentUser, db: UserDB) -> SessionOut
             date_range=body.date_range,
             custom_query=body.query,
             today=today(),
+            date_from=body.date_from,
+            date_to=body.date_to,
         )
     except SearchError as exc:
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None

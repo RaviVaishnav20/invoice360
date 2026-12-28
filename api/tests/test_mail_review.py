@@ -29,7 +29,13 @@ from app.google.gmail import (
     parse_message,
 )
 from app.google.oauth import TOKEN_URL, GoogleError
-from app.google.search import NO_PROMOTIONS, build_query, months_before, presets
+from app.google.search import (
+    NO_PROMOTIONS,
+    SearchError,
+    build_query,
+    months_before,
+    presets,
+)
 from app.models import (
     ConnectedAccount,
     ConnectionStatus,
@@ -304,6 +310,54 @@ def test_every_preset_leaves_promotions_out_but_keeps_misfiled_bills() -> None:
     assert build_query("custom", "all", "sale", TODAY) == "(sale)"
 
 
+MARCH_1_DUBAI = 1772308800  # 2026-03-01 00:00 in Dubai (UTC+4)
+MAY_1_DUBAI = 1777579200  # 2026-05-01 00:00 in Dubai
+
+
+def test_custom_dates_cover_both_days_in_dubai_time() -> None:
+    dates = {"date_from": dt.date(2026, 3, 1), "date_to": dt.date(2026, 4, 30)}
+    query = build_query("all_bills", "custom", None, TODAY, **dates)
+    assert query.endswith(f") {NO_PROMOTIONS} after:{MARCH_1_DUBAI} before:{MAY_1_DUBAI}")
+    # With the user's own search, and on a single day.
+    assert build_query("custom", "custom", "from:dewa.gov.ae", TODAY, **dates) == (
+        f"(from:dewa.gov.ae) after:{MARCH_1_DUBAI} before:{MAY_1_DUBAI}"
+    )
+    one_day = build_query("custom", "custom", "x", TODAY, date_from=TODAY, date_to=TODAY).split(
+        " after:"
+    )[1]
+    after, before = (int(part.removeprefix("before:")) for part in one_day.split())
+    assert before - after == 24 * 60 * 60
+    # Already tomorrow in Dubai while it is still today in UTC.
+    tomorrow = TODAY + dt.timedelta(days=1)
+    assert build_query("custom", "custom", "x", TODAY, date_from=tomorrow, date_to=tomorrow)
+    # A preset with a start date of its own keeps it.
+    assert build_query("airline_emails", "custom", None, TODAY).endswith(" after:2017/01/01")
+
+
+@pytest.mark.parametrize(
+    ("date_from", "date_to", "detail"),
+    [
+        (None, dt.date(2026, 4, 30), "Choose the from and to dates."),
+        (dt.date(2026, 3, 1), None, "Choose the from and to dates."),
+        (
+            dt.date(2026, 5, 1),
+            dt.date(2026, 4, 30),
+            "The from date must be on or before the to date.",
+        ),
+        (
+            TODAY + dt.timedelta(days=2),
+            TODAY + dt.timedelta(days=3),
+            "The from date can't be in the future.",
+        ),
+    ],
+)
+def test_bad_custom_dates_are_refused(
+    date_from: dt.date | None, date_to: dt.date | None, detail: str
+) -> None:
+    with pytest.raises(SearchError, match=detail):
+        build_query("all_bills", "custom", None, TODAY, date_from=date_from, date_to=date_to)
+
+
 def test_months_before_keeps_to_real_days() -> None:
     assert months_before(dt.date(2028, 2, 29), 12) == dt.date(2027, 2, 28)
     assert months_before(dt.date(2026, 3, 31), 1) == dt.date(2026, 2, 28)
@@ -322,7 +376,7 @@ def test_presets_are_listed(gmail: FakeGmail, asha_client: TestClient) -> None:
         "airline_emails",
         "custom",
     ]
-    assert [r["key"] for r in answer["date_ranges"]] == ["12m", "3y", "all"]
+    assert [r["key"] for r in answer["date_ranges"]] == ["12m", "3y", "all", "custom"]
 
 
 @pytest.mark.parametrize(
@@ -331,6 +385,11 @@ def test_presets_are_listed(gmail: FakeGmail, asha_client: TestClient) -> None:
         ({"preset": "nope"}, "Unknown search."),
         ({"date_range": "5y"}, "Unknown date range."),
         ({"preset": "custom"}, "Enter what to search for."),
+        ({"date_range": "custom"}, "Choose the from and to dates."),
+        (
+            {"date_range": "custom", "date_from": "2026-05-01", "date_to": "2026-03-01"},
+            "The from date must be on or before the to date.",
+        ),
     ],
 )
 def test_bad_searches_are_refused(
@@ -347,6 +406,21 @@ def test_bad_searches_are_refused(
     assert response.json()["detail"] == detail
     with user_session(asha.id) as db:
         assert db.scalars(select(MailReviewSession)).all() == []
+
+
+def test_a_custom_date_search_sends_the_dates_to_gmail(
+    gmail: FakeGmail, asha_client: TestClient, account: uuid.UUID
+) -> None:
+    session = search(
+        asha_client,
+        account,
+        date_range="custom",
+        date_from="2026-03-01",
+        date_to="2026-04-30",
+    )
+    assert session["date_range"] == "custom"
+    assert session["query"].endswith(f" after:{MARCH_1_DUBAI} before:{MAY_1_DUBAI}")
+    assert gmail.lists[0]["q"] == session["query"]
 
 
 # --- Pages of 50 ---

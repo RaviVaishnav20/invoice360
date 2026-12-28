@@ -223,6 +223,7 @@ type Played = {
   fetched: number;
   syncTicks: { ticked: string[]; unticked: string[] }[];
   syncDecisions: { action: string; ids: string[] }[];
+  searches: Record<string, unknown>[];
 };
 
 /** Play the API for the screen; returns what the screen sent. */
@@ -242,6 +243,7 @@ async function playGmail(
     fetched: 0,
     syncTicks: [],
     syncDecisions: [],
+    searches: [],
   };
   let state = { ...SESSION, ...session };
   const pages: Record<number, typeof MESSAGES> = { 1: MESSAGES, 2: PAGE_2, 3: PAGE_3 };
@@ -267,7 +269,10 @@ async function playGmail(
       return route.fulfill({
         json: {
           presets: [{ key: "all_bills", label: "All bills" }],
-          date_ranges: [{ key: "12m", label: "Last 12 months" }],
+          date_ranges: [
+            { key: "12m", label: "Last 12 months" },
+            { key: "custom", label: "Custom dates" },
+          ],
         },
       });
     }
@@ -283,6 +288,12 @@ async function playGmail(
       const body = request.postDataJSON() as Played["decisions"][number];
       played.syncDecisions.push(body);
       return route.fulfill({ json: { changed: body.ids } });
+    }
+    if (path === "/mail/sessions" && request.method() === "POST") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      played.searches.push(body);
+      state = { ...state, date_range: String(body.date_range) };
+      return route.fulfill({ status: 202, json: state });
     }
     if (path === "/mail/sessions/latest" || path === `/mail/sessions/${SESSION_ID}`) {
       return route.fulfill({ json: state });
@@ -617,8 +628,8 @@ test("always skip a sender hides their emails, and undo brings them back", async
   await page.getByRole("button", { name: "Hide again" }).click();
 
   await notice(page).getByRole("button", { name: "Undo" }).click();
-  expect(played.removed).toEqual(["rule-1"]);
   await expect(rows(page)).toHaveCount(48);
+  expect(played.removed).toEqual(["rule-1"]);
 });
 
 test("always process a sender ticks their emails", async ({ page }) => {
@@ -764,6 +775,45 @@ test("the switch moves between the search and new from Gmail", async ({ page }) 
   await viewButton(page, "Search").click();
   await expect(page).toHaveURL(/\/email$/);
   await expect(page.getByTestId("page-summary")).toBeVisible();
+});
+
+test("a new search between two dates sends both days", async ({ page }) => {
+  const played = await openScreen(page);
+  await page.getByRole("button", { name: "New search" }).click();
+  const form = page.getByRole("form", { name: "Search Gmail" });
+  await expect(form.getByLabel("From")).toHaveCount(0);
+
+  await form.getByLabel("Dates").selectOption("custom");
+  await form.getByLabel("From").fill("2026-03-01");
+  await form.getByLabel("To").fill("2026-04-30");
+  await form.screenshot({ path: test.info().outputPath("custom-dates.png") });
+  await form.getByRole("button", { name: "Search" }).click();
+
+  await expect(form).toHaveCount(0);
+  expect(played.searches).toEqual([
+    {
+      account_id: SESSION.account_id,
+      preset: "all_bills",
+      date_range: "custom",
+      query: null,
+      date_from: "2026-03-01",
+      date_to: "2026-04-30",
+    },
+  ]);
+});
+
+test("a search over a preset range sends no dates", async ({ page }) => {
+  const played = await openScreen(page);
+  await page.getByRole("button", { name: "New search" }).click();
+  await page
+    .getByRole("form", { name: "Search Gmail" })
+    .getByRole("button", { name: "Search" })
+    .click();
+  await expect
+    .poll(() => played.searches)
+    .toEqual([
+      { account_id: SESSION.account_id, preset: "all_bills", date_range: "12m", query: null },
+    ]);
 });
 
 test("new from Gmail says when sync hasn't found anything yet", async ({ page }) => {
