@@ -927,7 +927,7 @@ weeks apart, and search: every email listed was sent between those days.
 
 ### S-34.31 One failed page doesn't fail the statement
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-34.23 · **Architecture:** §9.3
+**Status:** Done · **Size:** M · **Depends on:** S-34.23 · **Architecture:** §9.3
 
 **Found in use (2026-12-28):** a 16-page one-year statement failed because Foundry's guardrail
 refused its last page, which holds only the account holder's details. The fallback model is behind
