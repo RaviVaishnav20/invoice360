@@ -226,6 +226,36 @@ def checks_note(results: Results) -> str | None:
     return f"{sentence[0].upper()}{sentence[1:]} {verb} add up."
 
 
+def _page_numbers(value: Any) -> list[int]:
+    return sorted(n for n in value if isinstance(n, int)) if isinstance(value, list) else []
+
+
+def missing_pages(document: Document) -> tuple[list[int], list[int]]:
+    """The statement's pages that couldn't be read and wait for the user, and those the user left
+    out (S-34.31), from the document's last reading."""
+    earlier: dict[str, Any] = (document.extraction or {}).get("statement") or {}
+    read: dict[str, Any] = earlier.get("read") or {}
+    return _page_numbers(read.get("pages_unread")), _page_numbers(read.get("pages_skipped"))
+
+
+def pages_label(pages: list[int]) -> str:
+    """ "Page 16", "Pages 3 and 16", "Pages 1, 3 and 16"."""
+    if len(pages) == 1:
+        return f"Page {pages[0]}"
+    return f"Pages {joined([str(n) for n in pages])}"
+
+
+def missing_note(document: Document) -> str | None:
+    """What the note says about pages that couldn't be read (S-34.31); None when none."""
+    unread, skipped = missing_pages(document)
+    sentences = []
+    if unread:
+        sentences.append(f"{pages_label(unread)} couldn't be read by the AI model.")
+    if skipped:
+        sentences.append(f"{pages_label(skipped)} left out.")
+    return " ".join(sentences) or None
+
+
 def statement_note(db: Session, document: Document, statement: Statement, results: Results) -> str:
     earlier: dict[str, Any] = (document.extraction or {}).get("statement") or {}
     how = MatchedHow(earlier.get("account_match", MatchedHow.UNKNOWN.value))
@@ -297,9 +327,10 @@ def settle(
     results: Results,
     event: dict[str, Any],
 ) -> None:
-    """Move the document to `needs_review` when a check failed, else `processed`, and write its
-    note. `statement` is the one just checked; with several in the document (S-34.7), a check of
-    any of them that failed counts, as stored on each (`check_status`)."""
+    """Move the document to `needs_review` when a check failed or a page couldn't be read
+    (S-34.31), else `processed`, and write its note. `statement` is the one just checked; with
+    several in the document (S-34.7), a check of any of them that failed counts, as stored on each
+    (`check_status`)."""
     parts = parts_of(db, document)
     details: dict[str, Any] = {
         **event,
@@ -315,6 +346,13 @@ def settle(
     else:
         target = S.NEEDS_REVIEW if results.status == Check.FAILED else S.PROCESSED
         document.rejection_reason = statement_note(db, document, statement, results)
+    unread, _ = missing_pages(document)
+    if unread:
+        target = S.NEEDS_REVIEW
+        details["pages_unread"] = unread
+    pages = missing_note(document)
+    if pages:
+        document.rejection_reason = f"{document.rejection_reason} {pages}"
     if document.status != target.value:
         transition(db, document, target, details)
     db.flush()

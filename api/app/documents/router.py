@@ -58,6 +58,8 @@ from app.documents.fixes import (
     read_as,
     replace_file,
     replace_page,
+    retry_unread_pages,
+    skip_unread_pages,
     try_again,
 )
 from app.documents.kinds import KIND_MISMATCH, UserKind, family_of, offered
@@ -106,6 +108,7 @@ from app.passwords.prompt import (
 )
 from app.passwords.service import MAX_PASSWORD_LENGTH
 from app.ratelimit import limit_upload
+from app.statements.review import missing_pages
 from app.storage import Storage, get_storage
 
 router = APIRouter(prefix="/documents", tags=["documents"], responses={401: {}})
@@ -254,6 +257,9 @@ class DocumentDetail(DocumentOut):
     # In review because it isn't what the user said (S-34.21): what it looks like instead, as the
     # kind the user would pick. None otherwise.
     looks_like: UserKind | None = None
+    # A statement saved without pages the AI model couldn't read (S-34.31): those pages, while
+    # they wait for "Retry" or "Continue without"; empty otherwise.
+    unread_pages: list[int] = []
 
 
 class ReadAsIn(BaseModel):
@@ -428,8 +434,16 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
             **_split(db, document),
             "mark_receipts_on": mark_target(db, document),
             "looks_like": _looks_like(document),
+            "unread_pages": _unread_pages(document),
         }
     )
+
+
+def _unread_pages(document: Document) -> list[int]:
+    """A statement's pages waiting for "Retry" or "Continue without" (S-34.31)."""
+    if document.status != DocumentStatus.NEEDS_REVIEW:
+        return []
+    return missing_pages(document)[0]
 
 
 def _looks_like(document: Document) -> UserKind | None:
@@ -635,6 +649,40 @@ def try_document_again(document_id: uuid.UUID, user: CurrentUser, db: UserDB) ->
     document = _get_document(db, user.id, document_id)
     try:
         try_again(db, document)
+    except (FixError, InvalidTransition) as exc:
+        db.rollback()
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/retry-pages",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}},
+)
+def retry_statement_pages(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
+    """Read again the statement pages the AI model couldn't read; the others are reused
+    (S-34.31). 409 when no page is waiting."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        retry_unread_pages(db, document)
+    except (FixError, InvalidTransition) as exc:
+        db.rollback()
+        raise _fix_failed(exc) from None
+    return _fresh_detail(db, user.id, document_id)
+
+
+@router.post(
+    "/{document_id}/skip-pages",
+    response_model=DocumentDetail,
+    responses={404: {}, 409: {}},
+)
+def skip_statement_pages(document_id: uuid.UUID, user: CurrentUser, db: UserDB) -> DocumentDetail:
+    """Go on without the statement pages the AI model couldn't read (S-34.31). 409 when no page
+    is waiting."""
+    document = _get_document(db, user.id, document_id)
+    try:
+        skip_unread_pages(db, document)
     except (FixError, InvalidTransition) as exc:
         db.rollback()
         raise _fix_failed(exc) from None

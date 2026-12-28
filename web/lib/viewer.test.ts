@@ -8,6 +8,10 @@ import {
   clampZoom,
   fileUrl,
   fixesFor,
+  pagesLabel,
+  retryPagesUrl,
+  skipPagesUrl,
+  unreadPagesActions,
   openUrl,
   pageUrl,
   parseDocumentDetail,
@@ -46,6 +50,7 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   markReceiptsOn: null,
   userKind: null,
   looksLike: null,
+  unreadPages: [],
   sourceEmail: null,
   gmailAccount: null,
   ...over,
@@ -89,6 +94,7 @@ describe("parseDocumentDetail", () => {
       markReceiptsOn: null,
       userKind: null,
       looksLike: null,
+      unreadPages: [],
       sourceEmail: null,
       gmailAccount: null,
     });
@@ -379,6 +385,7 @@ describe("fixesFor", () => {
       mismatch: null,
       retakePages: [],
       password: null,
+      unreadPages: [],
     });
     expect(fixesFor(doc({ status: "processed" })).replace).toBe(false);
   });
@@ -394,6 +401,7 @@ describe("fixesFor", () => {
       mismatch: null,
       retakePages: [],
       password: null,
+      unreadPages: [],
     });
   });
 
@@ -416,6 +424,7 @@ describe("fixesFor", () => {
       mismatch: null,
       retakePages: [],
       password: null,
+      unreadPages: [],
     });
   });
 
@@ -452,5 +461,32 @@ describe("readFixReply", () => {
   it("hides anything else behind a generic message", () => {
     const result = readFixReply(500, { detail: "Traceback …" });
     expect(!result.ok && result.message).toBe("Something went wrong. Try again in a moment.");
+  });
+});
+
+describe("statement pages the AI model couldn't read (S-34.31)", () => {
+  it("reads unread_pages from the detail, keeping only page numbers", () => {
+    const parsed = parseDocumentDetail({ id: "d1", unread_pages: [16, "x", 0, 2.5, 3] });
+    expect(parsed?.unreadPages).toEqual([16, 3]);
+    expect(parseDocumentDetail({ id: "d1" })?.unreadPages).toEqual([]);
+  });
+
+  it("offers retry and continue only while the statement is in review", () => {
+    expect(fixesFor(doc({ status: "needs_review", unreadPages: [16] })).unreadPages).toEqual([16]);
+    expect(fixesFor(doc({ status: "extracting", unreadPages: [16] })).unreadPages).toEqual([]);
+  });
+
+  it("names the pages on the buttons", () => {
+    expect(unreadPagesActions([16])).toEqual({
+      retry: "Retry page 16",
+      skip: "Continue without it",
+    });
+    expect(unreadPagesActions([3, 16])).toEqual({
+      retry: "Retry pages 3 and 16",
+      skip: "Continue without them",
+    });
+    expect(pagesLabel([1, 3, 16])).toBe("pages 1, 3 and 16");
+    expect(retryPagesUrl("d 1")).toBe("/documents/d%201/retry-pages");
+    expect(skipPagesUrl("d 1")).toBe("/documents/d%201/skip-pages");
   });
 });

@@ -17,6 +17,11 @@
 - **Keep my kind**, for a document in review because triage said it isn't what the user said,
   reads it as the user said after all: an invoice or receipt is read as one, a travel document's
   flights are read, and "Other" makes it `not_a_bill` (S-34.21).
+- **Retry page N**, for a statement saved without pages the AI model couldn't read (S-34.31),
+  reads it again from extraction: the pages already read are reused, so only those pages are sent.
+  A page still unread then is listed again at once, with no requeue.
+- **Continue without it** leaves those pages out: the document settles on its balance checks
+  (`processed`, or `needs_review` when they fail), with a note naming the pages left out.
 
 Replace and retake are open to a document in a status the user can fix (`REPLACEABLE`). The new
 file is stored under a new key before the database changes; if they don't commit, it is deleted
@@ -48,6 +53,8 @@ from app.documents.service import (
 from app.documents.states import REPLACEABLE, transition
 from app.models import Document, DocumentPage, DocumentStatus
 from app.pipeline.tasks import queue_stage, start_pipeline
+from app.statements.extract import forget_page_reads
+from app.statements.review import check_saved, missing_pages, parts_of, settle
 from app.storage import FileTooLarge, Storage, StoredFile
 
 log = logging.getLogger(__name__)
@@ -58,6 +65,7 @@ NOT_REPLACEABLE = "Only a document that stopped with a problem can be replaced."
 TRY_AGAIN_ONLY = "Only a document stopped as unclear or failed can be tried again."
 NOT_A_BILL_ONLY = "Only a document marked as not a bill can be processed anyway."
 READ_AGAIN_ONLY = "This document can't be read again now. Wait until it finishes."
+NO_UNREAD_PAGES = "This statement has no pages waiting to be read."
 NOT_A_MISMATCH = "Only a document that isn't what you said can keep your choice."
 KEPT_OTHER = "You said this isn't a bill"
 ONE_FILE = "This document is a single file. Use Replace file instead."
@@ -378,3 +386,48 @@ def keep_kind(db: Session, document: Document) -> None:
         queue_stage("extract", str(document.user_id), str(document.id))
     except Exception:  # saved as triage; it can be queued again later
         log.exception("could not queue document %s", document.id)
+
+
+def _unread_pages(document: Document) -> list[int]:
+    """The statement pages waiting for "Retry" or "Continue without" (S-34.31); `Conflict` when
+    there are none."""
+    unread, _ = missing_pages(document)
+    if document.status != S.NEEDS_REVIEW or not unread:
+        raise Conflict(NO_UNREAD_PAGES)
+    return unread
+
+
+def retry_unread_pages(db: Session, document: Document) -> None:
+    """Read a statement's unread pages again (S-34.31): its extract stage runs again, reusing the
+    pages already read. Raises `Conflict`."""
+    unread = _unread_pages(document)
+    transition(db, document, S.TRIAGE, {"action": "retry_pages", "pages": unread})
+    db.commit()
+    log.info("document %s: retrying statement pages %s", document.id, unread)
+    try:
+        queue_stage("extract", str(document.user_id), str(document.id))
+    except Exception:  # saved as triage; the stuck check queues it again later
+        log.exception("could not queue document %s", document.id)
+
+
+def skip_unread_pages(db: Session, document: Document) -> None:
+    """Leave a statement's unread pages out (S-34.31): they become skipped, the kept page answers
+    are deleted, and the document settles on its balance checks. Raises `Conflict`."""
+    unread = _unread_pages(document)
+    extraction = dict(document.extraction or {})
+    statement_info = dict(extraction.get("statement") or {})
+    read = dict(statement_info.get("read") or {})
+    _, skipped = missing_pages(document)
+    read["pages_unread"] = []
+    read["pages_skipped"] = sorted({*skipped, *unread})
+    statement_info["read"] = read
+    extraction["statement"] = statement_info
+    document.extraction = extraction
+    forget_page_reads(db, document)
+    parts = parts_of(db, document)
+    if not parts:
+        raise Conflict(NO_UNREAD_PAGES)
+    results = [check_saved(db, part) for part in parts]
+    settle(db, document, parts[-1], results[-1], {"action": "skip_pages", "pages": unread})
+    db.commit()
+    log.info("document %s: statement pages %s left out", document.id, unread)

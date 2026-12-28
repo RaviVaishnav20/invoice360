@@ -41,6 +41,14 @@ admin's "reprocess with…" reads every page again with the model asked for. Whe
   `PagesNotRead`, which the pipeline puts back on the queue like a rate limit, and which names the
   pages when the document finally fails.
 
+One failed page doesn't fail the statement (S-34.31). When some pages were read and the others were
+refused or still failed the schema after the repair, the unread pages come back as empty pages
+marked `UNREAD`, and the statement is saved from the rest, for the user to retry those pages or
+leave them out. Refused pages first put the stage back on the queue, unless this is its last try
+(`LAST_TRY`, set by the pipeline after `STATEMENT_REFUSED_REQUEUE_MAX` requeues) or the caller
+says pages may be missing (`missing_ok`: the user pressed "Retry page"). A statement none of whose
+pages were read fails as before.
+
 Page images and text are loaded before the calls start, so the worker threads never touch the
 stage's database session; each call writes its own `llm_calls` row.
 """
@@ -50,6 +58,7 @@ import json
 import logging
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
@@ -95,6 +104,13 @@ _TEXT_END = "</page_text>"
 FROM_TEXT = "text"
 FROM_IMAGE = "image"
 FROM_TEXT_THEN_IMAGE = "text_then_image"
+# A page that couldn't be read (S-34.31): saved as an empty page, for the user to retry or leave
+# out. Never kept in `statement_page_reads`.
+UNREAD = "unread"
+
+# Set by the pipeline on a stage's last try for refused pages (S-34.31): pages still refused then
+# are left out instead of putting the stage back on the queue.
+LAST_TRY: ContextVar[bool] = ContextVar("statement_pages_last_try", default=False)
 
 # Text-layer caps for one page: a full page of rows, with room to spare.
 PAGE_TEXT_LIMIT = 16_000
@@ -165,6 +181,12 @@ class PagesNotRead(LLMProviderError):
 def is_refusal(exc: BaseException) -> bool:
     """A page the model refused to read, rather than a call that failed."""
     return isinstance(exc, ContentRefused | LLMRefusalError)
+
+
+def is_page_failure(exc: BaseException) -> bool:
+    """A failure of the page itself (S-34.31): refused, or still failing the schema after the
+    repair. Anything else (a rate limit, a provider or setup error) would meet every page."""
+    return is_refusal(exc) or isinstance(exc, SchemaValidationError)
 
 
 @cache
@@ -415,9 +437,12 @@ def extract_pages(
     account_type: str,
     country: str,
     storage: Storage | None = None,
+    *,
+    missing_ok: bool = False,
 ) -> tuple[list[PageResult], str]:
     """Read every page of `document` in parallel. Returns the pages in page order and the prompt
-    version used. Writes nothing but `llm_calls`."""
+    version used; a page that couldn't be read is an empty page marked `UNREAD` (S-34.31).
+    Writes nothing but `llm_calls`."""
     settings = get_settings()
     prompt = load_prompt(settings.schemas_path)
     plan = plan_for(settings.schemas_path, prompt, resolution, account_type, country)
@@ -460,15 +485,27 @@ def extract_pages(
                 except Exception as exc:  # noqa: BLE001 - re-raised below, after every page
                     failures.append((page_no, exc))
     if failures:
-        raise _failure(document, failures)
+        error = _failure(
+            document, failures, read=len(done), missing_ok=missing_ok or LAST_TRY.get()
+        )
+        if error is not None:
+            raise error
+        for page_no, _ in failures:
+            done[page_no] = PageResult(page_no, StatementPage(), False, read_from=UNREAD)
     return [done[r.page_no] for r in requests], plan.prompt_version
 
 
-def _failure(document: Document, failures: list[tuple[int, Exception]]) -> Exception:
-    """The error to raise when pages failed: the first that isn't a refusal, else
-    `PagesNotRead` naming the refused pages."""
+def _failure(
+    document: Document, failures: list[tuple[int, Exception]], *, read: int, missing_ok: bool
+) -> Exception | None:
+    """The error to raise when pages failed, or None to save the statement without them
+    (S-34.31). An error that isn't a page's own (a rate limit, a provider or setup error), the first
+    by page number. With no page read: `PagesNotRead` when every failed page was refused, else the
+    first schema failure. With some read: `PagesNotRead` for refused pages that may go through on
+    a later try, unless pages may be missing."""
+    pages = [page_no for page_no, _ in failures]
     for page_no, exc in failures:
-        if not is_refusal(exc):
+        if not is_page_failure(exc) or (not read and not is_refusal(exc)):
             log.warning(
                 "statement: document %s page %s failed (%s); %d page(s) failed in all",
                 document.id,
@@ -477,6 +514,14 @@ def _failure(document: Document, failures: list[tuple[int, Exception]]) -> Excep
                 len(failures),
             )
             return exc
-    pages = [page_no for page_no, _ in failures]
-    log.warning("statement: document %s pages %s refused by the AI model", document.id, pages)
-    return PagesNotRead(pages)
+    refused = [page_no for page_no, exc in failures if is_refusal(exc)]
+    if not read or (refused and not missing_ok):
+        log.warning("statement: document %s pages %s refused by the AI model", document.id, refused)
+        return PagesNotRead(refused)
+    log.warning(
+        "statement: document %s saved without pages %s (%s)",
+        document.id,
+        pages,
+        ", ".join(sorted({type(exc).__name__ for _, exc in failures})),
+    )
+    return None

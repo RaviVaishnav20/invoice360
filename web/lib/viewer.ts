@@ -52,6 +52,8 @@ export type ViewerDocument = {
   userKind: UserKind | null;
   /** In review because it isn't what the user said: what it looks like instead. */
   looksLike: UserKind | null;
+  /** A statement saved without pages the AI model couldn't read (S-34.31): those pages. */
+  unreadPages: number[];
 } & DocumentSource;
 
 /**
@@ -77,6 +79,11 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 
+const pageNumbers = (value: unknown): number[] =>
+  Array.isArray(value)
+    ? value.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1)
+    : [];
+
 /** `GET /documents/{id}` → ViewerDocument, or null when the body isn't one. */
 export function parseDocumentDetail(body: unknown): ViewerDocument | null {
   const d = record(body);
@@ -98,9 +105,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     hasFile: d.has_file === true,
     pages,
     reason: text(d.rejection_reason),
-    failedPages: Array.isArray(d.failed_pages)
-      ? d.failed_pages.filter((n): n is number => typeof n === "number" && n >= 1)
-      : [],
+    failedPages: pageNumbers(d.failed_pages),
     version: fileVersion(d.sha256),
     contractId: text(d.contract_id),
     statementId: text(d.statement_id),
@@ -112,6 +117,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     markReceiptsOn: text(d.mark_receipts_on),
     userKind: parseUserKind(d.user_kind),
     looksLike: parseUserKind(d.looks_like),
+    unreadPages: pageNumbers(d.unread_pages),
     ...parseDocumentSource(d),
   };
 }
@@ -165,6 +171,8 @@ export type Fixes = {
   retakePages: number[];
   /** The password prompt of a protected PDF (S-24.3), while it has tries left. */
   password: PasswordPrompt | null;
+  /** Statement pages the AI model couldn't read (S-34.31): "Retry" or "Continue without". */
+  unreadPages: number[];
 };
 
 /** What the document panel offers for `doc`. */
@@ -182,6 +190,21 @@ export function fixesFor(doc: ViewerDocument): Fixes {
         : null,
     retakePages: replace && combined ? doc.failedPages : [],
     password: doc.password && doc.password.attemptsLeft > 0 ? doc.password : null,
+    unreadPages: doc.status === "needs_review" ? doc.unreadPages : [],
+  };
+}
+
+/** "page 16", "pages 3 and 16", "pages 1, 3 and 16". */
+export function pagesLabel(pages: number[]): string {
+  if (pages.length === 1) return `page ${pages[0]}`;
+  return `pages ${pages.slice(0, -1).join(", ")} and ${pages[pages.length - 1]}`;
+}
+
+/** The two buttons for statement pages the AI model couldn't read (S-34.31). */
+export function unreadPagesActions(pages: number[]): { retry: string; skip: string } {
+  return {
+    retry: `Retry ${pagesLabel(pages)}`,
+    skip: pages.length === 1 ? "Continue without it" : "Continue without them",
   };
 }
 
@@ -192,6 +215,8 @@ export const tryAgainUrl = (id: string) => `/documents/${encodeURIComponent(id)}
 export const processAnywayUrl = (id: string) =>
   `/documents/${encodeURIComponent(id)}/process-anyway`;
 export const keepKindUrl = (id: string) => `/documents/${encodeURIComponent(id)}/keep-kind`;
+export const retryPagesUrl = (id: string) => `/documents/${encodeURIComponent(id)}/retry-pages`;
+export const skipPagesUrl = (id: string) => `/documents/${encodeURIComponent(id)}/skip-pages`;
 
 // --- What the user says it is (S-34.21) ---
 
