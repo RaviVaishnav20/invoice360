@@ -95,6 +95,27 @@ def test_shipping_and_discount_count() -> None:
     assert check_totals(value, TWO_LINES, CONTEXT).status == "pass"
 
 
+def test_a_fee_that_is_also_the_shipping_counts_once() -> None:
+    # A Flipkart fee invoice: the only line is the delivery charge, copied into shipping too.
+    value = invoice(
+        subtotal=D("106.68"), tax_total=D("5.34"), shipping=D("112.01"), grand_total=D("112.01")
+    )
+    assert check_totals(value, [line("112.01")], CONTEXT).status == "pass"
+    # Two fees, no subtotal, and tax inside the line totals.
+    value = invoice(
+        subtotal=None, tax_total=D("25.93"), shipping=D("39.00"), grand_total=D("170.00")
+    )
+    lines = [line("131.00"), line("39.00")]
+    assert check_totals(value, lines, CONTEXT).status == "pass"
+    value.grand_total = D("150.00")
+    assert check_totals(value, lines, CONTEXT).status == "fail"
+
+
+def test_shipping_that_is_not_a_line_is_still_needed_in_the_total() -> None:
+    value = invoice(shipping=D("5.00"), grand_total=D("21.00"))
+    assert check_totals(value, TWO_LINES, CONTEXT).status == "fail"
+
+
 def test_a_subtotal_that_already_includes_tax_passes() -> None:
     value = invoice(subtotal=D("21.00"), tax_total=D("1.00"), grand_total=D("21.00"))
     assert check_totals(value, [], CONTEXT).status == "pass"

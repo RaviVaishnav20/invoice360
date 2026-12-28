@@ -115,25 +115,42 @@ def _charges(invoice: Invoice, names: Iterable[str]) -> Decimal:
     return sum((_amount(fields.get(name)) or Decimal(0) for name in names), Decimal(0))
 
 
-def expected_totals(invoice: Invoice, base: Decimal) -> list[Decimal]:
+def shipping_is_a_line(invoice: Invoice, lines: Iterable[LineItem]) -> bool:
+    """The shipping amount is also one of the lines (S-34.33), so the lines and any subtotal hold
+    it already. A Flipkart fee invoice is nothing but such lines: "Delivery Charges 112.01"."""
+    if not invoice.shipping:
+        return False
+    return any(line.line_total == invoice.shipping for line in lines)
+
+
+def expected_totals(
+    invoice: Invoice, base: Decimal, *, shipping_included: bool = False
+) -> list[Decimal]:
     """Every grand total the printed parts can add up to, from `base` (the subtotal, or the sum of
     the lines when no subtotal is printed).
 
     Receipts differ in what their subtotal includes, so each variant is tried: tax added or already
     included, discount subtracted or already taken off (Amazon prints the discount but its
     subtotal is after it; a grocery receipt may print it as a negative line too), an optional tip,
-    and an amount paid by insurance.
+    and an amount paid by insurance. With `shipping_included` (it is one of the lines), shipping is
+    also tried as part of `base`.
     """
     tax = invoice.tax_total or Decimal(0)
     discount = invoice.discount or Decimal(0)
-    added = (invoice.shipping or Decimal(0)) + _charges(invoice, ADDED_CHARGES)
+    shipping = invoice.shipping or Decimal(0)
+    charges = _charges(invoice, ADDED_CHARGES)
     optional = _charges(invoice, OPTIONAL_CHARGES)
     insurance = _charges(invoice, PAID_BY_OTHERS)
     totals = []
-    for with_tax, less_discount, with_optional, less_insurance in product(
-        (True, False), (True, False), (True, False), (False, True)
+    for with_shipping, with_tax, less_discount, with_optional, less_insurance in product(
+        (True, False) if shipping_included else (True,),
+        (True, False),
+        (True, False),
+        (True, False),
+        (False, True),
     ):
-        total = base + added
+        total = base + charges
+        total += shipping if with_shipping else 0
         total += tax if with_tax else 0
         total -= discount if less_discount else 0
         total += optional if with_optional else 0
@@ -196,7 +213,7 @@ def check_totals(invoice: Invoice, lines: Sequence[LineItem], context: Context) 
     base = _line_sum(lines) if invoice.subtotal is None else invoice.subtotal
     if base is None:
         return SKIP
-    totals = expected_totals(invoice, base)
+    totals = expected_totals(invoice, base, shipping_included=shipping_is_a_line(invoice, lines))
     if any(close_enough(total, invoice.grand_total) for total in totals):
         return PASS
     repeats: list[Problem] = []
