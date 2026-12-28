@@ -17,6 +17,8 @@ import {
   MAX_ZIP_BYTES,
   precheckUpload,
   UPLOAD_ACCEPT_ATTR,
+  ACCEPT_ATTR,
+  ACCEPTED_TYPES,
   ZIP_TOO_LARGE,
   precheck,
   precheckCombined,
@@ -352,6 +354,11 @@ describe("ZIP uploads (S-17.1)", () => {
 
   it("lets a ZIP through the Upload tab's picker", () => {
     expect(UPLOAD_ACCEPT_ATTR).toContain(".zip");
+  });
+
+  it("lets text files through the picker (S-34.32)", () => {
+    expect(ACCEPT_ATTR.split(",")).toContain(".txt");
+    expect(ACCEPTED_TYPES).toContain("TXT");
   });
 
   it("lets CSV and Excel statements through the Upload tab's picker (S-25.4)", () => {

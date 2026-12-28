@@ -37,7 +37,7 @@ from collections.abc import Iterable
 from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
-from app.documents.filetypes import PDF, SNIFF_BYTES, TABLE_MIMES, FileType, sniff
+from app.documents.filetypes import PDF, SNIFF_BYTES, TABLE_MIMES, TEXT, FileType, sniff
 from app.documents.keys import replacement_key
 from app.documents.kinds import KIND_MISMATCH, NOT_A_BILL, TRAVEL_RECORD, UserKind
 from app.documents.service import (
@@ -179,9 +179,10 @@ def replace_file(db: Session, storage: Storage, document: Document, incoming: In
             {document.original_key} if document.original_key else set()
         )
         db.execute(delete(DocumentPage).where(DocumentPage.document_id == document.id))
-        # An image is its own first page until preprocessing; a PDF's pages are rendered then. A
+        # An image is its own first page until preprocessing; a PDF's or a text file's
+        # pages are rendered then. A
         # spreadsheet has no pages (S-25.4).
-        has_page = file_type != PDF and file_type.mime not in TABLE_MIMES
+        has_page = file_type not in (PDF, TEXT) and file_type.mime not in TABLE_MIMES
         if has_page:
             db.add(
                 DocumentPage(
@@ -250,7 +251,7 @@ def replace_page(
     file_type = check_type(incoming)
     if file_type is None:
         raise BadFile(UNSUPPORTED_TYPE)
-    if file_type == PDF or file_type.mime in TABLE_MIMES:
+    if file_type in (PDF, TEXT) or file_type.mime in TABLE_MIMES:
         raise BadFile(PAGE_MUST_BE_PHOTO)
     stored = _store(storage, document, incoming, file_type)
     try:

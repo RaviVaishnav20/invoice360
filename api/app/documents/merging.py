@@ -45,7 +45,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.documents.filetypes import PDF
+from app.documents.filetypes import PDF, TEXT
 from app.documents.keys import document_prefix, page_key
 from app.documents.kinds import STATEMENT_KINDS
 from app.documents.refs import normalise_ref
@@ -125,7 +125,7 @@ def candidate(db: Session, document: Document) -> Candidate | None:
         document.status not in FINISHED
         or document.merged_into is not None
         or document.batch_id is None
-        or document.mime == PDF.mime
+        or document.mime in (PDF.mime, TEXT.mime)
         or document.doc_kind in STATEMENT_KINDS
         or int(triage.get("receipts_in_image") or 0) > 1
     ):

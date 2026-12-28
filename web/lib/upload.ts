@@ -15,9 +15,10 @@ export const MAX_REQUEST_BYTES = 99 * 1024 * 1024;
 export const TOO_LARGE = "Larger than 25 MB.";
 export const TOO_MANY = `Combine at most ${MAX_FILES_PER_REQUEST} files at a time.`;
 export const TOO_BIG_TOGETHER = "Together these are over 99 MB. Combine fewer photos.";
-export const ACCEPTED_TYPES = "JPG, PNG, WebP, HEIC or PDF";
+export const ACCEPTED_TYPES = "JPG, PNG, WebP, HEIC, PDF or TXT";
 /** For the file picker only; the API checks each file's first bytes whatever its name. */
-export const ACCEPT_ATTR = ".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,image/*,application/pdf";
+export const ACCEPT_ATTR =
+  ".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,.txt,image/*,application/pdf,text/plain";
 /** Bank and card statements downloaded as spreadsheets (S-25.4), read as tables. */
 export const STATEMENT_TYPES = "CSV or XLSX";
 export const TABLE_ACCEPT_ATTR =

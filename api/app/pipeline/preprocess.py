@@ -37,10 +37,14 @@ A PDF becomes one page per PDF page (S-5.3):
 
 The PDF itself is never changed, nor stored unlocked: all its pages keep it as their `source_key`.
 
+A text file (S-34.32), such as an order page copied into a `.txt`, is laid out as a PDF and goes on
+as one: its pages are drawn, and its text is their text layer.
+
 A CSV or Excel statement (S-25.4) has no pages: it is only checked to read as a table
 (`app.statements.tabular`), and becomes `failed` when it doesn't.
 """
 
+import html
 import io
 import logging
 import math
@@ -55,7 +59,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.documents.filetypes import PDF, TABLE_MIMES
+from app.documents.filetypes import PDF, TABLE_MIMES, TEXT, decode_text
 from app.documents.keys import page_key
 from app.documents.states import transition
 from app.models import Document, DocumentPage, DocumentStatus
@@ -77,6 +81,8 @@ TOO_MANY_PAGES = "too_many_pages"
 PDF_TOO_LONG = "pdf_too_long"
 PDF_UNREADABLE = "pdf_unreadable"
 TABLE_UNREADABLE = "table_unreadable"
+TEXT_UNREADABLE = "text_unreadable"
+TEXT_TOO_LONG = "text_too_long"
 # What the user reads: the problem, then what to do (S-6.3).
 REASONS = {
     TOO_LARGE: "Image is too large — upload a smaller photo or screenshot",
@@ -85,7 +91,11 @@ REASONS = {
     PDF_TOO_LONG: "PDF has too many pages even for a statement - upload it in parts",
     PDF_UNREADABLE: "PDF can't be opened — it may be damaged; replace the file",
     TABLE_UNREADABLE: "Spreadsheet can't be read as a table - export the statement again",
+    TEXT_UNREADABLE: "Text file can't be read - save it again as plain text (UTF-8)",
+    TEXT_TOO_LONG: "Text file is too long for a bill - keep only the bill's text",
 }
+# A bill of 30 pages is about 100,000 characters.
+TEXT_MAX_CHARS = 200_000
 # The user is then asked for the password (S-24.3).
 PASSWORD_PROTECTED = "Password protected. Enter its password to open it."  # noqa: S105
 
@@ -93,6 +103,8 @@ DIGITAL = "digital"
 SCANNED = "scanned"
 
 SCREENSHOT = "screenshot"
+
+TEXT_CSS = "p { margin: 0; font-family: sans-serif; font-size: 10pt; line-height: 1.3; }"
 
 # Neighbouring tiles of a tall image share this fraction of a tile's height.
 TILE_OVERLAP = 0.10
@@ -128,6 +140,10 @@ class ImageRejected(Rejected):
 
 class PdfRejected(Rejected):
     """A PDF the pipeline refuses."""
+
+
+class TextRejected(Rejected):
+    """A text file the pipeline refuses."""
 
 
 class PdfLocked(Exception):
@@ -312,6 +328,25 @@ def prepare_pdf(
     return pages
 
 
+def text_pdf(text: str) -> bytes:
+    """`text` laid out as an A4 PDF, one paragraph per line so its lines stay apart; long lines
+    wrap. HTML layout is used for its fallback fonts: the base PDF fonts have no ₹."""
+    lines = "".join(f"<p>{html.escape(line.strip()) or '&#160;'}</p>" for line in text.splitlines())
+    story = pymupdf.Story(html=lines, user_css=TEXT_CSS)
+    page = pymupdf.paper_rect("a4")
+    body = pymupdf.Rect(40, 40, page.width - 40, page.height - 40)
+    out = io.BytesIO()
+    writer = pymupdf.DocumentWriter(out)
+    more = True
+    while more:
+        device = writer.begin_page(page)
+        more, _ = story.place(body)
+        story.draw(device)
+        writer.end_page()
+    writer.close()
+    return out.getvalue()
+
+
 def _sources(db: Session, document: Document) -> list[str]:
     """The uploaded files to make pages from, in page order."""
     keys = db.scalars(
@@ -400,6 +435,31 @@ def _pdf_pages(db: Session, storage: Storage, document: Document) -> list[tuple[
     return [(document.original_key, page) for page in pages]
 
 
+def _text_pages(storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
+    """A text file's pages, drawn from its text (S-34.32)."""
+    if document.original_key is None:
+        raise TextRejected(TEXT_UNREADABLE)
+    text = decode_text(_read(storage, document.original_key), final=True)
+    if text is None or not text.strip():
+        raise TextRejected(TEXT_UNREADABLE)
+    if len(text) > TEXT_MAX_CHARS:
+        raise TextRejected(TEXT_TOO_LONG)
+    settings = get_settings()
+    try:
+        pages = prepare_pdf(
+            text_pdf(text),
+            dpi=settings.pdf_render_dpi,
+            max_pages=settings.pdf_max_pages,
+            max_pixels=settings.image_max_pixels,
+            text_min_chars=settings.pdf_text_min_chars,
+            jpeg_quality=settings.image_jpeg_quality,
+        )
+    except PdfRejected as exc:
+        code = TEXT_TOO_LONG if exc.code == PDF_TOO_LONG else TEXT_UNREADABLE
+        raise TextRejected(code) from None
+    return [(document.original_key, page) for page in pages]
+
+
 def _table_pages(storage: Storage, document: Document) -> list[tuple[str, PageImage]]:
     """A spreadsheet statement has no pages (S-25.4): it is only checked to read as a table."""
     if document.original_key is None:
@@ -425,6 +485,8 @@ def preprocess_document(db: Session, document: Document, storage: Storage | None
     try:
         if document.mime in TABLE_MIMES:
             pages = _table_pages(storage, document)
+        elif document.mime == TEXT.mime:
+            pages = _text_pages(storage, document)
         elif document.mime == PDF.mime:
             pages = _pdf_pages(db, storage, document)
         else:

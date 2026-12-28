@@ -32,11 +32,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.assets import carry
+from app.documents.filetypes import TEXT
+from app.documents.flipkart_travel import read_from_text
 from app.documents.refs import normalise_ref
 from app.extraction.models import InvoiceExtraction
 from app.extraction.models import LineItem as ExtractedLine
 from app.fx.convert import conversion_date, to_aed
-from app.models import Document, Invoice, LineItem, Merchant
+from app.models import Document, DocumentPage, Invoice, LineItem, Merchant
 from app.models.invoice import REFUND
 
 log = logging.getLogger(__name__)
@@ -216,6 +218,13 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         raise ValueError(f"document {document.id} has no extraction to save")
     data = extraction["data"]
     invoice = InvoiceExtraction.model_validate(data)
+    if document.mime == TEXT.mime:
+        pages = db.scalars(
+            select(DocumentPage.text)
+            .where(DocumentPage.document_id == document.id)
+            .order_by(DocumentPage.page_no)
+        )
+        invoice = read_from_text(invoice, document.mime, "\n".join(p or "" for p in pages))
     if document.doc_kind == REFUND:
         invoice = as_refund(invoice)
     triage = document.triage or {}
