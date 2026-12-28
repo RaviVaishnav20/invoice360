@@ -256,3 +256,4 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.29 | [No promotions in the email list](M9-live-feedback.md) | E34 | S-34.28 | S | Done |
 | S-34.30 | [Search email between two dates](M9-live-feedback.md) | E34 | S-34.29 | S | Done |
 | S-34.31 | [One failed page doesn't fail the statement](M9-live-feedback.md) | E34 | S-34.23 | M | Done |
+| S-34.32 | [Text files as documents](M9-live-feedback.md) | E34 | S-34.31 | M | Ready for test |

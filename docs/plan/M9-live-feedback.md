@@ -961,3 +961,26 @@ Vitest covers the parsing and the button labels.
 Press "Continue without it": it becomes "Processed" with "Page 16 left out." (Or press "Retry page
 16" to send only that page again.)
 
+### S-34.32 Text files as documents
+
+**Status:** Ready for test · **Size:** M · **Depends on:** S-34.31 · **Architecture:** §4.1, §11
+
+**Story:** As a user whose travel bookings exist only as text copied from Flipkart, I want to
+upload a `.txt` file like any other bill.
+
+**Found on 2026-12-28 (live data):** 29 Flipkart travel bookings are saved as text. Their flights
+print no year, and the booking date isn't printed at all; both follow from the booking ID.
+
+**Tasks**
+- [x] A `.txt` file with readable text and a number in it is accepted by upload, ZIP and replace
+  file. A line of notes is still refused, CSV content is still a statement, and a text file can't be
+  a page of a combined document.
+- [x] It is drawn as pages, with its text as their text layer, and goes through the usual stages.
+- [x] A Flipkart travel booking in a text file is dated from its booking ID, and each flight gets
+  the first year on or after that date.
+
+**Acceptance criteria:** pytest covers what is accepted, the drawn text (₹ included), the failure
+reasons and the dates; Vitest covers the picker and the viewer.
+
+**Test it:** upload a Flipkart travel `.txt` file: its flights, travellers, PNR and total are read,
+and the flights show in Travel in the right year.

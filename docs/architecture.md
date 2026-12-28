@@ -63,6 +63,11 @@ ingest → preprocess → quality gate → triage → route
      `duplicate`, linked to the original. If the original stopped as `unclear_image` or `failed`,
      it runs through the pipeline again instead (same ID), since the app may have been fixed since.
 2. **Preprocess:**
+   - A text file (`.txt`, S-34.32: an order page copied as text) is laid out as a PDF and goes on
+     as a digital one, its text as the text layer. It is the only type its name also decides: text
+     has no signature. A Flipkart travel booking in one prints no year and no booking date; both
+     come from its booking ID, and its
+     flight numbers from the text (`app.documents.flipkart_travel`).
    - Fix EXIF rotation, convert HEIC to JPEG, strip GPS data, and shrink to a long edge of
      2000px.
    - PDFs are rendered to page images, and their text layer is extracted. A PDF may have up to

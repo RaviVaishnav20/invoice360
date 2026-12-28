@@ -181,6 +181,11 @@ describe("viewSource", () => {
     expect(viewSource(doc({ mime: xlsx }))).toEqual({ kind: "table" });
   });
 
+  it("shows a text file as its drawn pages (S-34.32)", () => {
+    const pages = [{ pageNo: 1, mime: "image/png" }];
+    expect(viewSource(doc({ mime: "text/plain", pages })).kind).toBe("images");
+  });
+
   it("reads a PDF from its file", () => {
     expect(viewSource(doc())).toEqual({
       kind: "pdf",

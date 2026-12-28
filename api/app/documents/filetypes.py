@@ -1,15 +1,18 @@
 """Which uploads are accepted, judged by their content rather than their name (S-3.1, S-25.4,
-§15).
+S-34.32, §15).
 
 Accepted: JPEG, PNG, WebP, HEIC/HEIF and PDF, told by their first bytes, and the spreadsheets
 banks let you download (S-25.4): Excel workbooks (`.xlsx`, a ZIP holding `xl/workbook.xml`) and
-CSV (text that splits into the same number of columns on its first lines). A `.docx` renamed to
-`.pdf` is still rejected, and a JPEG named `.png` is stored as the JPEG it is.
+CSV (text that splits into the same number of columns on its first lines). Plain text (S-34.32) has
+nothing in its bytes that says what it is, so it is the one type that also needs its name: a file
+called `.txt` that holds readable text with a number in it, not a line or two of notes. A `.docx`
+renamed to `.pdf` is still rejected, and a JPEG named `.png` is stored as the JPEG it is.
 """
 
 import codecs
 import csv
 import io
+import re
 import zipfile
 from dataclasses import dataclass
 from typing import IO
@@ -22,6 +25,10 @@ CSV_DELIMITERS = ",;\t|"
 # The first lines of a CSV must split alike: at least this many rows of this many columns.
 CSV_MIN_ROWS = 3
 CSV_MIN_COLUMNS = 3
+# A text file with less than this (letters and digits, no spaces) is a note, not a bill.
+TEXT_MIN_CHARS = 40
+TEXT_SUFFIX = ".txt"
+
 CSV_ENCODINGS = ("utf-8-sig", "utf-16", "cp1252")
 
 ZIP_MAGIC = b"PK\x03\x04"
@@ -44,11 +51,12 @@ HEIC = FileType("heic", "image/heic")
 PDF = FileType("pdf", "application/pdf")
 CSV = FileType("csv", "text/csv")
 XLSX = FileType("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+TEXT = FileType("txt", "text/plain")
 
 # Spreadsheets: read as tables by code, never rendered as pages (S-25.4).
 TABLE_MIMES = frozenset({CSV.mime, XLSX.mime})
 
-ALLOWED_DESCRIPTION = "jpg, png, webp, heic, pdf, csv or xlsx"
+ALLOWED_DESCRIPTION = "jpg, png, webp, heic, pdf, txt, csv or xlsx"
 
 
 def sniff(head: bytes) -> FileType | None:
@@ -106,6 +114,17 @@ def csv_dialect(text: str) -> str | None:
     return best[1] if best else None
 
 
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0e-\x1f]")
+
+
+def is_text_bill(text: str) -> bool:
+    """`text` could be a bill: readable, long enough, and with a number in it."""
+    if _CONTROL_CHARS.search(text):
+        return False
+    characters = "".join(text.split())
+    return len(characters) >= TEXT_MIN_CHARS and any(c.isdigit() for c in characters)
+
+
 def is_xlsx(stream: IO[bytes]) -> bool:
     """True when `stream` (at its start; left there) is an Excel workbook."""
     try:
@@ -117,8 +136,9 @@ def is_xlsx(stream: IO[bytes]) -> bool:
         stream.seek(0)
 
 
-def detect(stream: IO[bytes]) -> FileType | None:
-    """The accepted type of the file in `stream` (seekable, at its start; left there), or None."""
+def detect(stream: IO[bytes], name: str = "") -> FileType | None:
+    """The accepted type of the file in `stream` (seekable, at its start; left there), or None.
+    `name` matters only for plain text, accepted when it is called `.txt`."""
     head = stream.read(CSV_SNIFF_BYTES)
     stream.seek(0)
     found = sniff(head[:SNIFF_BYTES])
@@ -129,4 +149,6 @@ def detect(stream: IO[bytes]) -> FileType | None:
     text = decode_text(head)
     if text is not None and csv_dialect(text) is not None:
         return CSV
+    if text is not None and name.lower().endswith(TEXT_SUFFIX) and is_text_bill(text):
+        return TEXT
     return None
