@@ -1,7 +1,7 @@
 // The Gmail review screen (S-31.4, architecture §8.3): parsing the API's answers, the rows shown
 // (one per email, or one per group of emails about the same order or PNR), the filter chips with
 // their counts, and what "Select all" ticks. S-31.5 adds deciding (process, skip, undo), sender
-// rules, skipped emails hidden unless shown, and "Next 50" with the next page loaded ahead.
+// rules, skipped emails and promotions hidden unless shown, and "Next 50" with the next page loaded ahead.
 // S-32.3 adds the "New from Gmail" view: the emails ongoing sync found, from every account.
 
 import { formatMoney } from "./invoices";
@@ -371,14 +371,23 @@ export function filterCounts(rows: readonly Row[]): Record<FilterKey, number> {
 
 // --- selection ---
 
-/** True when the row is hidden unless "Show skipped" is on. */
 export function isSkipped(row: Row): boolean {
   return row.lead.decision === "skipped";
 }
 
-/** The rows on screen: skipped ones only when `showSkipped`. */
-export function visibleRows(rows: readonly Row[], showSkipped: boolean): Row[] {
-  return showSkipped ? [...rows] : rows.filter((r) => !isSkipped(r));
+/** An undecided promotion (S-34.29). A ticked one isn't: it would be processed unseen. */
+function isPromotion({ lead }: Row): boolean {
+  return lead.label?.kind === "promotion" && lead.decision === null && !lead.ticked;
+}
+
+/** True when the row is hidden unless "Show hidden" is on: skipped, or a promotion. */
+export function isHidden(row: Row): boolean {
+  return isSkipped(row) || isPromotion(row);
+}
+
+/** The rows on screen: hidden ones only when `showHidden`. */
+export function visibleRows(rows: readonly Row[], showHidden: boolean): Row[] {
+  return showHidden ? [...rows] : rows.filter((r) => !isHidden(r));
 }
 
 /** The ticked rows not decided yet: what "Process selected" sends (each group's lead). */
@@ -659,9 +668,9 @@ export function parseNew(raw: unknown): NewList {
   };
 }
 
-/** The rows still waiting for a decision: the count on the "New from Gmail" switch. */
+/** The rows still waiting for a decision, promotions aside: the count on "New from Gmail". */
 export function waitingCount(rows: readonly Row[]): number {
-  return rows.filter((r) => r.lead.decision === null).length;
+  return rows.filter((r) => r.lead.decision === null && !isPromotion(r)).length;
 }
 
 /** The filter chips of the New view: every one but "New", which the whole view already is. */

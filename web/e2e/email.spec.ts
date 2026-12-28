@@ -68,13 +68,13 @@ function message(id: string, f: Fields) {
       f.kind === null
         ? null
         : {
-            kind: f.kind ?? "promotion",
+            kind: f.kind ?? "other",
             merchant: name,
             amount: f.amount ?? null,
             currency: f.amount ? (f.currency ?? "AED") : null,
             key_detail: f.detail ?? null,
             reference: null,
-            reason: `Looks like a ${f.kind ?? "promotion"}.`,
+            reason: `Looks like a ${f.kind ?? "other"}.`,
             confidence: "high",
           },
     ticked: f.ticked ?? false,
@@ -135,10 +135,10 @@ const SPECIAL = [
   message("careem", { from: ["Careem", "pay@careem.com"], kind: "payment_confirmation" }),
   message("unread", { from: ["Someone", "someone@example.com"], kind: null }),
 ];
-const PROMOS = Array.from({ length: 50 - SPECIAL.length }, (_, i) =>
-  message(`promo${i}`, { from: [`Shop ${i}`, `deals@shop${i}.ae`] }),
+const OTHERS = Array.from({ length: 50 - SPECIAL.length }, (_, i) =>
+  message(`other${i}`, { from: [`Shop ${i}`, `deals@shop${i}.ae`] }),
 );
-const MESSAGES = [...SPECIAL, ...PROMOS].map((m, i) => ({ ...m, page_position: i }));
+const MESSAGES = [...SPECIAL, ...OTHERS].map((m, i) => ({ ...m, page_position: i }));
 const PAGE_2 = Array.from({ length: 50 }, (_, i) => ({
   ...message(`p2-${i}`, { from: [`Store ${i}`, `hello@store${i}.ae`], subject: `Page two ${i}` }),
   page_no: 2,
@@ -200,7 +200,7 @@ const NEW_MESSAGES = [
     amount: "64.50",
     ticked: true,
   }),
-  message("n-promo", { from: ["Shop", "deals@shop.ae"], subject: "Weekend sale" }),
+  message("n-other", { from: ["Shop", "deals@shop.ae"], subject: "Community news" }),
   message("n-auto", {
     from: ["DEWA", "bills@dewa.gov.ae"],
     subject: "Your DEWA bill",
@@ -550,7 +550,7 @@ test("process the selected, skip the rest, then undo", async ({ page }) => {
   await expect(notice(page)).toContainText("Skipped 46 emails.");
   expect(played.decisions[1].action).toBe("skip");
   expect(played.decisions[1].ids).toHaveLength(46);
-  expect(played.decisions[1].ids).toEqual(expect.arrayContaining(["ship", "pay", "promo0"]));
+  expect(played.decisions[1].ids).toEqual(expect.arrayContaining(["ship", "pay", "other0"]));
   // Only the decided rows are left: the order, the flight, the statement and DEWA.
   await expect(rows(page)).toHaveCount(4);
   await expect(page.getByRole("button", { name: "Skip the rest" })).toBeDisabled();
@@ -567,7 +567,7 @@ test("skipped emails are hidden unless shown, and can be brought back", async ({
   await expect(rows(page)).toHaveCount(4);
   await expect(chip(page, "All")).toHaveText("All4");
 
-  await page.getByRole("button", { name: "Show skipped (44)" }).click();
+  await page.getByRole("button", { name: "Show hidden (44)" }).click();
   await expect(rows(page)).toHaveCount(48);
   const otp = rows(page).filter({ hasText: "Your sign-in code" });
   await expect(otp.getByTestId("email-decision")).toHaveText("Skipped");
@@ -576,9 +576,28 @@ test("skipped emails are hidden unless shown, and can be brought back", async ({
   await expect(otp.getByTestId("email-decision")).toHaveCount(0);
   await expect(otp.getByRole("checkbox")).toBeEnabled();
 
-  await page.getByRole("button", { name: "Hide skipped" }).click();
+  await page.getByRole("button", { name: "Hide again" }).click();
   await expect(rows(page)).toHaveCount(5);
-  await expect(page.getByRole("button", { name: "Show skipped (43)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show hidden (43)" })).toBeVisible();
+});
+
+test("promotions are hidden unless shown", async ({ page }) => {
+  const sale = message("n-sale", {
+    from: ["Shop", "deals@shop.ae"],
+    subject: "Weekend sale",
+    kind: "promotion",
+  });
+  await playGmail(page, {}, [...NEW_MESSAGES, sale]);
+  await signIn(page, USER_EMAIL);
+  await page.goto("/email?view=new");
+  await expect(page.getByTestId("new-summary")).toHaveText("2 waiting for you");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page).filter({ hasText: "Weekend sale" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Show hidden (1)" }).click();
+  await expect(rows(page).filter({ hasText: "Weekend sale" })).toBeVisible();
+  await page.getByRole("button", { name: "Hide again" }).click();
+  await expect(rows(page)).toHaveCount(3);
 });
 
 test("always skip a sender hides their emails, and undo brings them back", async ({ page }) => {
@@ -591,11 +610,11 @@ test("always skip a sender hides their emails, and undo brings them back", async
   await expect(rows(page)).toHaveCount(44);
   await expect(rows(page).filter({ hasText: "Noon" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Show skipped (4)" }).click();
+  await page.getByRole("button", { name: "Show hidden (4)" }).click();
   await expect(rows(page).filter({ hasText: "89.00" }).getByTestId("email-decision")).toHaveText(
     "Skipped by sender rule",
   );
-  await page.getByRole("button", { name: "Hide skipped" }).click();
+  await page.getByRole("button", { name: "Hide again" }).click();
 
   await notice(page).getByRole("button", { name: "Undo" }).click();
   expect(played.removed).toEqual(["rule-1"]);
@@ -723,7 +742,7 @@ test("the notification's link opens new from Gmail, where emails are processed a
   await expect(page.getByTestId("new-count")).toHaveText("1");
 
   await page.getByRole("button", { name: "Skip the rest" }).click();
-  expect(played.syncDecisions[1]).toEqual({ action: "skip", ids: ["n-promo"] });
+  expect(played.syncDecisions[1]).toEqual({ action: "skip", ids: ["n-other"] });
   await expect(page.getByTestId("new-summary")).toHaveText("All caught up");
   await expect(page.getByTestId("new-count")).toHaveCount(0);
   expect(played.decisions).toEqual([]); // nothing went to the search

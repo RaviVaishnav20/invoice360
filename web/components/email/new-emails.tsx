@@ -17,7 +17,7 @@ import {
   allTicked,
   filterCounts,
   filterRows,
-  isSkipped,
+  isHidden,
   parseNew,
   rowsOf,
   selectAllFrom,
@@ -46,7 +46,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [preview, setPreview] = useState<Email | null>(null);
-  const [showSkipped, setShowSkipped] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
 
   const show = useCallback((found: ApiResult<unknown>) => {
     if (!found.ok) {
@@ -84,8 +84,8 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
   }, [loaded, busy, labelPending, emails, load]);
 
   const allRows = useMemo(() => rowsOf(emails), [emails]);
-  const rows = useMemo(() => visibleRows(allRows, showSkipped), [allRows, showSkipped]);
-  const skippedCount = allRows.filter(isSkipped).length;
+  const rows = useMemo(() => visibleRows(allRows, showHidden), [allRows, showHidden]);
+  const hiddenCount = allRows.filter(isHidden).length;
   const counts = useMemo(() => filterCounts(rows), [rows]);
   const shown = useMemo(() => filterRows(rows, filter), [rows, filter]);
   const waiting = waitingCount(allRows);
@@ -128,16 +128,16 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
             Reading what each email is…
           </p>
         )}
-        {(skippedCount > 0 || showSkipped) && (
+        {(hiddenCount > 0 || showHidden) && (
           <Button
             variant="ghost"
             size="sm"
             className="ml-auto"
-            aria-pressed={showSkipped}
-            onClick={() => setShowSkipped((on) => !on)}
+            aria-pressed={showHidden}
+            onClick={() => setShowHidden((on) => !on)}
           >
-            {showSkipped ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-            {showSkipped ? "Hide skipped" : `Show skipped (${skippedCount})`}
+            {showHidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+            {showHidden ? "Hide again" : `Show hidden (${hiddenCount})`}
           </Button>
         )}
       </div>

@@ -34,7 +34,7 @@ import { cn } from "cn";
  * One line of the review list (S-31.4): who sent it and what about, the quick read's key detail,
  * kind and amount, the attachment (locked when encrypted), and the tick. A group of emails about
  * one order or PNR is one line, led by its best email, with "+N more" to see the rest. S-31.5: a
- * decided row says so, a skipped one (shown only with "Show skipped") can be brought back, and the
+ * decided row says so, a skipped one (shown only with "Show hidden") can be brought back, and the
  * menu sets a sender rule. REVIEW H3: a row whose import failed says why and can be tried again.
  */
 export function EmailRow({

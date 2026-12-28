@@ -375,10 +375,19 @@ describe("decisions", () => {
     expect(toSkip(emails)).toEqual(["ship", "promo"]);
   });
 
-  it("hides skipped rows unless they're shown", () => {
+  it("hides skipped rows and promotions unless they're shown", () => {
     const rows = rowsOf(emails);
-    expect(visibleRows(rows, false).map((r) => r.lead.id)).toEqual(["inv", "promo", "done"]);
+    expect(visibleRows(rows, false).map((r) => r.lead.id)).toEqual(["inv", "done"]);
     expect(visibleRows(rows, true)).toHaveLength(4);
+  });
+
+  it("keeps a ticked, processed or not yet labelled promotion on screen", () => {
+    const rows = rowsOf([
+      email("ticked", { kind: "promotion", ticked: true }),
+      email("done", { kind: "promotion", ticked: true, decision: "processed" }),
+      email("unread"),
+    ]);
+    expect(visibleRows(rows, false)).toHaveLength(3);
   });
 
   it("applies a decision and its undo", () => {
@@ -492,6 +501,7 @@ describe("new from Gmail (S-32.3)", () => {
       email("c", { groupLeadId: "b" }),
       email("d", { decision: "processed" }),
       email("e", { decision: "skipped" }),
+      email("f", { kind: "promotion" }),
     ]);
     expect(waitingCount(rows)).toBe(2);
   });

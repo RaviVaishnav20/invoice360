@@ -5,9 +5,11 @@ sender domains can change without touching code. `build_query` turns a preset (o
 query, for `custom`) and a date range into Gmail's `q` (a preset with a start date of its own, such
 as "Airline emails since 2017", uses that date whatever the range, S-34.20):
 
-    (<term> OR <term> OR (from:(<domain> OR <domain>) -category:promotions)) after:2025/12/23
+    (<term> OR <term> OR from:(<domain> OR <domain>)) <NO_PROMOTIONS> after:2025/12/23
 
-A known sender's promotions are left out; an email from anyone that matches a term is kept.
+What Gmail files under Promotions is left out, whoever sent it, so a page of 50 isn't filled with
+offers (S-34.29). Gmail sometimes misfiles a bill there, so one with a PDF, or that Gmail also
+files under Purchases, is kept. A custom query is sent as the user typed it.
 """
 
 import datetime as dt
@@ -21,6 +23,9 @@ from app.config import get_settings
 PRESETS_FILE = Path("email/search/v1/presets.json")
 CUSTOM = "custom"
 MAX_CUSTOM_QUERY = 500
+NO_PROMOTIONS = (
+    "(-category:promotions OR category:purchases OR (has:attachment filename:pdf))"  # S-34.29
+)
 
 
 class SearchError(ValueError):
@@ -110,8 +115,8 @@ def build_query(preset_key: str, date_range: str, custom: str | None, today: dt.
     else:
         parts = list(preset.terms)
         if preset.domains:
-            parts.append(f"(from:({' OR '.join(preset.domains)}) -category:promotions)")
-        what = f"({' OR '.join(parts)})"
+            parts.append(f"from:({' OR '.join(preset.domains)})")
+        what = f"({' OR '.join(parts)}) {NO_PROMOTIONS}"
     if preset.after is not None:
         return f"{what} after:{preset.after:%Y/%m/%d}"
     if when.months is None:

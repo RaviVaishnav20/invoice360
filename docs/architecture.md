@@ -461,8 +461,9 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 1. **Search:** presets for all bills, travel, shopping, payments, statements, airline emails since
    2017, or a custom Gmail query, plus a date range. Presets use `category:purchases`, keyword and
    attachment searches (invoice, receipt, tax invoice, فاتورة) and known sender domains (S-31.1:
-   the presets are data, `schemas/email/search/v1/presets.json`; a known sender's promotions are
-   left out). Date range: last 12 months, 3 years, or all. A preset may fix its own start date
+   the presets are data, `schemas/email/search/v1/presets.json`; what Gmail files
+   under Promotions is left out of every preset and of sync, unless it has a PDF or is also under
+   Purchases, S-34.29; a custom query is sent as typed). Date range: last 12 months, 3 years, or all. A preset may fix its own start date
    (`after`): "Airline emails since 2017" (S-34.20) always searches from 1 Jan 2017, and the date
    range is shown as "Since 2017". In that search boarding passes and flight bookings with no
    price are ticked by default: they are read as travel records, for the Travel page.
@@ -525,7 +526,7 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
 7. **Actions:**
    - Process selected / Skip the rest / Always skip sender / Always process sender
    - Next 50, with the next page loaded in the background; Previous 50 back to a page already seen
-   - Skipped emails stay hidden unless "Show skipped" is on
+   - Skipped emails, and undecided promotions (S-34.29), stay hidden unless "Show hidden" is on
 
    (S-31.5: `POST /mail/sessions/{id}/decisions` processes (a group's lead only), skips, or brings
    back a skipped email (`unskip`); a processed email can't be undone. Deciding sets `decision`
