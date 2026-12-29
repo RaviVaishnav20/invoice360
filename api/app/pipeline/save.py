@@ -12,9 +12,10 @@ The total is converted to AED at the rate for the invoice date (`app.fx.convert`
 
 A refund (`doc_kind = refund`: a travel refund or a shop's credit note, S-22.2) is money back, so
 it is stored negative: when it is printed as a positive amount, every amount of the invoice and its
-lines changes sign. Every total that adds up invoices then goes down by it, and the validators'
-sums still hold. The booking references and PNRs it prints are kept in `booking_refs`, for
-`app.documents.bookings`.
+lines changes sign. Lines already printed negative under a positive total keep their sign (S-34.34),
+and a line's unit price and tax follow its total. Every total that adds up invoices then goes down
+by it, and the validators' sums still hold. The booking references and PNRs it
+prints are kept in `booking_refs`, for `app.documents.bookings`.
 
 The merchant is found or created in the global `merchants` table by normalised name + country
 (`normalise_merchant_name`), so "Carrefour Hypermarket L.L.C." and "CARREFOUR HYPERMARKET" are one
@@ -72,7 +73,6 @@ _HSN = re.compile(r"^[0-9]{4,8}$")
 NAME_MAX = 255
 
 _HEADER_AMOUNTS = ("subtotal", "tax_total", "discount", "shipping", "grand_total")
-_LINE_AMOUNTS = ("unit_price", "line_total", "tax_amount")
 
 
 def normalise_merchant_name(name: str) -> str:
@@ -181,23 +181,38 @@ def booking_refs(category_fields: dict[str, Any]) -> list[str]:
     return refs
 
 
+def _refund_line(line: ExtractedLine, flip: bool) -> ExtractedLine:
+    """A refund's line, its total negated when `flip`. Its unit price and tax take the sign of
+    that total (a total of zero counts as money back), whatever sign each was read with."""
+    total = line.line_total
+    if total is not None and flip:
+        total = -total
+    sign = 1 if total is not None and total > 0 else -1
+    unit_sign = -sign if line.qty is not None and line.qty < 0 else sign
+    return line.model_copy(
+        update={
+            "line_total": total,
+            "unit_price": None if line.unit_price is None else unit_sign * abs(line.unit_price),
+            "tax_amount": None if line.tax_amount is None else sign * abs(line.tax_amount),
+        }
+    )
+
+
 def as_refund(invoice: InvoiceExtraction) -> InvoiceExtraction:
     """A refund printed as a positive amount, with every amount of the invoice and its lines
     negated; one already printed negative is left as it is. Signs change rather than taking
-    absolute values, so a cancellation fee kept back still adds up."""
+    absolute values, so a cancellation fee kept back still adds up. Lines that already add up to
+    a negative amount keep their totals: only the invoice's own amounts were read without a sign
+    (Amazon.in credit notes, S-34.34)."""
     total = invoice.grand_total if invoice.grand_total is not None else invoice.subtotal
     if total is None or total <= 0:
         return invoice
 
-    def flip(model: Any, names: tuple[str, ...]) -> dict[str, Any]:
-        return {n: -v for n in names if (v := getattr(model, n)) is not None}
-
+    flip_lines = sum(line.line_total or 0 for line in invoice.line_items) >= 0
     return invoice.model_copy(
         update={
-            **flip(invoice, _HEADER_AMOUNTS),
-            "line_items": [
-                line.model_copy(update=flip(line, _LINE_AMOUNTS)) for line in invoice.line_items
-            ],
+            **{n: -v for n in _HEADER_AMOUNTS if (v := getattr(invoice, n)) is not None},
+            "line_items": [_refund_line(line, flip_lines) for line in invoice.line_items],
         }
     )
 

@@ -22,7 +22,7 @@ from app.db import user_session
 from app.documents.bookings import link_bookings
 from app.extraction.models import InvoiceExtraction
 from app.fx.rates import set_manual
-from app.models import Document, DocumentStatus, Invoice, LineItem, User, Warranty
+from app.models import Document, DocumentPage, DocumentStatus, Invoice, LineItem, User, Warranty
 from app.pipeline import tasks
 from app.pipeline.save import as_refund, booking_refs
 from app.registry.admin import system_session
@@ -438,6 +438,83 @@ def test_a_refund_printed_negative_stays_negative() -> None:
         Decimal("3500.00"),
     ]
     assert flipped.line_items[0].unit_price == Decimal("-14000.00")
+
+
+def refund_with(*lines: dict[str, Any], total: str) -> InvoiceExtraction:
+    return as_refund(
+        InvoiceExtraction.model_validate(
+            {**REFUND, "subtotal": None, "grand_total": total, "line_items": list(lines)}
+        )
+    )
+
+
+def amounts(line: Any) -> tuple[Decimal | None, Decimal | None, Decimal | None]:
+    return line.unit_price, line.line_total, line.tax_amount
+
+
+def test_a_refund_with_a_positive_total_keeps_lines_printed_negative() -> None:
+    # Amazon.in credit notes: the total is read without its sign, the lines with it.
+    item = {**_line("Lamp", "-1744.00"), "unit_price": "-1477.96", "tax_amount": "-266.04"}
+    fee = _line("Fee kept back", "100.00")
+    refund = refund_with(item, fee, total="1644.00")
+    assert refund.grand_total == Decimal("-1644.00")
+    assert amounts(refund.line_items[0]) == (
+        Decimal("-1477.96"),
+        Decimal("-1744.00"),
+        Decimal("-266.04"),
+    )
+    assert refund.line_items[1].line_total == Decimal("100.00")
+
+
+def test_a_refund_lines_unit_price_and_tax_take_the_sign_of_its_total() -> None:
+    item = {**_line("Lamp", "214.00"), "unit_price": "-203.80", "tax_amount": "-10.20"}
+    refund = refund_with(item, total="214.00")
+    assert amounts(refund.line_items[0]) == (
+        Decimal("-203.80"),
+        Decimal("-214.00"),
+        Decimal("-10.20"),
+    )
+
+
+def test_a_refund_line_with_a_negative_quantity_keeps_a_positive_unit_price() -> None:
+    item = {**_line("Lamp", "-214.00"), "qty": "-1", "unit_price": "214.00"}
+    line = refund_with(item, total="214.00").line_items[0]
+    assert (line.unit_price, line.line_total) == (Decimal("214.00"), Decimal("-214.00"))
+
+
+def test_a_refund_is_linked_to_the_original_invoice_it_prints(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    # One order, two invoices of the same day: only the credit note's text says which it refunds.
+    bill_triage = triage_fixture("amazon_invoice")
+    bill = extract_fixture("amazon_ae")
+    first = {**bill, "invoice_no": "AMD2-24448"}
+    second = {**bill, "invoice_no": "AMD2-7368", "grand_total": "100.00", "subtotal": "95.24"}
+    second |= {"tax_total": "4.76", "line_items": [bill["line_items"][1]]}
+    credit = {**second, "invoice_no": "AMD2-C-1241", "date": "2025-04-09"}
+    answers(
+        monkeypatch,
+        (bill_triage, first),
+        (bill_triage, second),
+        ({**bill_triage, "doc_kind": "refund"}, credit),
+    )
+    one, two, note = (pdf_like(asha_client) for _ in range(3))
+    # Without text (a photo), the nearest date and then the earliest upload decide.
+    assert counts(asha.id, note) == (True, invoice(asha.id, one).id)
+
+    def prints(text: str) -> None:
+        with user_session(asha.id) as db:
+            db.execute(
+                update(DocumentPage).where(DocumentPage.document_id == note).values(text=text)
+            )
+            db.commit()
+        link_bookings(asha.id, note)
+
+    prints("Credit Note\nOriginal Invoice Number: AMD2-7368      Invoice Details: 11-2324")
+    assert counts(asha.id, note) == (True, invoice(asha.id, two).id)
+    # An original that isn't among the user's invoices: the order still decides.
+    prints("Original Invoice No : XXX9-1")
+    assert counts(asha.id, note) == (True, invoice(asha.id, one).id)
 
 
 def test_a_refunds_lines_get_no_warranty(
