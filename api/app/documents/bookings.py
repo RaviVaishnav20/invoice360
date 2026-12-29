@@ -16,10 +16,11 @@ steps (`app.documents.screenshots`, `app.documents.payments`, and refunds below)
 **Refunds.** A refund (`doc_kind = refund`, stored negative by `app.pipeline.save`) keeps counting,
 so it reduces spending. It is linked to the purchase it refunds (`linked_invoice_id`) when one is
 found among the user's finished invoices: one sharing a booking reference or the same order
-number; a booking's document that doesn't count stands for the one that does. Of several, the
-latest on or before the refund's date, then the earliest uploaded. Every refund is linked again
-whenever a booking or an invoice changes, so a refund that arrived before its purchase is linked
-when the purchase arrives, and follows its booking to the document that counts.
+number; a booking's document that doesn't count stands for the one that does. Of several, the one
+whose number the credit note prints as its original invoice (read from the document's text layer,
+S-34.34), then the latest on or before the refund's date, then the earliest uploaded. Every refund
+is linked again whenever a booking or an invoice changes, so a refund that arrived before its
+purchase is linked when the purchase arrives, and follows its booking to the document that counts.
 
 This runs after the payment-proof step and before the near-duplicate check
 (`app.documents.duplicates`), with the same lock per user. Deleting a document decides its
@@ -38,7 +39,7 @@ from sqlalchemy.orm import Session
 from app.db import user_session
 from app.documents.refs import normalise_ref
 from app.documents.screenshots import FINISHED, ORDER_SCREENSHOT, PAYMENT_PROOF, user_lock
-from app.models import Document, Invoice, LineItem
+from app.models import Document, DocumentPage, Invoice, LineItem
 from app.models.invoice import REFUND
 
 log = logging.getLogger(__name__)
@@ -47,6 +48,8 @@ log = logging.getLogger(__name__)
 NOT_BOOKING = frozenset({ORDER_SCREENSHOT, PAYMENT_PROOF, REFUND})
 # Travel category fields that show how much of the price a document breaks down.
 BREAKDOWN_FIELDS = ("base_fare", "taxes_and_fees", "tax_breakdown", "add_ons")
+# "Original Invoice Number: AMD2-7368" on a credit note: a PostgreSQL pattern, capturing the number.
+ORIGINAL_INVOICE = r"(?i)original\s+invoice\s+(?:number|no)\M[.\s]*:?\s*([^\s:]+)"
 
 
 @dataclass
@@ -54,6 +57,8 @@ class Row:
     invoice: Invoice
     seq: int
     lines: int
+    # A refund's printed original invoice number, as `normalise_ref` writes it.
+    refunds: str | None = None
 
 
 def is_member(invoice: Invoice) -> bool:
@@ -101,7 +106,34 @@ def _rows(db: Session, user_id: uuid.UUID, exclude: Collection[uuid.UUID] = ()) 
     )
     if exclude:
         query = query.where(Document.id.not_in(exclude))
-    return [Row(invoice, seq, n) for invoice, seq, n in db.execute(query).all()]
+    originals = _printed_originals(db, user_id)
+    return [
+        Row(invoice, seq, n, originals.get(invoice.document_id))
+        for invoice, seq, n in db.execute(query).all()
+    ]
+
+
+def _printed_originals(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    """The original invoice number each of the user's refunds prints, by document. A photo or a
+    scan has no text layer, so it has none."""
+    number = func.substring(DocumentPage.text, ORIGINAL_INVOICE)
+    query = (
+        select(DocumentPage.document_id, number)
+        .join(Invoice, Invoice.document_id == DocumentPage.document_id)
+        .where(
+            DocumentPage.user_id == user_id,
+            Invoice.user_id == user_id,
+            Invoice.doc_kind == REFUND,
+            number.is_not(None),
+        )
+        .order_by(DocumentPage.document_id, DocumentPage.page_no)
+    )
+    originals: dict[uuid.UUID, str] = {}
+    for document_id, printed in db.execute(query).all():
+        ref = normalise_ref(printed)
+        if ref is not None:
+            originals.setdefault(document_id, ref)
+    return originals
 
 
 def booking_of(seed: Invoice, rows: Sequence[Row]) -> list[Row]:
@@ -148,11 +180,12 @@ def _refunded(refund: Invoice, candidate: Invoice) -> bool:
     return order is not None and order == normalise_ref(candidate.order_no)
 
 
-def original_of(refund: Invoice, rows: Sequence[Row]) -> Invoice | None:
-    """The purchase `refund` refunds, or None. A booking's document that doesn't count stands for
-    the one that does."""
+def original_of(refund: Invoice, rows: Sequence[Row], printed: str | None = None) -> Invoice | None:
+    """The purchase `refund` refunds, or None: the one numbered `printed` first. A booking's
+    document that doesn't count stands for the one that does."""
     by_id = {row.invoice.id: row for row in rows}
     candidates: dict[uuid.UUID, Row] = {}
+    named: set[uuid.UUID] = set()
     for row in rows:
         if not _refunded(refund, row.invoice):
             continue
@@ -162,14 +195,17 @@ def original_of(refund: Invoice, rows: Sequence[Row]) -> Invoice | None:
             target = by_id.get(linked) if linked is not None else None
         if target is not None and target.invoice.counts_in_totals:
             candidates[target.invoice.id] = target
+            if printed is not None and normalise_ref(row.invoice.invoice_no) == printed:
+                named.add(target.invoice.id)
     if not candidates:
         return None
     on = refund.date or dt.date.max
 
-    def rank(row: Row) -> tuple[bool, int, int]:
+    def rank(row: Row) -> tuple[bool, bool, int, int]:
         day = row.invoice.date
         before = day is not None and day <= on
-        return (not before, (on - day).days if before and day else 0, row.seq)
+        days = (on - day).days if before and day else 0
+        return (row.invoice.id not in named, not before, days, row.seq)
 
     return min(candidates.values(), key=rank).invoice
 
@@ -183,7 +219,7 @@ def relink_refunds(rows: Iterable[Row]) -> list[uuid.UUID]:
         refund = row.invoice
         if refund.doc_kind != REFUND:
             continue
-        original = original_of(refund, rows)
+        original = original_of(refund, rows, row.refunds)
         target = original.id if original is not None else None
         if refund.linked_invoice_id != target or not refund.counts_in_totals:
             refund.linked_invoice_id = target

@@ -1002,3 +1002,28 @@ line and the shipping, and the totals check added both (224.03 for a printed 112
 shipping that isn't a line.
 
 **Test it:** upload a Flipkart order PDF with a delivery or platform fee invoice: it isn't in review.
+
+### S-34.34 Credit note signs and links
+
+**Status:** Ready for test · **Size:** S · **Depends on:** S-34.33 · **Architecture:** §11
+
+**Story:** As a user, I want a credit note saved with the right signs and linked to the invoice it
+refunds, without correcting it by hand.
+
+**Found on 2026-12-29 (live data):** the AI often reads an Amazon credit note's total as positive and
+its lines as negative. Saving negated both, so the lines came out positive and the note stopped at
+review. When an order had several invoices, the refund was linked to the nearest by date: 18 of 182
+refunds had the wrong one.
+
+**Tasks**
+- [x] Under a positive total, lines that already add up to a negative amount keep their totals. A
+  line's unit price and tax take the sign of its total.
+- [x] A refund is linked first to the invoice of its order whose number it prints as "Original
+  Invoice Number" (from the document's text). Without one, the nearest date still decides.
+
+**Acceptance criteria:** pytest covers negative lines under a positive total, a fee kept back, mixed
+signs in one line, a negative quantity, and the link with, without and with an unknown printed
+number.
+
+**Test it:** upload an Amazon.in credit note PDF of an order with two invoices, after both invoices:
+it is "Processed", its lines are negative, and it links to the invoice it prints.

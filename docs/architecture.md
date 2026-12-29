@@ -1155,9 +1155,11 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
     and point at it. Decided again whenever a document of the booking finishes or is deleted
   - refunds (kind `refund`: travel refunds and shop credit notes) are stored negative: an amount
     printed positive has every amount of the invoice and its lines negated, so the validators'
-    sums hold and every total goes down. A refund keeps counting and links to the purchase it
+    sums hold and every total goes down. Lines already negative under a positive total keep their
+    sign, and a line's unit price and tax follow its total (S-34.34). A refund keeps counting and links to the purchase it
     refunds: same booking reference, else same order number (the booking's counting document
-    stands for the others); of several, the latest on or before the refund date. It is never an
+    stands for the others); of several, the one whose number it prints as the original invoice
+    (from its text layer, S-34.34), then the latest on or before the refund date. It is never an
     order's real invoice (S-18.1), a payment proof's target (S-18.2), or a near-duplicate of a
     purchase (S-17.4); its lines get no warranty and are never assets. On the Overview it is
     shared out over its negative lines, so it reduces the categories it refunds
