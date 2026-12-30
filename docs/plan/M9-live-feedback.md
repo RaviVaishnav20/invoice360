@@ -1186,7 +1186,7 @@ Left small on purpose: the remove buttons drawn on a photo or inside a chip (24p
 
 ### S-35.3 Four-size type scale
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-35.2 · **Architecture:** §12
+**Status:** Done · **Size:** M · **Depends on:** S-35.2 · **Architecture:** §12
 
 **Story:** As a user, I want text in a few sizes only, so each size means something.
 
