@@ -263,7 +263,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.36 | [Travel: spend, and each traveller's share](M9-live-feedback.md) | E34 | S-34.35 | M | Done |
 | S-34.37 | [Travel: map view](M9-live-feedback.md) | E34 | S-34.36 | L | Done |
 | S-35.1 | [Visual hierarchy](M9-live-feedback.md) | E35 | none | M | Done |
-| S-35.2 | [Eight-point grid](M9-live-feedback.md) | E35 | S-35.1 | L | Ready for test |
+| S-35.2 | [Eight-point grid](M9-live-feedback.md) | E35 | S-35.1 | L | Done |
 | S-35.3 | [Four-size type scale](M9-live-feedback.md) | E35 | S-35.2 | M | To do |
 | S-35.4 | [Layered glass](M9-live-feedback.md) | E35 | S-35.3 | L | To do |
 | S-35.5 | [Ambient light](M9-live-feedback.md) | E35 | S-35.4 | M | To do |

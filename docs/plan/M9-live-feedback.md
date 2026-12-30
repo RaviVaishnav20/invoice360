@@ -1157,7 +1157,7 @@ secondary columns stay in the background.
 
 ### S-35.2 Eight-point grid
 
-**Status:** Ready for test · **Size:** L · **Depends on:** S-35.1 · **Architecture:** §12
+**Status:** Done · **Size:** L · **Depends on:** S-35.1 · **Architecture:** §12
 
 **Story:** As a user, I want spacing that is even everywhere, so pages look ordered.
 
