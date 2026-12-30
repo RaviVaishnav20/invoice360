@@ -1,4 +1,4 @@
-"""The Travel page's reads and the user's own edits (S-34.20, architecture §11).
+"""The Travel page's reads and the user's own edits (S-34.20, S-34.35, architecture §11).
 
 **Reads.** `travel` lists the user's flights (not the ones they removed), newest first, each with
 its cities, countries and distance (`app.trips.airports`), its travellers and the documents it was
@@ -6,6 +6,13 @@ read from. Filters (year, person, airline, country) narrow the list and its tota
 countries (every country a flight leaves or lands in), airlines and kilometres flown; the counts
 by year leave the year filter out, so the timeline keeps every year. The filter options come from
 every flight.
+
+**Modes (S-34.35).** A journey is a flight, or a train, bus or cab journey (`mode`); the `mode`
+filter keeps one of them and the totals count each. A flight's places are airports; a train's or
+bus's are read from the station code or place printed (`app.trips.places`, with the country of its
+invoice to choose between cities of one name), and its distance is the straight line between the
+two cities. A cab ride is placed in its `city`, and where none was read in the country of its
+receipt; it adds no distance. Airlines are counted over flights only.
 
 **People.** Names are printed many ways (`SHARMA/ASHA MS`, `Asha Sharma`): `person` reads a name
 as "First Last", without titles, so one traveller is one person in the filter.
@@ -29,8 +36,9 @@ from app.documents.screenshots import user_lock
 from app.flights.people import person_key, spellings
 from app.flights.sync import airline_of, match_key, merge_names
 from app.fx.convert import to_aed
-from app.models import Document, Flight, FlightDocument, FlightSource, Invoice
+from app.models import Document, Flight, FlightDocument, FlightSource, Invoice, Mode
 from app.trips.airports import Airport, airport, distance_km
+from app.trips.places import Spot, place
 
 
 @dataclass
@@ -40,8 +48,20 @@ class Place:
     country: str | None
 
 
-def place_of(value: str | None) -> tuple[Place, Airport | None]:
+def place_of(
+    value: str | None, mode: str = Mode.FLIGHT.value, country: str | None = None
+) -> tuple[Place, Airport | Spot | None]:
+    """Where a printed origin or destination is. A flight's is its airport; a train's, bus's or
+    cab's the city it names (`country`: its document's), else the airport of a printed code."""
     found = airport(value)
+    if mode == Mode.FLIGHT.value:
+        if found is not None:
+            return Place(found.code, found.city, found.country), found
+        return Place(None, value, None), None
+    spot = place(value, country)
+    if spot is not None:
+        code = value.strip().upper() if value and value.strip().isupper() else None
+        return Place(code if code and len(code) <= 5 else None, spot.city, spot.country), spot
     if found is not None:
         return Place(found.code, found.city, found.country), found
     return Place(None, value, None), None
@@ -63,10 +83,12 @@ class FlightView:
     distance_km: int | None
     people: list[str]
     documents: list[LinkedDocument] = field(default_factory=list)
+    city: Place | None = None  # a cab ride's
 
     @property
     def countries(self) -> set[str]:
-        return {c for c in (self.origin.country, self.destination.country) if c}
+        places = (self.origin, self.destination, self.city)
+        return {p.country for p in places if p is not None and p.country}
 
 
 @dataclass
@@ -75,14 +97,16 @@ class Filters:
     person: str | None = None
     airline: str | None = None
     country: str | None = None
+    mode: str | None = None
 
 
 @dataclass
 class Totals:
-    flights: int = 0
+    flights: int = 0  # journeys of every mode
     countries: int = 0
     airlines: int = 0
     distance_km: int = 0
+    by_mode: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -94,16 +118,40 @@ class Travel:
     options_people: list[str]
     options_airlines: list[str]
     options_countries: list[str]
+    options_modes: list[str] = field(default_factory=list)
+
+
+def _cab_place(flight: Flight, country: str | None) -> Place:
+    """Where a cab ride was: its city, else only the country of its receipt."""
+    spot = place(flight.city, country)
+    if spot is not None:
+        return Place(None, spot.city, spot.country)
+    return Place(None, flight.city, country)
 
 
 def view_of(
-    flight: Flight, shown: dict[str, str], documents: Sequence[LinkedDocument] = ()
+    flight: Flight,
+    shown: dict[str, str],
+    documents: Sequence[LinkedDocument] = (),
+    country: str | None = None,
 ) -> FlightView:
-    """`shown`: how each traveller's name is spelled (`_spellings`)."""
-    origin, from_airport = place_of(flight.origin)
-    destination, to_airport = place_of(flight.destination)
-    distance = round(distance_km(from_airport, to_airport)) if from_airport and to_airport else None
+    """`shown`: how each traveller's name is spelled (`_spellings`). `country`: its invoice's,
+    for a train, bus or cab."""
     people = list(dict.fromkeys(shown[person_key(p)] for p in flight.passengers or []))
+    if flight.mode == Mode.CAB.value:
+        # Pickup and drop-off are addresses: shown as printed, never looked up.
+        return FlightView(
+            flight,
+            Place(None, flight.origin, None),
+            Place(None, flight.destination, None),
+            None,
+            people,
+            list(documents),
+            _cab_place(flight, country),
+        )
+    origin, start = place_of(flight.origin, flight.mode, country)
+    destination, end = place_of(flight.destination, flight.mode, country)
+    distance = round(distance_km(start, end)) if start and end else None
     return FlightView(flight, origin, destination, distance, people, list(documents))
 
 
@@ -131,6 +179,16 @@ def _documents(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, list[LinkedDo
     return found
 
 
+def _countries(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    """The country of the invoice each journey's price came from."""
+    rows = db.execute(
+        select(Flight.id, Invoice.country)
+        .join(Invoice, Invoice.id == Flight.invoice_id)
+        .where(Flight.user_id == user_id, Invoice.country.is_not(None))
+    ).all()
+    return {flight_id: country for flight_id, country in rows if country}
+
+
 def _spellings(flights: Iterable[Flight]) -> dict[str, str]:
     """One spelling for each traveller over all of the user's flights."""
     return spellings(name for flight in flights for name in flight.passengers or [])
@@ -145,7 +203,8 @@ def views(db: Session, user_id: uuid.UUID) -> list[FlightView]:
     ).all()
     documents = _documents(db, user_id)
     shown = _spellings(flights)
-    return [view_of(f, shown, documents.get(f.id, ())) for f in flights]
+    countries = _countries(db, user_id)
+    return [view_of(f, shown, documents.get(f.id, ()), countries.get(f.id)) for f in flights]
 
 
 def _matches(view: FlightView, filters: Filters, *, year: bool = True) -> bool:
@@ -153,6 +212,8 @@ def _matches(view: FlightView, filters: Filters, *, year: bool = True) -> bool:
     if year and filters.year is not None and flight.flight_date.year != filters.year:
         return False
     if filters.person and person_key(filters.person) not in map(person_key, view.people):
+        return False
+    if filters.mode and flight.mode != filters.mode:
         return False
     if filters.airline and (flight.airline or "").casefold() != filters.airline.casefold():
         return False
@@ -163,8 +224,15 @@ def totals_of(flights: Sequence[FlightView]) -> Totals:
     return Totals(
         flights=len(flights),
         countries=len({c for v in flights for c in v.countries}),
-        airlines=len({v.flight.airline.casefold() for v in flights if v.flight.airline}),
+        airlines=len(
+            {
+                v.flight.airline.casefold()
+                for v in flights
+                if v.flight.airline and v.flight.mode == Mode.FLIGHT.value
+            }
+        ),
         distance_km=sum(v.distance_km or 0 for v in flights),
+        by_mode=dict(Counter(v.flight.mode for v in flights)),
     )
 
 
@@ -175,7 +243,7 @@ def travel(db: Session, user_id: uuid.UUID, filters: Filters) -> Travel:
     people = {name for view in every for name in view.people}
     airlines: dict[str, str] = {}
     for view in every:
-        if view.flight.airline:
+        if view.flight.airline and view.flight.mode == Mode.FLIGHT.value:
             airlines.setdefault(view.flight.airline.casefold(), view.flight.airline)
     return Travel(
         flights=shown,
@@ -185,6 +253,7 @@ def travel(db: Session, user_id: uuid.UUID, filters: Filters) -> Travel:
         options_people=sorted(people, key=str.casefold),
         options_airlines=sorted(airlines.values(), key=str.casefold),
         options_countries=sorted({c for v in every for c in v.countries}),
+        options_modes=[m.value for m in Mode if any(v.flight.mode == m.value for v in every)],
     )
 
 
@@ -200,7 +269,12 @@ def get_flight(db: Session, user_id: uuid.UUID, flight_id: uuid.UUID) -> Flight 
 
 def one_view(db: Session, user_id: uuid.UUID, flight: Flight) -> FlightView:
     flights = db.scalars(select(Flight).where(Flight.user_id == user_id)).all()
-    return view_of(flight, _spellings(flights), _documents(db, user_id).get(flight.id, ()))
+    return view_of(
+        flight,
+        _spellings(flights),
+        _documents(db, user_id).get(flight.id, ()),
+        _countries(db, user_id).get(flight.id),
+    )
 
 
 def _priced(db: Session, values: dict[str, Any]) -> dict[str, Any]:
@@ -214,8 +288,11 @@ def _priced(db: Session, values: dict[str, Any]) -> dict[str, Any]:
 
 
 def _filled(values: dict[str, Any]) -> dict[str, Any]:
-    if not values.get("airline"):
+    is_flight = values.get("mode", Mode.FLIGHT.value) == Mode.FLIGHT.value
+    if not values.get("airline") and is_flight:
         values["airline"] = airline_of(values.get("flight_number"))
+    if values.get("mode", Mode.FLIGHT.value) != Mode.CAB.value:
+        values["city"] = None
     values["passengers"] = merge_names(values.get("passengers") or [])
     return values
 
@@ -231,6 +308,7 @@ def create(db: Session, user_id: uuid.UUID, values: dict[str, Any]) -> Flight:
             values.get("flight_number"),
             values.get("origin"),
             values.get("destination"),
+            values.get("mode", Mode.FLIGHT.value),
         ),
         **values,
     )
@@ -247,6 +325,8 @@ def update(db: Session, flight: Flight, changes: dict[str, Any]) -> Flight:
     current = {
         name: getattr(flight, name)
         for name in (
+            "mode",
+            "city",
             "flight_date",
             "departure_time",
             "origin",
@@ -271,7 +351,11 @@ def update(db: Session, flight: Flight, changes: dict[str, Any]) -> Flight:
     flight.user_edited = True
     if flight.source == FlightSource.USER.value:
         flight.match_key = match_key(
-            flight.flight_date, flight.flight_number, flight.origin, flight.destination
+            flight.flight_date,
+            flight.flight_number,
+            flight.origin,
+            flight.destination,
+            flight.mode,
         )
     db.commit()
     return flight

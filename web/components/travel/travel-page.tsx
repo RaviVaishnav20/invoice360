@@ -9,7 +9,18 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, FileText, Loader2, Plane, Plus } from "lucide-react";
+import {
+  Bus,
+  CarTaxiFront,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Loader2,
+  Plane,
+  Plus,
+  TrainFront,
+  type LucideIcon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,15 +33,20 @@ import { countryLabel } from "@/lib/overview";
 import { sortRows, type SortColumn, type SortState } from "@/lib/sort";
 import {
   airlineLine,
+  byModeLabel,
   byYear,
+  cabPlace,
   documentHref,
   documentKindLabel,
   EMPTY_FORM,
   flightBody,
   flightForm,
-  flightsLabel,
   FLIGHTS_PATH,
   formatDistance,
+  journeysLabel,
+  modeLabel,
+  modeName,
+  MODES,
   NO_FILTERS,
   parseFlight,
   parseTravel,
@@ -39,6 +55,7 @@ import {
   travelPath,
   type Flight,
   type FlightForm,
+  type Mode,
   type Travel,
   type TravelFilters,
 } from "@/lib/travel";
@@ -55,11 +72,19 @@ const COLUMNS: Record<SortKey, SortColumn<Flight>> = {
   price: { kind: "number", value: (f) => f.amountAed ?? null },
 };
 
+const MODE_ICONS: Record<Mode, LucideIcon> = {
+  flight: Plane,
+  train: TrainFront,
+  bus: Bus,
+  cab: CarTaxiFront,
+};
+
 /**
  * Travel (S-34.20): every flight the user has taken, from flight tickets, boarding passes,
- * itineraries and airline emails, or added by hand. Totals and a count by year sit on top; the
- * list is grouped by year, and each flight opens to show its documents, and to edit or remove it.
- * Never shown during "view as".
+ * itineraries and airline emails, or added by hand; and (S-34.35) every train, bus and cab
+ * journey from its ticket or receipt, each with its mode's icon. Totals and a count by year sit
+ * on top; the list is grouped by year, and each journey opens to show its documents, and to edit
+ * or remove it. Never shown during "view as".
  */
 export function TravelPage() {
   const [filters, setFilters] = useState<TravelFilters>(NO_FILTERS);
@@ -92,20 +117,20 @@ export function TravelPage() {
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-semibold">Travel</h1>
           <p className="text-sm text-muted-foreground">
-            Every flight from your tickets, boarding passes and airline emails.
+            Every flight, train, bus and cab ride from your tickets, receipts and emails.
           </p>
         </div>
         {!adding && (
           <Button type="button" variant="outline" onClick={() => setAdding(true)}>
             <Plus aria-hidden />
-            Add flight
+            Add journey
           </Button>
         )}
       </div>
 
       {adding && (
         <FlightEditor
-          title="Add a flight"
+          title="Add a journey"
           initial={EMPTY_FORM}
           onCancel={() => setAdding(false)}
           onSave={async (form) => {
@@ -130,9 +155,9 @@ export function TravelPage() {
       ) : !hasAny ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
           <Plane className="size-8 text-muted-foreground" aria-hidden />
-          <p className="text-sm font-medium">No flights yet</p>
+          <p className="text-sm font-medium">No journeys yet</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            Upload an e-ticket or boarding pass, or search{" "}
+            Upload an e-ticket, a boarding pass, a train or bus ticket or a cab receipt, or search{" "}
             <Link href="/email" className="underline">
               Email
             </Link>{" "}
@@ -149,7 +174,7 @@ export function TravelPage() {
             onYear={(year) => setFilters({ ...filters, year })}
           />
           {travel.flights.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No flights match these filters.</p>
+            <p className="text-sm text-muted-foreground">No journeys match these filters.</p>
           ) : (
             byYear(travel.flights).map((group) => {
               const rows = sort ? sortRows(group.flights, COLUMNS, sort) : group.flights;
@@ -163,7 +188,7 @@ export function TravelPage() {
                   <h2 id={`year-${group.year}`} className="text-base font-semibold">
                     {group.year}{" "}
                     <span className="text-sm font-normal text-muted-foreground">
-                      · {flightsLabel(group.flights.length)}
+                      · {journeysLabel(group.flights.map((f) => f.mode))}
                     </span>
                   </h2>
                   <FlightTable rows={rows} sort={sort} onSort={sortBy} onChanged={reload} />
@@ -209,8 +234,24 @@ function Filters({
       </NativeSelect>
     </div>
   );
+  // "How" is offered once there is more than flights to choose from.
+  const byMode = options.modes.length > 1 || filters.mode !== "";
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Filters" role="group">
+    <div
+      className={`grid grid-cols-2 gap-3 ${byMode ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}
+      aria-label="Filters"
+      role="group"
+    >
+      {byMode &&
+        select(
+          "mode",
+          "How",
+          "All travel",
+          MODES.filter((m) => options.modes.includes(m)).map((m) => ({
+            value: m,
+            label: modeLabel(m),
+          })),
+        )}
       {select(
         "year",
         "Year",
@@ -241,8 +282,16 @@ function Filters({
 
 function Totals({ travel }: { travel: Travel }) {
   const { totals } = travel;
-  const figures = [
-    { label: "Flights", value: totals.flights.toLocaleString("en-GB") },
+  // Flights only: the page reads as it always did. Other modes: journeys, with each mode's count.
+  const onlyFlights = totals.flights === totals.byMode.flight;
+  const figures: { label: string; value: string; note?: string }[] = [
+    onlyFlights
+      ? { label: "Flights", value: totals.flights.toLocaleString("en-GB") }
+      : {
+          label: "Journeys",
+          value: totals.flights.toLocaleString("en-GB"),
+          note: byModeLabel(totals.byMode),
+        },
     { label: "Countries", value: totals.countries.toLocaleString("en-GB") },
     { label: "Airlines", value: totals.airlines.toLocaleString("en-GB") },
     { label: "Distance", value: formatDistance(totals.distanceKm) },
@@ -250,16 +299,21 @@ function Totals({ travel }: { travel: Travel }) {
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="travel-totals">
       {figures.map((f) => (
-        <div key={f.label} className="flex flex-col gap-0.5 rounded-xl border p-3">
+        <div key={f.label} className="flex min-w-0 flex-col gap-0.5 rounded-xl border p-3">
           <dt className="text-xs text-muted-foreground">{f.label}</dt>
           <dd className="text-lg font-semibold tabular-nums">{f.value}</dd>
+          {f.note && (
+            <dd className="text-xs text-muted-foreground" data-testid="travel-by-mode">
+              {f.note}
+            </dd>
+          )}
         </div>
       ))}
     </dl>
   );
 }
 
-/** Flights per year as bars; a click shows that year only, a second click every year. */
+/** Journeys per year as bars; a click shows that year only, a second click every year. */
 function Timeline({
   travel,
   year,
@@ -273,7 +327,7 @@ function Timeline({
   if (years.length < 2) return null;
   const most = Math.max(...years.map((y) => y.flights), 1);
   return (
-    <section aria-label="Flights by year" className="rounded-xl border p-4" data-testid="timeline">
+    <section aria-label="Journeys by year" className="rounded-xl border p-4" data-testid="timeline">
       <div className="flex h-28 items-end gap-2 overflow-x-auto">
         {years.map((y) => {
           const active = year === String(y.year);
@@ -283,7 +337,7 @@ function Timeline({
               type="button"
               onClick={() => onYear(active ? "" : String(y.year))}
               aria-pressed={active}
-              aria-label={`${y.year}: ${flightsLabel(y.flights)}`}
+              aria-label={`${y.year}: ${y.flights} ${y.flights === 1 ? "journey" : "journeys"}`}
               className="group flex h-full min-w-10 flex-1 flex-col items-center justify-end gap-1"
             >
               <span className="text-xs text-muted-foreground tabular-nums">{y.flights}</span>
@@ -328,13 +382,22 @@ function FlightTable({
   );
   return (
     <div className="overflow-hidden rounded-xl border">
-      <table className="w-full text-sm">
+      {/* Fixed columns from sm up, so every year's table lines up with the others. */}
+      <table className="w-full text-sm sm:table-fixed">
+        <colgroup className="hidden sm:table-column-group">
+          <col className="w-8" />
+          <col className="w-32" />
+          <col />
+          <col className="w-[22%]" />
+          <col className="w-[24%]" />
+          <col className="w-36" />
+        </colgroup>
         <thead className="hidden bg-muted/40 text-left text-xs text-muted-foreground sm:table-header-group">
           <tr>
             <th scope="col" className="w-8" aria-label="Open" />
             {header("date", "Date")}
             {header("route", "Route")}
-            {header("airline", "Airline")}
+            {header("airline", "Airline or operator")}
             {header("travellers", "Travellers")}
             {header("price", "Price", true)}
           </tr>
@@ -342,6 +405,7 @@ function FlightTable({
         <tbody className="divide-y">
           {rows.map((flight) => {
             const isOpen = open === flight.id;
+            const ModeIcon = MODE_ICONS[flight.mode];
             const toggle = () => setOpen(isOpen ? null : flight.id);
             return (
               <Fragment key={flight.id}>
@@ -349,12 +413,13 @@ function FlightTable({
                   className="cursor-pointer align-top hover:bg-muted/40"
                   onClick={toggle}
                   data-testid="flight-row"
+                  data-mode={flight.mode}
                 >
                   <td className="py-2 pl-2">
                     <button
                       type="button"
                       aria-expanded={isOpen}
-                      aria-label={isOpen ? "Close flight" : "Open flight"}
+                      aria-label={isOpen ? "Close journey" : "Open journey"}
                       onClick={(e) => {
                         e.stopPropagation();
                         toggle();
@@ -375,7 +440,14 @@ function FlightTable({
                     </span>
                   </td>
                   <td className="px-2 py-2">
-                    <span className="font-medium">{routeLabel(flight)}</span>
+                    <span className="flex items-start gap-1.5 font-medium">
+                      <ModeIcon
+                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        role="img"
+                        aria-label={modeName(flight.mode)}
+                      />
+                      <span className="min-w-0">{routeLabel(flight)}</span>
+                    </span>
                     <span className="block text-xs text-muted-foreground sm:hidden">
                       {flight.people.join(", ") || "Travellers not known"}
                     </span>
@@ -416,7 +488,7 @@ function FlightDetail({ flight, onChanged }: { flight: Flight; onChanged: () => 
   if (editing) {
     return (
       <FlightEditor
-        title="Edit flight"
+        title={`Edit ${modeName(flight.mode).toLowerCase()}`}
         initial={flightForm(flight)}
         onCancel={() => setEditing(false)}
         onSave={async (form) => {
@@ -443,7 +515,9 @@ function FlightDetail({ flight, onChanged }: { flight: Flight; onChanged: () => 
 
   const details = [
     { label: "Departs", value: flight.time ?? "—" },
-    { label: "Cabin", value: flight.cabin ?? "—" },
+    flight.mode === "cab"
+      ? { label: "City", value: cabPlace(flight) ?? "—" }
+      : { label: flight.mode === "flight" ? "Cabin" : "Class", value: flight.cabin ?? "—" },
     { label: "Booking reference", value: flight.bookingReference ?? "—" },
     {
       label: "Distance",
@@ -453,7 +527,7 @@ function FlightDetail({ flight, onChanged }: { flight: Flight; onChanged: () => 
     {
       label: "Countries",
       value:
-        [flight.from.country, flight.to.country]
+        [flight.from.country, flight.to.country, flight.cityPlace?.country]
           .filter((c): c is string => Boolean(c))
           .filter((c, i, all) => all.indexOf(c) === i)
           .map(countryLabel)
@@ -541,6 +615,8 @@ function FlightEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (key: keyof FlightForm) => (value: string) => setForm({ ...form, [key]: value });
+  const { mode } = form;
+  const cab = mode === "cab";
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -552,7 +628,7 @@ function FlightEditor({
   };
 
   const field = (
-    key: keyof FlightForm,
+    key: Exclude<keyof FlightForm, "mode">,
     label: string,
     props: ComponentProps<typeof Input> = {},
   ) => (
@@ -576,14 +652,41 @@ function FlightEditor({
     >
       <h2 className="text-base font-semibold">{title}</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Label htmlFor="flight-mode">How</Label>
+          <NativeSelect
+            id="flight-mode"
+            value={mode}
+            onChange={(e) => setForm({ ...form, mode: e.target.value as Mode })}
+          >
+            {MODES.map((m) => (
+              <option key={m} value={m}>
+                {modeName(m)}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
         {field("date", "Date", { type: "date", required: true })}
         {field("time", "Departs", { type: "time" })}
-        {field("flightNumber", "Flight number", { placeholder: "EK 501" })}
-        {field("airline", "Airline", { placeholder: "Emirates" })}
-        {field("origin", "From", { placeholder: "DXB" })}
-        {field("destination", "To", { placeholder: "BOM" })}
-        {field("cabin", "Cabin", { placeholder: "Economy" })}
-        {field("bookingReference", "Booking reference")}
+        {mode === "flight" && field("flightNumber", "Flight number", { placeholder: "EK 501" })}
+        {mode === "train" && field("flightNumber", "Train number", { placeholder: "12951" })}
+        {field("airline", mode === "flight" ? "Airline" : "Operator", {
+          placeholder: { flight: "Emirates", train: "Indian Railways", bus: "RTA", cab: "Uber" }[
+            mode
+          ],
+        })}
+        {cab && field("city", "City", { placeholder: "Dubai" })}
+        {field("origin", cab ? "Pickup" : "From", {
+          placeholder: { flight: "DXB", train: "NDLS", bus: "Dubai", cab: "Marina Mall" }[mode],
+        })}
+        {field("destination", cab ? "Drop-off" : "To", {
+          placeholder: { flight: "BOM", train: "BBS", bus: "Abu Dhabi", cab: "Airport" }[mode],
+        })}
+        {!cab &&
+          field("cabin", mode === "flight" ? "Cabin" : "Class", {
+            placeholder: { flight: "Economy", train: "3A", bus: "Sleeper", cab: "" }[mode],
+          })}
+        {!cab && field("bookingReference", "Booking reference")}
         {field("amount", "Price", { inputMode: "decimal", placeholder: "1250.00" })}
         {field("currency", "Currency", { placeholder: "AED", maxLength: 3 })}
       </div>

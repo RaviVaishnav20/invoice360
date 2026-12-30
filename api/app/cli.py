@@ -234,18 +234,24 @@ E2E_LOAN_ROWS = (
     ("CAR LOAN EMI LN NO 000077778888", "debit", dt.date(2024, 6, 20), "900.00"),
     ("CAR LOAN FORECLOSURE LN NO 000077778888", "debit", dt.date(2024, 7, 20), "4200.00"),
 )
-# Two travel records for the Travel page (S-34.20): an IndiGo itinerary emailed in 2019 for two
-# travellers, and a 2024 Emirates boarding pass for one. Rows only (no file), named
-# `E2E_TRAVEL_FILENAME`, so the next seed removes them and their flights. (booking reference,
-# passengers, segments as (origin, destination, date, flight number))
+# Travel records for the Travel page (S-34.20): an IndiGo itinerary emailed in 2019 for two
+# travellers, and a 2024 Emirates boarding pass for one; and (S-34.35) a 2022 train ticket and a
+# 2023 bus ticket with no fare, for one. Rows only (no file), named `E2E_TRAVEL_FILENAME`, so the
+# next seed removes them and their journeys. (booking reference, passengers, mode, segments as
+# (origin, destination, date, flight or train number))
 E2E_TRAVEL_FILENAME = "e2e-seed-travel-{n}.png"
-E2E_TRAVEL_RECORDS = (
+E2E_TRAVEL_RECORDS: tuple[
+    tuple[str, tuple[str, ...], str, tuple[tuple[str, str, str, str | None], ...]], ...
+] = (
     (
         "6EXY9Q",
         ("Asha Example", "Ravi Example"),
+        "flight",
         (("BOM", "GOI", "2019-02-03", "6E 345"), ("GOI", "BOM", "2019-02-07", "6E 346")),
     ),
-    ("K7QX2M", ("EXAMPLE/ASHA MS",), (("DXB", "LHR", "2024-05-10", "EK 1"),)),
+    ("K7QX2M", ("EXAMPLE/ASHA MS",), "flight", (("DXB", "LHR", "2024-05-10", "EK 1"),)),
+    ("4512367890", ("ASHA EXAMPLE",), "train", (("NDLS", "JP", "2022-11-04", "12015"),)),
+    ("RB77120", ("Asha Example",), "bus", (("Dubai", "Abu Dhabi", "2023-06-18", None),)),
 )
 E2E_BULK_FAILED_FILENAME = "e2e-bulk-{project}-failed.jpg"
 # A yearly PDF joining two monthly card statements (S-34.7), in an upload batch of its own, with
@@ -710,15 +716,16 @@ def _seed_e2e_loans(db: Session, user_id: uuid.UUID) -> None:
 
 
 def _seed_e2e_travel(db: Session, user_id: uuid.UUID) -> None:
-    """The Travel page's flights (`E2E_TRAVEL_RECORDS`), from travel records read as a real
-    boarding pass or itinerary would be, then synced (`app.flights.sync`)."""
-    for n, (reference, passengers, legs) in enumerate(E2E_TRAVEL_RECORDS, start=1):
+    """The Travel page's journeys (`E2E_TRAVEL_RECORDS`), from travel records read as a real
+    boarding pass, itinerary or train ticket would be, then synced (`app.flights.sync`)."""
+    for n, (reference, passengers, mode, legs) in enumerate(E2E_TRAVEL_RECORDS, start=1):
         data = {
             "booking_reference": reference,
             "supplier_references": None,
             "passengers": list(passengers),
             "segments": [
                 {
+                    "mode": mode,
                     "origin": origin,
                     "destination": destination,
                     "departure_date": day,
@@ -743,7 +750,7 @@ def _seed_e2e_travel(db: Session, user_id: uuid.UUID) -> None:
                 status=DocumentStatus.PROCESSED,
                 doc_kind=TRAVEL_RECORD,
                 page_count=1,
-                extraction={"data": data, "prompt_version": "travel_record/v1", "repaired": False},
+                extraction={"data": data, "prompt_version": "travel_record/v2", "repaired": False},
             )
         )
     db.flush()

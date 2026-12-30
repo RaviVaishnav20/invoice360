@@ -1,0 +1,62 @@
+{
+ "merchant": "redBus",
+ "invoice_no": "RB-5521907",
+ "order_no": null,
+ "date": "2026-10-02",
+ "currency": "INR",
+ "subtotal": null,
+ "tax_total": null,
+ "discount": null,
+ "shipping": null,
+ "grand_total": "1450.00",
+ "payment_method": "upi",
+ "card_last4": null,
+ "line_items": [
+  {
+   "description": "Bus ticket",
+   "qty": "1",
+   "unit": null,
+   "unit_price": "1450.00",
+   "line_total": "1450.00",
+   "tax_rate": null,
+   "tax_amount": null
+  }
+ ],
+ "category_fields": {
+  "booking_type": "bus",
+  "city": null,
+  "booking_reference": "TS9K21877",
+  "supplier_references": null,
+  "booking_channel": "redBus",
+  "passengers": [
+   {
+    "name": "Asha Example",
+    "passenger_type": "adult",
+    "ticket_number": null
+   }
+  ],
+  "segments": [
+   {
+    "origin": "Bengaluru",
+    "destination": "Hyderabad",
+    "departure_date": "2026-10-09",
+    "departure_time": "22:30",
+    "arrival_date": null,
+    "airline": "VRL Travels",
+    "flight_number": null,
+    "cabin": "AC Sleeper",
+    "pnr": null
+   }
+  ],
+  "base_fare": "1450.00",
+  "taxes_and_fees": null,
+  "tax_breakdown": [],
+  "add_ons": [],
+  "hotel_name": null,
+  "hotel_city": null,
+  "check_in": null,
+  "check_out": null,
+  "nights": null,
+  "rooms": null
+ }
+}

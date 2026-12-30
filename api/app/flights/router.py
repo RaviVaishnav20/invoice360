@@ -1,7 +1,8 @@
-"""Travel: every flight the user has taken (S-34.20, `app.flights`).
+"""Travel: every flight the user has taken, and every train, bus and cab journey (S-34.20,
+S-34.35, `app.flights`).
 
-    GET    /flights               flights, newest first, with totals, counts by year and the
-                                  filter options; ?year=&person=&airline=&country=
+    GET    /flights               journeys, newest first, with totals, counts by year and the
+                                  filter options; ?year=&person=&airline=&country=&mode=
     POST   /flights               add a flight by hand
     PATCH  /flights/{id}          change a flight; sync keeps the change from then on
     DELETE /flights/{id}          remove a flight (one read from documents stays hidden)
@@ -23,13 +24,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.auth.deps import CurrentUser, UserDB
 from app.flights import service
 from app.flights.service import Filters, FlightView, Place
-from app.flights.sync import normalise_flight_number
+from app.flights.sync import NUMBER_MAX, normalise_flight_number
+from app.models import Mode
 
 router = APIRouter(prefix="/flights", tags=["flights"], responses={401: {}})
 
 NOT_FOUND = "Flight not found."
 NO_DATE = "Enter the date of the flight."
 NO_FLIGHT = "Enter the flight number, or where it flew from and to."
+NO_ROUTE = "Enter where it went from and to."
+BAD_NUMBER = "Enter a flight number like EK 501."
 _CODE = re.compile(r"^[A-Za-z]{3}$")
 _COUNTRY = re.compile(r"^[A-Z]{2}$")
 
@@ -53,6 +57,9 @@ class DocumentOut(BaseModel):
 
 class FlightOut(BaseModel):
     id: uuid.UUID
+    mode: Mode
+    city: str | None  # a cab ride's, as printed
+    city_place: PlaceOut | None  # a cab ride's city and country
     flight_date: dt.date
     departure_time: str | None
     origin: str | None
@@ -78,6 +85,9 @@ class FlightOut(BaseModel):
         flight = view.flight
         return cls(
             id=flight.id,
+            mode=Mode(flight.mode),
+            city=flight.city,
+            city_place=PlaceOut.of(view.city) if view.city else None,
             flight_date=flight.flight_date,
             departure_time=flight.departure_time,
             origin=flight.origin,
@@ -110,6 +120,7 @@ class TotalsOut(BaseModel):
     countries: int
     airlines: int
     distance_km: int
+    by_mode: dict[Mode, int]
 
 
 class YearOut(BaseModel):
@@ -122,6 +133,7 @@ class OptionsOut(BaseModel):
     people: list[str]
     airlines: list[str]
     countries: list[str]
+    modes: list[Mode]
 
 
 class TravelOut(BaseModel):
@@ -145,6 +157,8 @@ class FlightIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    mode: Mode | None = None  # a flight when not sent on POST
+    city: str | None = None
     flight_date: dt.date | None = None
     departure_time: str | None = Field(default=None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     origin: str | None = None
@@ -162,6 +176,11 @@ class FlightIn(BaseModel):
     def _place(cls, value: str | None) -> str | None:
         text = _clean(value, 60)
         return text.upper() if text and _CODE.match(text) else text
+
+    @field_validator("city")
+    @classmethod
+    def _city(cls, value: str | None) -> str | None:
+        return _clean(value, 60)
 
     @field_validator("airline")
     @classmethod
@@ -181,13 +200,8 @@ class FlightIn(BaseModel):
     @field_validator("flight_number")
     @classmethod
     def _number(cls, value: str | None) -> str | None:
-        text = _clean(value, 10)
-        if text is None:
-            return None
-        number = normalise_flight_number(text)
-        if number is None:
-            raise ValueError("Enter a flight number like EK 501.")
-        return number
+        """Kept as typed here: only a flight's is read as a flight number (`journey_number`)."""
+        return _clean(value, NUMBER_MAX)
 
     @field_validator("passengers")
     @classmethod
@@ -206,6 +220,31 @@ class FlightIn(BaseModel):
         return self
 
 
+def journey_number(mode: str, number: str | None) -> str | None:
+    """A flight's number read as one (`EK 501` → `EK501`); a train's as typed."""
+    if number is None or mode != Mode.FLIGHT.value:
+        return number
+    flight_number = normalise_flight_number(number)
+    if flight_number is None:
+        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, BAD_NUMBER)
+    return flight_number
+
+
+def _check_route(
+    mode: str,
+    flight_number: str | None,
+    origin: str | None,
+    destination: str | None,
+) -> None:
+    """A flight needs its number or its route, a train or bus its route. A cab ride needs
+    neither: a receipt often prints only the fare."""
+    routed = origin is not None and destination is not None
+    if mode == Mode.FLIGHT.value and flight_number is None and not routed:
+        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, NO_FLIGHT)
+    if mode in (Mode.TRAIN.value, Mode.BUS.value) and not routed:
+        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, NO_ROUTE)
+
+
 def _travel(db: UserDB, user: CurrentUser, filters: Filters) -> TravelOut:
     found = service.travel(db, user.id, filters)
     return TravelOut(
@@ -217,6 +256,7 @@ def _travel(db: UserDB, user: CurrentUser, filters: Filters) -> TravelOut:
             people=found.options_people,
             airlines=found.options_airlines,
             countries=found.options_countries,
+            modes=[Mode(m) for m in found.options_modes],
         ),
     )
 
@@ -229,12 +269,14 @@ def get_flights(
     person: Annotated[str | None, Query(max_length=100)] = None,
     airline: Annotated[str | None, Query(max_length=100)] = None,
     country: Annotated[str | None, Query(pattern=r"^[A-Za-z]{2}$")] = None,
+    mode: Mode | None = None,
 ) -> TravelOut:
     filters = Filters(
         year=year,
         person=person or None,
         airline=airline or None,
         country=country.upper() if country else None,
+        mode=mode.value if mode else None,
     )
     return _travel(db, user, filters)
 
@@ -243,9 +285,10 @@ def get_flights(
 def post_flight(body: FlightIn, user: CurrentUser, db: UserDB) -> FlightOut:
     if body.flight_date is None:
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, NO_DATE)
-    if body.flight_number is None and (body.origin is None or body.destination is None):
-        raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, NO_FLIGHT)
-    values = body.model_dump()
+    mode = (body.mode or Mode.FLIGHT).value
+    number = journey_number(mode, body.flight_number)
+    _check_route(mode, number, body.origin, body.destination)
+    values = {**body.model_dump(), "mode": mode, "flight_number": number}
     values["passengers"] = values["passengers"] or []
     flight = service.create(db, user.id, values)
     return FlightOut.of(service.one_view(db, user.id, flight))
@@ -261,6 +304,20 @@ def patch_flight(flight_id: uuid.UUID, body: FlightIn, user: CurrentUser, db: Us
         raise HTTPException(http.HTTP_422_UNPROCESSABLE_CONTENT, NO_DATE)
     if "passengers" in changes:
         changes["passengers"] = changes["passengers"] or []
+    if changes.get("mode") is None:
+        changes.pop("mode", None)
+    else:
+        changes["mode"] = changes["mode"].value
+    mode = changes.get("mode", flight.mode)
+    if "flight_number" in changes or "mode" in changes:
+        changes["flight_number"] = journey_number(
+            mode, changes.get("flight_number", flight.flight_number)
+        )
+    merged = {
+        name: changes.get(name, getattr(flight, name))
+        for name in ("flight_number", "origin", "destination")
+    }
+    _check_route(mode, **merged)
     flight = service.update(db, flight, changes)
     return FlightOut.of(service.one_view(db, user.id, flight))
 

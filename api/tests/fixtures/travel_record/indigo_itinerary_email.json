@@ -6,6 +6,7 @@
   ],
   "segments": [
     {
+      "mode": "flight",
       "origin": "BOM",
       "destination": "GOI",
       "departure_date": "2019-02-03",
@@ -17,6 +18,7 @@
       "pnr": null
     },
     {
+      "mode": "flight",
       "origin": "GOI",
       "destination": "BOM",
       "departure_date": "2019-02-07",

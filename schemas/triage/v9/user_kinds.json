@@ -1,0 +1,5 @@
+{
+  "invoice": "an invoice or receipt: a tax invoice, receipt, order confirmation, order screenshot, payment proof, refund or subscription bill",
+  "travel": "a flight or travel document: a flight ticket, hotel booking, boarding pass, itinerary or airline email",
+  "other": "something other than a bill: not an invoice, receipt, bank or card statement, travel document or contract"
+}

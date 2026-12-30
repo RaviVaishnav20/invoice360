@@ -1027,3 +1027,87 @@ number.
 
 **Test it:** upload an Amazon.in credit note PDF of an order with two invoices, after both invoices:
 it is "Processed", its lines are negative, and it links to the invoice it prints.
+
+### S-34.35 Travel: trains, buses and cabs
+
+**Status:** Ready for test · **Size:** L · **Depends on:** S-34.28 · **Architecture:** §4.3, §11, §15
+
+**Story:** As a user, I want my train, bus and cab journeys on the Travel page next to my flights,
+whenever I have their tickets or receipts, so Travel shows every way I travelled.
+
+**Found on 2026-12-30:** Travel lists flights only. Train and bus bookings are read with their legs
+but dropped by the flight sync, and cab receipts (Uber, Careem, Ola) are read as plain receipts.
+
+**Tasks**
+- [x] `flights` gains `mode` (flight, train, bus, cab; existing rows are flights) and `city` (the
+  city a cab ride was in). No new table.
+- [x] Places for stations and cities (`app.trips.places`, built by
+  `infra/scripts/build_places.py` from GeoNames cities and Indian Railways station codes), so a
+  train or bus leg has its city, country and distance.
+- [x] Sync: the legs of a train or bus booking become journeys with its travellers and its price
+  shared over the legs. A cab receipt is one journey: from a booking read as a cab, or from a known
+  ride app's receipt already in the app (no AI call). Flights' rows and rules don't change.
+- [x] Reading: travel layer v4 (cab: pickup, drop-off, city), triage v9 (a ride receipt is
+  travel), travel record v2 (trains and buses with no price are read too).
+- [x] API: `mode` and `city` on every journey and on add or edit, a `mode` filter and counts by
+  mode.
+- [x] Travel page: a filter by how I travelled, an icon on each row, "Add journey" with the mode.
+- [x] The e2e seed has a train and a bus ticket. (The demo data gains none: its Uber rides show
+  as cabs after `make sync-flights`; a train and a bus there are in the backlog.)
+
+**Acceptance criteria:** pytest: a train ticket for two with two legs gives two train journeys with
+both names and the price shared to the cent; a bus ticket gives a bus journey; a cab receipt gives
+one cab journey and no extra spend, by the travel layer and by the merchant alone; the mode filter
+narrows the list and totals; syncing twice changes nothing; flights are untouched. Vitest: modes,
+labels and the form. Playwright: filtering by trains shows only trains.
+
+**Also done:** a cab ride added by hand needs only its date (a receipt often prints only the fare);
+the year tables' columns line up with each other.
+
+**Test it:** run `make sync-flights`, open Travel: train and bus tickets and cab receipts already
+in the app are listed with their icon; pick "Trains" in the filter; upload a new Uber or Careem
+receipt: it appears with its city, pickup and drop-off.
+
+### S-34.36 Travel: spend, and each traveller's share
+
+**Status:** To do · **Size:** M · **Depends on:** S-34.35 · **Architecture:** §11
+
+**Story:** As a user, I want to see what my travel cost, and what each traveller's share is, for
+whatever the filters show.
+
+**Tasks**
+- [ ] A journey's price is split evenly between its travellers, the last one taking the rounding
+  cent; a journey with no traveller named counts under "Not known".
+- [ ] `GET /flights` totals gain the spend in AED and a list by traveller (journeys and spend),
+  both over the filtered list.
+- [ ] Travel page: a "Spend" total; with the Traveller filter on, every price and total is that
+  person's share and says so; with it off, a "By traveller" breakdown next to the totals.
+
+**Acceptance criteria:** pytest: the split to the cent, the shares add up to the price, and each
+filter changes the spend. Playwright: picking a traveller changes the spend shown.
+
+**Test it:** open Travel, pick a year: spend and the breakdown follow; pick a traveller: prices
+show their share.
+
+### S-34.37 Travel: map view
+
+**Status:** To do · **Size:** L · **Depends on:** S-34.36 · **Architecture:** §11, §14
+
+**Story:** As a user, I want to switch the Travel page to a map of everywhere I travelled, which
+changes with every filter.
+
+**Tasks**
+- [ ] A List / Map toggle, kept in the URL.
+- [ ] A vector world map drawn in the app from bundled Natural Earth outlines (`d3-geo`,
+  `topojson-client`, `world-atlas`): no map tiles and nothing sent to anyone.
+- [ ] Routes as curved lines, thicker the more often travelled, styled by mode; a dot for each
+  place; cab rides as one bubble per city with rides and spend; countries visited tinted.
+- [ ] The map fits whatever the filters leave and moves there smoothly; zoom and pan; a card on
+  hover or tap with journeys, travellers and spend; light and dark; works on a phone.
+- [ ] The API gives each place its coordinates.
+
+**Acceptance criteria:** Vitest: routes are added up and the bounds fitted. Playwright: the toggle
+shows the map, and a filter changes the routes drawn.
+
+**Test it:** open Travel, switch to Map, pick a year, a traveller, a mode: the map redraws and
+zooms to what is left.

@@ -33,6 +33,13 @@ Never change a version that has been used. Add a new version instead. There are 
   `user_kinds.json`: invoice, travel or other; a statement or contract skips triage). The model
   follows it unless the pages clearly aren't that. The schema is unchanged. v1 to v6 stay for the
   evaluation comparison.
+- `triage/v9/`: the triage prompt now in use (S-34.35). Same schema as v8; the prompt reads a
+  train or bus ticket, itinerary or reminder with no fare as a `travel_record`, and says a train or
+  bus ticket with its fare and a taxi or ride app receipt are bills whose category is travel (a
+  ride app's food order is not). v1 to v8 stay for the evaluation comparison.
+- `travel_record/v2/`: the travel record prompt now in use (S-34.35). Same as v1, and it reads
+  train and bus legs too: each segment has a `mode` (flight, train, bus), and a train's number goes
+  in `flight_number`. v1 stays for the evaluation comparison.
 - `travel_record/v1/`: reading the flights of a travel record (S-34.20), instead of an invoice:
   `prompt.md` (system; `{region_rules}` for its dates), `schema.json` (booking reference, other
   references, passengers, and per flight the route, dates, time, airline, flight number, cabin and
@@ -163,7 +170,9 @@ Never change a version that has been used. Add a new version instead. There are 
   `supplier_references` (the airline PNR or hotel confirmation number a booking site prints next
   to its own booking ID, or the original booking's reference on a refund) and a `pnr` per segment,
   so documents of one booking can be matched (`app.documents.bookings`). `travel.v3` (S-34.20)
-  adds each segment's `airline`, for the Travel page.
+  adds each segment's `airline`, for the Travel page. `travel.v4` (S-34.35) adds cab rides
+  (`booking_type` `cab`, each ride as a segment from pickup to drop-off, and `city`), and reads a
+  train's number and a train's or bus's operator on its segment.
 - `regions/ae.md`, `regions/in.md`: region rules (S-7.1), added as text to every extraction
   prompt for a document from that country.
 - **Statements** (S-25.1, `app.extraction.statement_schema`):

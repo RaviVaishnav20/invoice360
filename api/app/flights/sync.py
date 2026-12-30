@@ -1,4 +1,5 @@
-"""Flights read from the user's documents (S-34.20, architecture §11).
+"""Flights, and train, bus and cab journeys, read from the user's documents (S-34.20, S-34.35,
+architecture §11).
 
 **Sightings.** Every flight segment a finished document names is a sighting:
 
@@ -23,6 +24,20 @@ flight with different PNRs are two. Then, inside one booking (S-34.28, `settle_b
 What goes leaves its documents, travellers and price to the flight that stays. A row takes the first
 value each sighting gives, the airline from the flight number's code when no name is printed
 (`airlines.json`), and every passenger.
+
+**Trains, buses and cabs (S-34.35).** The same rows, with another `mode`:
+
+- every leg of a travel booking whose `booking_type` is `train` or `bus`, and of a travel record
+  (v2) leg marked so, is a journey of that mode: the station code or place as printed, the train
+  number as printed, the operator printed for the leg, else the merchant. Legs of the same mode,
+  day and route are one journey when their references meet or one side has none. The rules inside
+  one booking above are for flights only;
+- a cab ride is one journey for each receipt (each ride, when one receipt lists several): a travel
+  booking whose `booking_type` is `cab` (travel layer v4: the ride is its one segment, pickup to
+  drop-off, and `city`), or any invoice of a ride app (`ride_apps.json`: Uber, Careem, Ola and the
+  like, by the merchant's name; not their food or delivery arms, nor an invoice read as a
+  restaurant's or grocer's), so rides read before this story are journeys too, with no place
+  until read again. Its price is the receipt's. Two receipts are never one ride.
 
 **Keeping the user's edits.** `sync_flights` works out the whole list again (after every document
 finishes or is deleted, and by `make sync-flights`). A flight keeps the row already linked to one
@@ -54,15 +69,30 @@ from app.db import get_sessionmaker, user_session
 from app.documents.refs import normalise_ref
 from app.documents.screenshots import FINISHED, user_lock
 from app.flights.people import person_key
-from app.models import Document, DocumentStatus, Flight, FlightDocument, FlightSource, Invoice, User
+from app.models import (
+    Document,
+    DocumentStatus,
+    Flight,
+    FlightDocument,
+    FlightSource,
+    Invoice,
+    Merchant,
+    Mode,
+    User,
+)
 from app.models.invoice import REFUND
+from app.pipeline.save import normalise_merchant_name
 
 log = logging.getLogger(__name__)
 
 TRAVEL_RECORD = "travel_record"
 AIRLINES_FILE = Path(__file__).with_name("airlines.json")
+RIDE_APPS_FILE = Path(__file__).with_name("ride_apps.json")
 FLIGHT_BOOKINGS = frozenset({"flight", "package"})
-NOT_FLIGHTS = frozenset({"hotel", "train", "bus", "car_rental"})
+NOT_FLIGHTS = frozenset({"hotel", "train", "bus", "car_rental", "cab"})
+GROUND_BOOKINGS = {"train": Mode.TRAIN.value, "bus": Mode.BUS.value}
+CAB_BOOKING = "cab"
+NOT_RIDES = frozenset({"restaurant", "grocery"})  # an invoice's category: a ride app's food arm
 CENT = Decimal("0.01")
 _FLIGHT_NUMBER = re.compile(r"^([0-9A-Z]{2})\s?0*([0-9]{1,4}[A-Z]?)$")
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -72,6 +102,7 @@ _CODE = re.compile(r"^[A-Z]{3}$")
 PLACE_MAX = 60
 AIRLINE_MAX = 100
 REFERENCE_MAX = 20
+NUMBER_MAX = 10
 CABIN_MAX = 40
 NAME_MAX = 100
 
@@ -81,6 +112,26 @@ def airlines() -> dict[str, str]:
     """IATA airline code → name."""
     data: dict[str, str] = json.loads(AIRLINES_FILE.read_text(encoding="utf-8"))
     return data
+
+
+@cache
+def _ride_apps() -> tuple[frozenset[str], tuple[str, ...], frozenset[str]]:
+    data: dict[str, list[str]] = json.loads(RIDE_APPS_FILE.read_text(encoding="utf-8"))
+    return frozenset(data["names"]), tuple(data["prefixes"]), frozenset(data["not"])
+
+
+def is_ride_app(merchant: str | None) -> bool:
+    """Whether a merchant's name is a cab or ride app's (`ride_apps.json`): one of its names, or
+    one of its first words (`Uber India Systems`) without a word of another business (`Uber
+    Eats`)."""
+    name = normalise_merchant_name(merchant) if merchant else ""
+    if not name:
+        return False
+    names, prefixes, others = _ride_apps()
+    if name in names:
+        return True
+    words = name.split()
+    return words[0] in prefixes and not others.intersection(words)
 
 
 def normalise_flight_number(value: Any) -> str | None:
@@ -159,15 +210,29 @@ class Sighting:
     passengers: list[str] = field(default_factory=list)
     price: Price | None = None
     sent_at: dt.datetime | None = None  # when its email was sent; None for an upload
+    mode: str = Mode.FLIGHT.value
+    city: str | None = None  # a cab ride's
+    ride: int = 0  # a cab ride's place on its receipt
 
     def key(self) -> str:
-        return match_key(self.flight_date, self.flight_number, self.origin, self.destination)
+        if self.mode == Mode.CAB.value:  # one receipt's ride is never another's
+            return f"{self.flight_date.isoformat()}|cab|{self.document_id}#{self.ride}"
+        return match_key(
+            self.flight_date, self.flight_number, self.origin, self.destination, self.mode
+        )
 
 
 def match_key(
-    day: dt.date, flight_number: str | None, origin: str | None, destination: str | None
+    day: dt.date,
+    flight_number: str | None,
+    origin: str | None,
+    destination: str | None,
+    mode: str = Mode.FLIGHT.value,
 ) -> str:
-    """What tells one flight from another: the day and flight number, else the day and route."""
+    """What tells one journey from another: for a flight the day and flight number, else the day
+    and route; for a train, bus or cab the day, the mode and the route."""
+    if mode != Mode.FLIGHT.value:
+        return f"{day.isoformat()}|{mode}|{origin or ''}>{destination or ''}"
     if flight_number:
         return f"{day.isoformat()}|{flight_number}"
     return f"{day.isoformat()}|{origin or ''}>{destination or ''}"
@@ -193,14 +258,20 @@ def _segment_sighting(
     reference: str | None,
     refs: frozenset[str],
     passengers: list[str],
+    mode: str = Mode.FLIGHT.value,
 ) -> Sighting | None:
     day = _date(segment.get("departure_date"))
     if day is None:
         return None
-    number = normalise_flight_number(segment.get("flight_number"))
     origin, destination = _place(segment.get("origin")), _place(segment.get("destination"))
-    if number is None and (origin is None or destination is None):
-        return None  # nothing to tell this flight by
+    if mode == Mode.FLIGHT.value:
+        number = normalise_flight_number(segment.get("flight_number"))
+        if number is None and (origin is None or destination is None):
+            return None  # nothing to tell this flight by
+    else:
+        number = _text(segment.get("flight_number"), NUMBER_MAX)  # a train's, as printed
+        if origin is None or destination is None:
+            return None
     pnr = _text(segment.get("pnr"), REFERENCE_MAX)
     pnr_key = normalise_ref(pnr)
     time = segment.get("departure_time")
@@ -216,6 +287,7 @@ def _segment_sighting(
         reference=pnr or reference,
         refs=refs | {pnr_key} if pnr_key else refs,
         passengers=passengers,
+        mode=mode,
     )
 
 
@@ -223,26 +295,8 @@ def _segments(fields: dict[str, Any]) -> list[dict[str, Any]]:
     return [s for s in fields.get("segments") or [] if isinstance(s, dict)]
 
 
-def invoice_sightings(invoice: Invoice) -> list[Sighting]:
-    """The flights a travel booking invoice names, with their share of its price."""
-    fields = (invoice.extras or {}).get("category_fields") or {}
-    if not isinstance(fields, dict):
-        return []
-    booking_type = fields.get("booking_type")
-    segments = [s for s in _segments(fields) if _is_flight(s, booking_type, invoice.doc_kind)]
-    passengers = _names(
-        p.get("name") for p in fields.get("passengers") or [] if isinstance(p, dict)
-    )
-    reference = _text(fields.get("booking_reference"), REFERENCE_MAX)
-    refs = frozenset(invoice.booking_refs or ())
-    found = [
-        s
-        for s in (
-            _segment_sighting(invoice.document_id, seg, reference, refs, passengers)
-            for seg in segments
-        )
-        if s is not None
-    ]
+def _priced(found: list[Sighting], invoice: Invoice) -> list[Sighting]:
+    """`found` with the invoice's total shared evenly over them, when it counts in totals."""
     if found and invoice.counts_in_totals and invoice.grand_total and invoice.currency:
         amounts = share(invoice.grand_total, len(found))
         aed = share(invoice.grand_total_aed, len(found)) if invoice.grand_total_aed else None
@@ -257,8 +311,99 @@ def invoice_sightings(invoice: Invoice) -> list[Sighting]:
     return found
 
 
+def _category_fields(invoice: Invoice) -> dict[str, Any]:
+    fields = (invoice.extras or {}).get("category_fields") or {}
+    return fields if isinstance(fields, dict) else {}
+
+
+def is_cab_ride(invoice: Invoice, merchant: str | None) -> bool:
+    """A cab receipt: read as one (travel layer v4), or a ride app's invoice that is no other
+    kind of booking and not its food arm's."""
+    booking_type = _category_fields(invoice).get("booking_type")
+    if booking_type == CAB_BOOKING:
+        return True
+    category = (invoice.extras or {}).get("category")
+    return booking_type in (None, "other") and category not in NOT_RIDES and is_ride_app(merchant)
+
+
+def cab_sightings(invoice: Invoice, merchant: str | None) -> list[Sighting]:
+    """The rides on a cab receipt: its segments (pickup to drop-off, travel layer v4), else the
+    receipt itself on its own date. Its price is shared over its rides."""
+    fields = _category_fields(invoice)
+    operator = _text(merchant, AIRLINE_MAX)
+    city = _text(fields.get("city"), PLACE_MAX)
+    found: list[Sighting] = []
+    for segment in _segments(fields):
+        day = _date(segment.get("departure_date")) or invoice.date
+        if day is None:
+            continue
+        time = segment.get("departure_time")
+        found.append(
+            Sighting(
+                document_id=invoice.document_id,
+                flight_date=day,
+                flight_number=None,
+                origin=_place(segment.get("origin")),
+                destination=_place(segment.get("destination")),
+                departure_time=time if isinstance(time, str) and _TIME.match(time) else None,
+                airline=_text(segment.get("airline"), AIRLINE_MAX) or operator,
+                cabin=_text(segment.get("cabin"), CABIN_MAX),
+                mode=Mode.CAB.value,
+                city=city,
+                ride=len(found),
+            )
+        )
+    if not found and invoice.date is not None:
+        found.append(
+            Sighting(
+                document_id=invoice.document_id,
+                flight_date=invoice.date,
+                flight_number=None,
+                origin=None,
+                destination=None,
+                airline=operator,
+                mode=Mode.CAB.value,
+                city=city,
+            )
+        )
+    return _priced(found, invoice)
+
+
+def invoice_sightings(invoice: Invoice, merchant: str | None = None) -> list[Sighting]:
+    """The journeys a travel booking invoice names, with their share of its price: its flights,
+    or the legs of a train or bus booking (S-34.35). `merchant`: its name, the operator of a
+    train or bus leg that prints none."""
+    fields = _category_fields(invoice)
+    booking_type = fields.get("booking_type")
+    mode = GROUND_BOOKINGS.get(booking_type) if isinstance(booking_type, str) else None
+    if mode is None:
+        mode = Mode.FLIGHT.value
+        segments = [s for s in _segments(fields) if _is_flight(s, booking_type, invoice.doc_kind)]
+    else:
+        segments = _segments(fields)
+    passengers = _names(
+        p.get("name") for p in fields.get("passengers") or [] if isinstance(p, dict)
+    )
+    reference = _text(fields.get("booking_reference"), REFERENCE_MAX)
+    refs = frozenset(invoice.booking_refs or ())
+    found = [
+        s
+        for s in (
+            _segment_sighting(invoice.document_id, seg, reference, refs, passengers, mode)
+            for seg in segments
+        )
+        if s is not None
+    ]
+    if mode != Mode.FLIGHT.value:
+        operator = _text(merchant, AIRLINE_MAX)
+        for sighting in found:
+            sighting.airline = sighting.airline or operator
+    return _priced(found, invoice)
+
+
 def record_sightings(document_id: uuid.UUID, data: dict[str, Any]) -> list[Sighting]:
-    """The flights a travel record's extraction names. No price."""
+    """The flights a travel record's extraction names, and from v2 its train and bus legs
+    (each segment's `mode`). No price."""
     reference = _text(data.get("booking_reference"), REFERENCE_MAX)
     others = [r for r in data.get("supplier_references") or [] if isinstance(r, str)]
     refs = frozenset(k for k in (normalise_ref(r) for r in [reference, *others]) if k)
@@ -266,7 +411,14 @@ def record_sightings(document_id: uuid.UUID, data: dict[str, Any]) -> list[Sight
     return [
         s
         for s in (
-            _segment_sighting(document_id, seg, reference, refs, passengers)
+            _segment_sighting(
+                document_id,
+                seg,
+                reference,
+                refs,
+                passengers,
+                GROUND_BOOKINGS.get(str(seg.get("mode")), Mode.FLIGHT.value),
+            )
             for seg in _segments(data)
         )
         if s is not None
@@ -319,13 +471,16 @@ class Found:
         lead = self.sightings[0]
         price = next((s.price for s in [*self.sightings, *self.absorbed] if s.price), None)
         number = lead.flight_number
+        is_flight = lead.mode == Mode.FLIGHT.value
         return {
+            "mode": lead.mode,
+            "city": self._first("city"),
             "flight_date": lead.flight_date,
             "flight_number": number,
             "departure_time": self._first("departure_time"),
             "origin": self._first("origin"),
             "destination": self._first("destination"),
-            "airline": self._first("airline") or airline_of(number),
+            "airline": self._first("airline") or (airline_of(number) if is_flight else None),
             "cabin": self._first("cabin"),
             "booking_reference": self._first("reference"),
             "passengers": merge_names(*(s.passengers for s in [*self.sightings, *self.absorbed])),
@@ -471,16 +626,20 @@ def group_sightings(sightings: Iterable[Sighting]) -> list[Found]:
             flights.append(Found([sighting]))
         else:
             target.sightings.append(sighting)
-    found = settle_bookings([f for flights in by_key.values() for f in flights])
+    every = [f for group in by_key.values() for f in group]
+    by_air = [f for f in every if f.sightings[0].mode == Mode.FLIGHT.value]
+    by_ground = [f for f in every if f.sightings[0].mode != Mode.FLIGHT.value]
+    found = [*settle_bookings(by_air), *by_ground]
     for flight in found:  # the priced one leads, then the one with the most details
         flight.sightings.sort(key=lambda s: (s.price is None, s.departure_time is None))
     return found
 
 
 def load_sightings(db: Session, user_id: uuid.UUID) -> list[Sighting]:
-    invoices = db.scalars(
-        select(Invoice)
+    invoices = db.execute(
+        select(Invoice, Merchant.name)
         .join(Document, Document.id == Invoice.document_id)
+        .outerjoin(Merchant, Merchant.id == Invoice.merchant_id)
         .where(
             Invoice.user_id == user_id,
             Document.status.in_(FINISHED),
@@ -488,9 +647,12 @@ def load_sightings(db: Session, user_id: uuid.UUID) -> list[Sighting]:
         )
         .order_by(Invoice.created_at, Invoice.id)
     ).all()
-    sightings = [
-        s for invoice in invoices if is_travel_booking(invoice) for s in invoice_sightings(invoice)
-    ]
+    sightings: list[Sighting] = []
+    for invoice, merchant in invoices:
+        if is_cab_ride(invoice, merchant):
+            sightings += cab_sightings(invoice, merchant)
+        elif is_travel_booking(invoice):
+            sightings += invoice_sightings(invoice, merchant)
     records = db.execute(
         select(Document.id, Document.extraction)
         .where(

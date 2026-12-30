@@ -6,6 +6,7 @@
   ],
   "segments": [
     {
+      "mode": "flight",
       "origin": "DXB",
       "destination": "LHR",
       "departure_date": "2027-01-14",

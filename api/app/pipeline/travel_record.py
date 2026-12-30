@@ -1,9 +1,10 @@
-"""Travel record: the flights on a document with no price, read instead of an invoice (S-34.20).
+"""Travel record: the flights on a document with no price, read instead of an invoice (S-34.20),
+and from v2 (S-34.35) the legs of a train or bus ticket with no fare, each segment with its `mode`.
 
 Triage v6 marks a boarding pass, flight itinerary, booking confirmation without the fare, check-in
 reminder or airline email that names a flight as `travel_record`, and the extract stage hands it
 here (`app.pipeline.tasks`). One call to the mid-tier model reads its flights with the versioned
-files in `schemas/travel_record/v1/`: the system prompt (filled with the region rules of the
+files in `schemas/travel_record/v2/`: the system prompt (filled with the region rules of the
 document's country, for its dates), the schema, and the user message, page labels, document text
 and repair texts, as for contracts. An answer that doesn't load into `TravelRecord` gets one repair
 call with the failing paths and rule names (never the values); a second failure propagates, so the
@@ -24,7 +25,7 @@ import logging
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import delete
@@ -46,8 +47,8 @@ from app.storage import Storage, get_storage
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("travel_record") / "v1"
-PROMPT_VERSION = "travel_record/v1"
+PROMPT_DIR = Path("travel_record") / "v2"
+PROMPT_VERSION = "travel_record/v2"
 SCHEMA_NAME = "travel_record"
 
 PAGE_TEXT_LIMIT = 12_000
@@ -55,10 +56,12 @@ TOTAL_TEXT_LIMIT = 40_000
 
 
 class Segment(BaseModel):
-    """One flight as read. Dates load as `date`, so a malformed one fails and is repaired."""
+    """One flight, train leg or bus leg as read (v2: `mode`). Dates load as `date`, so a
+    malformed one fails and is repaired."""
 
     model_config = ConfigDict(extra="ignore")
 
+    mode: Literal["flight", "train", "bus"] = "flight"
     origin: str | None = None
     destination: str | None = None
     departure_date: dt.date | None = None
@@ -93,7 +96,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The travel record prompt files in `<schemas_path>/travel_record/v1/`."""
+    """The travel record prompt files in `<schemas_path>/travel_record/v2/`."""
     folder = schemas_path / PROMPT_DIR
 
     def read(name: str) -> str:

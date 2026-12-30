@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import {
   airlineLine,
+  byModeLabel,
   byYear,
+  cabPlace,
   documentHref,
   EMPTY_FORM,
   flightBody,
   flightForm,
   flightsLabel,
   formatFlightNumber,
+  journeysLabel,
+  modeCountLabel,
+  modeLabel,
+  NO_FILTERS,
   parseFlight,
   parseTravel,
   priceLabel,
@@ -84,19 +90,106 @@ describe("parseTravel", () => {
       },
     });
     expect(travel.flights).toHaveLength(1);
-    expect(travel.totals).toEqual({ flights: 1, countries: 2, airlines: 1, distanceKm: 1932 });
+    expect(travel.totals).toEqual({
+      flights: 1,
+      countries: 2,
+      airlines: 1,
+      distanceKm: 1932,
+      byMode: { flight: 0, train: 0, bus: 0, cab: 0 },
+    });
+    expect(travel.options.modes).toEqual([]);
     expect(travel.years).toEqual([{ year: 2024, flights: 1 }]);
     expect(travel.options.people).toEqual(["Asha Sharma"]);
     expect(parseTravel(undefined).flights).toEqual([]);
+  });
+
+  it("reads the counts by mode and the modes to choose from", () => {
+    const travel = parseTravel({
+      totals: { flights: 4, by_mode: { flight: 2, train: 1, cab: 1, boat: 9 } },
+      options: { modes: ["flight", "train", "boat", "cab"] },
+    });
+    expect(travel.totals.byMode).toEqual({ flight: 2, train: 1, bus: 0, cab: 1 });
+    expect(travel.options.modes).toEqual(["flight", "train", "cab"]);
+  });
+});
+
+describe("modes", () => {
+  const train = {
+    ...raw,
+    id: "t1",
+    mode: "train",
+    origin: "NDLS",
+    destination: "BBS",
+    origin_place: { code: "NDLS", label: "Delhi", country: "IN" },
+    destination_place: { code: "BBS", label: "Bhubaneswar", country: "IN" },
+    airline: "Indian Railways",
+    flight_number: "12802",
+  };
+  const cab = {
+    ...raw,
+    id: "c1",
+    mode: "cab",
+    city: "Dubai",
+    city_place: { code: null, label: "Dubai", country: "AE" },
+    origin: "Marina Mall",
+    destination: "Airport Terminal 3",
+    origin_place: { code: null, label: "Marina Mall", country: null },
+    destination_place: { code: null, label: "Airport Terminal 3", country: null },
+    airline: "Uber",
+    flight_number: null,
+  };
+
+  it("reads a journey's mode, and an unknown or missing one as a flight", () => {
+    expect(parseFlight(raw)).toMatchObject({ mode: "flight", city: null, cityPlace: null });
+    expect(parseFlight({ ...raw, mode: "boat" })?.mode).toBe("flight");
+    expect(parseFlight(train)?.mode).toBe("train");
+    expect(parseFlight(cab)).toMatchObject({ mode: "cab", city: "Dubai" });
+  });
+
+  it("shows a train by its station codes and its number as printed", () => {
+    const journey = parseFlight(train) as Flight;
+    expect(routeLabel(journey)).toBe("Delhi NDLS → Bhubaneswar BBS");
+    expect(airlineLine(journey)).toBe("Indian Railways · 12802");
+  });
+
+  it("shows a cab ride by its city, then pickup and drop-off", () => {
+    const ride = parseFlight(cab) as Flight;
+    expect(routeLabel(ride)).toBe("Dubai · Marina Mall → Airport Terminal 3");
+    expect(airlineLine(ride)).toBe("Uber");
+    const bare = parseFlight({
+      ...cab,
+      city: null,
+      city_place: { code: null, label: null, country: "AE" },
+      origin: null,
+      destination: null,
+      origin_place: {},
+      destination_place: {},
+    }) as Flight;
+    expect(cabPlace(bare)).toBe("UAE");
+    expect(routeLabel(bare)).toBe("UAE");
+    expect(routeLabel({ ...bare, cityPlace: null })).toBe("Cab ride");
+  });
+
+  it("names and counts modes", () => {
+    expect(modeLabel("bus")).toBe("Buses");
+    expect(modeCountLabel("cab", 1)).toBe("1 cab ride");
+    expect(modeCountLabel("bus", 2)).toBe("2 buses");
+    expect(byModeLabel({ flight: 3, train: 1, bus: 0, cab: 2 })).toBe(
+      "3 flights · 1 train · 2 cab rides",
+    );
+    expect(journeysLabel(["flight", "flight"])).toBe("2 flights");
+    expect(journeysLabel(["flight", "train"])).toBe("2 journeys");
+    expect(journeysLabel(["cab"])).toBe("1 journey");
   });
 });
 
 describe("travelPath", () => {
   it("leaves empty filters out", () => {
-    expect(travelPath({ year: "", person: "", airline: "", country: "" })).toBe("/flights");
-    expect(travelPath({ year: "2024", person: "Asha Sharma", airline: "", country: "AE" })).toBe(
+    expect(travelPath(NO_FILTERS)).toBe("/flights");
+    expect(travelPath({ ...NO_FILTERS, year: "2024", person: "Asha Sharma", country: "AE" })).toBe(
       "/flights?year=2024&person=Asha+Sharma&country=AE",
     );
+    expect(travelPath({ ...NO_FILTERS, mode: "train" })).toBe("/flights?mode=train");
   });
 });
 
@@ -163,6 +256,40 @@ describe("flightBody", () => {
       flight_number: "EK 500",
       amount: "1250.50",
       currency: "AED",
+    });
+  });
+
+  it("asks a train or bus for its route, and a cab for nothing but its date", () => {
+    const base = { ...EMPTY_FORM, date: "2025-03-01" };
+    expect(flightBody({ ...EMPTY_FORM, mode: "train" })).toBe("Enter the date of the journey.");
+    expect(flightBody({ ...base, mode: "train", origin: "NDLS" })).toBe(
+      "Enter where it went from and to.",
+    );
+    expect(flightBody({ ...base, mode: "cab" })).toMatchObject({ mode: "cab", city: null });
+    expect(
+      flightBody({
+        ...base,
+        mode: "train",
+        origin: "NDLS",
+        destination: "BBS",
+        flightNumber: "12802",
+      }),
+    ).toMatchObject({ mode: "train", flight_number: "12802", city: null });
+    // A bus has no number and only a cab has a city, whatever the form still holds.
+    expect(
+      flightBody({
+        ...base,
+        mode: "bus",
+        origin: "Dubai",
+        destination: "Abu Dhabi",
+        flightNumber: "EK 1",
+        city: "Dubai",
+      }),
+    ).toMatchObject({ mode: "bus", flight_number: null, city: null });
+    expect(flightBody({ ...base, mode: "cab", city: "Dubai" })).toMatchObject({
+      mode: "cab",
+      city: "Dubai",
+      origin: null,
     });
   });
 

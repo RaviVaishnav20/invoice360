@@ -81,7 +81,7 @@ so the session cookie belongs to the web app's address.
 | `make split-products` | Undoes variant merges (Galaxy S23 and S24, salted and unsalted) saved before the variant rule and matches those lines again. Makes real AI calls for unclear names; `NO_AI=1` skips them |
 | `make detect-recurring` | Finds the products each user buys regularly now, as the nightly job does. See [Products](#products) |
 | `make group-trips` | Groups every user's trips again, as the nightly job does. See [Trips](#trips-s-223) |
-| `make sync-flights` | Works out every user's flights again from their flight tickets and travel records, as the nightly job does (S-34.20). Run it once after upgrading, so tickets read before Travel existed show up there. No AI calls; safe to run again |
+| `make sync-flights` | Works out every user's flights, and their train, bus and cab journeys, again from their tickets, receipts and travel records, as the nightly job does (S-34.20, S-34.35). Run it once after upgrading, so tickets and cab receipts read before show up on Travel. No AI calls; safe to run again |
 | `make gmail-search EMAIL=… [PRESET=all_bills] [RANGE=12m] [PAGES=1] [QUERY=…]` | Searches the user's connected Gmail as the review screen does and loads pages of 50, each with its AI quick read, default ticks, order groups and markers (real Gmail and AI calls). Prints the session id and counts only |
 | `make gmail-next EMAIL=… SESSION=…` | Loads the next page of that search, with its quick read |
 | `make gmail-sync` | Syncs every connected Gmail account now, as the 5-minute job does: the workers read new bill emails, label them, process always-process senders' and notify (real Gmail and AI calls). Without it, sync runs every 5 minutes |
@@ -637,6 +637,16 @@ hand. Your changes stay when flights are worked out again. An admin never sees t
 To find old airline emails, open Email and search "Airline emails since 2017": boarding passes and
 itineraries are ticked for you. Run `make migrate` after pulling this, then `make sync-flights`
 once so tickets read before this change show up.
+
+Trains, buses and cabs (S-34.35) are on Travel too, each with its icon: every leg of a train or
+bus ticket, and every cab or ride app receipt (Uber, Careem, Ola and the like). Pick "Trains",
+"Buses" or "Cabs" under "How" to see one kind; "Add journey" adds any of them by hand. A cab ride
+shows its city, pickup and drop-off as printed; a ride receipt read before this change shows the
+app and the country only, until it is read again ("Read again as… Invoice or receipt"). Run
+`make migrate`, then `make sync-flights` once, so tickets and receipts already in the app show
+up. City and station names come from GeoNames (https://www.geonames.org/, CC BY 4.0) and
+DataMeet's Indian railways data (CC0), bundled in `api/app/trips/places.json`; to refresh them see
+`infra/scripts/build_places.py`. Nothing is looked up online.
 
 ### Dining, merchants and platforms (S-23.1)
 

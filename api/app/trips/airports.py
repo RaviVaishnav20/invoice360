@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Protocol
 
 AIRPORTS_FILE = Path(__file__).with_name("airports.json")
 EARTH_RADIUS_KM = 6371.0
@@ -45,8 +46,17 @@ def airport(value: str | None) -> Airport | None:
     return airports().get(code) if CODE.match(code) else None
 
 
-def distance_km(origin: Airport, destination: Airport) -> float:
-    """The great-circle distance between two airports, in kilometres."""
+class Located(Protocol):
+    """Anything with coordinates: an airport, or a city (`app.trips.places.Spot`)."""
+
+    @property
+    def lat(self) -> float: ...
+    @property
+    def lon(self) -> float: ...
+
+
+def distance_km(origin: Located, destination: Located) -> float:
+    """The great-circle distance between two airports or cities, in kilometres."""
     lat1, lat2 = math.radians(origin.lat), math.radians(destination.lat)
     dlat = lat2 - lat1
     dlon = math.radians(destination.lon - origin.lon)
