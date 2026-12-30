@@ -195,7 +195,7 @@ function AccountRow({
   return (
     <li className="flex items-center justify-between gap-2 px-4 py-2">
       <div className={muted ? "min-w-0 text-muted-foreground" : "min-w-0"}>
-        <p className="truncate text-sm font-medium">{accountName(account)}</p>
+        <p className="truncate text-sm font-semibold">{accountName(account)}</p>
         <p className="truncate text-xs text-muted-foreground">
           {account.bank} · {accountDetail(account)}
           {account.cardMember ? ` · ${account.cardMember}` : ""}
@@ -289,7 +289,7 @@ export function AccountForm({
       aria-label={account ? `Edit ${accountName(account)}` : "Add account or card"}
       className="flex flex-col gap-4 rounded-lg border p-4"
     >
-      <p className="text-sm font-medium">
+      <p className="text-sm font-semibold">
         {account ? `Edit ${accountName(account)}` : "Add account or card"}
       </p>
       <div className="grid gap-4 sm:grid-cols-2">

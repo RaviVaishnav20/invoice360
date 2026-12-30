@@ -410,7 +410,7 @@ function BatchCard({
             className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")}
             aria-hidden
           />
-          <span className="flex-1 text-sm font-medium">
+          <span className="flex-1 text-sm font-semibold">
             {timeAgo(batch.createdAt, now) || "Batch"} · {sourceLabel(batch.source)}
           </span>
           <span className="text-xs text-muted-foreground" data-testid="batch-progress-text">
@@ -444,7 +444,7 @@ function BatchCard({
             key={chip.status}
             data-testid="batch-count"
             data-status={chip.status}
-            className={cn("rounded-full px-2 py-1 text-xs font-medium", CHIP_TONES[chip.tone])}
+            className={cn("rounded-full px-2 py-1 label-text", CHIP_TONES[chip.tone])}
           >
             {chip.label} <span className="tabular-nums">{chip.count}</span>
           </li>
@@ -521,7 +521,7 @@ function BatchCard({
                   data-testid="status-group"
                   data-status={group.status}
                 >
-                  <h3 className="text-xs font-medium text-muted-foreground">
+                  <h3 className="field-label">
                     {group.label} · {group.documents.length}
                   </h3>
                   <ul className="flex flex-col divide-y rounded-lg border">
@@ -560,13 +560,11 @@ function BatchCard({
               ))}
               {detail.skipped.length > 0 && (
                 <div className="flex flex-col gap-2" data-testid="skipped-files">
-                  <h3 className="text-xs font-medium text-muted-foreground">
-                    Skipped · {detail.skipped.length}
-                  </h3>
+                  <h3 className="field-label">Skipped · {detail.skipped.length}</h3>
                   <ul className="flex flex-col divide-y rounded-lg border">
                     {detail.skipped.map((file, i) => (
                       <li key={i} className="flex flex-col gap-1 px-4 py-2 text-sm">
-                        <span className="truncate font-medium">{file.filename}</span>
+                        <span className="truncate font-semibold">{file.filename}</span>
                         <span className="text-xs text-muted-foreground">{file.reason}</span>
                       </li>
                     ))}

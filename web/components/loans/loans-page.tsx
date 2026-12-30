@@ -83,7 +83,7 @@ export function LoansPage() {
       ) : loans.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
           <HandCoins className="size-8 text-muted-foreground" aria-hidden />
-          <p className="text-sm font-medium">No loans found</p>
+          <p className="text-sm font-semibold">No loans found</p>
           <p className="text-sm text-muted-foreground">
             Loans show here once a bank statement with a loan payment is read.
           </p>
@@ -125,7 +125,7 @@ function Figure({ label, value, hint }: { label: string; value: string; hint?: s
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-medium tabular-nums">{value}</dd>
+      <dd className="font-semibold tabular-nums">{value}</dd>
       {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
     </div>
   );
@@ -166,7 +166,7 @@ function ActiveLoan({
   return (
     <li className="flex flex-col gap-4 rounded-xl border p-4" data-testid="loan">
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="truncate font-medium">{loanName(loan)}</p>
+        <p className="truncate font-semibold">{loanName(loan)}</p>
         <p className="truncate text-sm text-muted-foreground">{subtitle}</p>
       </div>
 
@@ -278,7 +278,7 @@ function ClosedLoan({ loan, onChanged }: { loan: Loan; onChanged: () => void }) 
       data-testid="closed-loan"
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="truncate font-medium">{loanName(loan)}</p>
+        <p className="truncate font-semibold">{loanName(loan)}</p>
         <p className="text-sm text-muted-foreground">
           {LOAN_KIND_LABELS[loan.kind]} · {closedLine(loan)}
         </p>

@@ -60,7 +60,7 @@ export function UsersOverview({
                   state={sort}
                   onSort={sortBy}
                   numeric={col.numeric}
-                  className="px-4 py-2 font-medium"
+                  className="px-4 py-2"
                 />
               ))}
               <th className="px-4 py-2">
@@ -72,7 +72,7 @@ export function UsersOverview({
             {sortRows(rows ?? [], SORT, sort).map((r) => (
               <tr key={r.id} className="border-t" data-testid="users-overview-row">
                 <td className="px-4 py-2">
-                  <span className="font-medium">{r.displayName}</span>
+                  <span className="font-semibold">{r.displayName}</span>
                   {r.isDemo && <span className="ml-2 text-xs text-muted-foreground">Demo</span>}
                   {r.status === "disabled" && (
                     <span className="ml-2 text-xs text-destructive">Disabled</span>

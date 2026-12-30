@@ -329,7 +329,7 @@ function LinkBanner({ detail }: { detail: Detail }) {
       {" "}
       <Link
         href={withFrom(`/invoices/${encodeURIComponent(detail.linkedInvoiceId)}`, origin)}
-        className="font-medium underline underline-offset-2"
+        className="font-semibold underline underline-offset-2"
         data-testid="link-invoice"
       >
         (open it)
@@ -409,7 +409,7 @@ function DuplicateBanner({ detail, onKept }: { detail: Detail; onKept: (next: De
         {detail.duplicateOf ? (
           <Link
             href={withFrom(`/invoices/${encodeURIComponent(detail.duplicateOf)}`, origin)}
-            className="font-medium underline underline-offset-2"
+            className="font-semibold underline underline-offset-2"
             data-testid="duplicate-original"
           >
             an earlier invoice
@@ -542,7 +542,7 @@ function InvoiceEditor({
         )}
       </div>
       <p className="-mt-2 text-sm" data-testid="invoice-total">
-        <span className="font-medium">
+        <span className="font-semibold">
           {formatTotal(detail.header.grand_total, detail.header.currency, detail.grandTotalAed, {
             currency: detail.displayCurrency,
             amount: detail.grandTotalDisplay,
@@ -582,7 +582,7 @@ function InvoiceEditor({
           data-testid="invoice-problems"
           className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
         >
-          <p className="font-medium">Check these fields</p>
+          <p className="font-semibold">Check these fields</p>
           <ul className="mt-1 list-disc pl-6">
             {problems.map((p, i) => (
               <li key={`${p.path}:${i}`}>
@@ -621,11 +621,11 @@ function InvoiceEditor({
             <thead className="table-head bg-muted/50">
               <tr>
                 {LINE_FIELDS.map((field) => (
-                  <th key={field} scope="col" className="px-2 py-2 font-medium whitespace-nowrap">
+                  <th key={field} scope="col" className="px-2 py-2 whitespace-nowrap">
                     {FIELD_LABELS[field]}
                   </th>
                 ))}
-                <th scope="col" className="px-2 py-2 font-medium">
+                <th scope="col" className="px-2 py-2">
                   Category
                 </th>
                 <th scope="col" className="px-2 py-2">

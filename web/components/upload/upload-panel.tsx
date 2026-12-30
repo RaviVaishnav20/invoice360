@@ -205,7 +205,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
       >
         <UploadCloud className="size-10 text-muted-foreground" aria-hidden />
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Drop invoices, a folder or a ZIP here</p>
+          <p className="text-sm font-semibold">Drop invoices, a folder or a ZIP here</p>
           <p className="text-xs text-muted-foreground">
             {ACCEPTED_TYPES}, up to 25 MB each · ZIP up to 99 MB
           </p>

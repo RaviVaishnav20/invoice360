@@ -67,7 +67,7 @@ export function MatchChip({ match }: { match: Match | null }) {
     <span
       data-testid="match-chip"
       className={cn(
-        "inline-block rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap",
+        "inline-block rounded-full px-2 py-1 label-text whitespace-nowrap",
         MATCH_STYLES[match],
       )}
     >
@@ -278,7 +278,7 @@ export function TransactionList() {
             <div className="flex items-baseline justify-between gap-2">
               <Link
                 href={detailHref(row.id, urlQuery)}
-                className="min-w-0 truncate font-medium after:absolute after:inset-0"
+                className="min-w-0 truncate font-semibold after:absolute after:inset-0"
                 data-testid="txn-link"
               >
                 {rowName(row)}
@@ -329,7 +329,7 @@ export function TransactionList() {
                   state={filters.sort}
                   onSort={(key) => go(withSort(filters, key))}
                   numeric={col.numeric}
-                  className="px-4 py-2 font-medium"
+                  className="px-4 py-2"
                 />
               ))}
             </tr>
@@ -343,7 +343,7 @@ export function TransactionList() {
                 <td className="max-w-64 px-4 py-2">
                   <Link
                     href={detailHref(row.id, urlQuery)}
-                    className="block truncate font-medium hover:underline"
+                    className="block truncate font-semibold hover:underline"
                     data-testid="txn-link"
                   >
                     {rowName(row)}

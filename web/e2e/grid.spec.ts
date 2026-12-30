@@ -31,6 +31,8 @@ async function open(page: Page, path: string) {
 // The eight-point grid (S-35.2). `lib/spacing-grid.test.ts` checks the classes; this measures
 // what the browser drew.
 test("on every tab the cards' padding and gaps are multiples of 8", async ({ page }) => {
+  // Ten pages, each waited for until it is quiet.
+  test.slow();
   await signIn(page);
   for (const [path] of TABS) {
     await open(page, path);

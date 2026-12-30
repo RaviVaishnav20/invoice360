@@ -277,7 +277,7 @@ export function ScanScreen() {
             type="button"
             disabled={!hydrated || preparing}
             onClick={() => openCamera({ kind: "add" })}
-            className="h-auto flex-col gap-2 rounded-2xl py-8 text-lg md:h-auto"
+            className="h-auto flex-col gap-2 rounded-2xl py-8 text-base md:h-auto"
           >
             <Camera className="size-10" aria-hidden />
             Scan

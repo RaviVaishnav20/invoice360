@@ -104,7 +104,7 @@ export function ConnectedAccountsSettings() {
           role={outcome.ok ? "status" : "alert"}
           className={
             outcome.ok
-              ? "flex items-center gap-2 text-sm font-medium"
+              ? "flex items-center gap-2 text-sm font-semibold"
               : "flex items-center gap-2 text-sm text-destructive"
           }
         >
@@ -178,7 +178,7 @@ function AccountRow({
       <div className="flex flex-wrap items-center gap-2">
         <Mail className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{account.email}</p>
+          <p className="truncate text-sm font-semibold">{account.email}</p>
           <p className="text-xs text-muted-foreground">
             <span className={broken ? "text-destructive" : ""}>{statusLabel(account.status)}</span>
             {" · "}

@@ -112,7 +112,7 @@ export function EmailRow({
         )}
         <span
           aria-hidden
-          className="mt-2 hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground sm:mt-0 sm:flex"
+          className="mt-2 hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted field-label sm:mt-0 sm:flex"
         >
           {initials(lead)}
         </span>
@@ -197,12 +197,12 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
     <>
       <span className="flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 flex-1 truncate text-sm">
-          <span className="font-medium">{senderName(email)}</span>
+          <span className="font-semibold">{senderName(email)}</span>
           <span className="text-muted-foreground"> · {email.subject ?? "(no subject)"}</span>
         </span>
         {amount && (
           <span
-            className="hidden shrink-0 text-sm font-medium tabular-nums sm:inline"
+            className="hidden shrink-0 text-sm font-semibold tabular-nums sm:inline"
             data-testid="email-amount"
           >
             {amount}
@@ -227,14 +227,14 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
           </span>
           {/* Phones: the amount ends this line, leaving the first to the subject. */}
           {amount && (
-            <span className="shrink-0 text-sm font-medium tabular-nums sm:hidden">{amount}</span>
+            <span className="shrink-0 text-sm font-semibold tabular-nums sm:hidden">{amount}</span>
           )}
         </span>
       )}
       <span className="flex flex-wrap items-center gap-2 text-xs">
         {kind && (
           <span
-            className="rounded-full bg-secondary px-2 py-1 font-medium text-secondary-foreground"
+            className="rounded-full bg-secondary px-2 py-1 label-text text-secondary-foreground"
             data-testid="email-kind"
           >
             {kind}

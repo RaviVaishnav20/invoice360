@@ -193,24 +193,19 @@ function ManualRatesCard({
           <table className="w-full text-sm" aria-busy={overview === null}>
             <thead className="table-head bg-muted/50">
               <tr>
-                <SortableHeader
-                  {...header}
-                  label="Date"
-                  sortKey="date"
-                  className="px-4 py-2 font-medium"
-                />
+                <SortableHeader {...header} label="Date" sortKey="date" className="px-4 py-2" />
                 <SortableHeader
                   {...header}
                   label="Currency"
                   sortKey="currency"
-                  className="px-4 py-2 font-medium"
+                  className="px-4 py-2"
                 />
                 <SortableHeader
                   {...header}
                   label="AED per unit"
                   sortKey="rate"
                   numeric
-                  className="px-4 py-2 font-medium"
+                  className="px-4 py-2"
                 />
                 <th className="px-4 py-2">
                   <span className="sr-only">Remove</span>

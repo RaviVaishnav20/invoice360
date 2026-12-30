@@ -318,7 +318,7 @@ export function EmailReview() {
       <Shell>
         <div className="flex flex-col items-start gap-2 rounded-lg border p-6">
           <p className="text-sm">Connect a Gmail account to find bills in your email.</p>
-          <Link href={SETTINGS_SECTION} className="text-sm font-medium text-primary underline">
+          <Link href={SETTINGS_SECTION} className="text-sm font-semibold text-primary underline">
             Go to connected accounts
           </Link>
         </div>
@@ -573,14 +573,14 @@ function ViewSwitch({
           className={cn(
             "inline-flex h-10 md:h-8 items-center gap-2 rounded-md px-4 text-sm transition-colors",
             view === o.key
-              ? "bg-muted font-medium text-foreground"
+              ? "bg-muted font-semibold text-foreground"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
           {o.label}
           {o.key === "new" && newCount !== null && newCount > 0 && (
             <span
-              className="rounded-full bg-primary px-2 text-xs leading-5 text-primary-foreground tabular-nums"
+              className="rounded-full bg-primary px-2 text-xs text-primary-foreground tabular-nums"
               data-testid="new-count"
             >
               {newCount}

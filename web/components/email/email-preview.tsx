@@ -70,7 +70,7 @@ function PreviewBody({ email }: { email: Email }) {
         )}
         {attachment && (
           <section aria-label="Attachment" className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">{attachment.attachment.filename}</h3>
+            <h3 className="text-sm font-semibold">{attachment.attachment.filename}</h3>
             <AttachmentPreview email={email} index={attachment.index} />
           </section>
         )}

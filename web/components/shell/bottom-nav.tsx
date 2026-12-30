@@ -15,7 +15,7 @@ import { isActive, tabsFor } from "@/lib/nav";
 import type { Role } from "@/lib/user";
 
 const ITEM =
-  "flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+  "flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** Phone navigation: the main tabs, and the rest under "More". */
 export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?: boolean }) {
@@ -37,7 +37,7 @@ export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?:
             key={tab.href}
             href={tab.href}
             aria-current={active ? "page" : undefined}
-            className={cn(ITEM, active && "font-medium text-foreground")}
+            className={cn(ITEM, active && "font-semibold text-foreground")}
           >
             <tab.icon className="size-5" aria-hidden />
             <span className="truncate">{tab.label}</span>
@@ -45,7 +45,7 @@ export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?:
         );
       })}
       <DropdownMenu>
-        <DropdownMenuTrigger className={cn(ITEM, moreActive && "font-medium text-foreground")}>
+        <DropdownMenuTrigger className={cn(ITEM, moreActive && "font-semibold text-foreground")}>
           <Ellipsis className="size-5" aria-hidden />
           <span>More</span>
         </DropdownMenuTrigger>

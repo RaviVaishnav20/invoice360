@@ -131,7 +131,7 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
         !error && <div aria-busy="true" className="h-40 animate-pulse rounded-xl bg-muted" />
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="ai-cost-totals">
+          <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" data-testid="ai-cost-totals">
             <Tile label="Total" value={formatAiCost(costs.costAed)}>
               USD {Number(costs.costUsd).toFixed(2)}
             </Tile>
@@ -215,7 +215,7 @@ function Tile({
   return (
     <div className="flex flex-col gap-1 rounded-xl px-4 py-2 ring-1 ring-foreground/10">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-lg font-semibold tabular-nums">{value}</dd>
+      <dd className="figure">{value}</dd>
       <dd className="text-xs text-muted-foreground">{children}</dd>
     </div>
   );
@@ -247,30 +247,25 @@ function CostTable({
   };
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{caption}</h3>
+      <h3 className="text-sm font-semibold">{caption}</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid={testId}>
           <thead className="table-head bg-muted/50">
             <tr>
-              <SortableHeader
-                {...header}
-                label={label}
-                sortKey="name"
-                className="px-4 py-2 font-medium"
-              />
+              <SortableHeader {...header} label={label} sortKey="name" className="px-4 py-2" />
               <SortableHeader
                 {...header}
                 label="Calls"
                 sortKey="calls"
                 numeric
-                className="px-4 py-2 font-medium"
+                className="px-4 py-2"
               />
               <SortableHeader
                 {...header}
                 label="Cost"
                 sortKey="cost"
                 numeric
-                className="px-4 py-2 font-medium"
+                className="px-4 py-2"
               />
             </tr>
           </thead>
@@ -306,35 +301,20 @@ function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
   const header = { state: sort, onSort: sortBy };
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Failed calls</h3>
+      <h3 className="text-sm font-semibold">Failed calls</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid="ai-cost-failures">
           <thead className="table-head bg-muted/50">
             <tr>
-              <SortableHeader
-                {...header}
-                label="Stage"
-                sortKey="stage"
-                className="px-4 py-2 font-medium"
-              />
-              <SortableHeader
-                {...header}
-                label="Model"
-                sortKey="model"
-                className="px-4 py-2 font-medium"
-              />
-              <SortableHeader
-                {...header}
-                label="Reason"
-                sortKey="reason"
-                className="px-4 py-2 font-medium"
-              />
+              <SortableHeader {...header} label="Stage" sortKey="stage" className="px-4 py-2" />
+              <SortableHeader {...header} label="Model" sortKey="model" className="px-4 py-2" />
+              <SortableHeader {...header} label="Reason" sortKey="reason" className="px-4 py-2" />
               <SortableHeader
                 {...header}
                 label="Calls"
                 sortKey="calls"
                 numeric
-                className="px-4 py-2 font-medium"
+                className="px-4 py-2"
               />
             </tr>
           </thead>
@@ -372,43 +352,38 @@ function UserCosts({
   const header = { state: sort, onSort: sortBy };
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">By user</h3>
+      <h3 className="text-sm font-semibold">By user</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid="ai-cost-users">
           <thead className="table-head bg-muted/50">
             <tr>
-              <SortableHeader
-                {...header}
-                label="User"
-                sortKey="user"
-                className="px-4 py-2 font-medium"
-              />
+              <SortableHeader {...header} label="User" sortKey="user" className="px-4 py-2" />
               <SortableHeader
                 {...header}
                 label="Cost"
                 sortKey="cost"
                 numeric
-                className="px-4 py-2 font-medium"
+                className="px-4 py-2"
               />
               <SortableHeader
                 {...header}
                 label="Documents"
                 sortKey="documents"
                 numeric
-                className="px-4 py-2 font-medium"
+                className="px-4 py-2"
               />
               <SortableHeader
                 {...header}
                 label="Per document"
                 sortKey="average"
                 numeric
-                className="px-4 py-2 font-medium"
+                className="px-4 py-2"
               />
               <SortableHeader
                 {...header}
                 label="Monthly budget"
                 sortKey="budget"
-                className="px-4 py-2 font-medium"
+                className="px-4 py-2"
               />
             </tr>
           </thead>
@@ -420,7 +395,7 @@ function UserCosts({
                 data-testid="ai-cost-user"
               >
                 <td className="px-4 py-2">
-                  <span className="font-medium">{user.displayName}</span>
+                  <span className="font-semibold">{user.displayName}</span>
                   {user.pausedDocuments > 0 && (
                     <span className="block text-xs text-amber-700 dark:text-amber-400">
                       {user.pausedDocuments} paused
@@ -532,7 +507,7 @@ function BudgetField({
             className={cn(
               "text-xs",
               user.budgetReached
-                ? "font-medium text-destructive"
+                ? "font-semibold text-destructive"
                 : used >= 80
                   ? "text-amber-700 dark:text-amber-400"
                   : "text-muted-foreground",

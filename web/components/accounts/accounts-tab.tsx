@@ -123,7 +123,7 @@ function AccountCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="truncate font-medium">{accountName(account)}</p>
+          <p className="truncate font-semibold">{accountName(account)}</p>
           <p className="truncate text-sm text-muted-foreground">
             {account.bank} · {typeLabel(account.type)}
           </p>
@@ -133,8 +133,10 @@ function AccountCard({
           <dl className="grid grid-cols-2 gap-x-6 text-right text-sm" data-testid="account-spend">
             <dt className="text-xs text-muted-foreground">This month</dt>
             <dt className="text-xs text-muted-foreground">Last 12 months</dt>
-            <dd className="font-medium tabular-nums">{formatMoney(summary.thisMonthAed, "AED")}</dd>
-            <dd className="font-medium tabular-nums">{formatMoney(summary.spendAed, "AED")}</dd>
+            <dd className="font-semibold tabular-nums">
+              {formatMoney(summary.thisMonthAed, "AED")}
+            </dd>
+            <dd className="font-semibold tabular-nums">{formatMoney(summary.spendAed, "AED")}</dd>
           </dl>
         )}
       </div>
@@ -276,7 +278,7 @@ export function AccountsTab() {
       ) : accounts.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
           <Landmark className="size-8 text-muted-foreground" aria-hidden />
-          <p className="text-sm font-medium">No accounts yet</p>
+          <p className="text-sm font-semibold">No accounts yet</p>
           <p className="text-sm text-muted-foreground">
             Add your bank accounts and cards in{" "}
             <Link href="/settings#accounts" className="underline underline-offset-4">

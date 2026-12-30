@@ -361,7 +361,7 @@ function KindBar({
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 text-sm text-muted-foreground">
           What it is:{" "}
-          <span data-testid="kind-bar-kind" className="font-medium text-foreground">
+          <span data-testid="kind-bar-kind" className="font-semibold text-foreground">
             {kindLabel(doc.userKind)}
           </span>
         </p>

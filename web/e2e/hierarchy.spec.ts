@@ -34,7 +34,8 @@ async function styleOf(locator: Locator): Promise<Style> {
   });
 }
 
-test("every tab has one page title, larger than anything else in the page", async ({ page }) => {
+// Headline figures share the page title's size (S-35.3); nothing is larger.
+test("every tab has one page title, and nothing in the page is larger", async ({ page }) => {
   await signIn(page);
   for (const [path, title] of TABS) {
     await page.goto(path);
@@ -50,7 +51,7 @@ test("every tab has one page title, larger than anything else in the page", asyn
           .map((node) => parseFloat(getComputedStyle(node).fontSize)),
       ),
     );
-    expect(titleStyle.size, path).toBeGreaterThan(largest);
+    expect(titleStyle.size, path).toBeGreaterThanOrEqual(largest);
   }
 });
 

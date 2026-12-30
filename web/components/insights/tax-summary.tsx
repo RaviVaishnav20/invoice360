@@ -67,7 +67,7 @@ export function TaxSummaryPanel({
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto text-sm">
           {data.groups.map((group) => (
             <div key={`${group.country}-${group.currency}`} data-testid="tax-summary-group">
-              <div className="flex flex-wrap items-baseline gap-x-4 font-medium">
+              <div className="flex flex-wrap items-baseline gap-x-4 font-semibold">
                 <span className="shrink-0">
                   {countryLabel(group.country)}
                   {group.currency ? ` · ${group.currency}` : ""}

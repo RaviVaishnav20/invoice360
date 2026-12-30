@@ -123,7 +123,7 @@ export function RecurringSpend() {
 
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <NumberCard
               label={thisMonth ? `${longMonth(thisMonth)} so far` : "This month"}
               value={data.headline.thisMonth}
@@ -146,11 +146,11 @@ export function RecurringSpend() {
               </div>
             )}
             <div
-              className="col-span-2 rounded-xl border p-4 lg:col-span-1"
+              className="rounded-xl border p-4 sm:col-span-2 lg:col-span-1"
               data-testid="card-share"
             >
               <p className="text-xs text-muted-foreground">Share of spending</p>
-              <p className="mt-1 text-xl font-semibold tabular-nums sm:text-2xl">
+              <p className="mt-1 figure">
                 {data.headline.share === null ? "-" : `${Number(data.headline.share)}%`}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -235,7 +235,7 @@ function CategoryPanel({
                 const body = (
                   <>
                     <span className="flex items-baseline justify-between gap-2">
-                      <span className="min-w-0 truncate font-medium">
+                      <span className="min-w-0 truncate font-semibold">
                         {self ? `${categoryLabel(row.name)} (other)` : categoryLabel(row.name)}
                       </span>
                       <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
@@ -367,7 +367,7 @@ function ProductsPanel({ data, filter }: { data: Recurring; filter: string | nul
                   return (
                     <tr key={p.id} data-testid="product" className="hover:bg-muted">
                       <td className="w-full max-w-0 px-1 py-2">
-                        <FromLink href={productHref(p.id)} className="block truncate font-medium">
+                        <FromLink href={productHref(p.id)} className="block truncate font-semibold">
                           {p.name}
                         </FromLink>
                         {rhythm && (
@@ -380,7 +380,7 @@ function ProductsPanel({ data, filter }: { data: Recurring; filter: string | nul
                       <td className="hidden px-1 py-2 text-right whitespace-nowrap tabular-nums sm:table-cell">
                         {boughtQuantity(p)}
                       </td>
-                      <td className="px-1 py-2 text-right font-medium whitespace-nowrap tabular-nums">
+                      <td className="px-1 py-2 text-right font-semibold whitespace-nowrap tabular-nums">
                         {shownAmount(p.spent, currency)}
                       </td>
                       <td className="hidden px-1 py-2 text-right whitespace-nowrap tabular-nums md:table-cell">
@@ -443,9 +443,7 @@ function SubscriptionsPanel({
               className="-mt-1 flex flex-wrap items-baseline gap-x-2"
               data-testid="subscriptions-total"
             >
-              <span className="text-lg font-semibold tabular-nums">
-                {shownAmount(monthlyTotal, currency)}
-              </span>
+              <span className="figure">{shownAmount(monthlyTotal, currency)}</span>
               <span className="text-xs text-muted-foreground">{subscriptionsNote(counted)}</span>
             </div>
           )}
@@ -462,7 +460,7 @@ function SubscriptionsPanel({
               const body = (
                 <>
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{s.name}</span>
+                    <span className="block truncate font-semibold">{s.name}</span>
                     {details && (
                       <span className="block truncate text-xs text-muted-foreground">
                         {details}

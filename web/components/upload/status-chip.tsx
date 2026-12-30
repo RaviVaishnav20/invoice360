@@ -17,7 +17,7 @@ export function StatusChip({ status }: { status: string }) {
   return (
     <span
       data-testid="status-chip"
-      className={cn("shrink-0 rounded-full px-2 py-1 text-xs font-medium", CHIP_TONES[chip.tone])}
+      className={cn("shrink-0 rounded-full px-2 py-1 label-text", CHIP_TONES[chip.tone])}
     >
       {chip.label}
     </span>

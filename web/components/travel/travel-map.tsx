@@ -421,7 +421,7 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
                       <text
                         textAnchor="middle"
                         dominantBaseline="central"
-                        fontSize={10}
+                        fontSize={12}
                         fontWeight={600}
                         fill="currentColor"
                         className="tabular-nums"
@@ -460,7 +460,7 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
                       <text
                         x={8}
                         dominantBaseline="central"
-                        fontSize={11}
+                        fontSize={12}
                         fontWeight={on ? 600 : 500}
                         fill="currentColor"
                         stroke="var(--sea)"
@@ -612,7 +612,7 @@ function People({ people }: { people: string[] }) {
 function RouteCard({ route, person }: { route: MapRoute; person: string }) {
   return (
     <>
-      <p className="font-medium">
+      <p className="font-semibold">
         {placeTitle(route.a)} ↔ {placeTitle(route.b)}
       </p>
       <p className="flex items-center gap-2">
@@ -628,7 +628,7 @@ function RouteCard({ route, person }: { route: MapRoute; person: string }) {
 function CityCard({ city, person }: { city: MapCity; person: string }) {
   return (
     <>
-      <p className="font-medium">
+      <p className="font-semibold">
         {city.label}
         {city.country && (
           <span className="font-normal text-muted-foreground"> · {countryLabel(city.country)}</span>
@@ -644,7 +644,7 @@ function CityCard({ city, person }: { city: MapCity; person: string }) {
 function PlaceCard({ place }: { place: MapPlace }) {
   return (
     <>
-      <p className="font-medium">
+      <p className="font-semibold">
         {placeTitle(place)}
         {place.country && (
           <span className="font-normal text-muted-foreground">

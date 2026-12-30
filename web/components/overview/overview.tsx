@@ -207,7 +207,7 @@ export function Overview() {
 
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <NumberCard label="This month" value={data.cards.thisMonth} currency={currency} />
             <NumberCard label="Year to date" value={data.cards.yearToDate} currency={currency} />
             <NumberCard
@@ -218,7 +218,7 @@ export function Overview() {
             />
             <div className="rounded-xl border p-4" data-testid="card-count">
               <p className="text-xs text-muted-foreground">Purchases in range</p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">{data.cards.purchaseCount}</p>
+              <p className="mt-1 figure">{data.cards.purchaseCount}</p>
             </div>
           </div>
 
@@ -300,7 +300,7 @@ export function Overview() {
                     const content = (
                       <>
                         <span className="min-w-0">
-                          <span className="block truncate font-medium">
+                          <span className="block truncate font-semibold">
                             {r.merchant ?? "Unknown merchant"}
                           </span>
                           <span className="text-xs text-muted-foreground">
@@ -343,7 +343,7 @@ export function Overview() {
 }
 
 const ALERT_CHIP =
-  "rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200";
+  "rounded-full bg-amber-100 px-2 py-1 label-text text-amber-800 dark:bg-amber-950 dark:text-amber-200";
 
 /** An alert that links to where it's dealt with; plain text while viewing as a user (S-15.2),
  * when the review queue and Upload aren't open. */

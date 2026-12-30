@@ -195,7 +195,7 @@ export function TravelPage() {
       ) : !hasAny ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
           <Plane className="size-8 text-muted-foreground" aria-hidden />
-          <p className="text-sm font-medium">No journeys yet</p>
+          <p className="text-sm font-semibold">No journeys yet</p>
           <p className="max-w-md text-sm text-muted-foreground">
             Upload an e-ticket, a boarding pass, a train or bus ticket or a cab receipt, or search{" "}
             <Link href="/email" className="underline">
@@ -277,7 +277,7 @@ function ViewToggle({
           onClick={() => onChange(value)}
           className={`flex h-10 md:h-8 items-center gap-2 rounded-md px-2 text-sm ${
             view === value
-              ? "bg-muted font-medium text-foreground"
+              ? "bg-muted font-semibold text-foreground"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
@@ -385,22 +385,20 @@ function Totals({ travel, person }: { travel: Travel; person: string }) {
     { label: "Distance", value: formatDistance(totals.distanceKm) },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5" data-testid="travel-totals">
-      {/* The spend leads: the full width on a phone, the first of five from sm up. */}
+    <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-testid="travel-totals">
+      {/* The spend leads: a row of its own, above the four counts. */}
       <div
-        className="col-span-2 flex min-w-0 flex-col gap-1 rounded-xl border bg-muted/30 p-4 sm:col-span-1"
+        className="col-span-full flex min-w-0 flex-col gap-1 rounded-xl border bg-muted/30 p-4"
         data-testid="travel-spend"
       >
         <dt className="text-xs text-muted-foreground">Spend</dt>
-        <dd className="text-lg font-semibold tabular-nums">
-          {totals.priced === 0 ? "—" : spendLabel(totals)}
-        </dd>
+        <dd className="figure">{totals.priced === 0 ? "—" : spendLabel(totals)}</dd>
         {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
       </div>
       {figures.map((f) => (
         <div key={f.label} className="flex min-w-0 flex-col gap-1 rounded-xl border p-4">
           <dt className="text-xs text-muted-foreground">{f.label}</dt>
-          <dd className="text-lg font-semibold tabular-nums">{f.value}</dd>
+          <dd className="figure">{f.value}</dd>
           {f.note && (
             <dd className="text-xs text-muted-foreground" data-testid="travel-by-mode">
               {f.note}
@@ -444,7 +442,7 @@ function ByTraveller({ travel, onPerson }: { travel: Travel; onPerson: (person: 
                     type="button"
                     onClick={() => onPerson(row.name ?? "")}
                     aria-label={`Filter by ${row.name}`}
-                    className="truncate rounded-sm font-medium underline-offset-4 hover:underline"
+                    className="truncate rounded-sm font-semibold underline-offset-4 hover:underline"
                   >
                     {row.name}
                   </button>
@@ -598,7 +596,7 @@ function FlightTable({
                     </span>
                   </td>
                   <td className="px-2 py-2">
-                    <span className="flex items-start gap-2 font-medium">
+                    <span className="flex items-start gap-2 font-semibold">
                       <ModeIcon
                         className="mt-1 size-4 shrink-0 text-muted-foreground"
                         role="img"

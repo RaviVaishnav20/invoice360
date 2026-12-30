@@ -99,7 +99,7 @@ export function TypeList() {
                   state={sort}
                   onSort={sortBy}
                   numeric={col.numeric}
-                  className="px-4 py-2 font-medium"
+                  className="px-4 py-2"
                 />
               ))}
             </tr>
@@ -110,7 +110,7 @@ export function TypeList() {
                 <td className="px-4 py-2">
                   <FromLink
                     href={`/invoice-types/${encodeURIComponent(t.key)}`}
-                    className="font-medium underline-offset-4 hover:underline"
+                    className="font-semibold underline-offset-4 hover:underline"
                   >
                     {t.displayName}
                   </FromLink>

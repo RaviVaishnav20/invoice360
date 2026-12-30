@@ -67,7 +67,7 @@ export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
     >
       <Eye className="size-4 shrink-0" aria-hidden />
       <span>
-        Viewing as <span className="font-medium">{viewAs.displayName}</span> (read-only)
+        Viewing as <span className="font-semibold">{viewAs.displayName}</span> (read-only)
       </span>
       <a
         href={exportHref("xlsx")}

@@ -655,37 +655,27 @@ function Rows({
         <table className="w-full text-sm" data-testid="statement-rows">
           <thead className="table-head border-b">
             <tr>
-              <SortableHeader
-                {...header}
-                label="#"
-                sortKey="row"
-                className="px-2 py-2 pl-4 font-medium"
-              />
-              <SortableHeader
-                {...header}
-                label="Date"
-                sortKey="date"
-                className="px-2 py-2 font-medium"
-              />
+              <SortableHeader {...header} label="#" sortKey="row" className="px-2 py-2 pl-4" />
+              <SortableHeader {...header} label="Date" sortKey="date" className="px-2 py-2" />
               <SortableHeader
                 {...header}
                 label="Description"
                 sortKey="description"
-                className="px-2 py-2 font-medium"
+                className="px-2 py-2"
               />
               <SortableHeader
                 {...header}
                 label="Debit"
                 sortKey="debit"
                 numeric
-                className="px-2 py-2 font-medium"
+                className="px-2 py-2"
               />
               <SortableHeader
                 {...header}
                 label="Credit"
                 sortKey="credit"
                 numeric
-                className="px-2 py-2 font-medium"
+                className="px-2 py-2"
               />
               {balances && (
                 <SortableHeader
@@ -693,7 +683,7 @@ function Rows({
                   label="Balance"
                   sortKey="balance"
                   numeric
-                  className="px-2 py-2 font-medium"
+                  className="px-2 py-2"
                 />
               )}
               <th className="px-2 py-2 pr-4">
@@ -728,7 +718,7 @@ function Rows({
                     </td>
                     <td className="max-w-64 px-2 py-2">
                       {row.merchant && (
-                        <span className="block break-words font-medium" data-testid="merchant">
+                        <span className="block break-words font-semibold" data-testid="merchant">
                           {row.merchant}
                           {merchantPlace(row) && (
                             <span className="font-normal text-muted-foreground">

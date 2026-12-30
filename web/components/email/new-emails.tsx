@@ -109,7 +109,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
   if (allRows.length === 0) {
     return (
       <div className="flex flex-col gap-1 rounded-lg border p-6" data-testid="new-empty">
-        <p className="text-sm font-medium">No new bills from Gmail yet</p>
+        <p className="text-sm font-semibold">No new bills from Gmail yet</p>
         <p className="text-sm text-muted-foreground">
           New bill emails show up here a few minutes after they arrive.
         </p>

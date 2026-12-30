@@ -176,7 +176,7 @@ function ContractEditor({
         {contract.reviewed && <span className="text-xs text-muted-foreground">Reviewed</span>}
       </div>
       <div className="-mt-2 flex flex-col gap-1 text-sm" data-testid="contract-summary">
-        <p className="font-medium">{formatFee(contract)}</p>
+        <p className="font-semibold">{formatFee(contract)}</p>
         {until && (
           <p>
             {until}

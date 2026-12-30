@@ -29,7 +29,7 @@ export function BehindChip({
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" data-testid="behind">
       <span
-        className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-1 pr-1 pl-2 text-xs font-medium text-primary"
+        className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-1 pr-1 pl-2 label-text text-primary"
         data-testid="behind-chip"
       >
         {label}

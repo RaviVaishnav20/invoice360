@@ -23,8 +23,8 @@ export function PlatformsPanel({ data, className }: { data: Merchants; className
             return (
               <li key={platform.name} data-testid="platform">
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="min-w-0 truncate font-medium">{platform.name}</p>
-                  <p className="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums">
+                  <p className="min-w-0 truncate font-semibold">{platform.name}</p>
+                  <p className="shrink-0 text-sm font-semibold whitespace-nowrap tabular-nums">
                     {shownAmount(platform.spend, currency)}
                   </p>
                 </div>

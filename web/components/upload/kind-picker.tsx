@@ -40,7 +40,7 @@ export function KindPicker({
   const id = useId();
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
-      <label htmlFor={id} className="text-sm font-medium">
+      <label htmlFor={id} className="text-sm font-semibold">
         What is it?
       </label>
       <NativeSelect

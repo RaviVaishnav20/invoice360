@@ -35,7 +35,7 @@ async function Shell({ children }: { children: ReactNode }) {
             {user.viewAs && <ViewAsBanner viewAs={user.viewAs} />}
             {!viewing && !user.mustChangePassword && <GmailReconnectBanner />}
             <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background px-4 py-2 md:hidden">
-              <span className="text-base font-semibold">Invoice 360</span>
+              <span className="section-title">Invoice 360</span>
               <div className="flex items-center gap-1">
                 {!viewing && <NotificationBell />}
                 <UserMenu user={user} compact />

@@ -227,7 +227,7 @@ export function InvoiceList() {
         {needsReview > 0 && viewAs && (
           <span
             data-testid="needs-review-badge"
-            className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            className="rounded-full bg-amber-100 px-2 py-1 label-text text-amber-800 dark:bg-amber-950 dark:text-amber-200"
           >
             {needsReview} need{needsReview === 1 ? "s" : ""} review
           </span>
@@ -236,7 +236,7 @@ export function InvoiceList() {
           <Link
             href={withFrom(REVIEW_HREF, origin)}
             data-testid="needs-review-badge"
-            className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200"
+            className="rounded-full bg-amber-100 px-2 py-1 label-text text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200"
           >
             {needsReview} need{needsReview === 1 ? "s" : ""} review
           </Link>
@@ -352,7 +352,7 @@ export function InvoiceList() {
               Also {page.bankRows} bank and card row{page.bankRows === 1 ? "" : "s"} ·{" "}
               <Link
                 href={transactionsHref(filters.behind, filters)}
-                className="font-medium text-foreground underline-offset-4 hover:underline"
+                className="font-semibold text-foreground underline-offset-4 hover:underline"
               >
                 View in Transactions
               </Link>
@@ -424,7 +424,7 @@ export function InvoiceList() {
                   state={{ key: filters.sort, order: filters.order }}
                   onSort={(key) => go(nextSort(filters, key))}
                   numeric={col.numeric}
-                  className="px-4 py-2 font-medium"
+                  className="px-4 py-2"
                 />
               ))}
             </tr>
@@ -458,7 +458,7 @@ export function InvoiceList() {
                     <button
                       type="button"
                       onClick={() => setOpenDocument(row.documentId)}
-                      className="text-left font-medium hover:underline"
+                      className="text-left font-semibold hover:underline"
                       data-testid="document-link"
                     >
                       {rowTitle(row)}
@@ -473,7 +473,7 @@ export function InvoiceList() {
                           rows.map((r) => r.id),
                         )
                       }
-                      className="font-medium hover:underline"
+                      className="font-semibold hover:underline"
                       data-testid="invoice-link"
                     >
                       {rowTitle(row)}
@@ -487,7 +487,7 @@ export function InvoiceList() {
                 </td>
                 <td className="px-4 py-2 text-muted-foreground">{row.country ?? "—"}</td>
                 <td className="px-4 py-2 text-muted-foreground">{categoryLabel(row.category)}</td>
-                <td className="px-4 py-2 text-right font-medium whitespace-nowrap tabular-nums">
+                <td className="px-4 py-2 text-right font-semibold whitespace-nowrap tabular-nums">
                   {formatTotal(row.grandTotal, row.currency, row.grandTotalAed, {
                     currency: page?.displayCurrency ?? "AED",
                     amount: row.grandTotalDisplay,

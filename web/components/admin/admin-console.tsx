@@ -226,7 +226,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
                 data-email={user.email}
               >
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium">
+                  <span className="truncate text-sm font-semibold">
                     {user.displayName}
                     {user.id === selfId && (
                       <span className="font-normal text-muted-foreground"> (you)</span>
@@ -279,7 +279,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
                 data-testid="failed-document"
               >
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium">{doc.userName}</span>
+                  <span className="truncate text-sm font-semibold">{doc.userName}</span>
                   <span className="truncate text-xs text-muted-foreground">
                     {describeFailure(doc)} · {formatWhen(doc.failedAt)}
                   </span>
