@@ -16,7 +16,7 @@ export function Sidebar({ user }: { user: CurrentUser }) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
       <div className="flex items-center justify-between py-4 pr-2 pl-4">
-        <span className="text-base font-semibold">Invoice 360</span>
+        <span className="section-title">Invoice 360</span>
         {!user.viewAs && <NotificationBell align="start" />}
       </div>
       <nav aria-label="Main" className="flex flex-1 flex-col gap-1 overflow-y-auto px-2">

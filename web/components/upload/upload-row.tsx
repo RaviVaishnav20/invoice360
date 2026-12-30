@@ -31,7 +31,7 @@ export function UploadRow({ row }: { row: Row }) {
     >
       <div className="flex items-center gap-2 text-sm">
         <RowIcon row={row} />
-        <span className="min-w-0 flex-1 truncate font-medium">{row.name}</span>
+        <span className="min-w-0 flex-1 truncate font-semibold">{row.name}</span>
         {!row.inArchive && (
           <span className="shrink-0 text-xs text-muted-foreground">{sizeLabel(row)}</span>
         )}

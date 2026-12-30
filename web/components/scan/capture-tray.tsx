@@ -172,7 +172,7 @@ function Thumb({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={page.url} alt="" className="size-full object-cover" draggable={false} />
       </button>
-      <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white">
+      <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/60 px-1 text-xs text-white">
         {number}
       </span>
       <button

@@ -129,12 +129,12 @@ export function TripDetail() {
           {item.invoiceId ? (
             <Link
               href={withFrom(`/invoices/${encodeURIComponent(item.invoiceId)}`, origin)}
-              className="block truncate font-medium hover:underline"
+              className="block truncate font-semibold hover:underline"
             >
               {item.merchant ?? "Unknown merchant"}
             </Link>
           ) : (
-            <span className="block truncate font-medium">
+            <span className="block truncate font-semibold">
               {item.merchant ?? "Unknown merchant"}
             </span>
           )}

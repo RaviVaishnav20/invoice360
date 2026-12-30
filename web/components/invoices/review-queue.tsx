@@ -158,7 +158,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
           className="flex flex-col items-center gap-2 rounded-lg border py-16 text-center"
         >
           <Check className="size-8 text-emerald-600" aria-hidden />
-          <p className="text-lg font-medium">All caught up</p>
+          <p className="section-title">All caught up</p>
           <p className="text-sm text-muted-foreground">Nothing needs review right now.</p>
           <Link href="/invoices" className="mt-2 text-sm underline underline-offset-4">
             Go to invoices

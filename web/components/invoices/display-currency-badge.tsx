@@ -9,7 +9,7 @@ export function DisplayCurrencyBadge({ currency }: { currency: string }) {
       href="/settings"
       data-testid="display-currency-badge"
       title="Totals are converted for display. Stored amounts stay in AED."
-      className="rounded-full bg-sky-100 px-2 py-1 text-xs font-medium text-sky-800 hover:bg-sky-200 dark:bg-sky-950 dark:text-sky-200"
+      className="rounded-full bg-sky-100 px-2 py-1 label-text text-sky-800 hover:bg-sky-200 dark:bg-sky-950 dark:text-sky-200"
     >
       Shown in {currency}
     </Link>

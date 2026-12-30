@@ -110,7 +110,7 @@ function Loaded({
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <span className="text-lg font-semibold tabular-nums" data-testid="txn-amount">
+          <span className="figure" data-testid="txn-amount">
             {formatAmount(txn)}
           </span>
           <MatchChip match={txn.match} />
@@ -200,7 +200,7 @@ function Loaded({
               {txn.pair.other.direction === "credit" ? "Arrived in " : "Sent from "}
               <Link
                 href={detailHref(txn.pair.other.id, from ?? "")}
-                className="font-medium underline underline-offset-4"
+                className="font-semibold underline underline-offset-4"
               >
                 {txn.pair.other.account ?? "another account"}
               </Link>{" "}
@@ -226,7 +226,7 @@ function LinkList({ title, links, txn }: { title: string; links: InvoiceLink[]; 
   const origin = useOrigin();
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium text-muted-foreground uppercase">{title}</h3>
+      <h3 className="field-label uppercase">{title}</h3>
       <ul className="flex flex-col gap-1">
         {links.map((k) => (
           <li key={k.id} className="flex flex-wrap items-baseline justify-between gap-2">
@@ -326,7 +326,7 @@ function ReclassifyCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <p data-testid="txn-status">
-          <span className="font-medium">{typeLabel(txn.txnType)}</span>
+          <span className="font-semibold">{typeLabel(txn.txnType)}</span>
           {txn.category ? ` · ${txn.category}` : ""}
           <span className="text-muted-foreground"> · {statusLabel(txn)}</span>
           {txn.txnTypeSource === "user" && (

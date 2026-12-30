@@ -323,7 +323,7 @@ function toggled(list: string[], key: string): string[] {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <fieldset className="flex flex-col gap-1">
-      <legend className="mb-2 text-sm font-medium">{title}</legend>
+      <legend className="mb-2 text-sm font-semibold">{title}</legend>
       {children}
     </fieldset>
   );

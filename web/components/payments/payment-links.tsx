@@ -151,7 +151,7 @@ export function PaymentLinks({
 
       {payments.suggestions.length > 0 && (
         <div className="flex flex-col gap-1">
-          <h3 className="text-xs font-medium text-muted-foreground">Suggested</h3>
+          <h3 className="field-label">Suggested</h3>
           <ul className="flex flex-col divide-y" aria-label="Suggested">
             {payments.suggestions.map((s) => (
               <li
@@ -224,7 +224,7 @@ function Other({ side, link }: { side: Side; link: PaymentLink }) {
     <span className="min-w-0 flex-1">
       <FromLink
         href={`/statements/${encodeURIComponent(link.txn.statementId)}`}
-        className="break-words font-medium underline-offset-2 hover:underline"
+        className="break-words font-semibold underline-offset-2 hover:underline"
       >
         {txnTitle(link.txn)}
       </FromLink>
@@ -234,7 +234,7 @@ function Other({ side, link }: { side: Side; link: PaymentLink }) {
     <span className="min-w-0 flex-1">
       <FromLink
         href={`/invoices/${encodeURIComponent(link.invoice.id)}`}
-        className="break-words font-medium underline-offset-2 hover:underline"
+        className="break-words font-semibold underline-offset-2 hover:underline"
       >
         {invoiceTitle(link.invoice)}
       </FromLink>
@@ -275,7 +275,7 @@ function LinkedRow({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <Other side={side} link={link} />
         <span className="text-right">
-          <span className="block font-medium tabular-nums" data-testid="allocated">
+          <span className="block font-semibold tabular-nums" data-testid="allocated">
             {formatMoney(link.allocatedAmount, link.currency)}
           </span>
           <span className="block text-xs text-muted-foreground">

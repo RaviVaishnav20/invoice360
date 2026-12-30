@@ -30,7 +30,7 @@ function Avatar({ name }: { name: string }) {
   return (
     <span
       aria-hidden
-      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground"
+      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary label-text text-primary-foreground"
     >
       {initials(name)}
     </span>
@@ -53,7 +53,7 @@ export function UserMenu({ user, compact = false }: { user: CurrentUser; compact
         {!compact && (
           <>
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-sm font-medium">{user.displayName}</span>
+              <span className="truncate text-sm font-semibold">{user.displayName}</span>
               <span className="truncate text-xs text-muted-foreground">{roleLabel(user.role)}</span>
             </span>
             <ChevronsUpDown className="size-4 text-muted-foreground" aria-hidden />

@@ -39,13 +39,13 @@ export function DiningPanel({ data, className }: { data: Dining; className?: str
               <dd className="flex flex-wrap gap-x-4 text-muted-foreground tabular-nums">
                 <span>
                   Tips{" "}
-                  <span className="font-medium text-foreground">
+                  <span className="font-semibold text-foreground">
                     {shownAmount(data.tips, currency)}
                   </span>
                 </span>
                 <span>
                   Service{" "}
-                  <span className="font-medium text-foreground">
+                  <span className="font-semibold text-foreground">
                     {shownAmount(data.serviceCharges, currency)}
                   </span>
                 </span>

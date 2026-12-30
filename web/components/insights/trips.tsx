@@ -53,7 +53,7 @@ export function TripSplit({ trip, currency }: { trip: Trip; currency: string }) 
               <span className={`size-2 shrink-0 rounded-full ${ROLE_COLOURS[role]}`} aria-hidden />
               {ROLE_LABELS[role]}
             </dt>
-            <dd className="mt-1 truncate font-medium tabular-nums">
+            <dd className="mt-1 truncate font-semibold tabular-nums">
               {shownAmount(parts[role], currency)}
             </dd>
           </div>
@@ -175,7 +175,7 @@ export function TripsPanel({ className }: { className?: string }) {
             // One line a trip; its flights, hotel and local split is on its own page.
             const body = (
               <span className="flex flex-col">
-                <span className="truncate text-sm font-medium" data-testid="trip-title">
+                <span className="truncate text-sm font-semibold" data-testid="trip-title">
                   {title}
                 </span>
                 <span className="flex items-baseline justify-between gap-2 text-xs">

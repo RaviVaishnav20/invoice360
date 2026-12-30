@@ -10,7 +10,7 @@ export function WarrantyChip({ row }: { row: Pick<AssetRow, "status" | "warranty
     <span
       data-testid="warranty-chip"
       className={cn(
-        "shrink-0 rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap",
+        "shrink-0 rounded-full px-2 py-1 label-text whitespace-nowrap",
         CHIP_TONES[chip.tone],
       )}
     >

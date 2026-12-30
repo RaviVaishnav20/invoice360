@@ -78,7 +78,7 @@ export function InvoiceTrip({ invoiceId, readOnly }: { invoiceId: string; readOn
             {removed ? "Taken out of the trip " : "Part of the trip "}
             <FromLink
               href={tripHref(trip.id)}
-              className="font-medium underline underline-offset-2"
+              className="font-semibold underline underline-offset-2"
               data-testid="invoice-trip-link"
             >
               {tripTitle(trip, year)}

@@ -283,7 +283,7 @@ export function AssetList() {
                   className="flex flex-col gap-1 rounded-xl border p-4 hover:bg-muted/50"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-medium">{row.item}</span>
+                    <span className="font-semibold">{row.item}</span>
                     <WarrantyChip row={row} />
                   </div>
                   {brandModel(row) && (
@@ -317,7 +317,7 @@ export function AssetList() {
                       state={sort}
                       onSort={sortBy}
                       numeric={col.numeric}
-                      className="px-4 py-2 font-medium"
+                      className="px-4 py-2"
                     />
                   ))}
                 </tr>
@@ -328,7 +328,7 @@ export function AssetList() {
                     <td className="px-4 py-2">
                       <Link
                         href={assetHref(row.id, query)}
-                        className="font-medium hover:underline"
+                        className="font-semibold hover:underline"
                         data-testid="asset-link"
                       >
                         {row.item}

@@ -87,7 +87,7 @@ export function NotificationForm({ user }: { user: CurrentUser }) {
             onChange={(e) => toggle(option.key, e.target.checked)}
           />
           <span className="flex flex-col gap-1">
-            <span className="text-sm font-medium">{option.label}</span>
+            <span className="text-sm font-semibold">{option.label}</span>
             <span className="text-sm text-muted-foreground">{option.hint}</span>
           </span>
         </label>

@@ -103,7 +103,7 @@ function TaxTable({
   return (
     <div data-testid="tax-group">
       <div className="mb-1 flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-medium">{title}</h3>
+        <h3 className="text-sm font-semibold">{title}</h3>
         <p className="text-sm text-muted-foreground tabular-nums">
           <Cell amount={group.total} currency={group.currency} inline />
         </p>
@@ -153,7 +153,7 @@ function TaxTable({
                   </td>
                 ))}
                 {showTotal && (
-                  <td className="px-1 py-2 pl-4 text-right align-top font-medium">
+                  <td className="px-1 py-2 pl-4 text-right align-top font-semibold">
                     <Cell amount={month.total} currency={group.currency} />
                   </td>
                 )}
@@ -161,9 +161,9 @@ function TaxTable({
             ))}
           </tbody>
           {group.months.length > 1 && (
-            <tfoot className="border-t font-medium">
+            <tfoot className="border-t font-semibold">
               <tr>
-                <th scope="row" className="px-1 py-2 text-left align-top font-medium">
+                <th scope="row" className="px-1 py-2 text-left align-top font-semibold">
                   Total
                 </th>
                 {columns.map((kind) => (
@@ -194,7 +194,7 @@ function TaxList({ group }: { group: TaxGroup }) {
         <li key={month.month} className="flex flex-col gap-1 py-2" data-testid="tax-month-item">
           <div className="flex items-baseline justify-between gap-2">
             <span>{monthLabel(month.month)}</span>
-            <span className="font-medium tabular-nums">
+            <span className="font-semibold tabular-nums">
               <Cell amount={month.total} currency={group.currency} inline />
             </span>
           </div>

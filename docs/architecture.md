@@ -1435,7 +1435,7 @@ size and a weight picked on the spot. Most important first:
 |---|---|---|
 | Page title | `page-title` | The one `h1` of a page; nothing on the page is larger |
 | Section title | `section-title` | A card's or panel's `h2` (`CardTitle`, `Panel`) |
-| Body | (default, `text-sm`) | Values, rows, sentences; the leading value of a row is `font-medium` |
+| Body | (default, `text-sm`) | Values, rows, sentences; the leading value of a row is `font-semibold` |
 | Label | `field-label`, `table-head` | What names a value: field labels (`Label`), column headers, a figure's caption. Smaller and grey, never louder than the value |
 
 In a table the columns that identify the row (merchant, amount) are in the foreground colour and
@@ -1460,6 +1460,24 @@ Buttons, inputs and selects are 32px high, and 40px on a phone (and with `size="
 target is at least 40px; there are no smaller button sizes. `web/lib/spacing-grid.test.ts` fails
 on a class or a literal inline style off the grid (widths are not checked), and
 `web/e2e/grid.spec.ts` measures the cards and controls of every tab.
+
+**Type (S-35.3, `web/app/globals.css`):** four sizes for the whole app, each with a line height on
+the 8px grid. They keep Tailwind's names and the rest of its scale is removed, so `text-lg`,
+`text-xl` or an arbitrary size draws nothing. A line height is never set on its own (`leading-*`).
+
+| Class | Size / line | Role |
+|---|---|---|
+| `text-2xl` | 24 / 32px | Page title, and headline figures (`figure`) |
+| `text-base` | 16 / 24px | Section title; also what is typed into a field on a phone (iOS zooms in below 16px) |
+| `text-sm` | 14 / 24px | Body: the default, set on `<body>` |
+| `text-xs` | 12 / 16px | Label: field labels, column headers, chips, chart ticks |
+
+Two weights: regular and semibold. Medium belongs to the label roles only (`field-label`,
+`table-head`, and `label-text` for a chip or a count), so no component asks for `font-medium`.
+Buttons are regular; what leads a row (merchant, amount, a name) is semibold. A headline figure
+needs room at 24px: figure cards are one column on a phone. `web/lib/type-scale.test.ts` fails on
+a size, weight, line height or literal `fontSize` off the scale, and `web/e2e/type-scale.spec.ts`
+measures the sizes, weights and line heights each tab draws.
 
 ## 13. Users, roles and admin visibility
 

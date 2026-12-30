@@ -103,7 +103,9 @@ export function UploadTokens() {
 
       {made && (
         <div className="flex flex-col gap-4 rounded-lg border bg-muted/40 p-4" role="status">
-          <p className="text-sm font-medium">Copy this token now. It won&apos;t be shown again.</p>
+          <p className="text-sm font-semibold">
+            Copy this token now. It won&apos;t be shown again.
+          </p>
           <CopyField
             label="Token"
             value={made.token}
@@ -131,7 +133,7 @@ export function UploadTokens() {
           {tokens.map((t) => (
             <li key={t.id} className="flex items-center justify-between gap-2 px-4 py-2">
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{t.label}</p>
+                <p className="truncate text-sm font-semibold">{t.label}</p>
                 <p className="text-xs text-muted-foreground">
                   {t.lastUsedAt
                     ? `Last used ${timeAgo(t.lastUsedAt, loadedAt) || "just now"}`

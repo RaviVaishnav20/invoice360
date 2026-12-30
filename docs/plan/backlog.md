@@ -238,3 +238,7 @@ From the full scan of 2026-12-27 (each needs its own story):
   (found with S-34.34).
 - Travel map: a cab ride whose receipt gives only a country has no bubble; place it on the
   country. And a year slider that plays the journeys in order (found with S-34.37).
+- The live stack's dev server can keep serving browser scripts built from older code after a pull
+  (hydration errors showing classes from two stories back). Find out whether the build cache kept
+  in the `.next` volume is the cause, and run the live stack on a production build (found with
+  S-35.3).

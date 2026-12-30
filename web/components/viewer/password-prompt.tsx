@@ -221,7 +221,7 @@ export function PasswordPromptForm({
       {saved.length > 0 && (
         <fieldset className="flex flex-col gap-2" data-testid="password-mode">
           <legend className="sr-only">How to open it</legend>
-          <label className="flex items-center gap-2 text-sm font-medium">
+          <label className="flex items-center gap-2 text-sm font-semibold">
             <input
               type="radio"
               name="password_mode"
@@ -255,7 +255,7 @@ export function PasswordPromptForm({
               </NativeSelect>
             </div>
           )}
-          <label className="flex items-center gap-2 text-sm font-medium">
+          <label className="flex items-center gap-2 text-sm font-semibold">
             <input
               type="radio"
               name="password_mode"

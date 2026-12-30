@@ -67,11 +67,11 @@ export function InstallPrompt() {
     >
       <Smartphone className="mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <p className="text-sm font-medium">Add Invoice 360 to your home screen</p>
+        <p className="text-sm font-semibold">Add Invoice 360 to your home screen</p>
         {offer === "ios" ? (
           <p className="text-xs text-muted-foreground">
             Tap <Share className="inline size-4 align-text-bottom" aria-label="Share" />, then{" "}
-            <span className="font-medium text-foreground">Add to Home Screen</span>.
+            <span className="font-semibold text-foreground">Add to Home Screen</span>.
           </p>
         ) : (
           <p className="text-xs text-muted-foreground">Open it like an app and scan in one tap.</p>

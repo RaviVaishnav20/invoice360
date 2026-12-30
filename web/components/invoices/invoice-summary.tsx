@@ -56,7 +56,7 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
         )}
       </div>
       <p className="-mt-2 text-sm" data-testid="invoice-total">
-        <span className="font-medium">
+        <span className="font-semibold">
           {formatTotal(header.grand_total, header.currency, detail.grandTotalAed, {
             currency: detail.displayCurrency,
             amount: detail.grandTotalDisplay,
@@ -98,11 +98,11 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
             <thead className="table-head bg-muted/50">
               <tr>
                 {LINE_COLUMNS.map((field) => (
-                  <th key={field} scope="col" className="px-2 py-2 font-medium whitespace-nowrap">
+                  <th key={field} scope="col" className="px-2 py-2 whitespace-nowrap">
                     {FIELD_LABELS[field]}
                   </th>
                 ))}
-                <th scope="col" className="px-2 py-2 font-medium">
+                <th scope="col" className="px-2 py-2">
                   Category
                 </th>
               </tr>

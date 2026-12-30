@@ -216,7 +216,7 @@ export function ReceiptMarker({
                     !drawing && start(e, { kind: "move", index: i, from: point(e), box })
                   }
                 >
-                  <span className="absolute top-1 left-1 rounded bg-primary px-2 text-xs font-medium text-primary-foreground tabular-nums">
+                  <span className="absolute top-1 left-1 rounded bg-primary px-2 label-text text-primary-foreground tabular-nums">
                     {n}
                   </span>
                   {!drawing && (

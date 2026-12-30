@@ -132,7 +132,7 @@ function PricesView({ data }: { data: Prices }) {
                     {i + 1}
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">{storeLabel(s.merchant)}</span>
+                    <span className="block truncate font-semibold">{storeLabel(s.merchant)}</span>
                     <span className="text-xs text-muted-foreground">
                       {purchasesLabel(s.purchases)}
                     </span>
@@ -146,7 +146,7 @@ function PricesView({ data }: { data: Prices }) {
                     className={
                       s.vsCheapestPct > 0
                         ? "text-xs text-muted-foreground"
-                        : "text-xs font-medium text-green-700 dark:text-green-400"
+                        : "label-text text-green-700 dark:text-green-400"
                     }
                   >
                     {vsCheapestLabel(s.vsCheapestPct)}

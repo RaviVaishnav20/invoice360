@@ -129,7 +129,9 @@ export function Categories() {
                   className="flex items-center gap-2 px-4 py-2 text-sm"
                   style={{ paddingLeft: `${1 + node.depth * 1.5}rem` }}
                 >
-                  <span className={node.depth === 0 ? "font-medium" : undefined}>{node.name}</span>
+                  <span className={node.depth === 0 ? "font-semibold" : undefined}>
+                    {node.name}
+                  </span>
                   <span className="text-xs text-muted-foreground">
                     {NATURE_LABELS[node.nature]}
                   </span>

@@ -27,7 +27,7 @@ export function ChangeChip({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap tabular-nums",
+        "inline-flex items-center gap-1 rounded-full px-2 py-1 label-text whitespace-nowrap tabular-nums",
         "bg-muted",
         way === "flat" ? "text-muted-foreground" : "text-foreground",
       )}
@@ -60,7 +60,7 @@ function Tile({
     <div className="rounded-xl border px-4 py-4" data-testid={testId} title={tooltip}>
       <p className="text-xs text-muted-foreground">{label}</p>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-        <p className="text-xl font-semibold whitespace-nowrap tabular-nums">{value}</p>
+        <p className="figure whitespace-nowrap">{value}</p>
         <ChangeChip value={change} label={changeText} testId={`${testId}-change`} />
       </div>
       {sub && <p className="text-xs text-muted-foreground tabular-nums">{sub}</p>}
@@ -82,7 +82,7 @@ export function KpiTiles({ data }: { data: Changes }) {
   const chip = (value: string | null) =>
     empty ? { change: "0", changeText: "-" } : { change: value, changeText: changeLabel(value) };
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-testid="kpis">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="kpis">
       <Tile
         label="Spent"
         value={shownAmount(now.spend, currency)}

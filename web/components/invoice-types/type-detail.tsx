@@ -243,7 +243,7 @@ export function TypeDetailView() {
                 className="flex flex-col text-left"
                 onClick={() => setViewing(v.version)}
               >
-                <span className="flex items-center gap-2 font-medium">
+                <span className="flex items-center gap-2 font-semibold">
                   v{v.version}
                   {v.isActive && (
                     <span className="rounded-full bg-primary px-2 py-1 text-xs text-primary-foreground">
@@ -449,10 +449,10 @@ function GateCard({
             <table className="w-full text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2 sm:[&_td]:px-4 sm:[&_th]:px-4">
               <thead className="table-head bg-muted/50">
                 <tr>
-                  <th className="font-medium">Metric</th>
-                  <th className="text-right font-medium">{baseline}</th>
-                  <th className="text-right font-medium">v{version.version}</th>
-                  <th className="text-right font-medium">Change</th>
+                  <th>Metric</th>
+                  <th className="text-right">{baseline}</th>
+                  <th className="text-right">v{version.version}</th>
+                  <th className="text-right">Change</th>
                 </tr>
               </thead>
               <tbody>
@@ -464,12 +464,12 @@ function GateCard({
                   >
                     <td>
                       <span className="block">{c.label}</span>
-                      {c.failed && <span className="block text-xs font-medium">Failed</span>}
+                      {c.failed && <span className="block label-text">Failed</span>}
                     </td>
                     <td className="text-right whitespace-nowrap tabular-nums">
                       {formatRatio(c.baseline)}
                     </td>
-                    <td className="text-right font-medium whitespace-nowrap tabular-nums">
+                    <td className="text-right font-semibold whitespace-nowrap tabular-nums">
                       {formatRatio(c.candidate)}
                     </td>
                     <td className="text-right whitespace-nowrap tabular-nums">
@@ -520,11 +520,11 @@ function VersionView({ version }: { version: TypeVersion }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <section className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">Prompt</h3>
+          <h3 className="text-sm font-semibold">Prompt</h3>
           <Pre label="Prompt">{version.prompt}</Pre>
         </section>
         <section className="flex flex-col gap-1">
-          <h3 className="text-sm font-medium">Extension schema</h3>
+          <h3 className="text-sm font-semibold">Extension schema</h3>
           {version.schemaExt ? (
             <Pre label="Extension schema">{json(version.schemaExt)}</Pre>
           ) : (
@@ -533,7 +533,7 @@ function VersionView({ version }: { version: TypeVersion }) {
         </section>
         <div className="grid gap-4 md:grid-cols-2">
           <section className="flex flex-col gap-1">
-            <h3 className="text-sm font-medium">Eval scores</h3>
+            <h3 className="text-sm font-semibold">Eval scores</h3>
             {version.evalScores ? (
               <Pre label="Eval scores">{json(version.evalScores)}</Pre>
             ) : (
@@ -541,7 +541,7 @@ function VersionView({ version }: { version: TypeVersion }) {
             )}
           </section>
           <section className="flex flex-col gap-1">
-            <h3 className="text-sm font-medium">Background test</h3>
+            <h3 className="text-sm font-semibold">Background test</h3>
             {version.shadowResults ? (
               <Pre label="Background test">{json(version.shadowResults)}</Pre>
             ) : (
@@ -634,7 +634,7 @@ function DiffLines({ lines, label }: { lines: string[]; label: string }) {
   if (!lines.length) return <p className="text-sm text-muted-foreground">{label}: no changes.</p>;
   return (
     <section className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium">{label}</h3>
+      <h3 className="text-sm font-semibold">{label}</h3>
       <pre
         aria-label={`${label} diff`}
         className="max-h-96 overflow-auto rounded-lg bg-muted p-4 font-mono text-xs"
@@ -894,9 +894,9 @@ function TestOutput({ result }: { result: Extract<TestResult, { status: "done" }
           <table className="w-full text-sm">
             <thead className="table-head bg-muted/50">
               <tr>
-                <th className="px-4 py-2 font-medium">Field</th>
-                <th className="px-4 py-2 font-medium">Current</th>
-                <th className="px-4 py-2 font-medium">v{result.version}</th>
+                <th className="px-4 py-2">Field</th>
+                <th className="px-4 py-2">Current</th>
+                <th className="px-4 py-2">v{result.version}</th>
               </tr>
             </thead>
             <tbody>
@@ -904,7 +904,7 @@ function TestOutput({ result }: { result: Extract<TestResult, { status: "done" }
                 <tr key={c.path} className="border-t">
                   <td className="px-4 py-2 font-mono text-xs">{c.path}</td>
                   <td className="px-4 py-2">{showValue(c.before)}</td>
-                  <td className="px-4 py-2 font-medium">{showValue(c.after)}</td>
+                  <td className="px-4 py-2 font-semibold">{showValue(c.after)}</td>
                 </tr>
               ))}
             </tbody>

@@ -40,7 +40,7 @@ export function DocumentRow({
         >
           <Thumbnail url={thumbnailUrl(doc)} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="truncate text-sm font-medium">{doc.filename}</span>
+            <span className="truncate text-sm font-semibold">{doc.filename}</span>
             <span className="text-xs text-muted-foreground">
               {timeAgo(doc.createdAt, now)}
               {doc.pageCount > 1 && ` · ${doc.pageCount} pages`}

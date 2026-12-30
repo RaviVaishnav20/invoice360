@@ -1186,19 +1186,32 @@ Left small on purpose: the remove buttons drawn on a photo or inside a chip (24p
 
 ### S-35.3 Four-size type scale
 
-**Status:** To do · **Size:** M · **Depends on:** S-35.2 · **Architecture:** §12
+**Status:** Ready for test · **Size:** M · **Depends on:** S-35.2 · **Architecture:** §12
 
 **Story:** As a user, I want text in a few sizes only, so each size means something.
 
 **Tasks**
-- [ ] Four sizes for the whole app, set in `globals.css` and carried by the S-35.1 roles: page
+- [x] Four sizes for the whole app, set in `globals.css` and carried by the S-35.1 roles: page
   title, section title, body, label. Headline figures use the page title size.
-- [ ] Two weights: regular and semibold (medium only inside the label role).
-- [ ] Remove every other size (`text-lg`, `text-xl`, `text-[10px]`, `text-[11px]`,
+- [x] Two weights: regular and semibold (medium only inside the label role).
+- [x] Remove every other size (`text-lg`, `text-xl`, `text-[10px]`, `text-[11px]`,
   `text-[0.8rem]`), with line heights on the 8-point grid.
 
 **Acceptance criteria:** a Vitest check that fails on a text size outside the four. Playwright:
 the visible text of each tab uses at most four font sizes.
+
+**How it was built:** the sizes are Tailwind's own names with the rest of its scale removed
+(`--text-*: initial` in `globals.css`): `text-xs` 12/16 label, `text-sm` 14/24 body (the default,
+set on `<body>`), `text-base` 16/24 section title, `text-2xl` 24/32 page title. A class off the
+scale draws nothing, and `web/lib/type-scale.ts` fails on one, on any `leading-*` (the line height
+comes with the size), on `font-medium` or `font-bold` as a class, and on a literal `fontSize` off
+the scale (chart ticks, the map's labels). Two roles are new: `figure` (a headline figure) and
+`label-text` (a chip or a count: the label's size and medium weight, its own colour). What was
+medium became semibold where it leads (merchant, amount, a name, a sub-heading) and regular on
+buttons. Body lines went from 20px to 24px high, so table rows are 40px. A field on a phone keeps
+16px text, because iOS zooms in on anything smaller. At 24px an amount no longer fits half a
+phone's width, so the figure cards of Overview, Insights and Recurring are one column on a phone,
+and Travel's spend has a row of its own above its four counts.
 
 **Test it:** open each tab: no text looks slightly bigger or smaller than its neighbours.
 

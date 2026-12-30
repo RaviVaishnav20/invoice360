@@ -24,9 +24,7 @@ export function NumberCard({
   return (
     <div className={cn("rounded-xl border p-4", className)} data-testid={testId}>
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-xl font-semibold whitespace-nowrap tabular-nums sm:text-2xl">
-        {shown}
-      </p>
+      <p className="mt-1 figure whitespace-nowrap">{shown}</p>
       {shown !== aed && <p className="text-xs text-muted-foreground tabular-nums">{aed}</p>}
       {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
     </div>

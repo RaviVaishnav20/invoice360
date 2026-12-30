@@ -48,7 +48,7 @@ function Section({
 }) {
   return (
     <section className="flex flex-col gap-2" data-testid={testId}>
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="field-label">{title}</h3>
       {children}
     </section>
   );
@@ -63,11 +63,11 @@ export function DueCard({ due, today }: { due: CardDue; today: string }) {
     <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-4 text-sm" data-testid="card-due">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span>
-          Payment due <span className="font-medium">{formatInvoiceDate(due.dueDate)}</span>
+          Payment due <span className="font-semibold">{formatInvoiceDate(due.dueDate)}</span>
         </span>
         <span
           className={cn(
-            "rounded-full px-2 py-1 text-xs font-medium",
+            "rounded-full px-2 py-1 label-text",
             due.isPaid
               ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
               : urgent
@@ -112,7 +112,7 @@ function BalanceTrend({ summary, currency }: { summary: AccountSummary; currency
   return (
     <div className="flex flex-col gap-1" data-testid="balance-trend">
       <p className="text-sm">
-        <span className="font-medium tabular-nums" data-testid="latest-balance">
+        <span className="font-semibold tabular-nums" data-testid="latest-balance">
           {latest.label}
         </span>{" "}
         <span className="text-muted-foreground">on {latest.on}</span>

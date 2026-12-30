@@ -72,7 +72,7 @@ export function PriceChart({
               if (!dot) return null;
               return (
                 <div className="rounded-md border bg-popover px-4 py-2 text-xs shadow-sm">
-                  <p className="font-medium">{dot.price}</p>
+                  <p className="font-semibold">{dot.price}</p>
                   <p className="text-muted-foreground">
                     {dot.store} · {dot.date}
                   </p>
