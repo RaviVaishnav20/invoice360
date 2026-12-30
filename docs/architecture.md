@@ -1224,6 +1224,16 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   counted over flights only. The Travel page shows a mode icon on each row, a "How" filter once
   there is more than flights, and "Add journey" with the mode. As with a flight, a journey is
   never spend: its ticket or receipt is.
+- **Travel: spend, and each traveller's share** (S-34.36): a journey's price is split evenly
+  between its travellers, the last one taking the rounding cent, so the shares always add up to
+  the price (`app.flights.service.split`); nothing is stored, the split is worked out on each
+  read. `GET /flights` totals give the spend in AED over the filtered list (`spend_aed`), how
+  many of its journeys have a price (`priced`) and each traveller's journeys and share
+  (`by_person`, most spend first; journeys with nobody named come last under no name, shown as
+  "Not known"). With the `person` filter each journey carries that traveller's share
+  (`share_amount`, `share_aed`) and the spend is the sum of their shares. The Travel page shows a
+  "Spend" total, a "By traveller" breakdown (a click on a name filters by that traveller), and
+  with a traveller picked every price as their share, next to the journey's price.
 - **Deleting documents** (S-34.28): a bulk delete, and disconnecting a Gmail account with its
   documents, is one commit that works out transfers, links, trips and flights once at the end. One
   pass per document would outlast the web proxy's 30 s limit.

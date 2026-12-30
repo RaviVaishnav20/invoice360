@@ -5,13 +5,17 @@ import { SIGN_IN_TIMEOUT } from "./timeouts";
 // Travel (S-34.20, S-34.35). `make e2e` seeds four travel records: an IndiGo itinerary from 2019
 // for Asha and Ravi Example (Mumbai → Goa and back), a 2024 Emirates boarding pass for Asha (Dubai
 // → London), a 2022 train ticket (New Delhi → Jaipur) and a 2023 bus ticket (Dubai → Abu Dhabi),
-// both for Asha. The tests only read, so both projects share them.
+// both for Asha. Only the first flight to Goa has a price (S-34.36): AED 1,000.01 for the two of
+// them. The tests only read, so both projects share them.
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const USER_EMAIL = "e2e-user@example.com";
 
 test.beforeAll(() => {
   if (!PASSWORD) throw new Error("Set E2E_PASSWORD (make e2e does this).");
 });
+
+// A filter by its exact label: "Year" is also in "Journeys by year", "Traveller" in "By traveller".
+const filter = (page: Page, label: string) => page.getByLabel(label, { exact: true });
 
 async function signIn(page: Page, email: string) {
   await page.goto("/sign-in");
@@ -43,7 +47,7 @@ test("the Travel page shows the flights by year and filters by traveller", async
   await dubai.click();
   await expect(page.getByTestId("flight-detail")).toContainText("e2e-seed-travel-2.png");
 
-  await page.getByLabel("Traveller").selectOption("Ravi Example");
+  await filter(page, "Traveller").selectOption("Ravi Example");
   await expect(years).toHaveCount(1);
   await expect(years.first().getByRole("heading")).toContainText("2019");
   const goa = years.first().getByTestId("flight-row");
@@ -68,7 +72,7 @@ test("the Travel page lists trains and buses, and filters by how I travelled", a
   await expect(bus).toContainText("Dubai → Abu Dhabi");
   await expect(bus.getByRole("img", { name: "Bus" })).toBeVisible();
 
-  await page.getByLabel("How").selectOption("train");
+  await filter(page, "How").selectOption("train");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toHaveAttribute("data-mode", "train");
   const years = page.getByTestId("travel-year");
@@ -78,7 +82,49 @@ test("the Travel page lists trains and buses, and filters by how I travelled", a
   await expect(totals).toContainText("Journeys1");
   await expect(totals).toContainText("1 train");
 
-  await page.getByLabel("How").selectOption("flight");
+  await filter(page, "How").selectOption("flight");
   await expect(rows).toHaveCount(3);
   await expect(totals).toContainText("Flights3");
+});
+
+test("the Travel page shows the spend, and a traveller's share of it", async ({ page }) => {
+  await signIn(page, USER_EMAIL);
+  await page.goto("/travel");
+
+  const spend = page.getByTestId("travel-spend");
+  await expect(spend).toContainText("AED 1,000.01");
+  await expect(spend).toContainText("1 of 5 journeys has a price");
+  // Split evenly between the two travellers; the last one takes the odd cent.
+  const people = page.getByTestId("travel-person");
+  await expect(people).toHaveCount(2);
+  await expect(people.nth(0)).toContainText("Ravi Example");
+  await expect(people.nth(0)).toContainText("2 journeys");
+  await expect(people.nth(0)).toContainText("AED 500.01");
+  await expect(people.nth(1)).toContainText("Asha Example");
+  await expect(people.nth(1)).toContainText("5 journeys");
+  await expect(people.nth(1)).toContainText("AED 500.00");
+
+  // A year with no priced journey: no spend, no breakdown.
+  await filter(page, "Year").selectOption("2024");
+  await expect(spend).not.toContainText("AED");
+  await expect(page.getByTestId("travel-by-person")).toHaveCount(0);
+  await filter(page, "Year").selectOption("");
+
+  // Picking a traveller from the breakdown: the spend and the prices are their share.
+  await people.nth(0).getByRole("button", { name: "Filter by Ravi Example" }).click();
+  await expect(filter(page, "Traveller")).toHaveValue("Ravi Example");
+  await expect(spend).toContainText("AED 500.01");
+  await expect(spend).toContainText("Ravi Example's share");
+  await expect(page.getByTestId("travel-by-person")).toHaveCount(0);
+  const rows = page.getByTestId("flight-row");
+  await expect(rows).toHaveCount(2);
+  await rows.nth(1).click();
+  const detail = page.getByTestId("flight-detail");
+  await expect(detail).toContainText("Ravi Example's share");
+  await expect(detail).toContainText("AED 500.01");
+  await expect(detail).toContainText("AED 1,000.01");
+
+  await filter(page, "Traveller").selectOption("Asha Example");
+  await expect(spend).toContainText("AED 500.00");
+  await expect(spend).toContainText("Asha Example's share");
 });

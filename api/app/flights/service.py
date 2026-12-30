@@ -17,6 +17,13 @@ receipt; it adds no distance. Airlines are counted over flights only.
 **People.** Names are printed many ways (`SHARMA/ASHA MS`, `Asha Sharma`): `person` reads a name
 as "First Last", without titles, so one traveller is one person in the filter.
 
+**Spend (S-34.36).** A journey's price is split evenly between its travellers, the last one taking
+the rounding cent (`split`), so the shares always add up to the price. The totals give the spend
+in AED over the filtered list, how many of its journeys have a price, and each traveller's
+journeys and share (`by_person`; a journey with nobody named counts under no name, shown as "Not
+known"). With the person filter on, each journey carries that person's share and the spend is the
+sum of their shares.
+
 **Edits.** A flight added by hand is `source = user`. Changing a flight marks it `user_edited`, so
 sync never changes it again. Removing a flight deletes one added by hand and hides one read from
 documents (`excluded`), so sync never brings it back.
@@ -34,7 +41,7 @@ from sqlalchemy.orm import Session
 
 from app.documents.screenshots import user_lock
 from app.flights.people import person_key, spellings
-from app.flights.sync import airline_of, match_key, merge_names
+from app.flights.sync import airline_of, match_key, merge_names, share
 from app.fx.convert import to_aed
 from app.models import Document, Flight, FlightDocument, FlightSource, Invoice, Mode
 from app.trips.airports import Airport, airport, distance_km
@@ -84,6 +91,9 @@ class FlightView:
     people: list[str]
     documents: list[LinkedDocument] = field(default_factory=list)
     city: Place | None = None  # a cab ride's
+    # The filtered traveller's share of the price (S-34.36); None with no person filter.
+    share_amount: Decimal | None = None
+    share_aed: Decimal | None = None
 
     @property
     def countries(self) -> set[str]:
@@ -101,12 +111,22 @@ class Filters:
 
 
 @dataclass
+class PersonSpend:
+    name: str | None  # None: journeys with no traveller named
+    journeys: int = 0
+    spend_aed: Decimal = Decimal("0.00")
+
+
+@dataclass
 class Totals:
     flights: int = 0  # journeys of every mode
     countries: int = 0
     airlines: int = 0
     distance_km: int = 0
     by_mode: dict[str, int] = field(default_factory=dict)
+    spend_aed: Decimal = Decimal("0.00")  # the filtered traveller's share, with a person filter
+    priced: int = 0  # journeys with a price in AED
+    by_person: list[PersonSpend] = field(default_factory=list)  # most spend first
 
 
 @dataclass
@@ -220,8 +240,55 @@ def _matches(view: FlightView, filters: Filters, *, year: bool = True) -> bool:
     return not (filters.country and filters.country.upper() not in view.countries)
 
 
-def totals_of(flights: Sequence[FlightView]) -> Totals:
+def split(total: Decimal | None, people: Sequence[str]) -> dict[str | None, Decimal]:
+    """A price split evenly between a journey's travellers, the last one taking the rounding
+    cent; all of it under no name when nobody is named. Empty with no price."""
+    if total is None:
+        return {}
+    if not people:
+        return {None: total}
+    return dict(zip(people, share(total, len(people)), strict=True))
+
+
+def _share_of(total: Decimal | None, people: Sequence[str], person: str) -> Decimal | None:
+    key = person_key(person)
+    return next(
+        (part for name, part in split(total, people).items() if name and person_key(name) == key),
+        None,
+    )
+
+
+def with_shares(view: FlightView, person: str) -> FlightView:
+    """The journey with `person`'s share of its price, in its currency and in AED."""
+    view.share_amount = _share_of(view.flight.amount, view.people, person)
+    view.share_aed = _share_of(view.flight.amount_aed, view.people, person)
+    return view
+
+
+def by_person_of(flights: Sequence[FlightView]) -> list[PersonSpend]:
+    """Each traveller's journeys and share of their prices: most spend first, then by name, and
+    the journeys with nobody named last."""
+    found: dict[str | None, PersonSpend] = {}
+    for view in flights:
+        shares = split(view.flight.amount_aed, view.people)
+        names: Sequence[str | None] = view.people or [None]
+        for name in names:
+            row = found.setdefault(name, PersonSpend(name))
+            row.journeys += 1
+            row.spend_aed += shares.get(name, Decimal("0.00"))
+    return sorted(
+        found.values(),
+        key=lambda row: (row.name is None, -row.spend_aed, (row.name or "").casefold()),
+    )
+
+
+def totals_of(flights: Sequence[FlightView], person: str | None = None) -> Totals:
+    """`person`: the traveller filtered by, whose shares the spend then is."""
+    prices = [v.share_aed if person else v.flight.amount_aed for v in flights]
     return Totals(
+        spend_aed=sum((p for p in prices if p is not None), Decimal("0.00")),
+        priced=sum(p is not None for p in prices),
+        by_person=by_person_of(flights),
         flights=len(flights),
         countries=len({c for v in flights for c in v.countries}),
         airlines=len(
@@ -239,6 +306,8 @@ def totals_of(flights: Sequence[FlightView]) -> Totals:
 def travel(db: Session, user_id: uuid.UUID, filters: Filters) -> Travel:
     every = views(db, user_id)
     shown = [v for v in every if _matches(v, filters)]
+    if filters.person:
+        shown = [with_shares(v, filters.person) for v in shown]
     by_year = Counter(v.flight.flight_date.year for v in every if _matches(v, filters, year=False))
     people = {name for view in every for name in view.people}
     airlines: dict[str, str] = {}
@@ -247,7 +316,7 @@ def travel(db: Session, user_id: uuid.UUID, filters: Filters) -> Travel:
             airlines.setdefault(view.flight.airline.casefold(), view.flight.airline)
     return Travel(
         flights=shown,
-        totals=totals_of(shown),
+        totals=totals_of(shown, filters.person),
         years=sorted(by_year.items(), reverse=True),
         options_years=sorted({v.flight.flight_date.year for v in every}, reverse=True),
         options_people=sorted(people, key=str.casefold),

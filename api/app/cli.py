@@ -253,6 +253,9 @@ E2E_TRAVEL_RECORDS: tuple[
     ("4512367890", ("ASHA EXAMPLE",), "train", (("NDLS", "JP", "2022-11-04", "12015"),)),
     ("RB77120", ("Asha Example",), "bus", (("Dubai", "Abu Dhabi", "2023-06-18", None),)),
 )
+# The price typed on one of them (S-34.36): the 2019 flight to Goa for two, so the Travel page has
+# a spend, and a cent that only one of the two shares can take. (flight number, AED)
+E2E_TRAVEL_PRICE = ("6E345", Decimal("1000.01"))
 E2E_BULK_FAILED_FILENAME = "e2e-bulk-{project}-failed.jpg"
 # A yearly PDF joining two monthly card statements (S-34.7), in an upload batch of its own, with
 # no account (so the Accounts tab's figures don't change): January adds up, February doesn't.
@@ -755,6 +758,13 @@ def _seed_e2e_travel(db: Session, user_id: uuid.UUID) -> None:
         )
     db.flush()
     sync_flights(db, user_id)
+    number, price = E2E_TRAVEL_PRICE
+    priced = db.scalars(
+        select(Flight).where(Flight.user_id == user_id, Flight.flight_number == number)
+    ).one()
+    priced.amount, priced.currency = price, "AED"
+    priced.fx_rate, priced.amount_aed = Decimal("1"), price
+    priced.user_edited = True  # as a price the user typed: sync keeps it
 
 
 def _seed_e2e_locked_statement(db: Session, user_id: uuid.UUID) -> None:

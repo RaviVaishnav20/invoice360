@@ -1,8 +1,10 @@
 """Travel: every flight the user has taken, and every train, bus and cab journey (S-34.20,
 S-34.35, `app.flights`).
 
-    GET    /flights               journeys, newest first, with totals, counts by year and the
-                                  filter options; ?year=&person=&airline=&country=&mode=
+    GET    /flights               journeys, newest first, with totals (counts, spend in AED and
+                                  each traveller's share), counts by year and the filter
+                                  options; ?year=&person=&airline=&country=&mode=. With
+                                  `person`, each journey has that traveller's share of its price
     POST   /flights               add a flight by hand
     PATCH  /flights/{id}          change a flight; sync keeps the change from then on
     DELETE /flights/{id}          remove a flight (one read from documents stays hidden)
@@ -23,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.auth.deps import CurrentUser, UserDB
 from app.flights import service
-from app.flights.service import Filters, FlightView, Place
+from app.flights.service import Filters, FlightView, Place, Totals
 from app.flights.sync import NUMBER_MAX, normalise_flight_number
 from app.models import Mode
 
@@ -75,6 +77,9 @@ class FlightOut(BaseModel):
     amount: Decimal | None
     currency: str | None
     amount_aed: Decimal | None
+    # The filtered traveller's share of the price (S-34.36); null with no `person` filter.
+    share_amount: Decimal | None
+    share_aed: Decimal | None
     distance_km: int | None
     source: str
     user_edited: bool
@@ -103,6 +108,8 @@ class FlightOut(BaseModel):
             amount=flight.amount,
             currency=flight.currency,
             amount_aed=flight.amount_aed,
+            share_amount=view.share_amount,
+            share_aed=view.share_aed,
             distance_km=view.distance_km,
             source=flight.source,
             user_edited=flight.user_edited,
@@ -115,12 +122,37 @@ class FlightOut(BaseModel):
         )
 
 
+class PersonSpendOut(BaseModel):
+    name: str | None  # null: journeys with no traveller named
+    journeys: int
+    spend_aed: Decimal
+
+
 class TotalsOut(BaseModel):
     flights: int
     countries: int
     airlines: int
     distance_km: int
     by_mode: dict[Mode, int]
+    spend_aed: Decimal  # the filtered traveller's share, with a `person` filter
+    priced: int  # journeys with a price in AED
+    by_person: list[PersonSpendOut]
+
+    @classmethod
+    def of(cls, totals: Totals) -> "TotalsOut":
+        return cls(
+            flights=totals.flights,
+            countries=totals.countries,
+            airlines=totals.airlines,
+            distance_km=totals.distance_km,
+            by_mode={Mode(mode): count for mode, count in totals.by_mode.items()},
+            spend_aed=totals.spend_aed,
+            priced=totals.priced,
+            by_person=[
+                PersonSpendOut(name=p.name, journeys=p.journeys, spend_aed=p.spend_aed)
+                for p in totals.by_person
+            ],
+        )
 
 
 class YearOut(BaseModel):
@@ -249,7 +281,7 @@ def _travel(db: UserDB, user: CurrentUser, filters: Filters) -> TravelOut:
     found = service.travel(db, user.id, filters)
     return TravelOut(
         flights=[FlightOut.of(v) for v in found.flights],
-        totals=TotalsOut(**vars(found.totals)),
+        totals=TotalsOut.of(found.totals),
         years=[YearOut(year=y, flights=n) for y, n in found.years],
         options=OptionsOut(
             years=found.options_years,

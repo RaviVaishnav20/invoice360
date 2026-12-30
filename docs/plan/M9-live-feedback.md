@@ -1005,7 +1005,7 @@ shipping that isn't a line.
 
 ### S-34.34 Credit note signs and links
 
-**Status:** Ready for test · **Size:** S · **Depends on:** S-34.33 · **Architecture:** §11
+**Status:** Done · **Size:** S · **Depends on:** S-34.33 · **Architecture:** §11
 
 **Story:** As a user, I want a credit note saved with the right signs and linked to the invoice it
 refunds, without correcting it by hand.
@@ -1030,7 +1030,7 @@ it is "Processed", its lines are negative, and it links to the invoice it prints
 
 ### S-34.35 Travel: trains, buses and cabs
 
-**Status:** Ready for test · **Size:** L · **Depends on:** S-34.28 · **Architecture:** §4.3, §11, §15
+**Status:** Done · **Size:** L · **Depends on:** S-34.28 · **Architecture:** §4.3, §11, §15
 
 **Story:** As a user, I want my train, bus and cab journeys on the Travel page next to my flights,
 whenever I have their tickets or receipts, so Travel shows every way I travelled.
@@ -1070,21 +1070,25 @@ receipt: it appears with its city, pickup and drop-off.
 
 ### S-34.36 Travel: spend, and each traveller's share
 
-**Status:** To do · **Size:** M · **Depends on:** S-34.35 · **Architecture:** §11
+**Status:** Ready for test · **Size:** M · **Depends on:** S-34.35 · **Architecture:** §11
 
 **Story:** As a user, I want to see what my travel cost, and what each traveller's share is, for
 whatever the filters show.
 
 **Tasks**
-- [ ] A journey's price is split evenly between its travellers, the last one taking the rounding
+- [x] A journey's price is split evenly between its travellers, the last one taking the rounding
   cent; a journey with no traveller named counts under "Not known".
-- [ ] `GET /flights` totals gain the spend in AED and a list by traveller (journeys and spend),
+- [x] `GET /flights` totals gain the spend in AED and a list by traveller (journeys and spend),
   both over the filtered list.
-- [ ] Travel page: a "Spend" total; with the Traveller filter on, every price and total is that
+- [x] Travel page: a "Spend" total; with the Traveller filter on, every price and total is that
   person's share and says so; with it off, a "By traveller" breakdown next to the totals.
 
 **Acceptance criteria:** pytest: the split to the cent, the shares add up to the price, and each
 filter changes the spend. Playwright: picking a traveller changes the spend shown.
+
+**Also done:** the spend says how many journeys it covers when some have no price; a click on a
+name in the breakdown filters by that traveller; a phone row shows its price (it showed none); the
+e2e seed's first flight to Goa has a price, typed as the user would.
 
 **Test it:** open Travel, pick a year: spend and the breakdown follow; pick a traveller: prices
 show their share.
