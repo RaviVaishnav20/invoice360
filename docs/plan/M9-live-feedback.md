@@ -1095,7 +1095,7 @@ show their share.
 
 ### S-34.37 Travel: map view
 
-**Status:** Ready for test · **Size:** L · **Depends on:** S-34.36 · **Architecture:** §11
+**Status:** Done · **Size:** L · **Depends on:** S-34.36 · **Architecture:** §11
 
 **Story:** As a user, I want to switch the Travel page to a map of everywhere I travelled, which
 changes with every filter.
