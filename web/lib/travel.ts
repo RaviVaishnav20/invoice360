@@ -1,9 +1,11 @@
 // Travel (S-34.20): every flight the user has taken, and from S-34.35 every train, bus and cab
 // journey (`mode`). The API's answer, read safely, and how each journey is shown: its route by
 // city with the airport or station code, its airline or operator and number, its travellers and
-// its price (AED first, the original currency next to it).
+// its price (AED first, the original currency next to it). From S-34.36 the totals carry the spend
+// and each traveller's share of it, and with the Traveller filter on each journey carries that
+// person's share of its price.
 
-import { formatTotal } from "@/lib/invoices";
+import { formatMoney, formatTotal } from "@/lib/invoices";
 import { countryLabel } from "@/lib/overview";
 
 export const FLIGHTS_PATH = "/flights";
@@ -44,6 +46,9 @@ export type Flight = {
   amount: string | null;
   currency: string | null;
   amountAed: string | null;
+  /** The filtered traveller's share of the price; null with no Traveller filter. */
+  shareAmount: string | null;
+  shareAed: string | null;
   distanceKm: number | null;
   source: "auto" | "user";
   documents: FlightDocument[];
@@ -56,7 +61,16 @@ export type TravelTotals = {
   airlines: number;
   distanceKm: number;
   byMode: Record<Mode, number>;
+  /** In AED, over the filtered list; the filtered traveller's share with a Traveller filter. */
+  spendAed: string;
+  /** Journeys with a price in AED. */
+  priced: number;
+  /** Each traveller's journeys and share, most spend first. */
+  byPerson: PersonSpend[];
 };
+
+/** `name` is null for journeys with no traveller named. */
+export type PersonSpend = { name: string | null; journeys: number; spendAed: string };
 
 export type Travel = {
   flights: Flight[];
@@ -145,6 +159,8 @@ export function parseFlight(raw: unknown): Flight | null {
     amount: decimal(r.amount),
     currency: text(r.currency),
     amountAed: decimal(r.amount_aed),
+    shareAmount: decimal(r.share_amount),
+    shareAed: decimal(r.share_aed),
     distanceKm: distance,
     source: r.source === "user" ? "user" : "auto",
     documents: Array.isArray(r.documents)
@@ -172,6 +188,16 @@ export function parseTravel(raw: unknown): Travel {
         bus: count(obj(totals.by_mode).bus),
         cab: count(obj(totals.by_mode).cab),
       },
+      spendAed: decimal(totals.spend_aed) ?? "0.00",
+      priced: count(totals.priced),
+      byPerson: Array.isArray(totals.by_person)
+        ? totals.by_person.flatMap((p) => {
+            const spendAed = decimal(obj(p).spend_aed);
+            return spendAed === null
+              ? []
+              : [{ name: text(obj(p).name), journeys: count(obj(p).journeys), spendAed }];
+          })
+        : [],
     },
     years: Array.isArray(r.years)
       ? r.years.flatMap((y) => {
@@ -268,6 +294,60 @@ export function airlineLine(
 export function priceLabel(flight: Pick<Flight, "amount" | "currency" | "amountAed">): string {
   if (flight.amount === null || !flight.currency) return "Not known";
   return formatTotal(flight.amount, flight.currency, flight.amountAed);
+}
+
+type Priced = Pick<Flight, "amount" | "currency" | "amountAed">;
+
+/** The price to show for a journey: the filtered traveller's share when there is one. */
+export function shownPrice(flight: Priced & Pick<Flight, "shareAmount" | "shareAed">): Priced {
+  if (flight.shareAmount === null) return flight;
+  return { amount: flight.shareAmount, currency: flight.currency, amountAed: flight.shareAed };
+}
+
+/** True when the share shown is less than the journey's price: someone else travelled too. */
+export function isPartShare(flight: Pick<Flight, "amount" | "shareAmount">): boolean {
+  return flight.shareAmount !== null && flight.shareAmount !== flight.amount;
+}
+
+/** "Asha Example's share". */
+export function shareLabel(person: string): string {
+  return `${person}'s share`;
+}
+
+/** A traveller in the breakdown; journeys with nobody named are "Not known". */
+export function personLabel(name: string | null): string {
+  return name ?? "Not known";
+}
+
+/** "1 journey", "3 journeys". */
+export function journeyCountLabel(count: number): string {
+  return `${count} ${count === 1 ? "journey" : "journeys"}`;
+}
+
+/** "AED 1,250.01": the spend over the filtered journeys. */
+export function spendLabel(totals: Pick<TravelTotals, "spendAed">): string {
+  return formatMoney(totals.spendAed, "AED");
+}
+
+/**
+ * Under the spend: whose share it is, and how many journeys it covers when some have no price.
+ * "Asha Example's share · 2 of 5 journeys have a price", or null when there is nothing to say.
+ */
+export function spendNote(
+  totals: Pick<TravelTotals, "flights" | "priced">,
+  person: string,
+): string | null {
+  const covered =
+    totals.priced < totals.flights
+      ? `${totals.priced} of ${journeyCountLabel(totals.flights)} ${totals.priced === 1 ? "has" : "have"} a price`
+      : null;
+  return [person ? shareLabel(person) : null, covered].filter(Boolean).join(" · ") || null;
+}
+
+/** How wide a traveller's bar is, in percent of the widest. */
+export function spendPercent(row: PersonSpend, rows: readonly PersonSpend[]): number {
+  const most = Math.max(...rows.map((r) => Number(r.spendAed)), 0);
+  return most > 0 ? Math.round((Number(row.spendAed) / most) * 100) : 0;
 }
 
 /** "12,345 km". */

@@ -648,6 +648,13 @@ up. City and station names come from GeoNames (https://www.geonames.org/, CC BY 
 DataMeet's Indian railways data (CC0), bundled in `api/app/trips/places.json`; to refresh them see
 `infra/scripts/build_places.py`. Nothing is looked up online.
 
+Travel also shows what the journeys cost (S-34.36): a "Spend" total in AED for whatever the
+filters show, and under it each traveller's share. A journey's price is split evenly between its
+travellers, to the cent; journeys with nobody named count under "Not known". Pick a traveller
+(in the filter, or by their name in the breakdown) and the spend and every price become that
+person's share. Journeys with no price (a boarding pass, a ticket with no fare) add nothing, and
+the total says how many journeys it covers.
+
 ### Dining, merchants and platforms (S-23.1)
 
 Insights opens with a date range (default: the last 12 months) for three panels. **Dining** shows

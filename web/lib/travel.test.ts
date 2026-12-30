@@ -11,14 +11,22 @@ import {
   flightForm,
   flightsLabel,
   formatFlightNumber,
+  isPartShare,
+  journeyCountLabel,
   journeysLabel,
   modeCountLabel,
   modeLabel,
   NO_FILTERS,
   parseFlight,
   parseTravel,
+  personLabel,
   priceLabel,
   routeLabel,
+  shareLabel,
+  shownPrice,
+  spendLabel,
+  spendNote,
+  spendPercent,
   travelPath,
   type Flight,
 } from "@/lib/travel";
@@ -96,6 +104,9 @@ describe("parseTravel", () => {
       airlines: 1,
       distanceKm: 1932,
       byMode: { flight: 0, train: 0, bus: 0, cab: 0 },
+      spendAed: "0.00",
+      priced: 0,
+      byPerson: [],
     });
     expect(travel.options.modes).toEqual([]);
     expect(travel.years).toEqual([{ year: 2024, flights: 1 }]);
@@ -110,6 +121,78 @@ describe("parseTravel", () => {
     });
     expect(travel.totals.byMode).toEqual({ flight: 2, train: 1, bus: 0, cab: 1 });
     expect(travel.options.modes).toEqual(["flight", "train", "cab"]);
+  });
+});
+
+describe("spend and shares", () => {
+  it("reads the spend, the priced journeys and each traveller's share", () => {
+    const { totals } = parseTravel({
+      totals: {
+        flights: 4,
+        spend_aed: "1250.01",
+        priced: 3,
+        by_person: [
+          { name: "Asha Sharma", journeys: 2, spend_aed: "700.00" },
+          { name: "Ravi Sharma", journeys: 2, spend_aed: "500.01" },
+          { name: null, journeys: 1, spend_aed: "50.00" },
+          { name: "Bad row", journeys: 1 },
+        ],
+      },
+    });
+    expect(totals.spendAed).toBe("1250.01");
+    expect(totals.priced).toBe(3);
+    expect(totals.byPerson).toEqual([
+      { name: "Asha Sharma", journeys: 2, spendAed: "700.00" },
+      { name: "Ravi Sharma", journeys: 2, spendAed: "500.01" },
+      { name: null, journeys: 1, spendAed: "50.00" },
+    ]);
+    expect(spendLabel(totals)).toBe("AED 1,250.01");
+  });
+
+  it("reads a journey's share only when the API sends one", () => {
+    expect(flight()).toMatchObject({ shareAmount: null, shareAed: null });
+    const shared = parseFlight({ ...raw, share_amount: "600.00", share_aed: "26.50" });
+    expect(shared).toMatchObject({ shareAmount: "600.00", shareAed: "26.50" });
+  });
+
+  it("shows the traveller's share in place of the price", () => {
+    const whole = flight();
+    expect(shownPrice(whole)).toBe(whole);
+    expect(isPartShare(whole)).toBe(false);
+    const shared = flight({ shareAmount: "600.00", shareAed: "26.50" });
+    expect(shownPrice(shared)).toEqual({ amount: "600.00", currency: "INR", amountAed: "26.50" });
+    expect(priceLabel(shownPrice(shared))).toBe("AED 26.50 · ₹600");
+    expect(isPartShare(shared)).toBe(true);
+    // Travelling alone: the share is the whole price.
+    expect(isPartShare(flight({ shareAmount: "1200.00", shareAed: "53.00" }))).toBe(false);
+  });
+
+  it("labels a share, a traveller and a count of journeys", () => {
+    expect(shareLabel("Asha Sharma")).toBe("Asha Sharma's share");
+    expect(personLabel("Asha Sharma")).toBe("Asha Sharma");
+    expect(personLabel(null)).toBe("Not known");
+    expect(journeyCountLabel(1)).toBe("1 journey");
+    expect(journeyCountLabel(3)).toBe("3 journeys");
+  });
+
+  it("says whose share the spend is and how many journeys have a price", () => {
+    expect(spendNote({ flights: 5, priced: 5 }, "")).toBeNull();
+    expect(spendNote({ flights: 5, priced: 2 }, "")).toBe("2 of 5 journeys have a price");
+    expect(spendNote({ flights: 5, priced: 1 }, "")).toBe("1 of 5 journeys has a price");
+    expect(spendNote({ flights: 2, priced: 2 }, "Asha Sharma")).toBe("Asha Sharma's share");
+    expect(spendNote({ flights: 2, priced: 1 }, "Asha Sharma")).toBe(
+      "Asha Sharma's share · 1 of 2 journeys has a price",
+    );
+  });
+
+  it("sizes each traveller's bar against the largest share", () => {
+    const rows = [
+      { name: "Asha Sharma", journeys: 2, spendAed: "700.00" },
+      { name: "Ravi Sharma", journeys: 2, spendAed: "350.00" },
+      { name: null, journeys: 1, spendAed: "0.00" },
+    ];
+    expect(rows.map((row) => spendPercent(row, rows))).toEqual([100, 50, 0]);
+    expect(spendPercent(rows[2], [rows[2]])).toBe(0);
   });
 });
 

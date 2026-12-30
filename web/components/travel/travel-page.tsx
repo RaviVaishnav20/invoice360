@@ -43,6 +43,8 @@ import {
   flightForm,
   FLIGHTS_PATH,
   formatDistance,
+  isPartShare,
+  journeyCountLabel,
   journeysLabel,
   modeLabel,
   modeName,
@@ -50,8 +52,14 @@ import {
   NO_FILTERS,
   parseFlight,
   parseTravel,
+  personLabel,
   priceLabel,
   routeLabel,
+  shareLabel,
+  shownPrice,
+  spendLabel,
+  spendNote,
+  spendPercent,
   travelPath,
   type Flight,
   type FlightForm,
@@ -69,7 +77,7 @@ const COLUMNS: Record<SortKey, SortColumn<Flight>> = {
   route: { kind: "text", value: (f) => routeLabel(f) },
   airline: { kind: "text", value: (f) => airlineLine(f) },
   travellers: { kind: "text", value: (f) => f.people.join(", ") },
-  price: { kind: "number", value: (f) => f.amountAed ?? null },
+  price: { kind: "number", value: (f) => shownPrice(f).amountAed ?? null },
 };
 
 const MODE_ICONS: Record<Mode, LucideIcon> = {
@@ -84,11 +92,16 @@ const MODE_ICONS: Record<Mode, LucideIcon> = {
  * itineraries and airline emails, or added by hand; and (S-34.35) every train, bus and cab
  * journey from its ticket or receipt, each with its mode's icon. Totals and a count by year sit
  * on top; the list is grouped by year, and each journey opens to show its documents, and to edit
- * or remove it. Never shown during "view as".
+ * or remove it. The totals include the spend (S-34.36) with each traveller's share under them;
+ * with a traveller picked, the spend and every price are that person's share. Never shown during
+ * "view as".
  */
 export function TravelPage() {
   const [filters, setFilters] = useState<TravelFilters>(NO_FILTERS);
   const [travel, setTravel] = useState<Travel | null>(null);
+  // The traveller the journeys on screen were asked for: it changes with them, not before, so a
+  // spend is never labelled as a share it isn't yet.
+  const [person, setPerson] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -102,6 +115,7 @@ export function TravelPage() {
       if (!result.ok) return setError(result.message);
       setError(null);
       setTravel(parseTravel(result.data));
+      setPerson(filters.person);
     });
     return () => {
       live = false;
@@ -167,7 +181,13 @@ export function TravelPage() {
       ) : (
         <>
           <Filters travel={travel} filters={filters} onChange={setFilters} />
-          <Totals travel={travel} />
+          <Totals travel={travel} person={person} />
+          {person === "" && travel.totals.priced > 0 && (
+            <ByTraveller
+              travel={travel}
+              onPerson={(person) => setFilters({ ...filters, person })}
+            />
+          )}
           <Timeline
             travel={travel}
             year={filters.year}
@@ -191,7 +211,13 @@ export function TravelPage() {
                       · {journeysLabel(group.flights.map((f) => f.mode))}
                     </span>
                   </h2>
-                  <FlightTable rows={rows} sort={sort} onSort={sortBy} onChanged={reload} />
+                  <FlightTable
+                    rows={rows}
+                    person={person}
+                    sort={sort}
+                    onSort={sortBy}
+                    onChanged={reload}
+                  />
                 </section>
               );
             })
@@ -280,10 +306,11 @@ function Filters({
   );
 }
 
-function Totals({ travel }: { travel: Travel }) {
+function Totals({ travel, person }: { travel: Travel; person: string }) {
   const { totals } = travel;
   // Flights only: the page reads as it always did. Other modes: journeys, with each mode's count.
   const onlyFlights = totals.flights === totals.byMode.flight;
+  const note = spendNote(totals, person);
   const figures: { label: string; value: string; note?: string }[] = [
     onlyFlights
       ? { label: "Flights", value: totals.flights.toLocaleString("en-GB") }
@@ -297,7 +324,18 @@ function Totals({ travel }: { travel: Travel }) {
     { label: "Distance", value: formatDistance(totals.distanceKm) },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="travel-totals">
+    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5" data-testid="travel-totals">
+      {/* The spend leads: the full width on a phone, the first of five from sm up. */}
+      <div
+        className="col-span-2 flex min-w-0 flex-col gap-0.5 rounded-xl border bg-muted/30 p-3 sm:col-span-1"
+        data-testid="travel-spend"
+      >
+        <dt className="text-xs text-muted-foreground">Spend</dt>
+        <dd className="text-lg font-semibold tabular-nums">
+          {totals.priced === 0 ? "—" : spendLabel(totals)}
+        </dd>
+        {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
+      </div>
       {figures.map((f) => (
         <div key={f.label} className="flex min-w-0 flex-col gap-0.5 rounded-xl border p-3">
           <dt className="text-xs text-muted-foreground">{f.label}</dt>
@@ -310,6 +348,62 @@ function Totals({ travel }: { travel: Travel }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/**
+ * Each traveller's journeys and share of the spend, most spend first, as bars. A journey's price
+ * is split evenly between its travellers. A click on a name filters the page by that traveller.
+ */
+function ByTraveller({ travel, onPerson }: { travel: Travel; onPerson: (person: string) => void }) {
+  const rows = travel.totals.byPerson;
+  return (
+    <section
+      aria-labelledby="travel-by-person-title"
+      className="flex flex-col gap-3 rounded-xl border p-4"
+      data-testid="travel-by-person"
+    >
+      <div className="flex flex-col gap-0.5">
+        <h2 id="travel-by-person-title" className="text-sm font-medium">
+          By traveller
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          A price is split evenly between the travellers on a journey.
+        </p>
+      </div>
+      <ul className="flex flex-col gap-2.5">
+        {rows.map((row) => (
+          <li key={row.name ?? ""} className="flex flex-col gap-1" data-testid="travel-person">
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="flex min-w-0 items-baseline gap-1.5">
+                {row.name === null ? (
+                  <span className="truncate text-muted-foreground">{personLabel(null)}</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onPerson(row.name ?? "")}
+                    aria-label={`Filter by ${row.name}`}
+                    className="truncate rounded-sm font-medium underline-offset-4 hover:underline"
+                  >
+                    {row.name}
+                  </button>
+                )}
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {journeyCountLabel(row.journeys)}
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums">{spendLabel(row)}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <div
+                className="h-full rounded-full bg-primary/60"
+                style={{ width: `${spendPercent(row, rows)}%` }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -360,11 +454,14 @@ function Timeline({
 
 function FlightTable({
   rows,
+  person,
   sort,
   onSort,
   onChanged,
 }: {
   rows: Flight[];
+  /** The traveller filtered by: prices are then that person's share. */
+  person: string;
   sort: SortState<SortKey>;
   onSort: (key: SortKey) => void;
   onChanged: () => void;
@@ -399,7 +496,7 @@ function FlightTable({
             {header("route", "Route")}
             {header("airline", "Airline or operator")}
             {header("travellers", "Travellers")}
-            {header("price", "Price", true)}
+            {header("price", person ? "Share" : "Price", true)}
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -451,6 +548,14 @@ function FlightTable({
                     <span className="block text-xs text-muted-foreground sm:hidden">
                       {flight.people.join(", ") || "Travellers not known"}
                     </span>
+                    {flight.amount !== null && (
+                      <span className="block text-xs tabular-nums sm:hidden">
+                        {priceLabel(shownPrice(flight))}
+                        {isPartShare(flight) && (
+                          <span className="text-muted-foreground"> of {priceLabel(flight)}</span>
+                        )}
+                      </span>
+                    )}
                   </td>
                   <td className="hidden px-2 py-2 sm:table-cell">{airlineLine(flight)}</td>
                   <td className="hidden px-2 py-2 sm:table-cell">
@@ -460,14 +565,19 @@ function FlightTable({
                     {flight.amount === null ? (
                       <span className="text-muted-foreground">—</span>
                     ) : (
-                      priceLabel(flight)
+                      priceLabel(shownPrice(flight))
+                    )}
+                    {isPartShare(flight) && (
+                      <span className="block text-xs whitespace-normal text-muted-foreground">
+                        of {priceLabel(flight)}
+                      </span>
                     )}
                   </td>
                 </tr>
                 {isOpen && (
                   <tr className="bg-muted/20">
                     <td colSpan={6} className="px-4 py-3">
-                      <FlightDetail flight={flight} onChanged={onChanged} />
+                      <FlightDetail flight={flight} person={person} onChanged={onChanged} />
                     </td>
                   </tr>
                 )}
@@ -480,7 +590,15 @@ function FlightTable({
   );
 }
 
-function FlightDetail({ flight, onChanged }: { flight: Flight; onChanged: () => void }) {
+function FlightDetail({
+  flight,
+  person,
+  onChanged,
+}: {
+  flight: Flight;
+  person: string;
+  onChanged: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -524,6 +642,9 @@ function FlightDetail({ flight, onChanged }: { flight: Flight; onChanged: () => 
       value: flight.distanceKm === null ? "—" : formatDistance(flight.distanceKm),
     },
     { label: "Price", value: priceLabel(flight) },
+    ...(person && flight.shareAmount !== null
+      ? [{ label: shareLabel(person), value: priceLabel(shownPrice(flight)) }]
+      : []),
     {
       label: "Countries",
       value:

@@ -308,6 +308,10 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
             ("bus", None, None),
             ("flight", "EK1", "Emirates"),
         ]
+        # One has a price, typed as the user would (S-34.36).
+        assert [(f.flight_number, f.amount_aed) for f in flights if f.amount_aed] == [
+            cli.E2E_TRAVEL_PRICE
+        ]
         prompts = scoped.scalars(select(TransferPrompt)).all()
         assert sorted(p.status for p in prompts) == ["open", "open"]
         filtered = [r for r in rows if r.txn_date and r.txn_date.year == 2025]
