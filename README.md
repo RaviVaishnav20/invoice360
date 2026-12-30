@@ -655,6 +655,17 @@ travellers, to the cent; journeys with nobody named count under "Not known". Pic
 person's share. Journeys with no price (a boarding pass, a ticket with no fare) add nothing, and
 the total says how many journeys it covers.
 
+Travel has a map too (S-34.37): "Map" at the top of the page swaps the list for a world map of
+the same journeys, and every filter redraws it and moves it to what is left. Flights, trains and
+buses are lines between their places (thicker the more often travelled), cab rides are one bubble
+for each city, and the countries visited are a shade darker. Drag to move; pinch, Ctrl + scroll
+or the buttons to zoom; hover or tap a line, a dot or a bubble for its journeys, travellers and
+spend. The map is drawn in the app from outlines bundled with it (Natural Earth, public domain,
+through the `world-atlas` package): no map service is used and nothing is sent anywhere. The
+view is kept in the URL (`/travel?view=map`). `web/lib/country-ids.json`, which tells the map
+which outline is which country, is built by `infra/scripts/build_country_ids.py` from GeoNames'
+country list.
+
 ### Dining, merchants and platforms (S-23.1)
 
 Insights opens with a date range (default: the last 12 months) for three panels. **Dining** shows

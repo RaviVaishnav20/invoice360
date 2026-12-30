@@ -128,3 +128,51 @@ test("the Travel page shows the spend, and a traveller's share of it", async ({ 
   await expect(spend).toContainText("AED 500.00");
   await expect(spend).toContainText("Asha Example's share");
 });
+
+test("the Map view draws the routes, and every filter changes them", async ({ page }) => {
+  await signIn(page, USER_EMAIL);
+  await page.goto("/travel");
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]view=map/);
+
+  // The four routes of the five journeys: Mumbai and Goa were flown both ways.
+  const map = page.getByTestId("travel-map");
+  const routes = map.getByTestId("map-route");
+  await expect(routes).toHaveCount(4);
+  await expect(map.getByTestId("map-place")).toHaveCount(8);
+  await expect(map.locator('[data-testid="map-route"][data-mode="train"]')).toHaveCount(1);
+  await expect(map.locator('[data-testid="map-route"][data-mode="bus"]')).toHaveCount(1);
+  await expect(map.locator("path[data-visited]").first()).toBeAttached();
+  await expect(page.getByTestId("flight-row")).toHaveCount(0);
+
+  // A filter: the map draws what is left, and moves to it.
+  const world = map.locator("svg > g").first();
+  const before = await world.getAttribute("transform");
+  await filter(page, "Traveller").selectOption("Ravi Example");
+  await expect(routes).toHaveCount(1);
+  await expect(routes.first()).toHaveAttribute("data-journeys", "2");
+  await expect(map.getByTestId("map-place")).toHaveCount(2);
+  await expect.poll(() => world.getAttribute("transform")).not.toBe(before);
+
+  // A route's card: its journeys, and the traveller's share of the spend.
+  await routes.first().focus();
+  const card = map.getByTestId("map-card");
+  await expect(card).toContainText("Goa GOI");
+  await expect(card).toContainText("Mumbai BOM");
+  await expect(card).toContainText("2 flights");
+  await expect(card).toContainText("AED 500.01");
+  await expect(card).toContainText("Ravi Example's share");
+
+  await filter(page, "Traveller").selectOption("");
+  await filter(page, "How").selectOption("train");
+  await expect(routes).toHaveCount(1);
+  await expect(routes.first()).toHaveAttribute("data-mode", "train");
+
+  // The view is in the URL: a reload opens the map again; List brings the rows back.
+  await page.reload();
+  await expect(page.getByTestId("travel-map").getByTestId("map-route")).toHaveCount(4);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(page).not.toHaveURL(/view=map/);
+  await expect(page.getByTestId("travel-map")).toHaveCount(0);
+  await expect(page.getByTestId("flight-row")).toHaveCount(5);
+});

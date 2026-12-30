@@ -14,6 +14,10 @@ invoice to choose between cities of one name), and its distance is the straight 
 two cities. A cab ride is placed in its `city`, and where none was read in the country of its
 receipt; it adds no distance. Airlines are counted over flights only.
 
+**Coordinates (S-34.37).** Each place the app knows carries its latitude and longitude, for the
+Travel map: an airport's, a city's (a station's city), a cab ride's city. A cab's pickup and
+drop-off are addresses and never have any.
+
 **People.** Names are printed many ways (`SHARMA/ASHA MS`, `Asha Sharma`): `person` reads a name
 as "First Last", without titles, so one traveller is one person in the filter.
 
@@ -53,6 +57,13 @@ class Place:
     code: str | None  # the IATA code, when known
     label: str | None  # the city, else as printed
     country: str | None
+    # Where it is, for the map (S-34.37); None when the place isn't known.
+    lat: float | None = None
+    lon: float | None = None
+
+    @classmethod
+    def at(cls, code: str | None, where: Airport | Spot) -> "Place":
+        return cls(code, where.city, where.country, round(where.lat, 4), round(where.lon, 4))
 
 
 def place_of(
@@ -63,14 +74,14 @@ def place_of(
     found = airport(value)
     if mode == Mode.FLIGHT.value:
         if found is not None:
-            return Place(found.code, found.city, found.country), found
+            return Place.at(found.code, found), found
         return Place(None, value, None), None
     spot = place(value, country)
     if spot is not None:
         code = value.strip().upper() if value and value.strip().isupper() else None
-        return Place(code if code and len(code) <= 5 else None, spot.city, spot.country), spot
+        return Place.at(code if code and len(code) <= 5 else None, spot), spot
     if found is not None:
-        return Place(found.code, found.city, found.country), found
+        return Place.at(found.code, found), found
     return Place(None, value, None), None
 
 
@@ -145,7 +156,7 @@ def _cab_place(flight: Flight, country: str | None) -> Place:
     """Where a cab ride was: its city, else only the country of its receipt."""
     spot = place(flight.city, country)
     if spot is not None:
-        return Place(None, spot.city, spot.country)
+        return Place.at(None, spot)
     return Place(None, flight.city, country)
 
 

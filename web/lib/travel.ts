@@ -3,7 +3,7 @@
 // city with the airport or station code, its airline or operator and number, its travellers and
 // its price (AED first, the original currency next to it). From S-34.36 the totals carry the spend
 // and each traveller's share of it, and with the Traveller filter on each journey carries that
-// person's share of its price.
+// person's share of its price. From S-34.37 each place carries its coordinates, for the map view.
 
 import { formatMoney, formatTotal } from "@/lib/invoices";
 import { countryLabel } from "@/lib/overview";
@@ -11,7 +11,14 @@ import { countryLabel } from "@/lib/overview";
 export const FLIGHTS_PATH = "/flights";
 export const TRAVEL_HREF = "/travel";
 
-export type Place = { code: string | null; label: string | null; country: string | null };
+export type Place = {
+  code: string | null;
+  label: string | null;
+  country: string | null;
+  /** Where it is, for the map (S-34.37); null when the app doesn't know the place. */
+  lat: number | null;
+  lon: number | null;
+};
 
 export type FlightDocument = {
   id: string;
@@ -116,7 +123,18 @@ const strings = (v: unknown): string[] =>
 
 function parsePlace(raw: unknown): Place {
   const r = obj(raw);
-  return { code: text(r.code), label: text(r.label), country: text(r.country) };
+  const degrees = (v: unknown, most: number): number | null =>
+    typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= most ? v : null;
+  const lat = degrees(r.lat, 90);
+  const lon = degrees(r.lon, 180);
+  const placed = lat !== null && lon !== null;
+  return {
+    code: text(r.code),
+    label: text(r.label),
+    country: text(r.country),
+    lat: placed ? lat : null,
+    lon: placed ? lon : null,
+  };
 }
 
 function parseDocument(raw: unknown): FlightDocument | null {
@@ -225,6 +243,21 @@ export function travelPath(filters: TravelFilters): string {
   }
   const qs = query.toString();
   return qs ? `${FLIGHTS_PATH}?${qs}` : FLIGHTS_PATH;
+}
+
+export type TravelView = "list" | "map";
+
+/** The view the page URL asks for: the list unless it says `view=map` (S-34.37). */
+export function travelView(params: URLSearchParams): TravelView {
+  return params.get("view") === "map" ? "map" : "list";
+}
+
+/** The page's query string with the view in it; the list is the URL without one. */
+export function withTravelView(params: URLSearchParams, view: TravelView): string {
+  const next = new URLSearchParams(params.toString());
+  if (view === "map") next.set("view", "map");
+  else next.delete("view");
+  return next.toString();
 }
 
 /** The flights by year, newest year first, keeping each year's order. */

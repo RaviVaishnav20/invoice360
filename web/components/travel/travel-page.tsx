@@ -8,14 +8,18 @@ import {
   type ComponentProps,
   type FormEvent,
 } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Bus,
   CarTaxiFront,
   ChevronDown,
   ChevronRight,
   FileText,
+  List,
   Loader2,
+  Map as MapIcon,
   Plane,
   Plus,
   TrainFront,
@@ -61,11 +65,14 @@ import {
   spendNote,
   spendPercent,
   travelPath,
+  travelView,
+  withTravelView,
   type Flight,
   type FlightForm,
   type Mode,
   type Travel,
   type TravelFilters,
+  type TravelView,
 } from "@/lib/travel";
 import { useUrlSort } from "@/lib/use-url-sort";
 
@@ -80,6 +87,13 @@ const COLUMNS: Record<SortKey, SortColumn<Flight>> = {
   price: { kind: "number", value: (f) => shownPrice(f).amountAed ?? null },
 };
 
+// The map and its outlines load only when the Map view is opened.
+const MAP_FRAME = "h-[26rem] rounded-xl border sm:h-[34rem]";
+const TravelMap = dynamic(() => import("@/components/travel/travel-map"), {
+  ssr: false,
+  loading: () => <div aria-busy="true" className={`${MAP_FRAME} animate-pulse bg-muted`} />,
+});
+
 const MODE_ICONS: Record<Mode, LucideIcon> = {
   flight: Plane,
   train: TrainFront,
@@ -93,8 +107,9 @@ const MODE_ICONS: Record<Mode, LucideIcon> = {
  * journey from its ticket or receipt, each with its mode's icon. Totals and a count by year sit
  * on top; the list is grouped by year, and each journey opens to show its documents, and to edit
  * or remove it. The totals include the spend (S-34.36) with each traveller's share under them;
- * with a traveller picked, the spend and every price are that person's share. Never shown during
- * "view as".
+ * with a traveller picked, the spend and every price are that person's share. A List / Map
+ * toggle (S-34.37), kept in the URL, swaps the list for a map of the same filtered journeys.
+ * Never shown during "view as".
  */
 export function TravelPage() {
   const [filters, setFilters] = useState<TravelFilters>(NO_FILTERS);
@@ -107,6 +122,14 @@ export function TravelPage() {
   const [adding, setAdding] = useState(false);
   const reload = useCallback(() => setLoads((n) => n + 1), []);
   const [sort, sortBy] = useUrlSort(SORT_KEYS);
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const view = travelView(new URLSearchParams(searchParams.toString()));
+  const showView = (next: TravelView) => {
+    const query = withTravelView(new URLSearchParams(searchParams.toString()), next);
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
 
   useEffect(() => {
     let live = true;
@@ -134,12 +157,15 @@ export function TravelPage() {
             Every flight, train, bus and cab ride from your tickets, receipts and emails.
           </p>
         </div>
-        {!adding && (
-          <Button type="button" variant="outline" onClick={() => setAdding(true)}>
-            <Plus aria-hidden />
-            Add journey
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {hasAny && <ViewToggle view={view} onChange={showView} />}
+          {!adding && (
+            <Button type="button" variant="outline" onClick={() => setAdding(true)}>
+              <Plus aria-hidden />
+              Add journey
+            </Button>
+          )}
+        </div>
       </div>
 
       {adding && (
@@ -182,6 +208,7 @@ export function TravelPage() {
         <>
           <Filters travel={travel} filters={filters} onChange={setFilters} />
           <Totals travel={travel} person={person} />
+          {view === "map" && <TravelMap flights={travel.flights} person={person} />}
           {person === "" && travel.totals.priced > 0 && (
             <ByTraveller
               travel={travel}
@@ -193,7 +220,7 @@ export function TravelPage() {
             year={filters.year}
             onYear={(year) => setFilters({ ...filters, year })}
           />
-          {travel.flights.length === 0 ? (
+          {view === "map" ? null : travel.flights.length === 0 ? (
             <p className="text-sm text-muted-foreground">No journeys match these filters.</p>
           ) : (
             byYear(travel.flights).map((group) => {
@@ -224,6 +251,40 @@ export function TravelPage() {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** List or Map: two buttons, the one showing pressed. */
+function ViewToggle({
+  view,
+  onChange,
+}: {
+  view: TravelView;
+  onChange: (view: TravelView) => void;
+}) {
+  const options: { value: TravelView; label: string; icon: LucideIcon }[] = [
+    { value: "list", label: "List", icon: List },
+    { value: "map", label: "Map", icon: MapIcon },
+  ];
+  return (
+    <div role="group" aria-label="View" className="flex rounded-lg border p-0.5">
+      {options.map(({ value, label, icon: Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={view === value}
+          onClick={() => onChange(value)}
+          className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm ${
+            view === value
+              ? "bg-muted font-medium text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Icon className="size-4" aria-hidden />
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

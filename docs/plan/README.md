@@ -260,5 +260,5 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.33 | [Fees that are also shipping count once](M9-live-feedback.md) | E34 | S-34.32 | S | Done |
 | S-34.34 | [Credit note signs and links](M9-live-feedback.md) | E34 | S-34.33 | S | Done |
 | S-34.35 | [Travel: trains, buses and cabs](M9-live-feedback.md) | E34 | S-34.28 | L | Done |
-| S-34.36 | [Travel: spend, and each traveller's share](M9-live-feedback.md) | E34 | S-34.35 | M | Ready for test |
-| S-34.37 | [Travel: map view](M9-live-feedback.md) | E34 | S-34.36 | L | To do |
+| S-34.36 | [Travel: spend, and each traveller's share](M9-live-feedback.md) | E34 | S-34.35 | M | Done |
+| S-34.37 | [Travel: map view](M9-live-feedback.md) | E34 | S-34.36 | L | Ready for test |
