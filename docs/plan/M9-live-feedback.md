@@ -1131,7 +1131,7 @@ looks and nothing about what it does. Look at each on a laptop and on a phone.
 
 ### S-35.1 Visual hierarchy
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §12
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §12
 
 **Story:** As a user, I want each page to show me at a glance what it is, what its parts are and
 which numbers matter, instead of everything at the same weight.
