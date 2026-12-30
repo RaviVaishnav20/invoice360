@@ -119,7 +119,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className="text-sm text-muted-foreground" data-testid="new-summary">
           {waiting === 0 ? "All caught up" : `${waiting} waiting for you`}
         </p>
@@ -131,7 +131,6 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
         {(hiddenCount > 0 || showHidden) && (
           <Button
             variant="ghost"
-            size="sm"
             className="ml-auto"
             aria-pressed={showHidden}
             onClick={() => setShowHidden((on) => !on)}
@@ -158,7 +157,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
             aria-pressed={filter === f.key}
             onClick={() => setFilter(f.key)}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition-colors",
+              "inline-flex h-10 md:h-8 shrink-0 items-center gap-2 rounded-full border px-4 text-sm whitespace-nowrap transition-colors",
               filter === f.key
                 ? "border-primary bg-primary text-primary-foreground"
                 : "hover:bg-muted",
@@ -176,13 +175,12 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
           </button>
         ))}
       </div>
-      <div className="flex items-center gap-3 rounded-md bg-muted/50 px-3 py-1.5">
+      <div className="flex items-center gap-2 rounded-md bg-muted/50 px-4 py-2">
         <p className="flex-1 text-sm" data-testid="selected-count">
           {selected.length} selected
         </p>
         <Button
           variant="ghost"
-          size="sm"
           disabled={shown.length === 0}
           onClick={() => void changeTicks(toggleAll(shown))}
         >
@@ -194,12 +192,12 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
       {notice && (
         <div
           role="status"
-          className="flex items-center gap-3 rounded-md border px-3 py-1.5"
+          className="flex items-center gap-2 rounded-md border px-4 py-2"
           data-testid="review-notice"
         >
           <p className="min-w-0 flex-1 text-sm break-words">{notice.text}</p>
           {notice.undo && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void notice.undo?.()}>
+            <Button variant="ghost" disabled={busy} onClick={() => void notice.undo?.()}>
               <Undo2 aria-hidden />
               Undo
             </Button>
@@ -240,7 +238,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
       )}
       {/* Above the phone's bottom navigation (3.5rem and the safe area), at the bottom from md up. */}
       <div
-        className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
+        className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
         data-testid="review-actions"
       >
         <Button

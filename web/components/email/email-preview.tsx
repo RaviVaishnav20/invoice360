@@ -54,7 +54,7 @@ function PreviewBody({ email }: { email: Email }) {
 
   return (
     <>
-      <div className="flex flex-col gap-0.5 border-b py-3 pr-12 pl-4">
+      <div className="flex flex-col gap-1 border-b py-4 pr-12 pl-4">
         <SheetTitle className="truncate">{email.subject ?? "(no subject)"}</SheetTitle>
         <SheetDescription className="break-words">
           {senderName(email)}
@@ -109,7 +109,7 @@ function AttachmentPreview({ email, index }: { email: Email; index: number }) {
   if (kind === "locked") {
     return (
       <p
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+        className="inline-flex items-center gap-2 text-sm text-muted-foreground"
         data-testid="attachment-locked"
       >
         <Lock className="size-4" aria-hidden />
@@ -119,7 +119,7 @@ function AttachmentPreview({ email, index }: { email: Email; index: number }) {
   }
   if (kind === "none") return message("This attachment can't be previewed here.");
   return (
-    <div className="flex h-[28rem] max-h-[60vh] w-full items-center justify-center rounded-md bg-muted p-2">
+    <div className="flex h-112 max-h-[60vh] w-full items-center justify-center rounded-md bg-muted p-2">
       {kind === "pdf" ? (
         <PdfPage url={url} page={1} onLoaded={() => undefined} fallback={message} />
       ) : (

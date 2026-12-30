@@ -69,7 +69,7 @@ export function TransactionDetail() {
   }, [id]);
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4" data-testid="txn-detail">
+    <div className="flex max-w-3xl flex-col gap-section" data-testid="txn-detail">
       <BackLink target={back} />
       {error ? (
         <p role="alert" className="text-sm text-destructive">
@@ -101,7 +101,7 @@ function Loaded({
     .join(", ");
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="page-title break-words">{rowName(txn)}</h1>
           <p className="text-sm text-muted-foreground">
@@ -176,7 +176,7 @@ function Loaded({
         <CardHeader>
           <CardTitle>Invoices</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-col gap-4">
           {txn.links.length === 0 && txn.suggestions.length === 0 && (
             <p className="text-muted-foreground">No invoice is linked to this transaction.</p>
           )}
@@ -324,7 +324,7 @@ function ReclassifyCard({
       <CardHeader>
         <CardTitle>How it counts</CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-4">
         <p data-testid="txn-status">
           <span className="font-medium">{typeLabel(txn.txnType)}</span>
           {txn.category ? ` · ${txn.category}` : ""}
@@ -339,13 +339,13 @@ function ReclassifyCard({
           </p>
         ) : (
           <form
-            className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+            className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             onSubmit={(e) => {
               e.preventDefault();
               void save();
             }}
           >
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-field">
               <Label htmlFor="reclassify-type">What it is</Label>
               <NativeSelect
                 id="reclassify-type"
@@ -363,7 +363,7 @@ function ReclassifyCard({
                 ))}
               </NativeSelect>
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-field">
               <Label htmlFor="reclassify-category">Category</Label>
               <CategorySelect
                 id="reclassify-category"
@@ -477,13 +477,13 @@ function MerchantForm({
         </p>
       )}
       <form
-        className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       >
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="rule-type">What it is</Label>
           <NativeSelect id="rule-type" value={type} onChange={(e) => setType(e.target.value)}>
             <option value="">Leave as worked out</option>
@@ -494,7 +494,7 @@ function MerchantForm({
             ))}
           </NativeSelect>
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="rule-category">Category</Label>
           <CategorySelect
             id="rule-category"
@@ -567,13 +567,13 @@ function PayeeForm({ txn, onChange }: { txn: TxnDetail; onChange: (txn: TxnDetai
         </p>
       )}
       <form
-        className="grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end"
+        className="grid gap-4 sm:grid-cols-[1fr_auto_auto] sm:items-end"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       >
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="payee-kind">Who they are</Label>
           <NativeSelect
             id="payee-kind"

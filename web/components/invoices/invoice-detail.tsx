@@ -87,8 +87,8 @@ export function InvoiceDetail() {
   useRestoreOnReturn(true);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-section">
+      <div className="flex flex-wrap items-center gap-2">
         <BackLink target={back} />
         {fixed === invoiceId && <NextToFix currentId={invoiceId} from={from} className="ml-auto" />}
       </div>
@@ -181,7 +181,7 @@ export function InvoiceView({
     );
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-section">
       <LinkBanner detail={detail} />
       <InvoiceTrip invoiceId={detail.id} readOnly={false} />
       <PaymentLinks
@@ -293,7 +293,6 @@ function DeleteInvoice({ detail, onDeleted }: { detail: Detail; onDeleted: () =>
       <Button
         type="button"
         variant="outline"
-        size="sm"
         className="text-destructive"
         disabled={busy}
         onClick={() => void remove()}
@@ -366,7 +365,7 @@ function LinkBanner({ detail }: { detail: Detail }) {
   return (
     <div
       role="status"
-      className="rounded-lg border bg-muted/40 px-4 py-3 text-sm"
+      className="rounded-lg border bg-muted/40 px-4 py-4 text-sm"
       data-testid="link-banner"
     >
       <p>{message}</p>
@@ -402,7 +401,7 @@ function DuplicateBanner({ detail, onKept }: { detail: Detail; onKept: (next: De
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm dark:border-amber-700 dark:bg-amber-950"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-4 text-sm dark:border-amber-700 dark:bg-amber-950"
       data-testid="duplicate-banner"
     >
       <p className="min-w-0 flex-1">
@@ -422,7 +421,6 @@ function DuplicateBanner({ detail, onKept }: { detail: Detail; onKept: (next: De
       </p>
       <Button
         type="button"
-        size="sm"
         variant="outline"
         disabled={busy}
         onClick={() => void keep()}
@@ -582,10 +580,10 @@ function InvoiceEditor({
         <div
           role="alert"
           data-testid="invoice-problems"
-          className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+          className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
         >
           <p className="font-medium">Check these fields</p>
-          <ul className="mt-1 list-disc pl-5">
+          <ul className="mt-1 list-disc pl-6">
             {problems.map((p, i) => (
               <li key={`${p.path}:${i}`}>
                 {pathLabel(p.path)}: {p.message}
@@ -595,7 +593,7 @@ function InvoiceEditor({
         </div>
       )}
 
-      <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <legend className="sr-only">Details</legend>
         {HEADER_FIELDS.map((field) => (
           <HeaderInput
@@ -613,7 +611,7 @@ function InvoiceEditor({
           <h2 id="line-items-title" className="section-title">
             Line items
           </h2>
-          <Button type="button" size="sm" variant="outline" onClick={addLine}>
+          <Button type="button" variant="outline" onClick={addLine}>
             <Plus className="size-4" aria-hidden />
             Add line
           </Button>
@@ -623,14 +621,14 @@ function InvoiceEditor({
             <thead className="table-head bg-muted/50">
               <tr>
                 {LINE_FIELDS.map((field) => (
-                  <th key={field} scope="col" className="px-2 py-1.5 font-medium whitespace-nowrap">
+                  <th key={field} scope="col" className="px-2 py-2 font-medium whitespace-nowrap">
                     {FIELD_LABELS[field]}
                   </th>
                 ))}
-                <th scope="col" className="px-2 py-1.5 font-medium">
+                <th scope="col" className="px-2 py-2 font-medium">
                   Category
                 </th>
-                <th scope="col" className="px-2 py-1.5">
+                <th scope="col" className="px-2 py-2">
                   <span className="sr-only">Remove</span>
                 </th>
               </tr>
@@ -701,7 +699,7 @@ function InvoiceEditor({
         </section>
       )}
 
-      <div className="flex items-center gap-3 border-t pt-3">
+      <div className="flex items-center gap-2 border-t pt-4">
         <Button type="submit" disabled={!dirty || saving} data-testid="invoice-save">
           {saving ? "Saving…" : "Save"}
         </Button>
@@ -743,7 +741,7 @@ function HeaderInput({
   const id = `invoice-${field}`;
   const invalid = problems.length > 0;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-field">
       <Label htmlFor={id}>{FIELD_LABELS[field]}</Label>
       <Input
         id={id}
@@ -808,7 +806,7 @@ function LineRow({
         <td className="px-1 py-1 align-top">
           <Button
             type="button"
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={`Remove ${label.toLowerCase()}`}
             onClick={onRemove}
@@ -860,13 +858,13 @@ function CategoryPicker({
   onChange?: (categoryId: string) => void;
 }) {
   if (!onChange) {
-    return <p className="px-1 py-1.5 text-xs text-muted-foreground">Save first</p>;
+    return <p className="px-1 py-2 text-xs text-muted-foreground">Save first</p>;
   }
   const current = value?.categoryId ?? "";
   const known = !current || choices.some((c) => c.id === current);
   const note = categorySourceLabel(value?.categorySource ?? null);
   return (
-    <div className="flex min-w-40 flex-col gap-0.5">
+    <div className="flex min-w-40 flex-col gap-1">
       <NativeSelect
         aria-label={label}
         data-testid="line-category"

@@ -251,7 +251,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
     : undefined;
 
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="batches-heading">
+    <section className="flex flex-col gap-4" aria-labelledby="batches-heading">
       <h2 id="batches-heading" className="section-title">
         Batches
       </h2>
@@ -265,7 +265,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
       ) : batches.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing uploaded yet</p>
       ) : (
-        <ul className="flex flex-col gap-3" aria-label="Batches">
+        <ul className="flex flex-col gap-4" aria-label="Batches">
           {batches.map((batch) => (
             <BatchCard
               key={batch.id}
@@ -403,7 +403,7 @@ function BatchCard({
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={panelId}
-        className="flex w-full flex-col gap-2 p-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
+        className="flex w-full flex-col gap-2 p-4 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
       >
         <span className="flex items-center gap-2">
           <ChevronRight
@@ -428,7 +428,7 @@ function BatchCard({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            className="h-1.5 overflow-hidden rounded-full bg-muted"
+            className="h-2 overflow-hidden rounded-full bg-muted"
           >
             <span
               className="block h-full rounded-full bg-primary transition-[width]"
@@ -438,13 +438,13 @@ function BatchCard({
         )}
       </button>
 
-      <ul className="flex flex-wrap gap-1.5 px-3 pb-3" aria-label="Documents by status">
+      <ul className="flex flex-wrap gap-2 px-4 pb-4" aria-label="Documents by status">
         {countChips(batch.counts).map((chip) => (
           <li
             key={chip.status}
             data-testid="batch-count"
             data-status={chip.status}
-            className={cn("rounded-full px-2 py-0.5 text-xs font-medium", CHIP_TONES[chip.tone])}
+            className={cn("rounded-full px-2 py-1 text-xs font-medium", CHIP_TONES[chip.tone])}
           >
             {chip.label} <span className="tabular-nums">{chip.count}</span>
           </li>
@@ -452,7 +452,7 @@ function BatchCard({
       </ul>
 
       {open && (
-        <div id={panelId} className="flex flex-col gap-3 border-t p-3">
+        <div id={panelId} className="flex flex-col gap-4 border-t p-4">
           {detail === undefined ? (
             <div aria-busy="true" className="h-16 animate-pulse rounded-lg bg-muted" />
           ) : (
@@ -461,7 +461,6 @@ function BatchCard({
                 {failed > 0 && (
                   <Button
                     type="button"
-                    size="sm"
                     variant="outline"
                     disabled={busy !== null}
                     onClick={() => void retry()}
@@ -472,7 +471,6 @@ function BatchCard({
                 )}
                 <Button
                   type="button"
-                  size="sm"
                   variant="ghost"
                   className="text-destructive"
                   disabled={busy !== null}
@@ -494,12 +492,11 @@ function BatchCard({
                   <div
                     key={suggestion.id}
                     data-testid="merge-suggestion"
-                    className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2.5"
+                    className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2"
                   >
                     <p className="min-w-0 flex-1 text-sm">{question}</p>
                     <Button
                       type="button"
-                      size="sm"
                       disabled={busy !== null}
                       onClick={() => answer(suggestion, "merge")}
                     >
@@ -508,7 +505,6 @@ function BatchCard({
                     </Button>
                     <Button
                       type="button"
-                      size="sm"
                       variant="ghost"
                       disabled={busy !== null}
                       onClick={() => answer(suggestion, "dismiss")}
@@ -521,7 +517,7 @@ function BatchCard({
               {groupByStatus(detail.documents).map((group) => (
                 <div
                   key={group.status}
-                  className="flex flex-col gap-1.5"
+                  className="flex flex-col gap-2"
                   data-testid="status-group"
                   data-status={group.status}
                 >
@@ -548,7 +544,6 @@ function BatchCard({
                           targets.has(doc.id) && (
                             <Button
                               type="button"
-                              size="sm"
                               variant="outline"
                               disabled={busy !== null || IN_PIPELINE.has(doc.status)}
                               onClick={() => split(doc.id)}
@@ -564,13 +559,13 @@ function BatchCard({
                 </div>
               ))}
               {detail.skipped.length > 0 && (
-                <div className="flex flex-col gap-1.5" data-testid="skipped-files">
+                <div className="flex flex-col gap-2" data-testid="skipped-files">
                   <h3 className="text-xs font-medium text-muted-foreground">
                     Skipped · {detail.skipped.length}
                   </h3>
                   <ul className="flex flex-col divide-y rounded-lg border">
                     {detail.skipped.map((file, i) => (
-                      <li key={i} className="flex flex-col gap-0.5 px-3 py-2 text-sm">
+                      <li key={i} className="flex flex-col gap-1 px-4 py-2 text-sm">
                         <span className="truncate font-medium">{file.filename}</span>
                         <span className="text-xs text-muted-foreground">{file.reason}</span>
                       </li>

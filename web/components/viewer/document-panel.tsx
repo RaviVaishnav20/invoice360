@@ -124,7 +124,7 @@ export function DocumentPanel({
   return (
     <Sheet open={documentId !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent data-testid="document-panel">
-        <div className="flex items-center gap-2 border-b py-3 pr-12 pl-4">
+        <div className="flex items-center gap-2 border-b py-4 pr-12 pl-4">
           <SheetTitle className="min-w-0 truncate" data-testid="document-panel-title">
             {doc?.filename ?? "Document"}
           </SheetTitle>
@@ -189,7 +189,7 @@ export function DocumentPanel({
 function SplitBar({ doc, onOpen }: { doc: ViewerDocument; onOpen?: (id: string) => void }) {
   if (doc.status === "split") {
     return (
-      <div data-testid="split-bar" className="flex flex-col gap-2 border-b px-4 py-3">
+      <div data-testid="split-bar" className="flex flex-col gap-2 border-b px-4 py-4">
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
             {splitIntoLabel(doc.splitParts.length)}. Each one is read and counted on its own.
@@ -198,7 +198,6 @@ function SplitBar({ doc, onOpen }: { doc: ViewerDocument; onOpen?: (id: string) 
           {onOpen && doc.splitFrom && (
             <Button
               type="button"
-              size="sm"
               variant="outline"
               className="shrink-0"
               onClick={() => onOpen(doc.splitFrom!)}
@@ -218,13 +217,13 @@ function SplitBar({ doc, onOpen }: { doc: ViewerDocument; onOpen?: (id: string) 
   return (
     <div
       data-testid="split-bar"
-      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+      className="flex items-center justify-between gap-2 border-b px-4 py-4"
     >
       <p className="min-w-0 text-sm text-muted-foreground">
         {part ?? "A part"} {crop ? "from" : "of"} {doc.splitFromFilename ?? "an upload"}
       </p>
       {onOpen && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onOpen(original)}>
+        <Button type="button" variant="outline" onClick={() => onOpen(original)}>
           View original
         </Button>
       )}
@@ -247,12 +246,11 @@ function ReceiptsBar({ doc, onMark }: { doc: ViewerDocument; onMark: (on: string
   return (
     <div
       data-testid="receipts-bar"
-      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+      className="flex items-center justify-between gap-2 border-b px-4 py-4"
     >
       {note && <p className="min-w-0 text-sm text-muted-foreground">{note}</p>}
       <Button
         type="button"
-        size="sm"
         variant={waiting ? "default" : "outline"}
         className="shrink-0"
         onClick={() => onMark(on)}
@@ -270,12 +268,12 @@ function ContractBar({ doc }: { doc: ViewerDocument }) {
   return (
     <div
       data-testid="contract-bar"
-      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+      className="flex items-center justify-between gap-2 border-b px-4 py-4"
     >
       <p className="text-sm text-muted-foreground">
         A contract. It isn&apos;t counted as spending.
       </p>
-      <FromLink href={href} className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+      <FromLink href={href} className={cn(buttonVariants({ variant: "outline" }))}>
         View contract
       </FromLink>
     </div>
@@ -292,7 +290,7 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
   const unbalanced = review && doc.statements.some((part) => part.checkStatus === "failed");
   if (doc.statements.length > 1) {
     return (
-      <div data-testid="statement-bar" className="flex flex-col gap-2 border-b px-4 py-3">
+      <div data-testid="statement-bar" className="flex flex-col gap-2 border-b px-4 py-4">
         <p className="text-sm text-muted-foreground">
           {doc.statements.length} statements in this PDF.
           {unbalanced && " Some balances don't add up. Check the marked months."}
@@ -304,9 +302,7 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
               <li key={part.id}>
                 <FromLink
                   href={`/statements/${encodeURIComponent(part.id)}`}
-                  className={cn(
-                    buttonVariants({ variant: failed ? "default" : "outline", size: "sm" }),
-                  )}
+                  className={cn(buttonVariants({ variant: failed ? "default" : "outline" }))}
                   data-testid="statement-part"
                   aria-label={failed ? `Review ${partLabel(part)}` : `View ${partLabel(part)}`}
                 >
@@ -322,14 +318,14 @@ function StatementBar({ doc }: { doc: ViewerDocument }) {
   return (
     <div
       data-testid="statement-bar"
-      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+      className="flex items-center justify-between gap-2 border-b px-4 py-4"
     >
       <p className="text-sm text-muted-foreground">
         {unbalanced ? "Some balances don't add up. Check the rows." : "A statement."}
       </p>
       <FromLink
         href={href}
-        className={cn(buttonVariants({ variant: review ? "default" : "outline", size: "sm" }))}
+        className={cn(buttonVariants({ variant: review ? "default" : "outline" }))}
       >
         {review ? "Review statement" : "View statement"}
       </FromLink>
@@ -361,7 +357,7 @@ function KindBar({
 
   const current: KindChoice = doc.userKind ?? "auto";
   return (
-    <div data-testid="kind-bar" className="flex flex-col gap-1 border-b px-4 py-3">
+    <div data-testid="kind-bar" className="flex flex-col gap-1 border-b px-4 py-4">
       <div className="flex items-center justify-between gap-2">
         <p className="min-w-0 text-sm text-muted-foreground">
           What it is:{" "}
@@ -374,7 +370,7 @@ function KindBar({
             <DropdownMenuTrigger
               disabled={busy}
               data-testid="read-again-as"
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2.5 text-sm hover:bg-muted disabled:opacity-50"
+              className="inline-flex h-10 md:h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-sm hover:bg-muted disabled:opacity-50"
             >
               Read again as…
             </DropdownMenuTrigger>
@@ -390,7 +386,7 @@ function KindBar({
                   >
                     {c.label}
                     {c.value === current && (
-                      <span className="ml-auto pl-3 text-xs text-muted-foreground">Now</span>
+                      <span className="ml-auto pl-4 text-xs text-muted-foreground">Now</span>
                     )}
                   </DropdownMenuItem>
                 ))}
@@ -484,7 +480,7 @@ function FixBar({
   };
 
   return (
-    <div data-testid="fix-bar" className="flex flex-col gap-2 border-b px-4 py-3">
+    <div data-testid="fix-bar" className="flex flex-col gap-2 border-b px-4 py-4">
       {fixes.reason && (
         <p data-testid="fix-reason" className="text-sm text-amber-700 dark:text-amber-300">
           {fixes.reason}
@@ -511,33 +507,22 @@ function FixBar({
       {fixes.mismatch && (
         <div className="flex flex-wrap gap-2" data-testid="kind-mismatch">
           <Button
-            size="sm"
             disabled={busy}
             onClick={() => void send(() => readAgainAs(doc.id, fixes.mismatch!.looksLike))}
           >
             {readAsLabel(fixes.mismatch.looksLike)}
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void run(keepKindUrl(doc.id))}
-          >
+          <Button variant="outline" disabled={busy} onClick={() => void run(keepKindUrl(doc.id))}>
             {keepLabel(fixes.mismatch.said)}
           </Button>
         </div>
       )}
       {unread && (
         <div className="flex flex-wrap gap-2" data-testid="unread-pages">
-          <Button size="sm" disabled={busy} onClick={() => void run(retryPagesUrl(doc.id))}>
+          <Button disabled={busy} onClick={() => void run(retryPagesUrl(doc.id))}>
             {unread.retry}
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void run(skipPagesUrl(doc.id))}
-          >
+          <Button variant="outline" disabled={busy} onClick={() => void run(skipPagesUrl(doc.id))}>
             {unread.skip}
           </Button>
         </div>
@@ -547,7 +532,6 @@ function FixBar({
           {fixes.retakePages.map((pageNo) => (
             <Button
               key={pageNo}
-              size="sm"
               disabled={busy}
               // Opened from "Retake page N": one tap away (a browser opens the camera only on a tap).
               autoFocus={pageNo === focusRetake}
@@ -560,7 +544,6 @@ function FixBar({
           ))}
           {fixes.replace && (
             <Button
-              size="sm"
               variant={fixes.retakePages.length > 0 || prompt ? "outline" : "default"}
               disabled={busy}
               onClick={() => pick({ kind: "replace" })}
@@ -569,18 +552,12 @@ function FixBar({
             </Button>
           )}
           {fixes.tryAgain && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void run(tryAgainUrl(doc.id))}
-            >
+            <Button variant="outline" disabled={busy} onClick={() => void run(tryAgainUrl(doc.id))}>
               Try again
             </Button>
           )}
           {fixes.processAnyway && (
             <Button
-              size="sm"
               variant="outline"
               disabled={busy}
               onClick={() => void run(processAnywayUrl(doc.id))}

@@ -45,7 +45,7 @@ export function UserMenu({ user, compact = false }: { user: CurrentUser; compact
       <DropdownMenuTrigger
         aria-label="User menu"
         className={cn(
-          "flex items-center gap-2 rounded-lg p-1.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
+          "flex items-center gap-2 rounded-lg p-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50",
           !compact && "w-full",
         )}
       >
@@ -62,7 +62,7 @@ export function UserMenu({ user, compact = false }: { user: CurrentUser; compact
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side={compact ? "bottom" : "top"} className="w-56">
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="flex flex-col gap-0.5">
+          <DropdownMenuLabel className="flex flex-col gap-1">
             <span className="text-sm text-foreground" data-testid="user-menu-name">
               {user.displayName}
             </span>

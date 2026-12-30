@@ -121,7 +121,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-section">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="page-title">Admin</h1>
         {!creating && (
@@ -141,7 +141,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
       {backup && (
         <div
           role="alert"
-          className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive"
+          className="rounded-lg border border-destructive/40 px-4 py-2 text-sm text-destructive"
           data-testid="backup-warning"
         >
           {backup}
@@ -152,7 +152,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
         <div
           role={notice.kind === "error" ? "alert" : "status"}
           className={cn(
-            "rounded-lg border px-3 py-2 text-sm",
+            "rounded-lg border px-4 py-2 text-sm",
             notice.kind === "error" && "border-destructive/40 text-destructive",
           )}
         >
@@ -221,7 +221,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
             {users.map((user) => (
               <li
                 key={user.id}
-                className="flex items-center gap-3 px-3 py-2.5"
+                className="flex items-center gap-2 px-4 py-2"
                 data-testid="user-row"
                 data-email={user.email}
               >
@@ -275,7 +275,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
             {failed.map((doc) => (
               <li
                 key={doc.documentId}
-                className="flex items-center gap-3 px-3 py-2.5"
+                className="flex items-center gap-2 px-4 py-2"
                 data-testid="failed-document"
               >
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -286,7 +286,6 @@ export function AdminConsole({ selfId }: { selfId: string }) {
                 </div>
                 <Button
                   variant="outline"
-                  size="sm"
                   disabled={busyId === doc.documentId}
                   onClick={() => void retry(doc)}
                 >
@@ -310,9 +309,9 @@ export function AdminConsole({ selfId }: { selfId: string }) {
         {audit.length === 0 ? (
           <p className="text-sm text-muted-foreground">No admin actions yet.</p>
         ) : (
-          <ul className="flex flex-col gap-1.5" data-testid="audit-list">
+          <ul className="flex flex-col gap-row" data-testid="audit-list">
             {audit.map((entry) => (
-              <li key={entry.id} className="flex flex-wrap gap-x-3 text-sm">
+              <li key={entry.id} className="flex flex-wrap gap-x-4 text-sm">
                 <time dateTime={entry.at} className="w-36 shrink-0 text-muted-foreground">
                   {formatWhen(entry.at)}
                 </time>
@@ -336,7 +335,7 @@ function Badge({
   return (
     <span
       className={cn(
-        "rounded-md px-1.5 py-0.5",
+        "rounded-md px-2 py-1",
         tone === "default" && "bg-secondary text-secondary-foreground",
         tone === "muted" && "text-muted-foreground ring-1 ring-foreground/10",
         tone === "danger" && "bg-destructive/10 text-destructive",
@@ -369,7 +368,7 @@ function UserActions({
       <DropdownMenuTrigger
         aria-label={`Actions for ${user.displayName}`}
         disabled={busy}
-        className="flex size-8 shrink-0 items-center justify-center rounded-lg outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+        className="flex size-10 shrink-0 items-center justify-center rounded-lg outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 md:size-8"
       >
         {busy ? (
           <Loader2 className="size-4 animate-spin" aria-hidden />

@@ -46,7 +46,7 @@ export function TaxPanel({
               href={taxCsvHref(range)}
               download
               data-testid="tax-csv"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+              className={cn(buttonVariants({ variant: "outline" }))}
             >
               <Download aria-hidden />
               Download CSV
@@ -61,7 +61,7 @@ export function TaxPanel({
           No tax in this range. GST and VAT printed on your bills show here.
         </p>
       ) : (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-6">
           {data.groups.map((group) => (
             <TaxTable
               key={`${group.country}-${group.currency}`}
@@ -118,7 +118,7 @@ function TaxTable({
                 sortKey="month"
                 state={sort}
                 onSort={onSort}
-                className="px-1 py-1.5 font-normal"
+                className="px-1 py-2 font-normal"
               />
               {columns.map((kind) => (
                 <SortableHeader
@@ -128,7 +128,7 @@ function TaxTable({
                   state={sort}
                   onSort={onSort}
                   numeric
-                  className="px-1 py-1.5 pl-3 font-normal whitespace-nowrap"
+                  className="px-1 py-2 pl-4 font-normal whitespace-nowrap"
                 />
               ))}
               {showTotal && (
@@ -138,7 +138,7 @@ function TaxTable({
                   state={sort}
                   onSort={onSort}
                   numeric
-                  className="px-1 py-1.5 pl-3 font-normal"
+                  className="px-1 py-2 pl-4 font-normal"
                 />
               )}
             </tr>
@@ -148,12 +148,12 @@ function TaxTable({
               <tr key={month.month} data-testid="tax-month">
                 <td className="px-1 py-2 align-top whitespace-nowrap">{monthLabel(month.month)}</td>
                 {columns.map((kind) => (
-                  <td key={kind} className="px-1 py-2 pl-3 text-right align-top">
+                  <td key={kind} className="px-1 py-2 pl-4 text-right align-top">
                     <Cell amount={month.byKind[kind]} currency={group.currency} />
                   </td>
                 ))}
                 {showTotal && (
-                  <td className="px-1 py-2 pl-3 text-right align-top font-medium">
+                  <td className="px-1 py-2 pl-4 text-right align-top font-medium">
                     <Cell amount={month.total} currency={group.currency} />
                   </td>
                 )}
@@ -167,12 +167,12 @@ function TaxTable({
                   Total
                 </th>
                 {columns.map((kind) => (
-                  <td key={kind} className="px-1 py-2 pl-3 text-right align-top">
+                  <td key={kind} className="px-1 py-2 pl-4 text-right align-top">
                     <Cell amount={group.byKind[kind]} currency={group.currency} />
                   </td>
                 ))}
                 {showTotal && (
-                  <td className="px-1 py-2 pl-3 text-right align-top">
+                  <td className="px-1 py-2 pl-4 text-right align-top">
                     <Cell amount={group.total} currency={group.currency} />
                   </td>
                 )}
@@ -191,7 +191,7 @@ function TaxList({ group }: { group: TaxGroup }) {
   return (
     <ul className="divide-y text-sm sm:hidden">
       {group.months.map((month) => (
-        <li key={month.month} className="flex flex-col gap-0.5 py-2" data-testid="tax-month-item">
+        <li key={month.month} className="flex flex-col gap-1 py-2" data-testid="tax-month-item">
           <div className="flex items-baseline justify-between gap-2">
             <span>{monthLabel(month.month)}</span>
             <span className="font-medium tabular-nums">

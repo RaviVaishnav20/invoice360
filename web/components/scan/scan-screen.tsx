@@ -258,7 +258,7 @@ export function ScanScreen() {
     <div className="flex flex-col gap-6">
       <InstallPrompt />
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {capturing ? (
           <CaptureTray
             pages={pages}
@@ -277,7 +277,7 @@ export function ScanScreen() {
             type="button"
             disabled={!hydrated || preparing}
             onClick={() => openCamera({ kind: "add" })}
-            className="h-auto flex-col gap-2 rounded-2xl py-8 text-lg"
+            className="h-auto flex-col gap-2 rounded-2xl py-8 text-lg md:h-auto"
           >
             <Camera className="size-10" aria-hidden />
             Scan
@@ -305,7 +305,6 @@ export function ScanScreen() {
           size="lg"
           disabled={!hydrated}
           onClick={() => pickerRef.current?.click()}
-          className="h-12"
         >
           <FolderOpen aria-hidden />
           Choose files
@@ -327,7 +326,7 @@ export function ScanScreen() {
             type="checkbox"
             checked={combine}
             onChange={(e) => setCombine(e.target.checked)}
-            className="mt-0.5 size-4 accent-primary"
+            className="mt-1 size-4 accent-primary"
           />
           <span className="flex flex-col">
             <span>These are one invoice</span>
@@ -343,7 +342,7 @@ export function ScanScreen() {
       </div>
 
       {rows.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-label="Uploads" aria-busy={busy > 0}>
+        <ul className="flex flex-col gap-row" aria-label="Uploads" aria-busy={busy > 0}>
           {rows.map((row) => (
             <UploadRow key={row.key} row={row} />
           ))}

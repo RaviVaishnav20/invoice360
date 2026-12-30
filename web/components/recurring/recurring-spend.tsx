@@ -109,8 +109,8 @@ export function RecurringSpend() {
   const thisMonth = data?.months.at(-1);
 
   return (
-    <div className="flex flex-col gap-4" aria-busy={data === null && error === null}>
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-section" aria-busy={data === null && error === null}>
+      <div className="flex flex-wrap items-center gap-2">
         <h1 className="page-title">Recurring</h1>
         {data && <DisplayCurrencyBadge currency={data.displayCurrency} />}
       </div>
@@ -123,7 +123,7 @@ export function RecurringSpend() {
 
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
             <NumberCard
               label={thisMonth ? `${longMonth(thisMonth)} so far` : "This month"}
               value={data.headline.thisMonth}
@@ -234,7 +234,7 @@ function CategoryPanel({
                 const width = largest > 0 ? (Number(row.total.aed) / largest) * 100 : 0;
                 const body = (
                   <>
-                    <span className="flex items-baseline justify-between gap-3">
+                    <span className="flex items-baseline justify-between gap-2">
                       <span className="min-w-0 truncate font-medium">
                         {self ? `${categoryLabel(row.name)} (other)` : categoryLabel(row.name)}
                       </span>
@@ -245,9 +245,9 @@ function CategoryPanel({
                         </span>
                       </span>
                     </span>
-                    <span className="mt-1 block h-1.5 rounded-full bg-muted">
+                    <span className="mt-1 block h-2 rounded-full bg-muted">
                       <span
-                        className="block h-1.5 rounded-full bg-(--chart-2)"
+                        className="block h-2 rounded-full bg-(--chart-2)"
                         style={{ width: `${width}%` }}
                       />
                     </span>
@@ -256,12 +256,12 @@ function CategoryPanel({
                 return (
                   <li key={`${row.parentId}:${row.id}`} data-testid="category-row">
                     {self ? (
-                      <div className="px-2 py-1.5">{body}</div>
+                      <div className="px-2 py-2">{body}</div>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onFilter(categoryKey(row))}
-                        className="-mx-0 block w-full rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                        className="-mx-0 block w-full rounded-md px-2 py-2 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                       >
                         {body}
                       </button>
@@ -301,7 +301,7 @@ function ProductsPanel({ data, filter }: { data: Recurring; filter: string | nul
   const [sort, sortBy] = useUrlSort(SORT_KEYS, "products-");
   const rows = sortRows(productsIn(data.products, filter), SORT, sort);
   const header = { state: sort, onSort: sortBy };
-  const th = "px-1 py-1.5 font-normal";
+  const th = "px-1 py-2 font-normal";
   return (
     <Panel title="Bought often" testId="products">
       {data.products.length === 0 ? (
@@ -456,7 +456,7 @@ function SubscriptionsPanel({
               const contract = contractLabel(s);
               // A contract's own page is private to its owner: no link to it during "view as".
               const href = viewingAs && !s.lastInvoiceId ? null : subscriptionHref(s);
-              const className = `-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2 ${
+              const className = `-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-2 ${
                 href ? "hover:bg-muted" : ""
               } ${s.active ? "" : "text-muted-foreground"}`;
               const body = (

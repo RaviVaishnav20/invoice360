@@ -63,14 +63,14 @@ export function InstallPrompt() {
     <section
       data-testid="install-prompt"
       aria-label="Install the app"
-      className="flex items-start gap-3 rounded-xl border bg-muted/40 p-3"
+      className="flex items-start gap-2 rounded-xl border bg-muted/40 p-4"
     >
-      <Smartphone className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <Smartphone className="mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <p className="text-sm font-medium">Add Invoice 360 to your home screen</p>
         {offer === "ios" ? (
           <p className="text-xs text-muted-foreground">
-            Tap <Share className="inline size-3.5 align-text-bottom" aria-label="Share" />, then{" "}
+            Tap <Share className="inline size-4 align-text-bottom" aria-label="Share" />, then{" "}
             <span className="font-medium text-foreground">Add to Home Screen</span>.
           </p>
         ) : (
@@ -78,11 +78,11 @@ export function InstallPrompt() {
         )}
         <div className="flex gap-2">
           {offer === "prompt" && (
-            <Button type="button" size="sm" onClick={() => void install()}>
+            <Button type="button" onClick={() => void install()}>
               Install app
             </Button>
           )}
-          <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
+          <Button type="button" variant="ghost" onClick={dismiss}>
             Not now
           </Button>
         </div>

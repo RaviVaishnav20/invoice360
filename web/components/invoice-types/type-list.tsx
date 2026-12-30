@@ -72,7 +72,7 @@ export function TypeList() {
   }, []);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-section">
       <div>
         <h1 className="page-title">Invoice types</h1>
         <p className="text-sm text-muted-foreground">
@@ -99,7 +99,7 @@ export function TypeList() {
                   state={sort}
                   onSort={sortBy}
                   numeric={col.numeric}
-                  className="px-3 py-2 font-medium"
+                  className="px-4 py-2 font-medium"
                 />
               ))}
             </tr>
@@ -107,7 +107,7 @@ export function TypeList() {
           <tbody>
             {(types ? sortRows(types, SORT, sort) : []).map((t) => (
               <tr key={t.key} data-testid="type-row" className="border-t">
-                <td className="px-3 py-2">
+                <td className="px-4 py-2">
                   <FromLink
                     href={`/invoice-types/${encodeURIComponent(t.key)}`}
                     className="font-medium underline-offset-4 hover:underline"
@@ -116,20 +116,20 @@ export function TypeList() {
                   </FromLink>
                   <div className="font-mono text-xs text-muted-foreground">{t.key}</div>
                 </td>
-                <td className="px-3 py-2 capitalize">{t.family}</td>
-                <td className="px-3 py-2">{originLabel(t.origin)}</td>
-                <td className="px-3 py-2 capitalize">{t.status}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{activeVersionLabel(t)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{t.documentsProcessed}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{formatPct(t.needsReviewPct)}</td>
-                <td className="px-3 py-2 whitespace-nowrap">
+                <td className="px-4 py-2 capitalize">{t.family}</td>
+                <td className="px-4 py-2">{originLabel(t.origin)}</td>
+                <td className="px-4 py-2 capitalize">{t.status}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{activeVersionLabel(t)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{t.documentsProcessed}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{formatPct(t.needsReviewPct)}</td>
+                <td className="px-4 py-2 whitespace-nowrap">
                   {t.lastUsedAt ? formatWhen(t.lastUsedAt) : "Never"}
                 </td>
               </tr>
             ))}
             {types?.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">
+                <td colSpan={8} className="px-4 py-6 text-center text-muted-foreground">
                   No types yet. Run make seed-types.
                 </td>
               </tr>

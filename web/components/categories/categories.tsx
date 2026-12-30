@@ -60,7 +60,7 @@ export function Categories() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-section">
       <div>
         <h1 className="page-title">Categories</h1>
         <p className="text-sm text-muted-foreground">
@@ -126,8 +126,8 @@ export function Categories() {
                 <li
                   key={node.id}
                   data-testid="category-row"
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm"
-                  style={{ paddingLeft: `${0.75 + node.depth * 1.5}rem` }}
+                  className="flex items-center gap-2 px-4 py-2 text-sm"
+                  style={{ paddingLeft: `${1 + node.depth * 1.5}rem` }}
                 >
                   <span className={node.depth === 0 ? "font-medium" : undefined}>{node.name}</span>
                   <span className="text-xs text-muted-foreground">
@@ -137,7 +137,6 @@ export function Categories() {
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       disabled={busy}
                       aria-label={`Edit ${node.name}`}
                       onClick={() => setEditing(node.id)}
@@ -147,7 +146,6 @@ export function Categories() {
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       disabled={busy || node.children.length > 0}
                       aria-label={`Remove ${node.name}`}
                       onClick={() => {
@@ -166,7 +164,7 @@ export function Categories() {
               ),
             )}
             {categories?.length === 0 && (
-              <li className="px-3 py-6 text-center text-sm text-muted-foreground">
+              <li className="px-4 py-6 text-center text-sm text-muted-foreground">
                 No categories yet.
               </li>
             )}
@@ -258,7 +256,7 @@ function AddCard({
       </CardHeader>
       <CardContent>
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => void submit(e)}>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="category-name">Name</Label>
             <Input
               id="category-name"
@@ -321,9 +319,9 @@ function EditRow({
   }
 
   return (
-    <li className="bg-muted/30 px-3 py-2">
+    <li className="bg-muted/30 px-4 py-2">
       <form className="flex flex-wrap items-end gap-2" onSubmit={submit}>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor={`edit-name-${node.id}`}>Name</Label>
           <Input
             id={`edit-name-${node.id}`}

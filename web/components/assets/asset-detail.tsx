@@ -61,7 +61,7 @@ export function AssetDetail() {
   }, [id]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-section">
       <BackLink target={back} />
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -81,7 +81,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
   return (
     <>
       <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="page-title">{detail.item}</h1>
           <WarrantyChip row={detail} />
         </div>
@@ -111,14 +111,14 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
                 href={invoiceFileUrl(detail.documentId)}
                 download={detail.documentFilename}
                 data-testid="download-invoice"
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+                className={cn(buttonVariants({ variant: "outline" }))}
               >
                 <Download aria-hidden />
                 Download invoice
               </a>
               <Link
                 href={withFrom(`/invoices/${encodeURIComponent(detail.invoiceId)}`, origin)}
-                className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+                className={cn(buttonVariants({ variant: "ghost" }))}
               >
                 <FileText aria-hidden />
                 Open invoice
@@ -151,7 +151,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-3 rounded-xl border p-4" aria-label={title}>
+    <section className="flex flex-col gap-4 rounded-xl border p-4" aria-label={title}>
       <h2 className="section-title">{title}</h2>
       {children}
     </section>
@@ -220,7 +220,7 @@ function WarrantySection({
     return (
       <Section title={title}>
         <p className="text-sm text-muted-foreground">None bought.</p>
-        <Button type="button" variant="outline" size="sm" className="w-fit" onClick={start}>
+        <Button type="button" variant="outline" className="w-fit" onClick={start}>
           Add extended warranty
         </Button>
       </Section>
@@ -245,7 +245,7 @@ function WarrantySection({
         ) : (
           <p className="text-sm text-muted-foreground">No warranty found on the invoice.</p>
         )}
-        <Button type="button" variant="outline" size="sm" className="w-fit" onClick={start}>
+        <Button type="button" variant="outline" className="w-fit" onClick={start}>
           {warranty ? "Edit" : "Add warranty"}
         </Button>
       </Section>
@@ -261,24 +261,24 @@ function WarrantySection({
 
   return (
     <Section title={title}>
-      <form className="grid grid-cols-2 gap-3" onSubmit={save} noValidate>
-        <div className="flex flex-col gap-1">
+      <form className="grid grid-cols-2 gap-4" onSubmit={save} noValidate>
+        <div className="flex flex-col gap-field">
           <Label htmlFor={`${kind}-periodMonths`}>Months</Label>
           <Input type="number" inputMode="numeric" min={1} max={600} {...field("periodMonths")} />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor={`${kind}-startsOn`}>Starts on</Label>
           <Input type="date" {...field("startsOn")} />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor={`${kind}-provider`}>Provider</Label>
           <Input maxLength={200} placeholder="Manufacturer" {...field("provider")} />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor={`${kind}-serialNo`}>Serial or IMEI</Label>
           <Input maxLength={200} {...field("serialNo")} />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor={`${kind}-returnBy`}>Return by</Label>
           <Input type="date" {...field("returnBy")} />
         </div>
@@ -288,10 +288,10 @@ function WarrantySection({
           </p>
         )}
         <div className="col-span-2 flex gap-2">
-          <Button type="submit" size="sm" disabled={saving}>
+          <Button type="submit" disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+          <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
             Cancel
           </Button>
         </div>
@@ -329,8 +329,8 @@ function StatusSection({ detail, onChange }: { detail: Detail; onChange: (d: Det
 
   return (
     <Section title="Status">
-      <form className="grid grid-cols-2 gap-3" onSubmit={save}>
-        <div className="flex flex-col gap-1">
+      <form className="grid grid-cols-2 gap-4" onSubmit={save}>
+        <div className="flex flex-col gap-field">
           <Label htmlFor="asset-status">Do you still have it?</Label>
           <NativeSelect
             id="asset-status"
@@ -343,7 +343,7 @@ function StatusSection({ detail, onChange }: { detail: Detail; onChange: (d: Det
           </NativeSelect>
         </div>
         {status !== "owned" && (
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="asset-status-on">On</Label>
             <Input
               id="asset-status-on"
@@ -359,7 +359,7 @@ function StatusSection({ detail, onChange }: { detail: Detail; onChange: (d: Det
           </p>
         )}
         <div className="col-span-2">
-          <Button type="submit" size="sm" disabled={!changed || saving}>
+          <Button type="submit" disabled={!changed || saving}>
             {saving ? "Saving…" : "Save"}
           </Button>
         </div>
@@ -427,7 +427,7 @@ function PhotoSection({ detail, onChange }: { detail: Detail; onChange: (d: Deta
         Warranty cards, serial labels or the box. Up to 10.
       </p>
       {detail.photos.length > 0 && (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           {detail.photos.map((photo) => (
             <li key={photo.id} className="group relative" data-testid="asset-photo">
               <a href={photoUrl(detail.id, photo.id)} target="_blank" rel="noreferrer">
@@ -445,10 +445,10 @@ function PhotoSection({ detail, onChange }: { detail: Detail; onChange: (d: Deta
                 variant="secondary"
                 size="icon"
                 aria-label={`Remove ${photo.filename}`}
-                className="absolute top-1.5 right-1.5 size-7"
+                className="absolute top-2 right-2"
                 onClick={() => void remove(photo.id)}
               >
-                <Trash2 className="size-3.5" aria-hidden />
+                <Trash2 className="size-4" aria-hidden />
               </Button>
             </li>
           ))}
@@ -471,7 +471,6 @@ function PhotoSection({ detail, onChange }: { detail: Detail; onChange: (d: Deta
       <Button
         type="button"
         variant="outline"
-        size="sm"
         className="w-fit"
         disabled={busy || detail.photos.length >= 10}
         onClick={() => input.current?.click()}

@@ -69,12 +69,12 @@ export function EmailRow({
       data-ticked={lead.ticked || undefined}
       data-decision={lead.decision ?? undefined}
     >
-      <div className="flex items-start gap-1 py-2 pr-1 pl-1 sm:items-center sm:gap-3 sm:pr-2">
+      <div className="flex items-start gap-1 py-2 pr-1 pl-1 sm:items-center sm:gap-2 sm:px-2">
         {skipped ? (
           <Button
             variant="ghost"
-            size="icon"
-            className="size-11 shrink-0 text-muted-foreground"
+            size="icon-lg"
+            className="size-12 shrink-0 text-muted-foreground"
             onClick={onBringBack}
             aria-label="Bring back"
             title="Bring back"
@@ -84,8 +84,8 @@ export function EmailRow({
         ) : importFailed(lead) ? (
           <Button
             variant="ghost"
-            size="icon"
-            className="size-11 shrink-0 text-muted-foreground"
+            size="icon-lg"
+            className="size-12 shrink-0 text-muted-foreground"
             onClick={onRetry}
             aria-label="Try again"
             title="Try again"
@@ -96,7 +96,7 @@ export function EmailRow({
         ) : (
           <label
             className={cn(
-              "flex size-11 shrink-0 items-center justify-center",
+              "flex size-12 shrink-0 items-center justify-center",
               canTick(row) ? "cursor-pointer" : "cursor-not-allowed opacity-50",
             )}
           >
@@ -112,7 +112,7 @@ export function EmailRow({
         )}
         <span
           aria-hidden
-          className="mt-1.5 hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground sm:mt-0 sm:flex"
+          className="mt-2 hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground sm:mt-0 sm:flex"
         >
           {initials(lead)}
         </span>
@@ -120,7 +120,7 @@ export function EmailRow({
           type="button"
           onClick={() => onOpen(lead)}
           className={cn(
-            "flex min-w-0 flex-1 flex-col gap-0.5 rounded-md py-1 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-2",
+            "flex min-w-0 flex-1 flex-col gap-1 rounded-md py-1 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-2",
             skipped && "opacity-60",
           )}
         >
@@ -129,7 +129,7 @@ export function EmailRow({
 
         <DropdownMenu>
           <DropdownMenuTrigger
-            className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="flex size-12 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
             aria-label={`More for ${sender}`}
           >
             <MoreHorizontal className="size-4" aria-hidden />
@@ -152,7 +152,7 @@ export function EmailRow({
         </DropdownMenu>
       </div>
       {others.length > 0 && (
-        <div className="pb-2 pl-12 sm:pl-[6.5rem]">
+        <div className="pb-2 pl-14 sm:pl-28">
           <button
             type="button"
             onClick={onToggleExpand}
@@ -160,19 +160,19 @@ export function EmailRow({
             className="inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground hover:text-foreground"
           >
             <ChevronDown
-              className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
+              className={cn("size-4 transition-transform", expanded && "rotate-180")}
               aria-hidden
             />
             {expanded ? "Hide" : `+${others.length} more about this order`}
           </button>
           {expanded && (
-            <ul className="mt-1 flex flex-col border-l pl-3" data-testid="email-group">
+            <ul className="mt-1 flex flex-col border-l pl-4" data-testid="email-group">
               {others.map((email) => (
                 <li key={email.id}>
                   <button
                     type="button"
                     onClick={() => onOpen(email)}
-                    className="flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-muted/50"
+                    className="flex w-full min-w-0 flex-col gap-1 rounded-md px-2 py-2 text-left hover:bg-muted/50"
                   >
                     <EmailSummary email={email} compact />
                   </button>
@@ -231,10 +231,10 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
           )}
         </span>
       )}
-      <span className="flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="flex flex-wrap items-center gap-2 text-xs">
         {kind && (
           <span
-            className="rounded-full bg-secondary px-2 py-0.5 font-medium text-secondary-foreground"
+            className="rounded-full bg-secondary px-2 py-1 font-medium text-secondary-foreground"
             data-testid="email-kind"
           >
             {kind}
@@ -243,7 +243,7 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
         {decided && (
           <span
             className={cn(
-              "rounded-full border border-dashed px-2 py-0.5",
+              "rounded-full border border-dashed px-2 py-1",
               importFailed(email)
                 ? "border-destructive/50 text-destructive"
                 : "text-muted-foreground",
@@ -257,7 +257,7 @@ function EmailSummary({ email, compact = false }: { email: Email; compact?: bool
         {email.markers.map((m) => (
           <span
             key={m}
-            className="rounded-full border px-2 py-0.5 text-muted-foreground"
+            className="rounded-full border px-2 py-1 text-muted-foreground"
             data-testid="email-marker"
           >
             {MARKER_LABELS[m]}

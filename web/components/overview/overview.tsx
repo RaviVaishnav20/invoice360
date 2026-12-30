@@ -125,19 +125,19 @@ export function Overview() {
   const isFiltered = Boolean(filters.dateFrom || filters.dateTo || filters.country);
 
   return (
-    <div className="flex flex-col gap-4" aria-busy={loading}>
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-section" aria-busy={loading}>
+      <div className="flex flex-wrap items-center gap-2">
         <h1 className="page-title">Overview</h1>
         {data && <DisplayCurrencyBadge currency={data.displayCurrency} />}
         {data && <AlertChips alerts={data.alerts} />}
       </div>
 
       <form
-        className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        className="grid grid-cols-2 gap-4 sm:grid-cols-4"
         onSubmit={(e) => e.preventDefault()}
         aria-label="Filters"
       >
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="overview-from">From</Label>
           <Input
             id="overview-from"
@@ -146,7 +146,7 @@ export function Overview() {
             onChange={(e) => go({ ...filters, dateFrom: e.target.value })}
           />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="overview-to">To</Label>
           <Input
             id="overview-to"
@@ -155,7 +155,7 @@ export function Overview() {
             onChange={(e) => go({ ...filters, dateTo: e.target.value })}
           />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="overview-country">Country</Label>
           <NativeSelect
             id="overview-country"
@@ -207,7 +207,7 @@ export function Overview() {
 
       {data && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <NumberCard label="This month" value={data.cards.thisMonth} currency={currency} />
             <NumberCard label="Year to date" value={data.cards.yearToDate} currency={currency} />
             <NumberCard
@@ -316,7 +316,7 @@ export function Overview() {
                         </span>
                       </>
                     );
-                    const row = "flex items-center justify-between gap-3 py-2";
+                    const row = "flex items-center justify-between gap-2 py-2";
                     return (
                       <li key={`${r.kind}:${r.id}`}>
                         {r.invoiceId ? (
@@ -343,7 +343,7 @@ export function Overview() {
 }
 
 const ALERT_CHIP =
-  "rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200";
+  "rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200";
 
 /** An alert that links to where it's dealt with; plain text while viewing as a user (S-15.2),
  * when the review queue and Upload aren't open. */
@@ -391,7 +391,7 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
       )}
       {alerts.notConverted > 0 && (
         <span
-          className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground"
+          className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"
           title="These have no exchange rate to AED yet, so they aren't counted."
           data-testid="alert-not-converted"
         >
@@ -484,7 +484,7 @@ function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
         const width = largest > 0 ? (Number(row.amount.aed) / largest) * 100 : 0;
         const content = (
           <>
-            <span className="flex items-baseline justify-between gap-3">
+            <span className="flex items-baseline justify-between gap-2">
               <span className="min-w-0 truncate">
                 {row.label}
                 {row.note && (
@@ -501,7 +501,7 @@ function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
             </span>
           </>
         );
-        const box = "block min-w-0 flex-1 rounded-md px-1.5 py-1";
+        const box = "block min-w-0 flex-1 rounded-md px-2 py-1";
         return (
           <li key={row.key} className="flex items-center gap-1" data-testid="bar-row">
             {row.href ? (
@@ -515,7 +515,7 @@ function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
               <button
                 type="button"
                 onClick={row.onDrill}
-                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                className="flex size-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/50 hover:text-foreground md:size-8"
                 aria-label={`${row.label}: show sub-categories`}
                 title="Show sub-categories"
               >

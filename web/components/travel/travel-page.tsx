@@ -88,7 +88,7 @@ const COLUMNS: Record<SortKey, SortColumn<Flight>> = {
 };
 
 // The map and its outlines load only when the Map view is opened.
-const MAP_FRAME = "h-[26rem] rounded-xl border sm:h-[34rem]";
+const MAP_FRAME = "h-104 rounded-xl border sm:h-136";
 const TravelMap = dynamic(() => import("@/components/travel/travel-map"), {
   ssr: false,
   loading: () => <div aria-busy="true" className={`${MAP_FRAME} animate-pulse bg-muted`} />,
@@ -149,8 +149,8 @@ export function TravelPage() {
   const hasAny = travel !== null && (travel.options.years.length > 0 || filtered);
 
   return (
-    <div className="flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex max-w-5xl flex-col gap-section">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-col gap-1">
           <h1 className="page-title">Travel</h1>
           <p className="text-sm text-muted-foreground">
@@ -268,14 +268,14 @@ function ViewToggle({
     { value: "map", label: "Map", icon: MapIcon },
   ];
   return (
-    <div role="group" aria-label="View" className="flex rounded-lg border p-0.5">
+    <div role="group" aria-label="View" className="flex rounded-lg border p-1">
       {options.map(({ value, label, icon: Icon }) => (
         <button
           key={value}
           type="button"
           aria-pressed={view === value}
           onClick={() => onChange(value)}
-          className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm ${
+          className={`flex h-10 md:h-8 items-center gap-2 rounded-md px-2 text-sm ${
             view === value
               ? "bg-muted font-medium text-foreground"
               : "text-muted-foreground hover:text-foreground"
@@ -305,7 +305,7 @@ function Filters({
     all: string,
     values: { value: string; label: string }[],
   ) => (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={`travel-${key}`}>{label}</Label>
       <NativeSelect
         id={`travel-${key}`}
@@ -325,7 +325,7 @@ function Filters({
   const byMode = options.modes.length > 1 || filters.mode !== "";
   return (
     <div
-      className={`grid grid-cols-2 gap-3 ${byMode ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}
+      className={`grid grid-cols-2 gap-4 ${byMode ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}
       aria-label="Filters"
       role="group"
     >
@@ -385,10 +385,10 @@ function Totals({ travel, person }: { travel: Travel; person: string }) {
     { label: "Distance", value: formatDistance(totals.distanceKm) },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5" data-testid="travel-totals">
+    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-5" data-testid="travel-totals">
       {/* The spend leads: the full width on a phone, the first of five from sm up. */}
       <div
-        className="col-span-2 flex min-w-0 flex-col gap-0.5 rounded-xl border bg-muted/30 p-3 sm:col-span-1"
+        className="col-span-2 flex min-w-0 flex-col gap-1 rounded-xl border bg-muted/30 p-4 sm:col-span-1"
         data-testid="travel-spend"
       >
         <dt className="text-xs text-muted-foreground">Spend</dt>
@@ -398,7 +398,7 @@ function Totals({ travel, person }: { travel: Travel; person: string }) {
         {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
       </div>
       {figures.map((f) => (
-        <div key={f.label} className="flex min-w-0 flex-col gap-0.5 rounded-xl border p-3">
+        <div key={f.label} className="flex min-w-0 flex-col gap-1 rounded-xl border p-4">
           <dt className="text-xs text-muted-foreground">{f.label}</dt>
           <dd className="text-lg font-semibold tabular-nums">{f.value}</dd>
           {f.note && (
@@ -421,10 +421,10 @@ function ByTraveller({ travel, onPerson }: { travel: Travel; onPerson: (person: 
   return (
     <section
       aria-labelledby="travel-by-person-title"
-      className="flex flex-col gap-3 rounded-xl border p-4"
+      className="flex flex-col gap-4 rounded-xl border p-4"
       data-testid="travel-by-person"
     >
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-col gap-1">
         <h2 id="travel-by-person-title" className="section-title">
           By traveller
         </h2>
@@ -432,11 +432,11 @@ function ByTraveller({ travel, onPerson }: { travel: Travel; onPerson: (person: 
           A price is split evenly between the travellers on a journey.
         </p>
       </div>
-      <ul className="flex flex-col gap-2.5">
+      <ul className="flex flex-col gap-row">
         {rows.map((row) => (
           <li key={row.name ?? ""} className="flex flex-col gap-1" data-testid="travel-person">
-            <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="flex min-w-0 items-baseline gap-1.5">
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="flex min-w-0 items-baseline gap-2">
                 {row.name === null ? (
                   <span className="truncate text-muted-foreground">{personLabel(null)}</span>
                 ) : (
@@ -455,7 +455,7 @@ function ByTraveller({ travel, onPerson }: { travel: Travel; onPerson: (person: 
               </span>
               <span className="shrink-0 tabular-nums">{spendLabel(row)}</span>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
               <div
                 className="h-full rounded-full bg-primary/60"
                 style={{ width: `${spendPercent(row, rows)}%` }}
@@ -535,7 +535,7 @@ function FlightTable({
       state={sort}
       onSort={onSort}
       numeric={numeric}
-      className="px-2 py-1.5 font-normal"
+      className="px-2 py-2 font-normal"
     />
   );
   return (
@@ -598,9 +598,9 @@ function FlightTable({
                     </span>
                   </td>
                   <td className="px-2 py-2">
-                    <span className="flex items-start gap-1.5 font-medium">
+                    <span className="flex items-start gap-2 font-medium">
                       <ModeIcon
-                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                        className="mt-1 size-4 shrink-0 text-muted-foreground"
                         role="img"
                         aria-label={modeName(flight.mode)}
                       />
@@ -637,7 +637,7 @@ function FlightTable({
                 </tr>
                 {isOpen && (
                   <tr className="bg-muted/20">
-                    <td colSpan={6} className="px-4 py-3">
+                    <td colSpan={6} className="px-4 py-4">
                       <FlightDetail flight={flight} person={person} onChanged={onChanged} />
                     </td>
                   </tr>
@@ -718,17 +718,17 @@ function FlightDetail({
   ];
 
   return (
-    <div className="flex flex-col gap-3" data-testid="flight-detail">
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <div className="flex flex-col gap-4" data-testid="flight-detail">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
         {details.map((d) => (
-          <div key={d.label} className="flex min-w-0 flex-col gap-0.5">
+          <div key={d.label} className="flex min-w-0 flex-col gap-1">
             <dt className="text-xs text-muted-foreground">{d.label}</dt>
             <dd className="truncate">{d.value}</dd>
           </div>
         ))}
       </dl>
       {flight.passengers.length > 0 && (
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           <p className="text-xs text-muted-foreground">As printed</p>
           <p className="text-sm">{flight.passengers.join(", ")}</p>
         </div>
@@ -745,7 +745,7 @@ function FlightDetail({
               <li key={doc.id}>
                 <Link
                   href={documentHref(doc)}
-                  className="inline-flex items-center gap-1.5 text-sm underline-offset-2 hover:underline"
+                  className="inline-flex items-center gap-2 text-sm underline-offset-2 hover:underline"
                 >
                   <FileText className="size-4 text-muted-foreground" aria-hidden />
                   {doc.filename ?? "Document"}
@@ -764,16 +764,10 @@ function FlightDetail({
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
+        <Button type="button" variant="outline" onClick={() => setEditing(true)}>
           Edit
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => void remove()}
-        >
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove()}>
           {busy && <Loader2 className="animate-spin" aria-hidden />}
           Remove
         </Button>
@@ -814,7 +808,7 @@ function FlightEditor({
     label: string,
     props: ComponentProps<typeof Input> = {},
   ) => (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-2">
       <Label htmlFor={`flight-${key}`}>{label}</Label>
       <Input
         id={`flight-${key}`}
@@ -833,8 +827,8 @@ function FlightEditor({
       onClick={(e) => e.stopPropagation()}
     >
       <h2 className="section-title">{title}</h2>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="flex min-w-0 flex-col gap-2">
           <Label htmlFor="flight-mode">How</Label>
           <NativeSelect
             id="flight-mode"
@@ -872,14 +866,14 @@ function FlightEditor({
         {field("amount", "Price", { inputMode: "decimal", placeholder: "1250.00" })}
         {field("currency", "Currency", { placeholder: "AED", maxLength: 3 })}
       </div>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <Label htmlFor="flight-passengers">Travellers, one per line</Label>
         <textarea
           id="flight-passengers"
           value={form.passengers}
           onChange={(e) => set("passengers")(e.target.value)}
           rows={3}
-          className="min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+          className="min-w-0 rounded-lg border border-input bg-transparent px-2 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
         />
       </div>
       {error && (

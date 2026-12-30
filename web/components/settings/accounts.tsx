@@ -97,7 +97,6 @@ export function AccountsSettings({ homeCountry }: { homeCountry: string | null }
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 onClick={() => {
                   setError(null);
                   setEditing(a);
@@ -110,7 +109,6 @@ export function AccountsSettings({ homeCountry }: { homeCountry: string | null }
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 onClick={() => setStatus(a, "archived")}
                 aria-label={`Archive ${accountName(a)}`}
               >
@@ -136,7 +134,6 @@ export function AccountsSettings({ homeCountry }: { homeCountry: string | null }
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   onClick={() => setStatus(a, "active")}
                   aria-label={`Restore ${accountName(a)}`}
                 >
@@ -196,7 +193,7 @@ function AccountRow({
   children: React.ReactNode;
 }) {
   return (
-    <li className="flex items-center justify-between gap-3 px-3 py-2">
+    <li className="flex items-center justify-between gap-2 px-4 py-2">
       <div className={muted ? "min-w-0 text-muted-foreground" : "min-w-0"}>
         <p className="truncate text-sm font-medium">{accountName(account)}</p>
         <p className="truncate text-xs text-muted-foreground">
@@ -290,7 +287,7 @@ export function AccountForm({
       onSubmit={onSubmit}
       noValidate
       aria-label={account ? `Edit ${accountName(account)}` : "Add account or card"}
-      className="flex flex-col gap-4 rounded-lg border p-3"
+      className="flex flex-col gap-4 rounded-lg border p-4"
     >
       <p className="text-sm font-medium">
         {account ? `Edit ${accountName(account)}` : "Add account or card"}

@@ -62,7 +62,7 @@ export function PaidWithPicker({
   }
 
   return (
-    <div className="flex flex-col gap-1.5" data-testid="paid-with-picker">
+    <div className="flex flex-col gap-2" data-testid="paid-with-picker">
       <Label htmlFor="invoice-paid-with" className="text-muted-foreground">
         Not on a statement yet? Pick the card or account that paid it.
       </Label>

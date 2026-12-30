@@ -74,14 +74,14 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
 
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         {FIELDS.map((field) => (
-          <div key={field} className="flex justify-between gap-3 border-b py-1">
+          <div key={field} className="flex justify-between gap-2 border-b py-1">
             <dt className="text-muted-foreground">{FIELD_LABELS[field]}</dt>
             <dd className="text-right tabular-nums">
               {field === "date" ? formatInvoiceDate(header.date) : (header[field] ?? "—")}
             </dd>
           </div>
         ))}
-        <div className="flex justify-between gap-3 border-b py-1">
+        <div className="flex justify-between gap-2 border-b py-1">
           <dt className="text-muted-foreground">Paid with</dt>
           <dd className="text-right" data-testid="invoice-payment-type">
             {paymentTypeLabel(detail.paymentType) ?? "—"}
@@ -98,11 +98,11 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
             <thead className="table-head bg-muted/50">
               <tr>
                 {LINE_COLUMNS.map((field) => (
-                  <th key={field} scope="col" className="px-2 py-1.5 font-medium whitespace-nowrap">
+                  <th key={field} scope="col" className="px-2 py-2 font-medium whitespace-nowrap">
                     {FIELD_LABELS[field]}
                   </th>
                 ))}
-                <th scope="col" className="px-2 py-1.5 font-medium">
+                <th scope="col" className="px-2 py-2 font-medium">
                   Category
                 </th>
               </tr>
@@ -114,13 +114,13 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
                     <td
                       key={field}
                       className={
-                        NUMERIC.has(field) ? "px-2 py-1.5 text-right tabular-nums" : "px-2 py-1.5"
+                        NUMERIC.has(field) ? "px-2 py-2 text-right tabular-nums" : "px-2 py-2"
                       }
                     >
                       {line[field] ?? "—"}
                     </td>
                   ))}
-                  <td className="px-2 py-1.5 text-muted-foreground">
+                  <td className="px-2 py-2 text-muted-foreground">
                     {line.category ?? "Uncategorised"}
                   </td>
                 </tr>

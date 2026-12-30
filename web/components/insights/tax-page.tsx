@@ -48,7 +48,7 @@ export function TaxPage() {
 
   const loading = data?.path !== path && error?.path !== path;
   return (
-    <div className="flex flex-col gap-4" aria-busy={loading}>
+    <div className="flex flex-col gap-section" aria-busy={loading}>
       <BackLink target={back} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h1 className="page-title">Tax paid</h1>

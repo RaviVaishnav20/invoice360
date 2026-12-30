@@ -38,7 +38,7 @@ export function CategoryChangePanel({
               {takeaway}
             </p>
           )}
-          <ul className="-mx-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto text-sm">
+          <ul className="-mx-2 flex min-h-0 flex-1 flex-col overflow-y-auto text-sm">
             {rows.map((row) => {
               const name = categoryName(row.name, row.cashUnaccounted);
               const value = Number(row.change.aed);
@@ -53,7 +53,7 @@ export function CategoryChangePanel({
                     <span className="flex justify-end border-r border-border">
                       {value < 0 && (
                         <span
-                          className="h-3 rounded-l-sm bg-(--chart-2)"
+                          className="h-4 rounded-l-sm bg-(--chart-2)"
                           style={{ width: `${Math.max(width, 2)}%` }}
                         />
                       )}
@@ -61,7 +61,7 @@ export function CategoryChangePanel({
                     <span className="flex">
                       {value > 0 && (
                         <span
-                          className="h-3 rounded-r-sm bg-(--chart-4)"
+                          className="h-4 rounded-r-sm bg-(--chart-4)"
                           style={{ width: `${Math.max(width, 2)}%` }}
                         />
                       )}
@@ -75,7 +75,7 @@ export function CategoryChangePanel({
                   </span>
                 </>
               );
-              const box = "flex items-center gap-2 rounded-md px-1.5 py-1";
+              const box = "flex items-center gap-2 rounded-md px-2 py-1";
               return (
                 <li key={categoryKey(row)} data-testid="change-row" title={tooltip}>
                   {href ? (

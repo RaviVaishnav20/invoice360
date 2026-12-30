@@ -111,7 +111,7 @@ export function PaymentLinks({
   return (
     <section
       aria-labelledby={`payments-${id}`}
-      className="flex flex-col gap-3 rounded-lg border bg-background px-4 py-3 text-sm"
+      className="flex flex-col gap-4 rounded-lg border bg-background px-4 py-4 text-sm"
       data-testid="payment-links"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -156,14 +156,13 @@ export function PaymentLinks({
             {payments.suggestions.map((s) => (
               <li
                 key={s.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
+                className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2"
                 data-testid="payment-suggestion"
               >
                 <Other side={side} link={s} />
                 <span className="text-xs text-muted-foreground">{matchLabel(s.score)}</span>
                 <div className="flex gap-1">
                   <Button
-                    size="sm"
                     disabled={busy}
                     onClick={() =>
                       void change("POST", LINKS_PATH, linkBody(side, id, otherId(side, s)))
@@ -172,7 +171,6 @@ export function PaymentLinks({
                     Accept
                   </Button>
                   <Button
-                    size="sm"
                     variant="ghost"
                     disabled={busy}
                     onClick={() => void change("DELETE", linkPath(s.id))}
@@ -201,8 +199,8 @@ export function PaymentLinks({
           />
         ) : (
           <div>
-            <Button size="sm" variant="outline" onClick={() => setSearching(true)}>
-              <Link2 className="size-3.5" aria-hidden />
+            <Button variant="outline" onClick={() => setSearching(true)}>
+              <Link2 className="size-4" aria-hidden />
               Link manually
             </Button>
           </div>
@@ -274,7 +272,7 @@ function LinkedRow({
 
   return (
     <li className="flex flex-col gap-2 py-2" data-testid="payment-link">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <Other side={side} link={link} />
         <span className="text-right">
           <span className="block font-medium tabular-nums" data-testid="allocated">
@@ -289,7 +287,6 @@ function LinkedRow({
             <Button
               size="icon"
               variant="ghost"
-              className="size-8"
               aria-label="Change amount"
               disabled={busy}
               onClick={() => {
@@ -298,10 +295,10 @@ function LinkedRow({
                 setEditing(!editing);
               }}
             >
-              <Pencil className="size-3.5" aria-hidden />
+              <Pencil className="size-4" aria-hidden />
             </Button>
           )}
-          <Button size="sm" variant="ghost" disabled={busy} onClick={onUnlink}>
+          <Button variant="ghost" disabled={busy} onClick={onUnlink}>
             Unlink
           </Button>
         </div>
@@ -325,10 +322,10 @@ function LinkedRow({
             className="w-32 tabular-nums"
             aria-invalid={problem !== null}
           />
-          <Button size="sm" type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy}>
             Save
           </Button>
-          <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(false)}>
+          <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
             Cancel
           </Button>
           {problem && <p className="w-full text-destructive">{problem}</p>}
@@ -373,7 +370,7 @@ function ManualSearch({
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-2 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden
           />
           <Input
@@ -393,7 +390,7 @@ function ManualSearch({
             className="pl-8"
           />
         </div>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -425,7 +422,7 @@ function ManualSearch({
             return (
               <li
                 key={key}
-                className="flex items-center gap-3 py-2"
+                className="flex items-center gap-2 py-2"
                 data-testid="payment-candidate"
               >
                 <span className="min-w-0 flex-1">
@@ -434,12 +431,7 @@ function ManualSearch({
                     {[amount, left, match].filter(Boolean).join(" · ")}
                   </span>
                 </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void onLink(key)}
-                >
+                <Button variant="outline" disabled={busy} onClick={() => void onLink(key)}>
                   Link
                 </Button>
               </li>

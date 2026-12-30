@@ -88,7 +88,7 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
     <section
       id="ai-cost"
       aria-labelledby="ai-cost-heading"
-      className="flex scroll-mt-20 flex-col gap-3"
+      className="flex scroll-mt-20 flex-col gap-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="ai-cost-heading" className="section-title">
@@ -97,7 +97,7 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
         <div className="flex items-center gap-1">
           <Button
             type="button"
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label="Previous month"
             disabled={!shown}
@@ -110,7 +110,7 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
           </span>
           <Button
             type="button"
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label="Next month"
             disabled={!shown || atLatest}
@@ -162,7 +162,7 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
             }}
           />
 
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2">
             <CostTable
               caption="By stage"
               label="Stage"
@@ -213,7 +213,7 @@ function Tile({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-xl px-3 py-2.5 ring-1 ring-foreground/10">
+    <div className="flex flex-col gap-1 rounded-xl px-4 py-2 ring-1 ring-foreground/10">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="text-lg font-semibold tabular-nums">{value}</dd>
       <dd className="text-xs text-muted-foreground">{children}</dd>
@@ -246,7 +246,7 @@ function CostTable({
     cost: { kind: "number", value: (r) => r.costAed },
   };
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{caption}</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid={testId}>
@@ -256,39 +256,39 @@ function CostTable({
                 {...header}
                 label={label}
                 sortKey="name"
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Calls"
                 sortKey="calls"
                 numeric
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Cost"
                 sortKey="cost"
                 numeric
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
             </tr>
           </thead>
           <tbody>
             {sortRows(rows, columns, sort).map((row) => (
               <tr key={row.key} className="border-t">
-                <td className="px-3 py-2">{row.name}</td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td className="px-4 py-2">{row.name}</td>
+                <td className="px-4 py-2 text-right tabular-nums">
                   {row.calls.toLocaleString("en-US")}
                 </td>
-                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                <td className="px-4 py-2 text-right whitespace-nowrap tabular-nums">
                   {formatAiCost(row.costAed)}
                 </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={3} className="px-3 py-4 text-center text-muted-foreground">
+                <td colSpan={3} className="px-4 py-4 text-center text-muted-foreground">
                   No AI calls.
                 </td>
               </tr>
@@ -305,7 +305,7 @@ function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
   const [sort, sortBy] = useUrlSort(FAILURE_KEYS, "failures-");
   const header = { state: sort, onSort: sortBy };
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">Failed calls</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid="ai-cost-failures">
@@ -315,26 +315,26 @@ function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
                 {...header}
                 label="Stage"
                 sortKey="stage"
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Model"
                 sortKey="model"
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Reason"
                 sortKey="reason"
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Calls"
                 sortKey="calls"
                 numeric
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
             </tr>
           </thead>
@@ -344,10 +344,10 @@ function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
                 key={`${f.stage}/${f.provider}/${f.model}/${f.status}/${f.httpStatus}/${f.errorCode}`}
                 className="border-t"
               >
-                <td className="px-3 py-2">{stageName(f.stage)}</td>
-                <td className="px-3 py-2">{f.model}</td>
-                <td className="px-3 py-2 font-mono text-xs">{failureReason(f)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td className="px-4 py-2">{stageName(f.stage)}</td>
+                <td className="px-4 py-2">{f.model}</td>
+                <td className="px-4 py-2 font-mono text-xs">{failureReason(f)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">
                   {f.calls.toLocaleString("en-US")}
                 </td>
               </tr>
@@ -371,7 +371,7 @@ function UserCosts({
   const [sort, sortBy] = useUrlSort(USER_KEYS, "spenders-");
   const header = { state: sort, onSort: sortBy };
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">By user</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid="ai-cost-users">
@@ -381,34 +381,34 @@ function UserCosts({
                 {...header}
                 label="User"
                 sortKey="user"
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Cost"
                 sortKey="cost"
                 numeric
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Documents"
                 sortKey="documents"
                 numeric
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Per document"
                 sortKey="average"
                 numeric
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
               <SortableHeader
                 {...header}
                 label="Monthly budget"
                 sortKey="budget"
-                className="px-3 py-2 font-medium"
+                className="px-4 py-2 font-medium"
               />
             </tr>
           </thead>
@@ -419,7 +419,7 @@ function UserCosts({
                 className="border-t align-top"
                 data-testid="ai-cost-user"
               >
-                <td className="px-3 py-2">
+                <td className="px-4 py-2">
                   <span className="font-medium">{user.displayName}</span>
                   {user.pausedDocuments > 0 && (
                     <span className="block text-xs text-amber-700 dark:text-amber-400">
@@ -427,17 +427,17 @@ function UserCosts({
                     </span>
                   )}
                 </td>
-                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                <td className="px-4 py-2 text-right whitespace-nowrap tabular-nums">
                   {formatAiCost(user.costAed)}
                   <span className="block text-xs text-muted-foreground">
                     {user.calls.toLocaleString("en-US")} calls
                   </span>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{user.documents}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                <td className="px-4 py-2 text-right tabular-nums">{user.documents}</td>
+                <td className="px-4 py-2 text-right whitespace-nowrap tabular-nums">
                   {formatAiCost(user.avgPerDocumentAed)}
                 </td>
-                <td className="px-3 py-1.5">
+                <td className="px-4 py-2">
                   {user.userId === null ? (
                     <span className="text-xs text-muted-foreground">Not a user</span>
                   ) : (
@@ -499,7 +499,7 @@ function BudgetField({
   const changed = value.trim() !== saved;
   return (
     <form className="flex flex-col gap-1" onSubmit={(e) => void submit(e)}>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <span className="text-xs text-muted-foreground">AED</span>
         <Input
           value={value}
@@ -508,12 +508,11 @@ function BudgetField({
           placeholder="No cap"
           aria-label={`Monthly AI budget for ${user.displayName}, in AED`}
           aria-invalid={problem !== null}
-          className="h-7 w-24 tabular-nums"
+          className="h-8 w-24 tabular-nums"
           data-testid="ai-budget-input"
         />
         <Button
           type="submit"
-          size="sm"
           variant="outline"
           disabled={busy || !changed}
           data-testid="ai-budget-save"

@@ -63,7 +63,7 @@ export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
     <div
       role="status"
       data-testid="view-as-banner"
-      className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-sky-300 bg-sky-50 px-4 py-2 text-sm text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-50"
+      className="sticky top-0 z-40 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-b border-sky-300 bg-sky-50 px-4 py-2 text-sm text-sky-950 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-50"
     >
       <Eye className="size-4 shrink-0" aria-hidden />
       <span>
@@ -73,14 +73,13 @@ export function ViewAsBanner({ viewAs }: { viewAs: ViewedUser }) {
         href={exportHref("xlsx")}
         download
         data-testid="view-as-export"
-        className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+        className={cn(buttonVariants({ variant: "outline" }))}
       >
         <Download aria-hidden />
         Export spending
       </a>
       <Button
         type="button"
-        size="sm"
         variant="outline"
         disabled={leaving || !hydrated}
         onClick={() => void exit()}

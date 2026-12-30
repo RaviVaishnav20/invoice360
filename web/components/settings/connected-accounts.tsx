@@ -174,8 +174,8 @@ function AccountRow({
   const name = `documents-${account.id}`;
 
   return (
-    <li className="flex flex-col gap-3 px-3 py-2" aria-label={account.email}>
-      <div className="flex flex-wrap items-center gap-3">
+    <li className="flex flex-col gap-4 px-4 py-2" aria-label={account.email}>
+      <div className="flex flex-wrap items-center gap-2">
         <Mail className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{account.email}</p>
@@ -193,14 +193,13 @@ function AccountRow({
         {!confirming && (
           <div className="flex gap-2">
             {broken && (
-              <Button type="button" size="sm" onClick={onReconnect} disabled={disabled}>
+              <Button type="button" onClick={onReconnect} disabled={disabled}>
                 <RefreshCw aria-hidden />
                 Reconnect
               </Button>
             )}
             <Button
               type="button"
-              size="sm"
               variant="outline"
               onClick={() => setConfirming(true)}
               disabled={disabled}
@@ -213,7 +212,7 @@ function AccountRow({
 
       {confirming && (
         <fieldset
-          className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3"
+          className="flex flex-col gap-2 rounded-md border bg-muted/40 p-4"
           data-testid="disconnect-confirm"
         >
           <legend className="sr-only">Disconnect {account.email}</legend>
@@ -224,7 +223,7 @@ function AccountRow({
           <label className="flex items-start gap-2 text-sm">
             <input
               type="radio"
-              className="mt-0.5"
+              className="mt-1"
               name={name}
               checked={documents === "keep"}
               onChange={() => setDocuments("keep")}
@@ -234,7 +233,7 @@ function AccountRow({
           <label className="flex items-start gap-2 text-sm">
             <input
               type="radio"
-              className="mt-0.5"
+              className="mt-1"
               name={name}
               checked={documents === "delete"}
               onChange={() => setDocuments("delete")}
@@ -244,7 +243,6 @@ function AccountRow({
           <div className="flex gap-2 pt-1">
             <Button
               type="button"
-              size="sm"
               variant={documents === "delete" ? "destructive" : "default"}
               disabled={disabled}
               onClick={() =>
@@ -259,7 +257,6 @@ function AccountRow({
             </Button>
             <Button
               type="button"
-              size="sm"
               variant="ghost"
               disabled={disabled}
               onClick={() => {

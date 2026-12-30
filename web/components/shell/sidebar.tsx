@@ -15,11 +15,11 @@ export function Sidebar({ user }: { user: CurrentUser }) {
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
-      <div className="flex items-center justify-between py-3.5 pr-2 pl-4">
+      <div className="flex items-center justify-between py-4 pr-2 pl-4">
         <span className="text-base font-semibold">Invoice 360</span>
         {!user.viewAs && <NotificationBell align="start" />}
       </div>
-      <nav aria-label="Main" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2">
+      <nav aria-label="Main" className="flex flex-1 flex-col gap-1 overflow-y-auto px-2">
         {desktopTabs(tabsFor(user.role, user.viewAs !== null)).map((tab) => {
           const active = isActive(tab, pathname);
           return (
@@ -28,7 +28,7 @@ export function Sidebar({ user }: { user: CurrentUser }) {
               href={tab.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                "flex items-center gap-2 rounded-lg px-4 py-2 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
                 active && "bg-sidebar-accent font-semibold text-sidebar-accent-foreground",
               )}
             >

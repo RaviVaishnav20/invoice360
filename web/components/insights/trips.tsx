@@ -38,7 +38,7 @@ export function TripSplit({ trip, currency }: { trip: Trip; currency: string }) 
   return (
     <div className="flex flex-col gap-2">
       <div
-        className="flex h-2 w-full gap-px overflow-hidden rounded-full bg-muted"
+        className="flex h-2 w-full divide-x divide-background overflow-hidden rounded-full bg-muted"
         aria-hidden
         data-testid="trip-split-bar"
       >
@@ -49,11 +49,11 @@ export function TripSplit({ trip, currency }: { trip: Trip; currency: string }) 
       <dl className="grid grid-cols-3 gap-2 text-xs">
         {ROLES.map((role) => (
           <div key={role} className="min-w-0" data-testid={`trip-${role}`}>
-            <dt className="flex items-center gap-1.5 text-muted-foreground">
+            <dt className="flex items-center gap-2 text-muted-foreground">
               <span className={`size-2 shrink-0 rounded-full ${ROLE_COLOURS[role]}`} aria-hidden />
               {ROLE_LABELS[role]}
             </dt>
-            <dd className="mt-0.5 truncate font-medium tabular-nums">
+            <dd className="mt-1 truncate font-medium tabular-nums">
               {shownAmount(parts[role], currency)}
             </dd>
           </div>
@@ -128,12 +128,11 @@ export function TripsPanel({ className }: { className?: string }) {
       testId="trips"
       className={className}
       title={
-        <span className="flex items-center justify-between gap-3">
+        <span className="flex items-center justify-between gap-2">
           <span>Trips</span>
           {!readOnly && trips.length > 1 && (
             <Button
               variant="ghost"
-              size="sm"
               onClick={() => {
                 setMerging((on) => !on);
                 setChosen([]);
@@ -158,10 +157,9 @@ export function TripsPanel({ className }: { className?: string }) {
         </p>
       )}
       {merging && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-4 py-2 text-sm">
           <span>Choose the trips to merge into one.</span>
           <Button
-            size="sm"
             disabled={chosen.length < 2 || busy}
             onClick={() => void merge()}
             data-testid="trips-merge"
@@ -180,7 +178,7 @@ export function TripsPanel({ className }: { className?: string }) {
                 <span className="truncate text-sm font-medium" data-testid="trip-title">
                   {title}
                 </span>
-                <span className="flex items-baseline justify-between gap-3 text-xs">
+                <span className="flex items-baseline justify-between gap-2 text-xs">
                   <span className="truncate text-muted-foreground">
                     {daysLabel(trip.startDate, trip.endDate)} · {itemsLabel(trip)}
                   </span>
@@ -196,7 +194,7 @@ export function TripsPanel({ className }: { className?: string }) {
             return (
               <li key={trip.id} data-testid="trip">
                 {merging ? (
-                  <label className="flex cursor-pointer gap-3 rounded-lg border px-2.5 py-2 has-checked:border-primary">
+                  <label className="flex cursor-pointer gap-2 rounded-lg border px-2 py-2 has-checked:border-primary">
                     <input
                       type="checkbox"
                       className="mt-1 size-4 shrink-0"
@@ -209,11 +207,11 @@ export function TripsPanel({ className }: { className?: string }) {
                 ) : (
                   <FromLink
                     href={tripHref(trip.id)}
-                    className="group flex gap-2 rounded-lg px-2.5 py-2 hover:bg-muted/50"
+                    className="group flex gap-2 rounded-lg px-2 py-2 hover:bg-muted/50"
                   >
                     <span className="min-w-0 flex-1">{body}</span>
                     <ChevronRight
-                      className="mt-0.5 size-4 shrink-0 self-center text-muted-foreground group-hover:text-foreground"
+                      className="mt-1 size-4 shrink-0 self-center text-muted-foreground group-hover:text-foreground"
                       aria-hidden
                     />
                   </FromLink>

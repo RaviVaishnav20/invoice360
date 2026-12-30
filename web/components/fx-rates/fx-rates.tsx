@@ -63,7 +63,7 @@ export function FxRates() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-section">
       <div>
         <h1 className="page-title">Exchange rates</h1>
         <p className="text-sm text-muted-foreground">
@@ -151,7 +151,7 @@ function ManualRatesCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => void submit(e)}>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="fx-currency">Currency</Label>
             <Input
               id="fx-currency"
@@ -162,7 +162,7 @@ function ManualRatesCard({
               className="w-24 uppercase"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="fx-date">Date</Label>
             <Input
               id="fx-date"
@@ -172,7 +172,7 @@ function ManualRatesCard({
               className="w-44"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="fx-rate">AED per 1 unit</Label>
             <Input
               id="fx-rate"
@@ -197,22 +197,22 @@ function ManualRatesCard({
                   {...header}
                   label="Date"
                   sortKey="date"
-                  className="px-3 py-2 font-medium"
+                  className="px-4 py-2 font-medium"
                 />
                 <SortableHeader
                   {...header}
                   label="Currency"
                   sortKey="currency"
-                  className="px-3 py-2 font-medium"
+                  className="px-4 py-2 font-medium"
                 />
                 <SortableHeader
                   {...header}
                   label="AED per unit"
                   sortKey="rate"
                   numeric
-                  className="px-3 py-2 font-medium"
+                  className="px-4 py-2 font-medium"
                 />
-                <th className="px-3 py-2">
+                <th className="px-4 py-2">
                   <span className="sr-only">Remove</span>
                 </th>
               </tr>
@@ -220,14 +220,13 @@ function ManualRatesCard({
             <tbody>
               {sortRows(overview?.manual ?? [], SORT, sort).map((r) => (
                 <tr key={r.id} data-testid="fx-manual-row" className="border-t">
-                  <td className="px-3 py-2 whitespace-nowrap">{formatDay(r.rateDate)}</td>
-                  <td className="px-3 py-2 font-mono">{r.currency}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{trimRate(r.aedPerUnit)}</td>
-                  <td className="px-3 py-2 text-right">
+                  <td className="px-4 py-2 whitespace-nowrap">{formatDay(r.rateDate)}</td>
+                  <td className="px-4 py-2 font-mono">{r.currency}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{trimRate(r.aedPerUnit)}</td>
+                  <td className="px-4 py-2 text-right">
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       disabled={busy}
                       aria-label={`Remove the ${r.currency} rate of ${formatDay(r.rateDate)}`}
                       onClick={() => onRemove(r.id, `${r.currency} ${formatDay(r.rateDate)}`)}
@@ -239,7 +238,7 @@ function ManualRatesCard({
               ))}
               {overview?.manual.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">
+                  <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
                     No rates entered by hand.
                   </td>
                 </tr>
@@ -283,9 +282,9 @@ function CheckRateCard() {
           The rate a document of this date would use: its own day, or the closest earlier one.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-4">
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => void submit(e)}>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="fx-check-date">Date</Label>
             <Input
               id="fx-check-date"
@@ -295,7 +294,7 @@ function CheckRateCard() {
               className="w-44"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="fx-check-from">From</Label>
             <Input
               id="fx-check-from"
@@ -305,7 +304,7 @@ function CheckRateCard() {
               className="w-24 uppercase"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="fx-check-to">To</Label>
             <Input
               id="fx-check-to"

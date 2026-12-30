@@ -50,7 +50,7 @@ export function ProductPrices() {
   }, [id]);
 
   return (
-    <div className="flex flex-col gap-4" aria-busy={data === null && error === null}>
+    <div className="flex flex-col gap-section" aria-busy={data === null && error === null}>
       <BackLink target={back} />
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -72,7 +72,7 @@ function PricesView({ data }: { data: Prices }) {
   return (
     <>
       <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="page-title">{data.name}</h1>
           <DisplayCurrencyBadge currency={currency} />
         </div>
@@ -80,7 +80,7 @@ function PricesView({ data }: { data: Prices }) {
       </div>
 
       {extremes && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
           <NumberCard
             label={`Latest, per ${unitWord(unit)}`}
             value={extremes.latest.unitPrice}
@@ -124,10 +124,10 @@ function PricesView({ data }: { data: Prices }) {
             {data.stores.map((s, i) => (
               <li
                 key={s.merchantId ?? "none"}
-                className="flex items-center justify-between gap-3 py-2"
+                className="flex items-center justify-between gap-2 py-2"
                 data-testid="store"
               >
-                <span className="flex min-w-0 items-center gap-3">
+                <span className="flex min-w-0 items-center gap-2">
                   <span className="w-4 shrink-0 text-xs text-muted-foreground tabular-nums">
                     {i + 1}
                   </span>

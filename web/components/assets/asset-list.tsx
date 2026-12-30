@@ -116,7 +116,7 @@ export function AssetList() {
   const hidden = data ? data.items.filter((r) => r.status !== "owned").length : 0;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-section">
       <h1 className="page-title">Assets and warranties</h1>
 
       {data && data.items.length > 0 && (
@@ -132,7 +132,7 @@ export function AssetList() {
                 data-testid={`count-${status}`}
                 onClick={() => go({ warranty: active ? "" : status })}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-sm transition-colors",
+                  "inline-flex h-10 items-center gap-1 rounded-full border px-4 text-sm transition-colors md:h-8",
                   active ? "border-foreground bg-foreground text-background" : "hover:bg-muted",
                 )}
               >
@@ -164,7 +164,7 @@ export function AssetList() {
       {data && data.items.length > 0 && (
         <form
           role="search"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+          className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6"
           onSubmit={(e) => {
             e.preventDefault();
             typed.current = false;
@@ -175,7 +175,7 @@ export function AssetList() {
             <Label htmlFor="asset-search">Search</Label>
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden
               />
               <Input
@@ -205,7 +205,7 @@ export function AssetList() {
             options={facets.shops}
             onChange={(shop) => go({ shop })}
           />
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="asset-from">Bought from</Label>
             <Input
               id="asset-from"
@@ -215,7 +215,7 @@ export function AssetList() {
               onChange={(e) => go({ boughtFrom: e.target.value })}
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="asset-to">Bought to</Label>
             <Input
               id="asset-to"
@@ -274,13 +274,13 @@ export function AssetList() {
       {rows.length > 0 && (
         <>
           {/* Phones: one card per item. */}
-          <ul className="flex flex-col gap-2 sm:hidden">
+          <ul className="flex flex-col gap-row sm:hidden">
             {rows.map((row) => (
               <li key={row.id}>
                 <Link
                   href={assetHref(row.id, query)}
                   data-testid="asset-card"
-                  className="flex flex-col gap-1 rounded-xl border p-3 hover:bg-muted/50"
+                  className="flex flex-col gap-1 rounded-xl border p-4 hover:bg-muted/50"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-medium">{row.item}</span>
@@ -317,7 +317,7 @@ export function AssetList() {
                       state={sort}
                       onSort={sortBy}
                       numeric={col.numeric}
-                      className="px-3 py-2 font-medium"
+                      className="px-4 py-2 font-medium"
                     />
                   ))}
                 </tr>
@@ -325,7 +325,7 @@ export function AssetList() {
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id} data-testid="asset-row" className="border-t">
-                    <td className="px-3 py-2">
+                    <td className="px-4 py-2">
                       <Link
                         href={assetHref(row.id, query)}
                         className="font-medium hover:underline"
@@ -337,7 +337,7 @@ export function AssetList() {
                         <div className="text-xs text-muted-foreground">{brandModel(row)}</div>
                       )}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-4 py-2">
                       {row.merchant ?? "Unknown merchant"}
                       {row.paidWith && (
                         <div
@@ -348,17 +348,17 @@ export function AssetList() {
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
-                    <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                    <td className="px-4 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap tabular-nums">
                       {assetPrice(row)}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-4 py-2">
                       <WarrantyChip row={row} />
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
+                    <td className="px-4 py-2 whitespace-nowrap">
                       {row.warrantyEndsOn ? formatInvoiceDate(row.warrantyEndsOn) : "-"}
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                    <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">
                       {sourceLabel(row.warrantySource)}
                     </td>
                   </tr>
@@ -389,7 +389,7 @@ function Choice({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-field">
       <Label htmlFor={id}>{label}</Label>
       <NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">All</option>
@@ -430,7 +430,7 @@ function Amount({
     if (clean !== value) onChange(clean);
   };
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-field">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}

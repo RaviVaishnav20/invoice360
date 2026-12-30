@@ -21,7 +21,7 @@ export function DiningPanel({ data, className }: { data: Dining; className?: str
         <p className="text-sm text-muted-foreground">No meals out in this range.</p>
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
             <Stat
               label="Eating out"
               value={shownAmount(data.spend, currency)}
@@ -36,7 +36,7 @@ export function DiningPanel({ data, className }: { data: Dining; className?: str
             />
             <div className="col-span-2 text-xs" data-testid="dining-extras">
               <dt className="sr-only">Tips and service charges</dt>
-              <dd className="flex flex-wrap gap-x-3 text-muted-foreground tabular-nums">
+              <dd className="flex flex-wrap gap-x-4 text-muted-foreground tabular-nums">
                 <span>
                   Tips{" "}
                   <span className="font-medium text-foreground">
