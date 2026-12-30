@@ -27,9 +27,9 @@ export function BehindChip({
   const label = behindLabel(selector, name);
   const leftOut = exclusionSummary(exclusions);
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm" data-testid="behind">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" data-testid="behind">
       <span
-        className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pr-1 pl-2.5 text-xs font-medium text-primary"
+        className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-1 pr-1 pl-2 text-xs font-medium text-primary"
         data-testid="behind-chip"
       >
         {label}
@@ -39,7 +39,7 @@ export function BehindChip({
           className="flex size-5 items-center justify-center rounded-full hover:bg-primary/15"
           aria-label={`Clear ${label}`}
         >
-          <X className="size-3.5" aria-hidden />
+          <X className="size-4" aria-hidden />
         </button>
       </span>
       {leftOut.length > 0 && (

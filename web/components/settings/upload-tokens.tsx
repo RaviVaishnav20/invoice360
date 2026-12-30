@@ -102,7 +102,7 @@ export function UploadTokens() {
       </p>
 
       {made && (
-        <div className="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3" role="status">
+        <div className="flex flex-col gap-4 rounded-lg border bg-muted/40 p-4" role="status">
           <p className="text-sm font-medium">Copy this token now. It won&apos;t be shown again.</p>
           <CopyField
             label="Token"
@@ -129,7 +129,7 @@ export function UploadTokens() {
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border">
           {tokens.map((t) => (
-            <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2">
+            <li key={t.id} className="flex items-center justify-between gap-2 px-4 py-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{t.label}</p>
                 <p className="text-xs text-muted-foreground">
@@ -141,7 +141,6 @@ export function UploadTokens() {
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 onClick={() => revoke(t)}
                 aria-label={`Revoke ${t.label}`}
               >
@@ -194,10 +193,10 @@ function CopyField({
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">{label}</span>
       <div className="flex gap-2">
-        <code className="min-w-0 flex-1 truncate rounded border bg-background px-2 py-1.5 text-xs">
+        <code className="min-w-0 flex-1 truncate rounded border bg-background px-2 py-2 text-xs">
           {value}
         </code>
-        <Button type="button" variant="outline" size="sm" onClick={onCopy}>
+        <Button type="button" variant="outline" onClick={onCopy}>
           {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           {copied ? "Copied" : "Copy"}
         </Button>

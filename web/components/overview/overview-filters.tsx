@@ -77,14 +77,14 @@ export function OverviewFilterBar({
       {summary.map((text) => (
         <span
           key={text}
-          className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground"
+          className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"
           data-testid="filter-chip"
         >
           {text}
         </span>
       ))}
       {hasExclusions(draft) && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => change(NO_EXCLUSIONS)}>
+        <Button type="button" variant="ghost" onClick={() => change(NO_EXCLUSIONS)}>
           Clear filters
         </Button>
       )}
@@ -109,7 +109,7 @@ function FilterSheet({
 }) {
   return (
     <>
-      <SheetTrigger render={<Button type="button" variant="outline" size="sm" />}>
+      <SheetTrigger render={<Button type="button" variant="outline" />}>
         <SlidersHorizontal className="size-4" aria-hidden />
         Filters
       </SheetTrigger>
@@ -348,18 +348,18 @@ function CheckRow({
 }) {
   return (
     <label
-      className="flex cursor-pointer items-start gap-3 rounded-md px-1 py-1.5 text-sm hover:bg-muted/50 has-disabled:cursor-default has-disabled:opacity-60"
-      style={{ paddingLeft: `${0.25 + depth * 1.25}rem` }}
+      className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-2 text-sm hover:bg-muted/50 has-disabled:cursor-default has-disabled:opacity-60"
+      style={{ paddingLeft: `${0.25 + depth * 1.5}rem` }}
       data-testid={testId}
     >
       <input
         type="checkbox"
-        className="mt-0.5 size-4 shrink-0"
+        className="mt-1 size-4 shrink-0"
         checked={checked}
         disabled={disabled}
         onChange={onToggle}
       />
-      <span className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+      <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
         <span className="truncate">{label}</span>
         {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
       </span>

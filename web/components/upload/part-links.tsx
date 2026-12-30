@@ -14,14 +14,13 @@ export function PartLinks({
 }) {
   if (parts.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-1.5" aria-label="Parts">
+    <ul className="flex flex-wrap gap-2" aria-label="Parts">
       {parts.map((part, i) => {
         const pages = partName(parts, i);
         return (
           <li key={part.id}>
             <Button
               type="button"
-              size="sm"
               variant="outline"
               data-testid="split-part"
               aria-label={`Open part ${i + 1}, ${pages}`}

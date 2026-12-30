@@ -1157,21 +1157,30 @@ secondary columns stay in the background.
 
 ### S-35.2 Eight-point grid
 
-**Status:** To do · **Size:** L · **Depends on:** S-35.1 · **Architecture:** §12
+**Status:** Ready for test · **Size:** L · **Depends on:** S-35.1 · **Architecture:** §12
 
 **Story:** As a user, I want spacing that is even everywhere, so pages look ordered.
 
 **Tasks**
-- [ ] Every gap, padding, margin and fixed height in the app is a multiple of 8px, with 4px
+- [x] Every gap, padding, margin and fixed height in the app is a multiple of 8px, with 4px
   allowed inside a control (icon to text, label to field). No `0.5`, `1.5`, `2.5`, `3`, `3.5`,
   `5` or arbitrary spacing values.
-- [ ] One spacing for each job, as named values: page padding, between sections, inside a card,
+- [x] One spacing for each job, as named values: page padding, between sections, inside a card,
   between a card's rows, between a label and its field.
-- [ ] Controls (buttons, inputs, selects) are 32 or 40px high; phone touch targets at least 40px.
+- [x] Controls (buttons, inputs, selects) are 32 or 40px high; phone touch targets at least 40px.
 
 **Acceptance criteria:** a Vitest check over `web/app` and `web/components` that fails on a
 spacing class off the grid. Playwright: on each tab the cards' padding and gaps measure as
 multiples of 8.
+
+**How it was built:** the rule is `web/lib/spacing-grid.ts` (0, 4px and multiples of 8; icons on
+the 4px step up to 24px; lengths relative to the screen or the safe area are left alone; widths are
+not checked, since columns follow their content). The static check can't tell the inside of a
+control, so it allows 4px anywhere and the Playwright check holds cards to 8. 12px, the commonest
+value off the grid, became 16px as a box's or a cell's padding and 8px between rows or neighbouring
+controls. Button sizes `xs` and `sm` are gone: controls are 32px, and 40px on a phone. The email
+list's tick, retry and menu targets are 48px (they were 44px), and the phone's bottom bar is 56px.
+Left small on purpose: the remove buttons drawn on a photo or inside a chip (24px).
 
 **Test it:** open each tab on a laptop and a phone: cards line up and gaps repeat.
 

@@ -38,8 +38,8 @@ export function ContractDetail() {
   const back = useBackTarget("/recurring");
   const { id: contractId } = useParams<{ id: string }>();
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-section">
+      <div className="flex items-center gap-2">
         <BackLink target={back} />
       </div>
       <ContractView contractId={contractId} />
@@ -170,12 +170,12 @@ function ContractEditor({
         <h1 className="min-w-0 truncate page-title" data-testid="contract-title">
           {contractTitle(contract)}
         </h1>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+        <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
           Contract
         </span>
         {contract.reviewed && <span className="text-xs text-muted-foreground">Reviewed</span>}
       </div>
-      <div className="-mt-2 flex flex-col gap-0.5 text-sm" data-testid="contract-summary">
+      <div className="-mt-2 flex flex-col gap-1 text-sm" data-testid="contract-summary">
         <p className="font-medium">{formatFee(contract)}</p>
         {until && (
           <p>
@@ -192,11 +192,11 @@ function ContractEditor({
           </p>
         )}
       </div>
-      <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm" role="note">
+      <p className="rounded-lg border bg-muted/40 px-4 py-4 text-sm" role="note">
         A contract isn&apos;t counted as spending. Its bills are.
       </p>
 
-      <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2" disabled={!editable}>
+      <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2" disabled={!editable}>
         <legend className="sr-only">Terms</legend>
         <TextField field="provider" form={form} onChange={set} />
         <SelectField field="service" options={SERVICES} form={form} onChange={set} />
@@ -221,7 +221,7 @@ function ContractEditor({
         <TextField field="account_last4" form={form} onChange={set} numeric />
       </fieldset>
 
-      <div className="flex items-center gap-3 border-t pt-3">
+      <div className="flex items-center gap-2 border-t pt-4">
         <Button type="submit" disabled={!dirty || saving || !editable} data-testid="contract-save">
           {saving ? "Saving…" : "Save"}
         </Button>
@@ -255,7 +255,7 @@ function TextField({
 }) {
   const id = `contract-${field}`;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-field">
       <Label htmlFor={id}>{FIELD_LABELS[field]}</Label>
       <Input
         id={id}
@@ -283,7 +283,7 @@ function SelectField({
 }) {
   const id = `contract-${field}`;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-field">
       <Label htmlFor={id}>{FIELD_LABELS[field]}</Label>
       <NativeSelect
         id={id}

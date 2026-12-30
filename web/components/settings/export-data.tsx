@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 /** Download everything as Excel or CSV (S-33.4). The files are built by the API. */
 export function ExportData() {
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
         A sheet each for your monthly summary, invoices, line items, transactions, spend ledger,
         warranties and trips. Account numbers show the last 4 digits only.
@@ -20,7 +20,7 @@ export function ExportData() {
             download
             title={option.hint}
             data-testid={`export-${option.format}`}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+            className={cn(buttonVariants({ variant: "outline" }))}
           >
             <Download aria-hidden />
             {option.label}

@@ -1442,6 +1442,25 @@ In a table the columns that identify the row (merchant, amount) are in the foreg
 the rest are grey. A page has at most one filled button, its main action. In the sidebar the page
 being shown is filled and semibold; the other tabs are grey.
 
+**Spacing (S-35.2, `web/app/globals.css`):** every gap, padding, margin, fixed height and offset is
+a multiple of 8px; 4px is only for the inside of a control (icon to text, label to field), and
+icons are 12, 16, 20 or 24px. The spacing of each job has a name, used as `p-page`,
+`gap-section` and so on; anything else is a step of the grid (`2`, `4`, `6`, `8` ...), never a
+half step, `3`, `5` or an arbitrary length.
+
+| Name | Size | Used for |
+|---|---|---|
+| `page` | 16px, 32px from a tablet up | Padding around a page (`<main>`) |
+| `section` | 24px | Between the sections of a page |
+| `card` | 16px | Inside a card: its padding, and between its header and content |
+| `row` | 8px | Between the rows of a card or a list |
+| `field` | 4px | Between a label and its field |
+
+Buttons, inputs and selects are 32px high, and 40px on a phone (and with `size="lg"`), so a touch
+target is at least 40px; there are no smaller button sizes. `web/lib/spacing-grid.test.ts` fails
+on a class or a literal inline style off the grid (widths are not checked), and
+`web/e2e/grid.spec.ts` measures the cards and controls of every tab.
+
 ## 13. Users, roles and admin visibility
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.

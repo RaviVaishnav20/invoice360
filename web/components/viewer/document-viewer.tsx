@@ -90,10 +90,10 @@ export function DocumentViewer({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="document-viewer">
-      <div className="flex flex-wrap items-center gap-1 border-b px-3 py-2">
+      <div className="flex flex-wrap items-center gap-1 border-b px-4 py-2">
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label="Previous page"
           disabled={page <= 1}
           onClick={() => goTo(page - 1)}
@@ -105,17 +105,17 @@ export function DocumentViewer({
         </span>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label="Next page"
           disabled={page >= pageCount}
           onClick={() => goTo(page + 1)}
         >
           <ChevronRight />
         </Button>
-        <div className="mx-1 h-5 w-px bg-border" aria-hidden />
+        <div className="mx-1 h-4 w-px bg-border" aria-hidden />
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label="Zoom out"
           disabled={view.zoom <= MIN_ZOOM}
           onClick={() => setView((v) => ({ ...v, zoom: zoomOut(v.zoom) }))}
@@ -127,7 +127,7 @@ export function DocumentViewer({
         </span>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label="Zoom in"
           disabled={view.zoom >= MAX_ZOOM}
           onClick={() => setView((v) => ({ ...v, zoom: zoomIn(v.zoom) }))}
@@ -136,7 +136,7 @@ export function DocumentViewer({
         </Button>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label="Rotate"
           onClick={() => setView((v) => ({ ...v, rotation: rotateRight(v.rotation) }))}
         >
@@ -144,7 +144,7 @@ export function DocumentViewer({
         </Button>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label="Reset view"
           onClick={() => setView(INITIAL_VIEW)}
         >
@@ -157,7 +157,7 @@ export function DocumentViewer({
             rel="noopener"
             className="ml-auto inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           >
-            Open file <ExternalLink className="size-3.5" aria-hidden />
+            Open file <ExternalLink className="size-4" aria-hidden />
           </a>
         )}
       </div>

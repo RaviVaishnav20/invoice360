@@ -141,14 +141,14 @@ export function NotificationBell({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={bellLabel(count)}
-        className="relative flex size-9 shrink-0 items-center justify-center rounded-lg text-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="relative flex size-10 shrink-0 items-center justify-center rounded-lg text-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <Bell className="size-5" aria-hidden />
         {badge && (
           <span
             aria-hidden
             data-testid="notification-badge"
-            className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-white"
+            className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] leading-none font-semibold text-white"
           >
             {badge}
           </span>
@@ -166,9 +166,9 @@ export function NotificationBell({
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         {feed === null ? (
-          <p className="px-1.5 py-4 text-center text-sm text-muted-foreground">Loading…</p>
+          <p className="px-2 py-4 text-center text-sm text-muted-foreground">Loading…</p>
         ) : feed.items.length === 0 ? (
-          <p className="px-1.5 py-4 text-center text-sm text-muted-foreground">No notifications</p>
+          <p className="px-2 py-4 text-center text-sm text-muted-foreground">No notifications</p>
         ) : (
           <DropdownMenuGroup>
             {feed.items.map((n) => {
@@ -185,9 +185,9 @@ export function NotificationBell({
                 >
                   <span
                     aria-hidden
-                    className={cn("mt-1.5 size-2 shrink-0 rounded-full", unread && "bg-primary")}
+                    className={cn("mt-2 size-2 shrink-0 rounded-full", unread && "bg-primary")}
                   />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className={cn("text-sm break-words", unread && "font-semibold")}>
                       {n.title}
                       {unread && <span className="sr-only"> (unread)</span>}

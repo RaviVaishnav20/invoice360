@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Scan · Invoice 360" };
 
 export default function ScanPage() {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-md flex-col gap-section">
       <h1 className="page-title">Scan</h1>
       <Suspense>
         <ScanScreen />

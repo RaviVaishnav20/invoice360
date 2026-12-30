@@ -60,14 +60,14 @@ export function DueCard({ due, today }: { due: CardDue; today: string }) {
   // From the reminder's window (3 days before) on, and when overdue.
   const urgent = !due.isPaid && daysUntil(due.dueDate, today) <= DUE_SOON_DAYS;
   return (
-    <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-3 text-sm" data-testid="card-due">
+    <div className="flex flex-col gap-1 rounded-lg bg-muted/50 p-4 text-sm" data-testid="card-due">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span>
           Payment due <span className="font-medium">{formatInvoiceDate(due.dueDate)}</span>
         </span>
         <span
           className={cn(
-            "rounded-full px-2 py-0.5 text-xs font-medium",
+            "rounded-full px-2 py-1 text-xs font-medium",
             due.isPaid
               ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
               : urgent
@@ -78,7 +78,7 @@ export function DueCard({ due, today }: { due: CardDue; today: string }) {
           {label}
         </span>
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 tabular-nums">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 tabular-nums">
         <dt className="text-muted-foreground">Total due</dt>
         <dd className="text-right">{aedFirst(due.totalDue, due.currency, due.totalDueAed)}</dd>
         <dt className="text-muted-foreground">Minimum</dt>
@@ -253,7 +253,7 @@ function FeeList({ summary }: { summary: AccountSummary }) {
   ] as const;
   return (
     <dl
-      className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-sm tabular-nums"
+      className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums"
       data-testid="fees"
     >
       {rows.map(([label, value]) => (
@@ -274,7 +274,7 @@ function MovedList({ summary }: { summary: AccountSummary }) {
   return (
     <ul className="flex flex-col gap-1 text-sm" data-testid="moved">
       {summary.moved.map((m) => (
-        <li key={m.accountId} className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <li key={m.accountId} className="flex flex-wrap items-baseline justify-between gap-x-4">
           <span className="min-w-0 truncate">{m.name}</span>
           <span className="shrink-0 text-right tabular-nums">
             {Number(m.sentAed) !== 0 && <span>Sent {aed(m.sentAed)}</span>}
@@ -303,7 +303,7 @@ export function AccountDetail({
   coverage: ReactNode;
 }) {
   return (
-    <div className="grid gap-5 border-t pt-4 md:grid-cols-2" data-testid="account-detail">
+    <div className="grid gap-6 border-t pt-4 md:grid-cols-2" data-testid="account-detail">
       {!isCreditCard && (
         <Section title="Balance">
           <BalanceTrend summary={summary} currency={currency} />

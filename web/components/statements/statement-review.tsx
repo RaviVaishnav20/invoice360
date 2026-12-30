@@ -94,7 +94,7 @@ export function StatementReview() {
   const back = useBackTarget("/accounts");
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
         <BackLink target={back} />
       </div>
       <StatementView statementId={statementId} />
@@ -202,7 +202,7 @@ function Summary({ statement }: { statement: Statement }) {
         <h1 className="min-w-0 truncate page-title" data-testid="statement-title">
           {statement.accountLabel ?? "Statement"}
         </h1>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+        <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
           {statement.accountType === "credit_card" ? "Card statement" : "Bank statement"}
         </span>
       </div>
@@ -216,7 +216,7 @@ function Summary({ statement }: { statement: Statement }) {
         role="status"
         data-testid="statement-check-summary"
         className={cn(
-          "rounded-lg border px-4 py-3 text-sm",
+          "rounded-lg border px-4 py-4 text-sm",
           failed
             ? "border-destructive/40 bg-destructive/5 text-destructive"
             : "bg-muted/40 text-foreground",
@@ -279,12 +279,12 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
   return (
     <form
       onSubmit={(e) => void save(e)}
-      className="flex flex-col gap-3 rounded-lg border p-4"
+      className="flex flex-col gap-4 rounded-lg border p-4"
       data-testid="statement-totals"
     >
       <h2 className="section-title">Totals</h2>
       {statement.checks.length > 0 && (
-        <ul className="flex flex-col gap-1.5" aria-label="Checks">
+        <ul className="flex flex-col gap-row" aria-label="Checks">
           {statement.checks.map((c) => (
             <li
               key={c.name}
@@ -294,12 +294,9 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
               data-ok={c.ok}
             >
               {c.ok ? (
-                <Check className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Adds up" />
+                <Check className="mt-1 size-4 shrink-0 text-emerald-600" aria-label="Adds up" />
               ) : (
-                <X
-                  className="mt-0.5 size-4 shrink-0 text-destructive"
-                  aria-label="Doesn't add up"
-                />
+                <X className="mt-1 size-4 shrink-0 text-destructive" aria-label="Doesn't add up" />
               )}
               <span className="flex flex-col">
                 <span className={cn(!c.ok && "text-destructive")}>{checkLabel(c.name)}</span>
@@ -314,14 +311,14 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
         </ul>
       )}
       <fieldset
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2"
         disabled={!statement.editable || saving}
       >
         <legend className="sr-only">Printed totals</legend>
         {fields.map((field) => {
           const id = `statement-${field}`;
           return (
-            <div key={field} className="flex flex-col gap-1">
+            <div key={field} className="flex flex-col gap-field">
               <Label htmlFor={id}>{HEADER_LABELS[field]}</Label>
               <Input
                 id={id}
@@ -336,10 +333,9 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
           );
         })}
       </fieldset>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2">
         <Button
           type="submit"
-          size="sm"
           disabled={!dirty || saving || !statement.editable}
           data-testid="statement-totals-save"
         >
@@ -418,7 +414,7 @@ function TransferPrompts({
     <section
       id="transfers"
       aria-label="Transfers to check"
-      className="flex scroll-mt-6 flex-col gap-3 rounded-lg border p-4"
+      className="flex scroll-mt-6 flex-col gap-4 rounded-lg border p-4"
     >
       <h2 className="section-title">
         Transfers to check{" "}
@@ -435,13 +431,13 @@ function TransferPrompts({
             <li
               key={prompt.id}
               data-testid="transfer-prompt"
-              className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0"
+              className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0"
             >
               {row && (
                 <button
                   type="button"
                   onClick={() => onShowPage(row.amountPageNo)}
-                  className="flex min-w-0 items-baseline justify-between gap-3 text-left text-sm hover:underline"
+                  className="flex min-w-0 items-baseline justify-between gap-2 text-left text-sm hover:underline"
                 >
                   <span className="min-w-0 truncate">
                     <span className="text-muted-foreground">
@@ -493,7 +489,6 @@ function TransferPrompts({
                 {canAddAccount(prompt) && (
                   <Button
                     type="button"
-                    size="sm"
                     disabled={busy}
                     onClick={() => void answer(prompt, "add-account")}
                   >
@@ -506,7 +501,6 @@ function TransferPrompts({
                 {prompt.state === "waiting" && changing !== prompt.id && (
                   <Button
                     type="button"
-                    size="sm"
                     variant="outline"
                     disabled={busy}
                     onClick={() => setChanging(prompt.id)}
@@ -517,7 +511,6 @@ function TransferPrompts({
                 {changing === prompt.id && (
                   <Button
                     type="button"
-                    size="sm"
                     variant="ghost"
                     disabled={busy}
                     onClick={() => setChanging(null)}
@@ -527,7 +520,6 @@ function TransferPrompts({
                 )}
                 <Button
                   type="button"
-                  size="sm"
                   variant="outline"
                   disabled={busy}
                   onClick={() => void answer(prompt, "not-mine")}
@@ -569,7 +561,7 @@ function AccountPicker({
 }) {
   const id = `prompt-account-${prompt.id}`;
   return (
-    <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-72">
+    <div className="flex w-full min-w-0 flex-col gap-2 sm:w-72">
       <Label htmlFor={id} className="text-xs text-muted-foreground">
         Which account did it go to?
       </Label>
@@ -757,7 +749,7 @@ function Rows({
                       {rowTags(row).map((tag) => (
                         <span
                           key={tag.key}
-                          className="mr-1 mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-xs"
+                          className="mr-1 mt-1 inline-block rounded bg-muted px-2 py-1 text-xs"
                           data-testid={`${tag.key}-row`}
                           title={tag.title}
                         >
@@ -784,14 +776,14 @@ function Rows({
                         )}
                       </td>
                     )}
-                    <td className="px-2 py-1 pr-3">
+                    <td className="px-2 py-1 pr-4">
                       <div className="flex flex-col items-end gap-1">
                         {row.debit && (
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className={cn("size-7", row.payment && "text-primary")}
+                            className={cn(row.payment && "text-primary")}
                             aria-label={`Invoices paid by row ${row.rowNo}`}
                             aria-expanded={paying === row.id}
                             onClick={(e) => {
@@ -800,14 +792,13 @@ function Rows({
                               setPaying(paying === row.id ? null : row.id);
                             }}
                           >
-                            <Link2 className="size-3.5" aria-hidden />
+                            <Link2 className="size-4" aria-hidden />
                           </Button>
                         )}
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="size-7"
                           aria-label={`Edit row ${row.rowNo}`}
                           disabled={!statement.editable}
                           onClick={(e) => {
@@ -816,7 +807,7 @@ function Rows({
                             setEditing(editing === row.id ? null : row.id);
                           }}
                         >
-                          <Pencil className="size-3.5" aria-hidden />
+                          <Pencil className="size-4" aria-hidden />
                         </Button>
                       </div>
                     </td>
@@ -825,7 +816,7 @@ function Rows({
                     <tr className="border-b bg-muted/30">
                       <td colSpan={columns} className="p-0">
                         {/* As wide as the visible part of the table, however wide it scrolls. */}
-                        <div className="sticky left-0 w-[100cqw] px-4 py-3">
+                        <div className="sticky left-0 w-[100cqw] px-4 py-2">
                           <PaymentLinks side="txn" id={row.id} onChanged={onReload} />
                         </div>
                       </td>
@@ -834,7 +825,7 @@ function Rows({
                   {editing === row.id && (
                     <tr className="border-b bg-muted/30">
                       <td colSpan={columns} className="p-0">
-                        <div className="sticky left-0 w-[100cqw] px-4 py-3">
+                        <div className="sticky left-0 w-[100cqw] px-4 py-2">
                           <RowEditor
                             key={`${row.id}:${row.debit}:${row.credit}:${row.balance}`}
                             statementId={statement.id}
@@ -907,7 +898,7 @@ function RowEditor({
   const field = (name: keyof RowForm, label: string, numeric = false, type = "text") => {
     const id = `row-${row.rowNo}-${name}`;
     return (
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-field">
         <Label htmlFor={id}>{label}</Label>
         <Input
           id={id}
@@ -924,12 +915,12 @@ function RowEditor({
   return (
     <form
       onSubmit={(e) => void save(e)}
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-4"
       data-testid="row-editor"
       onClick={(e) => e.stopPropagation()}
     >
       {/* By the table's width, not the screen's: beside the document it is half the screen. */}
-      <div className="grid grid-cols-2 gap-3 @lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 @lg:grid-cols-4">
         {field("date", "Date", false, "date")}
         {field("debit", currency ? `Debit (${currency})` : "Debit", true)}
         {field("credit", currency ? `Credit (${currency})` : "Credit", true)}
@@ -937,15 +928,10 @@ function RowEditor({
         <div className="col-span-2 @lg:col-span-4">{field("description", "Description")}</div>
       </div>
       <div className="flex items-center gap-2">
-        <Button
-          type="submit"
-          size="sm"
-          disabled={saving || !isDirty(form, saved)}
-          data-testid="row-save"
-        >
+        <Button type="submit" disabled={saving || !isDirty(form, saved)} data-testid="row-save">
           {saving ? "Saving…" : "Save row"}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         {error && (

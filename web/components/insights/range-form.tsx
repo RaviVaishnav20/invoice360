@@ -27,7 +27,7 @@ export function InsightsRangeForm({
   const isFiltered = Boolean(range.dateFrom || range.dateTo);
   return (
     <form
-      className="flex flex-wrap items-center gap-x-3 gap-y-2"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2"
       onSubmit={(e) => e.preventDefault()}
       aria-label="Date range"
     >
@@ -38,7 +38,7 @@ export function InsightsRangeForm({
         <Input
           id={`${idPrefix}-from`}
           type="date"
-          className="h-8 w-38"
+          className="w-38"
           value={range.dateFrom || shown?.dateFrom || ""}
           onChange={(e) => go({ ...range, dateFrom: e.target.value })}
         />
@@ -50,13 +50,13 @@ export function InsightsRangeForm({
         <Input
           id={`${idPrefix}-to`}
           type="date"
-          className="h-8 w-38"
+          className="w-38"
           value={range.dateTo || shown?.dateTo || ""}
           onChange={(e) => go({ ...range, dateTo: e.target.value })}
         />
       </div>
       {isFiltered && (
-        <Button type="button" variant="ghost" size="sm" onClick={() => go(DEFAULT_INSIGHTS_RANGE)}>
+        <Button type="button" variant="ghost" onClick={() => go(DEFAULT_INSIGHTS_RANGE)}>
           Last 12 months
         </Button>
       )}

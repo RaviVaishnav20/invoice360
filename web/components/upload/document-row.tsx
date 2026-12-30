@@ -36,10 +36,10 @@ export function DocumentRow({
         <button
           type="button"
           onClick={onOpen}
-          className="flex min-w-0 flex-1 items-center gap-3 p-2.5 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
+          className="flex min-w-0 flex-1 items-center gap-2 p-2 text-left hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
         >
           <Thumbnail url={thumbnailUrl(doc)} />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="truncate text-sm font-medium">{doc.filename}</span>
             <span className="text-xs text-muted-foreground">
               {timeAgo(doc.createdAt, now)}
@@ -64,10 +64,10 @@ export function DocumentRow({
           </div>
           <StatusChip status={doc.status} />
         </button>
-        {action && <div className="shrink-0 pr-2.5">{action}</div>}
+        {action && <div className="shrink-0 pr-2">{action}</div>}
       </div>
-      {/* Lined up with the name: past the thumbnail (3rem), its gap (0.75rem) and padding. */}
-      {footer && <div className="pb-2.5 pl-[4.375rem] pr-2.5">{footer}</div>}
+      {/* Lined up with the name: past the thumbnail (3rem), its gap and the padding (0.5rem each). */}
+      {footer && <div className="pb-2 pl-16 pr-2">{footer}</div>}
     </li>
   );
 }

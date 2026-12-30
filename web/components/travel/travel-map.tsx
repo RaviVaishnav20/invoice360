@@ -327,7 +327,7 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
       <div className="relative overflow-hidden rounded-xl border bg-(--sea)">
         <div
           ref={surface}
-          className="h-[26rem] touch-none select-none sm:h-[34rem]"
+          className="h-104 touch-none select-none sm:h-136"
           style={{ cursor: "grab" }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -480,12 +480,12 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
         </div>
 
         {view && size && data.points.length === 0 && (
-          <p className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 rounded-full border bg-card/90 px-3 py-1.5 text-sm text-muted-foreground">
+          <p className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 rounded-full border bg-card/90 px-4 py-2 text-sm text-muted-foreground">
             No places to show for these filters.
           </p>
         )}
 
-        <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-lg border bg-card shadow-sm">
+        <div className="absolute top-4 right-4 flex flex-col overflow-hidden rounded-lg border bg-card shadow-sm">
           <ZoomButton label="Zoom in" icon={Plus} onClick={() => zoom(2)} />
           <ZoomButton label="Zoom out" icon={Minus} onClick={() => zoom(0.5)} />
           <ZoomButton
@@ -497,7 +497,7 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
 
         {lit && (
           <div
-            className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col gap-1 rounded-lg border bg-card/95 p-3 text-sm shadow-md sm:right-auto sm:max-w-xs sm:min-w-56"
+            className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col gap-1 rounded-lg border bg-card/95 p-4 text-sm shadow-md sm:right-auto sm:max-w-xs sm:min-w-56"
             role="status"
             data-testid="map-card"
           >
@@ -510,13 +510,13 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {modes.map((mode) => (
-          <span key={mode} className="flex items-center gap-1.5">
+          <span key={mode} className="flex items-center gap-2">
             <ModeKey mode={mode} />
             {modeLabel(mode)}
           </span>
         ))}
         {data.cities.length > 0 && (
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-2">
             <span
               className="size-3 rounded-full border border-foreground/70 bg-foreground/15"
               aria-hidden
@@ -525,7 +525,7 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
           </span>
         )}
         {data.countries.length > 0 && (
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-2">
             <span className="size-3 rounded-[3px] bg-(--visited)" aria-hidden />
             Countries visited
           </span>
@@ -558,7 +558,7 @@ function ZoomButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex size-8 items-center justify-center border-b text-muted-foreground last:border-b-0 hover:bg-muted hover:text-foreground"
+      className="flex size-10 items-center justify-center border-b text-muted-foreground last:border-b-0 hover:bg-muted hover:text-foreground md:size-8"
     >
       <Icon className="size-4" aria-hidden />
     </button>
@@ -615,7 +615,7 @@ function RouteCard({ route, person }: { route: MapRoute; person: string }) {
       <p className="font-medium">
         {placeTitle(route.a)} ↔ {placeTitle(route.b)}
       </p>
-      <p className="flex items-center gap-1.5">
+      <p className="flex items-center gap-2">
         <ModeKey mode={route.mode} />
         {modeCountLabel(route.mode as Mode, route.journeys)}
       </p>

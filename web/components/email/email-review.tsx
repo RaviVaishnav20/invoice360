@@ -316,7 +316,7 @@ export function EmailReview() {
   if (accounts.length === 0) {
     return (
       <Shell>
-        <div className="flex flex-col items-start gap-3 rounded-lg border p-6">
+        <div className="flex flex-col items-start gap-2 rounded-lg border p-6">
           <p className="text-sm">Connect a Gmail account to find bills in your email.</p>
           <Link href={SETTINGS_SECTION} className="text-sm font-medium text-primary underline">
             Go to connected accounts
@@ -352,7 +352,7 @@ export function EmailReview() {
   return (
     <Shell
       action={
-        <Button variant="outline" size="sm" onClick={() => setSearching(true)}>
+        <Button variant="outline" onClick={() => setSearching(true)}>
           <Search aria-hidden />
           New search
         </Button>
@@ -360,11 +360,11 @@ export function EmailReview() {
     >
       {switcher}
       {session.status === "failed" && session.pageNo === 0 ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 p-4">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 p-4">
           <p role="alert" className="flex-1 text-sm text-destructive">
             {session.error ?? "Gmail couldn't be read."}
           </p>
-          <Button variant="outline" size="sm" onClick={() => void retry()}>
+          <Button variant="outline" onClick={() => void retry()}>
             <RotateCw aria-hidden />
             Try again
           </Button>
@@ -383,7 +383,7 @@ export function EmailReview() {
       )}
       {!firstLoad && view && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <p className="text-sm text-muted-foreground" data-testid="page-summary">
               {pageSummary(session, view.page, view.reviewed)}
             </p>
@@ -400,7 +400,6 @@ export function EmailReview() {
             {(hiddenCount > 0 || showHidden) && (
               <Button
                 variant="ghost"
-                size="sm"
                 className="ml-auto"
                 aria-pressed={showHidden}
                 onClick={() => setShowHidden((on) => !on)}
@@ -422,7 +421,7 @@ export function EmailReview() {
                 aria-pressed={filter === f.key}
                 onClick={() => setFilter(f.key)}
                 className={cn(
-                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition-colors",
+                  "inline-flex h-10 md:h-8 shrink-0 items-center gap-2 rounded-full border px-4 text-sm whitespace-nowrap transition-colors",
                   filter === f.key
                     ? "border-primary bg-primary text-primary-foreground"
                     : "hover:bg-muted",
@@ -440,13 +439,12 @@ export function EmailReview() {
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-3 rounded-md bg-muted/50 px-3 py-1.5">
+          <div className="flex items-center gap-2 rounded-md bg-muted/50 px-4 py-2">
             <p className="flex-1 text-sm" data-testid="selected-count">
               {selected.length} selected
             </p>
             <Button
               variant="ghost"
-              size="sm"
               disabled={shown.length === 0}
               onClick={() => void changeTicks(toggleAll(shown))}
             >
@@ -458,17 +456,12 @@ export function EmailReview() {
           {notice && (
             <div
               role="status"
-              className="flex items-center gap-3 rounded-md border px-3 py-1.5"
+              className="flex items-center gap-2 rounded-md border px-4 py-2"
               data-testid="review-notice"
             >
               <p className="min-w-0 flex-1 text-sm break-words">{notice.text}</p>
               {notice.undo && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void notice.undo?.()}
-                >
+                <Button variant="ghost" disabled={busy} onClick={() => void notice.undo?.()}>
                   <Undo2 aria-hidden />
                   Undo
                 </Button>
@@ -512,7 +505,7 @@ export function EmailReview() {
           {/* Stays on screen while the 50 rows scroll: above the phone's bottom navigation (3.5rem
               and the safe area), at the bottom of the window from md up. */}
           <div
-            className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
+            className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
             data-testid="review-actions"
           >
             <Button
@@ -570,7 +563,7 @@ function ViewSwitch({
     { key: "new", label: "New from Gmail" },
   ];
   return (
-    <div role="group" aria-label="View" className="inline-flex self-start rounded-lg border p-0.5">
+    <div role="group" aria-label="View" className="inline-flex self-start rounded-lg border p-1">
       {options.map((o) => (
         <button
           key={o.key}
@@ -578,7 +571,7 @@ function ViewSwitch({
           aria-pressed={view === o.key}
           onClick={() => onChange(o.key)}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm transition-colors",
+            "inline-flex h-10 md:h-8 items-center gap-2 rounded-md px-4 text-sm transition-colors",
             view === o.key
               ? "bg-muted font-medium text-foreground"
               : "text-muted-foreground hover:text-foreground",
@@ -587,7 +580,7 @@ function ViewSwitch({
           {o.label}
           {o.key === "new" && newCount !== null && newCount > 0 && (
             <span
-              className="rounded-full bg-primary px-1.5 text-xs leading-5 text-primary-foreground tabular-nums"
+              className="rounded-full bg-primary px-2 text-xs leading-5 text-primary-foreground tabular-nums"
               data-testid="new-count"
             >
               {newCount}
@@ -601,8 +594,8 @@ function ViewSwitch({
 
 function Shell({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-col gap-section">
+      <div className="flex items-center justify-between gap-2">
         <h1 className="page-title">Email</h1>
         {action}
       </div>
@@ -671,7 +664,7 @@ function SearchForm({
           .
         </p>
       )}
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <Label htmlFor="mail-account">Account</Label>
         <NativeSelect
           id="mail-account"
@@ -687,7 +680,7 @@ function SearchForm({
         </NativeSelect>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <Label htmlFor="mail-preset">Look for</Label>
           <NativeSelect id="mail-preset" value={preset} onChange={(e) => setPreset(e.target.value)}>
             {presets.presets.map((p) => (
@@ -697,7 +690,7 @@ function SearchForm({
             ))}
           </NativeSelect>
         </div>
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <Label htmlFor="mail-range">Dates</Label>
           {since ? (
             <NativeSelect id="mail-range" value="since" disabled>
@@ -720,7 +713,7 @@ function SearchForm({
       </div>
       {ownDates && (
         <div className="grid grid-cols-2 gap-4">
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <Label htmlFor="mail-from">From</Label>
             <Input
               id="mail-from"
@@ -731,7 +724,7 @@ function SearchForm({
               required
             />
           </div>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <Label htmlFor="mail-to">To</Label>
             <Input
               id="mail-to"
@@ -745,7 +738,7 @@ function SearchForm({
         </div>
       )}
       {preset === CUSTOM && (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <Label htmlFor="mail-query">Gmail search</Label>
           <Input
             id="mail-query"

@@ -27,10 +27,10 @@ type Drag =
   | { kind: "resize"; index: number; corner: Corner; box: Box };
 
 const CORNERS: { corner: Corner; className: string }[] = [
-  { corner: "top-left", className: "-top-2.5 -left-2.5 cursor-nwse-resize" },
-  { corner: "top-right", className: "-top-2.5 -right-2.5 cursor-nesw-resize" },
-  { corner: "bottom-left", className: "-bottom-2.5 -left-2.5 cursor-nesw-resize" },
-  { corner: "bottom-right", className: "-right-2.5 -bottom-2.5 cursor-nwse-resize" },
+  { corner: "top-left", className: "-top-2 -left-2 cursor-nwse-resize" },
+  { corner: "top-right", className: "-top-2 -right-2 cursor-nesw-resize" },
+  { corner: "bottom-left", className: "-bottom-2 -left-2 cursor-nesw-resize" },
+  { corner: "bottom-right", className: "-right-2 -bottom-2 cursor-nwse-resize" },
 ];
 
 /**
@@ -142,7 +142,7 @@ export function ReceiptMarker({
         <p role="alert" className="text-sm text-destructive">
           {loadError}
         </p>
-        <Button size="sm" variant="outline" className="self-start" onClick={onCancel}>
+        <Button variant="outline" className="self-start" onClick={onCancel}>
           Back
         </Button>
       </div>
@@ -155,20 +155,16 @@ export function ReceiptMarker({
 
   return (
     <div data-testid="receipt-marker" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-col gap-2 border-b px-4 py-3">
+      <div className="flex flex-col gap-2 border-b px-4 py-4">
         <p className="text-sm text-muted-foreground">
           Drag on the photo to draw a box around each receipt. Drag a box to move it, or its corners
           to resize it.
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            disabled={busy || boxes === null || count === 0}
-            onClick={() => void save()}
-          >
+          <Button disabled={busy || boxes === null || count === 0} onClick={() => void save()}>
             {count === 1 ? "Save 1 receipt" : `Save ${count} receipts`}
           </Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
+          <Button variant="outline" disabled={busy} onClick={onCancel}>
             Cancel
           </Button>
           {busy && (
@@ -220,7 +216,7 @@ export function ReceiptMarker({
                     !drawing && start(e, { kind: "move", index: i, from: point(e), box })
                   }
                 >
-                  <span className="absolute top-1 left-1 rounded bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
+                  <span className="absolute top-1 left-1 rounded bg-primary px-2 text-xs font-medium text-primary-foreground tabular-nums">
                     {n}
                   </span>
                   {!drawing && (
@@ -232,14 +228,14 @@ export function ReceiptMarker({
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => remove(i)}
                       >
-                        <X className="size-3.5" aria-hidden />
+                        <X className="size-4" aria-hidden />
                       </button>
                       {CORNERS.map(({ corner, className }) => (
                         <span
                           key={corner}
                           aria-hidden
                           data-corner={corner}
-                          className={`absolute size-5 rounded-full border-2 border-primary bg-background ${className}`}
+                          className={`absolute size-4 rounded-full border-2 border-primary bg-background ${className}`}
                           onPointerDown={(e) => start(e, { kind: "resize", index: i, corner, box })}
                         />
                       ))}

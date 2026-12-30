@@ -17,12 +17,12 @@ export function PlatformsPanel({ data, className }: { data: Merchants; className
           No platform spending in this range. Amazon, Noon or Uber show here.
         </p>
       ) : (
-        <ul className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto text-sm">
+        <ul className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto text-sm">
           {data.platforms.map((platform) => {
             const largest = Math.max(...platform.countries.map((c) => Number(c.spend.aed)), 0);
             return (
               <li key={platform.name} data-testid="platform">
-                <div className="flex items-baseline justify-between gap-3">
+                <div className="flex items-baseline justify-between gap-2">
                   <p className="min-w-0 truncate font-medium">{platform.name}</p>
                   <p className="shrink-0 text-sm font-medium whitespace-nowrap tabular-nums">
                     {shownAmount(platform.spend, currency)}
@@ -36,13 +36,13 @@ export function PlatformsPanel({ data, className }: { data: Merchants; className
                   </p>
                 )}
                 {isComparison(platform) && (
-                  <ul className="mt-2 flex flex-col gap-2 text-sm">
+                  <ul className="mt-2 flex flex-col gap-row text-sm">
                     {platform.countries.map((row) => {
                       const width = largest > 0 ? (Number(row.spend.aed) / largest) * 100 : 0;
                       const original = originalLabel(row, currency);
                       return (
                         <li key={row.country ?? "unknown"} data-testid="platform-country">
-                          <div className="flex items-baseline justify-between gap-3">
+                          <div className="flex items-baseline justify-between gap-2">
                             <span className="min-w-0 truncate">{countryLabel(row.country)}</span>
                             <span className="shrink-0 text-right whitespace-nowrap tabular-nums">
                               {shownAmount(row.spend, currency)}
@@ -57,7 +57,7 @@ export function PlatformsPanel({ data, className }: { data: Merchants; className
                               style={{ width: `${Math.max(width, 1)}%` }}
                             />
                           </span>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
+                          <p className="mt-1 text-xs text-muted-foreground">
                             {visitsLabel(row.visits, "order")}
                             {row.average && ` · ${shownAmount(row.average, currency)} average`}
                           </p>

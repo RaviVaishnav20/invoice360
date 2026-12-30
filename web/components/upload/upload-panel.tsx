@@ -199,7 +199,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
         }}
         onDrop={onDrop}
         className={cn(
-          "flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-8 text-center transition-colors",
+          "flex flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors",
           dragging ? "border-primary bg-primary/5" : "border-border",
         )}
       >
@@ -263,7 +263,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
           type="checkbox"
           checked={combine}
           onChange={(e) => setCombine(e.target.checked)}
-          className="mt-0.5 size-4 accent-primary"
+          className="mt-1 size-4 accent-primary"
         />
         <span className="flex flex-col">
           <span>These are one invoice</span>
@@ -274,7 +274,7 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
       </label>
 
       {rows.length > 0 && (
-        <ul className="flex flex-col gap-2" aria-label="Uploads" aria-busy={busy > 0}>
+        <ul className="flex flex-col gap-row" aria-label="Uploads" aria-busy={busy > 0}>
           {rows.map((row) => (
             <UploadRow key={row.key} row={row} />
           ))}

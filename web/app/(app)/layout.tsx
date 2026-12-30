@@ -41,7 +41,7 @@ async function Shell({ children }: { children: ReactNode }) {
                 <UserMenu user={user} compact />
               </div>
             </header>
-            <main className="flex-1 p-4 pb-24 md:p-8">
+            <main className="flex-1 p-page pb-24 md:pb-page">
               {user.mustChangePassword && <ChangePasswordRequired />}
               {/* The page is always rendered (Next.js validates every segment for instant
                   navigation), but stays hidden until a temporary password has been replaced. */}

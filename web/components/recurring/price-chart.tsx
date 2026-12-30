@@ -71,7 +71,7 @@ export function PriceChart({
               const dot = active ? (payload?.[0]?.payload as Dot | undefined) : undefined;
               if (!dot) return null;
               return (
-                <div className="rounded-md border bg-popover px-3 py-2 text-xs shadow-sm">
+                <div className="rounded-md border bg-popover px-4 py-2 text-xs shadow-sm">
                   <p className="font-medium">{dot.price}</p>
                   <p className="text-muted-foreground">
                     {dot.store} · {dot.date}

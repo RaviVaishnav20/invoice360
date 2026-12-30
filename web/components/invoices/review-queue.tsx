@@ -123,8 +123,8 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-section">
+      <div className="flex items-center gap-2">
         <Link
           href="/invoices"
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -134,7 +134,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
         </Link>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <h1 className="page-title">Review</h1>
         {queue && current && (
           <span
@@ -173,7 +173,6 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={busy || queue.index <= 0}
               onClick={() => move(-1)}
             >
@@ -183,7 +182,6 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={busy || queue.index >= queue.ids.length - 1}
               onClick={() => move(1)}
             >
@@ -196,7 +194,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
                   <DropdownMenuTrigger
                     disabled={busy}
                     data-testid="review-reprocess"
-                    className="inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-sm hover:bg-muted disabled:opacity-50"
+                    className="inline-flex h-10 md:h-8 items-center gap-1 rounded-md border px-2 text-sm hover:bg-muted disabled:opacity-50"
                   >
                     <RotateCw className="size-4" aria-hidden />
                     Reprocess with…
@@ -220,7 +218,6 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 className="text-destructive"
                 disabled={busy || !currentDetail}
                 data-testid="review-delete"
@@ -231,7 +228,6 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
               </Button>
               <Button
                 type="button"
-                size="sm"
                 disabled={busy}
                 data-testid="review-approve"
                 onClick={() => void approve(current)}

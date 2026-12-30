@@ -122,7 +122,7 @@ export function TripDetail() {
     const content = (
       <>
         <span
-          className={`mt-1.5 size-2 shrink-0 rounded-full ${ROLE_COLOURS[item.role]}`}
+          className={`mt-2 size-2 shrink-0 rounded-full ${ROLE_COLOURS[item.role]}`}
           aria-hidden
         />
         <span className="min-w-0 flex-1">
@@ -150,7 +150,7 @@ export function TripDetail() {
       </>
     );
     return (
-      <li key={item.id} className="flex items-start gap-3 py-2" data-testid="trip-item">
+      <li key={item.id} className="flex items-start gap-2 py-2" data-testid="trip-item">
         {checkable && (
           <input
             type="checkbox"
@@ -168,7 +168,7 @@ export function TripDetail() {
         {!readOnly && !splitting && !item.removed && (
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             disabled={busy}
             aria-label={`Take ${item.merchant ?? "this item"} out of the trip`}
             title="Take out of the trip"
@@ -180,7 +180,6 @@ export function TripDetail() {
         {!readOnly && item.removed && (
           <Button
             variant="ghost"
-            size="sm"
             disabled={busy}
             onClick={() => void putBack(item)}
             data-testid="trip-put-back"
@@ -194,7 +193,7 @@ export function TripDetail() {
   }
 
   return (
-    <div className="flex flex-col gap-4" aria-busy={data === null && error === null}>
+    <div className="flex flex-col gap-section" aria-busy={data === null && error === null}>
       <BackLink target={back} />
 
       {error && (
@@ -217,10 +216,10 @@ export function TripDetail() {
                   className="max-w-sm"
                   autoFocus
                 />
-                <Button type="submit" size="sm" disabled={busy}>
+                <Button type="submit" disabled={busy}>
                   Save
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setRenaming(false)}>
+                <Button type="button" variant="ghost" onClick={() => setRenaming(false)}>
                   Cancel
                 </Button>
               </form>
@@ -232,7 +231,7 @@ export function TripDetail() {
                 {!readOnly && (
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label="Rename trip"
                     title="Rename"
                     onClick={() => {
@@ -252,7 +251,7 @@ export function TripDetail() {
             </p>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,14rem)_1fr]">
             <NumberCard
               label="Total"
               value={data.trip.total}
@@ -267,12 +266,11 @@ export function TripDetail() {
           <Panel
             testId="trip-items"
             title={
-              <span className="flex items-center justify-between gap-3">
+              <span className="flex items-center justify-between gap-2">
                 <span>In this trip</span>
                 {!readOnly && counted.length > 1 && (
                   <Button
                     variant="ghost"
-                    size="sm"
                     onClick={() => {
                       setSplitting((on) => !on);
                       setChosen([]);
@@ -286,10 +284,9 @@ export function TripDetail() {
             }
           >
             {splitting && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-4 py-2 text-sm">
                 <span>Choose the items to move to a new trip.</span>
                 <Button
-                  size="sm"
                   disabled={busy || chosen.length === 0 || chosen.length >= counted.length}
                   onClick={() => void split()}
                   data-testid="trip-split"

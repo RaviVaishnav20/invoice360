@@ -80,13 +80,7 @@ export function MergeAccount({
 
   if (!open) {
     return (
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="self-start"
-        onClick={() => setOpen(true)}
-      >
+      <Button type="button" variant="outline" className="self-start" onClick={() => setOpen(true)}>
         <GitMerge aria-hidden />
         Merge into another account
       </Button>
@@ -100,11 +94,11 @@ export function MergeAccount({
 
   return (
     <fieldset
-      className="flex flex-col gap-3 rounded-md border bg-muted/40 p-3"
+      className="flex flex-col gap-4 rounded-md border bg-muted/40 p-4"
       data-testid="merge-account"
     >
       <legend className="sr-only">Merge {accountName(account)} into another account</legend>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <Label htmlFor={selectId}>Keep this account</Label>
         <NativeSelect
           id={selectId}
@@ -139,7 +133,7 @@ export function MergeAccount({
           {lines.length > 0 ? (
             <>
               <p>Moves to {accountName(kept)}:</p>
-              <ul className="list-disc pl-5">
+              <ul className="list-disc pl-6">
                 {lines.map((line) => (
                   <li key={line}>{line}</li>
                 ))}
@@ -167,7 +161,6 @@ export function MergeAccount({
       <div className="flex gap-2">
         <Button
           type="button"
-          size="sm"
           variant="destructive"
           disabled={!current || !("preview" in current) || merging}
           onClick={() => void confirm()}
@@ -175,7 +168,7 @@ export function MergeAccount({
           {merging && <Loader2 className="animate-spin" aria-hidden />}
           Merge
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={merging} onClick={close}>
+        <Button type="button" variant="ghost" disabled={merging} onClick={close}>
           Cancel
         </Button>
       </div>

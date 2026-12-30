@@ -44,8 +44,8 @@ type Loaded = {
 };
 
 // Each grid row's height on a laptop, so the report fits one screen; panels scroll inside.
-const TALL = "lg:h-[21rem]";
-const SHORT = "xl:h-[17rem]";
+const TALL = "lg:h-84";
+const SHORT = "xl:h-68";
 
 /**
  * The Insights tab (S-34.17): what changed and why, on one screen. Headline figures against the
@@ -110,9 +110,9 @@ export function Insights() {
   };
 
   return (
-    <div className="flex flex-col gap-4" aria-busy={loading}>
+    <div className="flex flex-col gap-section" aria-busy={loading}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <h1 className="page-title">Insights</h1>
           {data && <DisplayCurrencyBadge currency={data.changes.displayCurrency} />}
           {changes && (

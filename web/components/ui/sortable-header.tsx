@@ -39,7 +39,7 @@ export function SortableHeader<K extends string>({
         {label}
         <Arrow
           className={cn(
-            "size-3.5 shrink-0",
+            "size-4 shrink-0",
             sort === "none" && "opacity-0 group-hover:opacity-40 group-focus-visible:opacity-40",
           )}
           aria-hidden

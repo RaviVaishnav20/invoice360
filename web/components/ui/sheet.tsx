@@ -36,7 +36,7 @@ function SheetContent({ className, children, ...props }: SheetPrimitive.Popup.Pr
         {children}
         <SheetPrimitive.Close
           aria-label="Close"
-          className="absolute top-3 right-3 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="absolute top-2 right-2 flex size-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:size-8"
         >
           <XIcon className="size-4" aria-hidden />
         </SheetPrimitive.Close>

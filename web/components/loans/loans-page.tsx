@@ -59,7 +59,7 @@ export function LoansPage() {
   const { active, closed } = splitLoans(loans ?? []);
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
+    <div className="flex max-w-4xl flex-col gap-section">
       <div className="flex flex-col gap-2">
         <Link
           href="/accounts"
@@ -91,14 +91,14 @@ export function LoansPage() {
       ) : (
         <>
           {active.length > 0 && (
-            <ul aria-label="Active loans" className="flex flex-col gap-3">
+            <ul aria-label="Active loans" className="flex flex-col gap-4">
               {active.map((loan) => (
                 <ActiveLoan key={loan.id} loan={loan} loans={loans} onChanged={reload} />
               ))}
             </ul>
           )}
           {closed.length > 0 && (
-            <section className="flex flex-col gap-3" aria-labelledby="closed-loans">
+            <section className="flex flex-col gap-4" aria-labelledby="closed-loans">
               <h2 id="closed-loans" className="section-title">
                 Closed
               </h2>
@@ -123,7 +123,7 @@ async function patchLoan(id: string, body: LoanEdit): Promise<string | null> {
 
 function Figure({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
+    <div className="flex min-w-0 flex-col gap-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="font-medium tabular-nums">{value}</dd>
       {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
@@ -173,14 +173,13 @@ function ActiveLoan({
       {loan.needsCheck && (
         <div
           role="status"
-          className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-4 text-sm sm:flex-row sm:items-center sm:justify-between"
           data-testid="loan-check"
         >
           <p>{gapLine(loan)}. Is this loan closed?</p>
           <div className="flex gap-2">
             <Button
               type="button"
-              size="sm"
               variant="outline"
               disabled={busy}
               onClick={() => void change({ status: "closed" })}
@@ -189,7 +188,6 @@ function ActiveLoan({
             </Button>
             <Button
               type="button"
-              size="sm"
               variant="ghost"
               disabled={busy}
               onClick={() => void change({ still_active: true })}
@@ -200,7 +198,7 @@ function ActiveLoan({
         </div>
       )}
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm sm:grid-cols-4">
         <Figure
           label="Paid"
           value={loanMoney(loan, loan.paid, loan.paidAed)}
@@ -236,18 +234,17 @@ function ActiveLoan({
         <MergeLoan loan={loan} loans={loans} onDone={() => setMode("view")} onMerged={onChanged} />
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setMode("edit")}>
+          <Button type="button" variant="outline" onClick={() => setMode("edit")}>
             Edit
           </Button>
           {loans.length > 1 && (
-            <Button type="button" size="sm" variant="outline" onClick={() => setMode("merge")}>
+            <Button type="button" variant="outline" onClick={() => setMode("merge")}>
               Merge into another loan
             </Button>
           )}
           {!loan.needsCheck && (
             <Button
               type="button"
-              size="sm"
               variant="outline"
               disabled={busy}
               onClick={() => void change({ status: "closed" })}
@@ -280,7 +277,7 @@ function ClosedLoan({ loan, onChanged }: { loan: Loan; onChanged: () => void }) 
       className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between"
       data-testid="closed-loan"
     >
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-1">
         <p className="truncate font-medium">{loanName(loan)}</p>
         <p className="text-sm text-muted-foreground">
           {LOAN_KIND_LABELS[loan.kind]} · {closedLine(loan)}
@@ -291,18 +288,12 @@ function ClosedLoan({ loan, onChanged }: { loan: Loan; onChanged: () => void }) 
           </p>
         )}
       </div>
-      <div className="flex items-center justify-between gap-3 sm:justify-end">
+      <div className="flex items-center justify-between gap-2 sm:justify-end">
         <p className="text-sm tabular-nums">
           <span className="text-muted-foreground">Paid </span>
           {loanMoney(loan, loan.paid, loan.paidAed)}
         </p>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => void reopen()}
-        >
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => void reopen()}>
           Reopen
         </Button>
       </div>
@@ -339,14 +330,14 @@ function EditLoan({
     onSaved();
   }
 
-  const field = "flex flex-col gap-1.5";
+  const field = "flex flex-col gap-2";
   return (
     <form
       onSubmit={(e) => void save(e)}
-      className="flex flex-col gap-3 rounded-md border bg-muted/40 p-3"
+      className="flex flex-col gap-4 rounded-md border bg-muted/40 p-4"
       data-testid="edit-loan"
     >
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className={field}>
           <Label htmlFor={`${id}-lender`}>Lender</Label>
           <Input
@@ -413,11 +404,11 @@ function EditLoan({
         </p>
       )}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={saving}>
+        <Button type="submit" disabled={saving}>
           {saving && <Loader2 className="animate-spin" aria-hidden />}
           Save
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={onDone}>
+        <Button type="button" variant="ghost" disabled={saving} onClick={onDone}>
           Cancel
         </Button>
       </div>
@@ -454,11 +445,11 @@ function MergeLoan({
 
   return (
     <fieldset
-      className="flex flex-col gap-3 rounded-md border bg-muted/40 p-3"
+      className="flex flex-col gap-4 rounded-md border bg-muted/40 p-4"
       data-testid="merge-loan"
     >
       <legend className="sr-only">Merge {loanName(loan)} into another loan</legend>
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <Label htmlFor={selectId}>Keep this loan</Label>
         <NativeSelect
           id={selectId}
@@ -487,7 +478,6 @@ function MergeLoan({
       <div className="flex gap-2">
         <Button
           type="button"
-          size="sm"
           variant="destructive"
           disabled={!into || merging}
           onClick={() => void confirm()}
@@ -495,7 +485,7 @@ function MergeLoan({
           {merging && <Loader2 className="animate-spin" aria-hidden />}
           Merge
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={merging} onClick={onDone}>
+        <Button type="button" variant="ghost" disabled={merging} onClick={onDone}>
           Cancel
         </Button>
       </div>

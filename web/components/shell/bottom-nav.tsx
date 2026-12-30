@@ -15,7 +15,7 @@ import { isActive, tabsFor } from "@/lib/nav";
 import type { Role } from "@/lib/user";
 
 const ITEM =
-  "flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[11px] text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+  "flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** Phone navigation: the main tabs, and the rest under "More". */
 export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?: boolean }) {

@@ -89,13 +89,13 @@ export function PayeesSettings() {
       ) : (
         <ul aria-label="Payees" className="flex flex-col divide-y rounded-lg border">
           {payees.map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2">
+            <li key={p.id} className="flex items-center justify-between gap-2 px-4 py-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{p.name}</p>
                 <p className="truncate text-xs text-muted-foreground">{payeeDetails(p)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <label className="flex h-7 items-center gap-1.5 px-2.5 text-[0.8rem] font-medium">
+                <label className="flex h-8 items-center gap-2 px-2 text-[0.8rem] font-medium">
                   <input
                     type="checkbox"
                     className="size-4 accent-primary"
@@ -108,7 +108,6 @@ export function PayeesSettings() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   onClick={() => {
                     setError(null);
                     setEditing(p);
@@ -121,7 +120,6 @@ export function PayeesSettings() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   onClick={() => void remove(p)}
                   aria-label={`Delete ${p.name}`}
                 >
@@ -219,7 +217,7 @@ function PayeeForm({
       onSubmit={onSubmit}
       noValidate
       aria-label={title}
-      className="flex flex-col gap-4 rounded-lg border p-3"
+      className="flex flex-col gap-4 rounded-lg border p-4"
     >
       <p className="text-sm font-medium">{title}</p>
       <div className="grid gap-4 sm:grid-cols-2">

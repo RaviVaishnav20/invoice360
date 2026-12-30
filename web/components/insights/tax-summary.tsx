@@ -50,11 +50,11 @@ export function TaxSummaryPanel({
           <span>Tax paid</span>
           <Link
             href={taxPageHref(range)}
-            className="inline-flex items-center gap-0.5 text-xs font-normal text-muted-foreground hover:text-foreground"
+            className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground hover:text-foreground"
             data-testid="tax-see-all"
           >
             By month
-            <ChevronRight className="size-3.5" aria-hidden />
+            <ChevronRight className="size-4" aria-hidden />
           </Link>
         </span>
       }
@@ -64,10 +64,10 @@ export function TaxSummaryPanel({
       {data.groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">No GST or VAT on your bills in this range.</p>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto text-sm">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto text-sm">
           {data.groups.map((group) => (
             <div key={`${group.country}-${group.currency}`} data-testid="tax-summary-group">
-              <div className="flex flex-wrap items-baseline gap-x-3 font-medium">
+              <div className="flex flex-wrap items-baseline gap-x-4 font-medium">
                 <span className="shrink-0">
                   {countryLabel(group.country)}
                   {group.currency ? ` · ${group.currency}` : ""}
@@ -75,11 +75,11 @@ export function TaxSummaryPanel({
                 <Shown amount={group.total} currency={group.currency} />
               </div>
               {group.kinds.length > 1 && (
-                <dl className="mt-0.5 flex flex-col gap-0.5 text-xs">
+                <dl className="mt-1 flex flex-col gap-1 text-xs">
                   {group.kinds.map((kind) => {
                     const amount = group.byKind[kind];
                     return amount ? (
-                      <div key={kind} className="flex items-baseline justify-between gap-3">
+                      <div key={kind} className="flex items-baseline justify-between gap-2">
                         <dt className="text-muted-foreground">{taxKindLabel(kind)}</dt>
                         <dd>
                           <Shown amount={amount} currency={group.currency} />

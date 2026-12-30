@@ -77,16 +77,16 @@ export function NotificationForm({ user }: { user: CurrentUser }) {
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">Remind me in the app when:</p>
       {OPTIONS.map((option) => (
-        <label key={option.key} className="flex items-start gap-3">
+        <label key={option.key} className="flex items-start gap-2">
           <input
             type="checkbox"
             name={option.key}
-            className="mt-0.5 size-4 accent-foreground"
+            className="mt-1 size-4 accent-foreground"
             checked={values[option.key]}
             disabled={!hydrated || pending !== null}
             onChange={(e) => toggle(option.key, e.target.checked)}
           />
-          <span className="flex flex-col gap-0.5">
+          <span className="flex flex-col gap-1">
             <span className="text-sm font-medium">{option.label}</span>
             <span className="text-sm text-muted-foreground">{option.hint}</span>
           </span>

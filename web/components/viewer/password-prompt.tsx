@@ -183,12 +183,12 @@ export function PasswordPromptForm({
       noValidate
       aria-label="Document password"
       data-testid="password-prompt"
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-4"
     >
       {(sourceEmail || prompt.bank) && (
         <dl
           data-testid="password-source"
-          className="grid gap-x-3 gap-y-0.5 text-sm sm:grid-cols-[auto_1fr]"
+          className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]"
         >
           {sourceEmail && senderOf(sourceEmail) && (
             <>
@@ -272,7 +272,7 @@ export function PasswordPromptForm({
       )}
 
       {!usingSaved && (
-        <div className={saved.length > 0 ? "flex flex-col gap-3 pl-6" : "flex flex-col gap-3"}>
+        <div className={saved.length > 0 ? "flex flex-col gap-4 pl-6" : "flex flex-col gap-4"}>
           <div className="flex flex-col gap-2">
             <Label htmlFor={`${id}-password`}>Password</Label>
             <Input
@@ -304,7 +304,7 @@ export function PasswordPromptForm({
           </label>
 
           {save && (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-2 sm:col-span-2">
                 <Label htmlFor={`${id}-for`}>Save for</Label>
                 <NativeSelect
@@ -369,7 +369,7 @@ export function PasswordPromptForm({
         </p>
       )}
       <div>
-        <Button type="submit" size="sm" disabled={pending || !hydrated || (usingSaved && !pick)}>
+        <Button type="submit" disabled={pending || !hydrated || (usingSaved && !pick)}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
           Open
         </Button>

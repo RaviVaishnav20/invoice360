@@ -48,6 +48,24 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * Spacing (S-35.2): everything sits on an 8px grid, with 4px only inside a control. These name
+ * the spacing of each job (`p-page`, `gap-section`, `p-card`, `gap-row`, `gap-field`); other
+ * spacing is a step of the grid (`2`, `4`, `6`, `8` …). `lib/spacing-grid.test.ts` holds it.
+ */
+@theme {
+  /* Around a page: wider from a tablet up (below). */
+  --spacing-page: 1rem;
+  /* Between the sections of a page. */
+  --spacing-section: 1.5rem;
+  /* Inside a card: its padding, and between its header and its content. */
+  --spacing-card: 1rem;
+  /* Between the rows of a card. */
+  --spacing-row: 0.5rem;
+  /* Between a label and its field. */
+  --spacing-field: 0.25rem;
+}
+
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -147,5 +165,10 @@
   }
   html {
     @apply font-sans;
+  }
+  @media (width >= 48rem) {
+    :root {
+      --spacing-page: 2rem;
+    }
   }
 }

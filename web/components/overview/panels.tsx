@@ -47,7 +47,7 @@ export function Panel({
 }) {
   return (
     <section
-      className={cn("flex flex-col gap-3 rounded-xl border p-4", className)}
+      className={cn("flex flex-col gap-4 rounded-xl border p-4", className)}
       data-testid={testId}
     >
       <h2 className="section-title">{title}</h2>

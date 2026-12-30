@@ -27,7 +27,7 @@ export function UploadRow({ row }: { row: Row }) {
       data-testid="upload-row"
       data-outcome={row.outcome}
       data-in-archive={row.inArchive || undefined}
-      className={cn("flex flex-col gap-1.5 rounded-lg border p-3", row.inArchive && "ml-6 py-2")}
+      className={cn("flex flex-col gap-2 rounded-lg border p-4", row.inArchive && "ml-6 py-2")}
     >
       <div className="flex items-center gap-2 text-sm">
         <RowIcon row={row} />
@@ -50,7 +50,7 @@ export function UploadRow({ row }: { row: Row }) {
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
-          className="h-1.5 overflow-hidden rounded-full bg-muted"
+          className="h-2 overflow-hidden rounded-full bg-muted"
         >
           <div
             className="h-full rounded-full bg-primary transition-[width]"

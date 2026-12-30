@@ -1,24 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { TABS } from "./tabs";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // Seeded by `python -m app.cli seed-e2e` (run by `make e2e`).
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const USER = "e2e-user@example.com";
-
-/** Every tab a user has, with its page title. */
-const TABS: [path: string, title: string][] = [
-  ["/overview", "Overview"],
-  ["/invoices", "Invoices"],
-  ["/upload", "Upload"],
-  ["/email", "Email"],
-  ["/assets", "Assets and warranties"],
-  ["/recurring", "Recurring"],
-  ["/insights", "Insights"],
-  ["/travel", "Travel"],
-  ["/accounts", "Accounts and statements"],
-  ["/settings", "Settings"],
-];
 
 test.beforeAll(() => {
   if (!PASSWORD) throw new Error("Set E2E_PASSWORD (make e2e does this).");

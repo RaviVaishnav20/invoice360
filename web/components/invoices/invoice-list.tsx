@@ -220,14 +220,14 @@ export function InvoiceList() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-section">
+      <div className="flex flex-wrap items-center gap-2">
         <h1 className="page-title">Invoices</h1>
         {page && <DisplayCurrencyBadge currency={page.displayCurrency} />}
         {needsReview > 0 && viewAs && (
           <span
             data-testid="needs-review-badge"
-            className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+            className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200"
           >
             {needsReview} need{needsReview === 1 ? "s" : ""} review
           </span>
@@ -236,7 +236,7 @@ export function InvoiceList() {
           <Link
             href={withFrom(REVIEW_HREF, origin)}
             data-testid="needs-review-badge"
-            className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200"
+            className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200"
           >
             {needsReview} need{needsReview === 1 ? "s" : ""} review
           </Link>
@@ -245,7 +245,7 @@ export function InvoiceList() {
 
       <form
         role="search"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
           go(withFilter(filters, { q: search }));
@@ -255,7 +255,7 @@ export function InvoiceList() {
           <Label htmlFor="invoice-search">Search</Label>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden
             />
             <Input
@@ -271,7 +271,7 @@ export function InvoiceList() {
             />
           </div>
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="invoice-from">From</Label>
           <Input
             id="invoice-from"
@@ -280,7 +280,7 @@ export function InvoiceList() {
             onChange={(e) => go(withFilter(filters, { dateFrom: e.target.value }))}
           />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="invoice-to">To</Label>
           <Input
             id="invoice-to"
@@ -368,13 +368,12 @@ export function InvoiceList() {
       )}
 
       {canAct && rows.length > 0 && (
-        <div className="flex items-center gap-3 rounded-md bg-muted/50 px-3 py-1.5">
+        <div className="flex items-center gap-2 rounded-md bg-muted/50 px-4 py-2">
           <p className="flex-1 text-sm" data-testid="selected-count">
             {chosen.length} selected
           </p>
           <Button
             variant="ghost"
-            size="sm"
             disabled={busy}
             onClick={() =>
               tick(allSelected(rows, ticked) ? new Set() : new Set(rows.map((r) => r.id)))
@@ -389,7 +388,7 @@ export function InvoiceList() {
         <p
           role={notice.error ? "alert" : "status"}
           className={cn(
-            "rounded-md border px-3 py-1.5 text-sm",
+            "rounded-md border px-4 py-2 text-sm",
             notice.error && "border-destructive/50 text-destructive",
           )}
           data-testid="invoice-notice"
@@ -403,7 +402,7 @@ export function InvoiceList() {
           <thead className="table-head bg-muted/50">
             <tr>
               {canAct && (
-                <th scope="col" className="w-10 px-3 py-2">
+                <th scope="col" className="w-10 px-4 py-2">
                   <input
                     type="checkbox"
                     className="size-4 align-middle accent-primary"
@@ -425,7 +424,7 @@ export function InvoiceList() {
                   state={{ key: filters.sort, order: filters.order }}
                   onSort={(key) => go(nextSort(filters, key))}
                   numeric={col.numeric}
-                  className="px-3 py-2 font-medium"
+                  className="px-4 py-2 font-medium"
                 />
               ))}
             </tr>
@@ -439,7 +438,7 @@ export function InvoiceList() {
                 className={cn("border-t", ticked.has(row.id) && "bg-muted/40")}
               >
                 {canAct && (
-                  <td className="w-10 px-3 py-2">
+                  <td className="w-10 px-4 py-2">
                     <input
                       type="checkbox"
                       className="size-4 align-middle accent-primary"
@@ -451,10 +450,10 @@ export function InvoiceList() {
                     />
                   </td>
                 )}
-                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">
                   {formatInvoiceDate(row.date)}
                 </td>
-                <td className="min-w-40 px-3 py-2 [overflow-wrap:anywhere]">
+                <td className="min-w-40 px-4 py-2 [overflow-wrap:anywhere]">
                   {row.kind === "document" ? (
                     <button
                       type="button"
@@ -486,15 +485,15 @@ export function InvoiceList() {
                     </div>
                   )}
                 </td>
-                <td className="px-3 py-2 text-muted-foreground">{row.country ?? "—"}</td>
-                <td className="px-3 py-2 text-muted-foreground">{categoryLabel(row.category)}</td>
-                <td className="px-3 py-2 text-right font-medium whitespace-nowrap tabular-nums">
+                <td className="px-4 py-2 text-muted-foreground">{row.country ?? "—"}</td>
+                <td className="px-4 py-2 text-muted-foreground">{categoryLabel(row.category)}</td>
+                <td className="px-4 py-2 text-right font-medium whitespace-nowrap tabular-nums">
                   {formatTotal(row.grandTotal, row.currency, row.grandTotalAed, {
                     currency: page?.displayCurrency ?? "AED",
                     amount: row.grandTotalDisplay,
                   })}
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-4 py-2">
                   <StatusChip status={row.status} />
                   {linkNote(row) && (
                     <div className="mt-1 text-xs text-muted-foreground" data-testid="link-note">
@@ -502,12 +501,12 @@ export function InvoiceList() {
                     </div>
                   )}
                 </td>
-                <td className="px-3 py-2 text-muted-foreground">{sourceLabel(row.source)}</td>
+                <td className="px-4 py-2 text-muted-foreground">{sourceLabel(row.source)}</td>
               </tr>
             ))}
             {page && page.items.length === 0 && (
               <tr>
-                <td colSpan={columnCount} className="px-3 py-10 text-center text-muted-foreground">
+                <td colSpan={columnCount} className="px-4 py-10 text-center text-muted-foreground">
                   {isFiltered(filters)
                     ? "No invoices match these filters."
                     : "No invoices yet. Upload a bill to get started."}
@@ -516,7 +515,7 @@ export function InvoiceList() {
             )}
             {!page && !error && (
               <tr>
-                <td colSpan={columnCount} className="px-3 py-10 text-center text-muted-foreground">
+                <td colSpan={columnCount} className="px-4 py-10 text-center text-muted-foreground">
                   Loading…
                 </td>
               </tr>
@@ -526,7 +525,7 @@ export function InvoiceList() {
       </div>
 
       {page && page.total > 0 && (
-        <nav aria-label="Pages" className="flex items-center justify-between gap-3 text-sm">
+        <nav aria-label="Pages" className="flex items-center justify-between gap-2 text-sm">
           <span data-testid="invoice-count" className="text-muted-foreground">
             {countLabel(page.total, filters.status)}
           </span>
@@ -534,7 +533,6 @@ export function InvoiceList() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={filters.page <= 1}
               onClick={() => go({ ...filters, page: filters.page - 1 })}
             >
@@ -547,7 +545,6 @@ export function InvoiceList() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={filters.page >= pages}
               onClick={() => go({ ...filters, page: filters.page + 1 })}
             >
@@ -562,7 +559,7 @@ export function InvoiceList() {
           the safe area), at the bottom of the window from md up. Only while rows are ticked. */}
       {canAct && chosen.length > 0 && (
         <div
-          className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
+          className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
           data-testid="invoice-actions"
         >
           <Button
@@ -613,7 +610,7 @@ function FilterSelect({
       ? [...options, { value, label: value }]
       : options;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-field">
       <Label htmlFor={id}>{label}</Label>
       <NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">All</option>

@@ -67,7 +67,7 @@ export function CaptureTray({
     <section
       data-testid="capture-tray"
       aria-labelledby="capture-title"
-      className="flex flex-col gap-3 rounded-2xl border p-3"
+      className="flex flex-col gap-4 rounded-2xl border p-4"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="capture-title" className="section-title">
@@ -180,9 +180,9 @@ function Thumb({
         disabled={disabled}
         onClick={onDelete}
         aria-label={`Delete page ${number}`}
-        className="absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full border bg-background shadow-sm"
+        className="absolute -top-2 -right-2 flex size-6 items-center justify-center rounded-full border bg-background shadow-sm"
       >
-        <X className="size-3.5" aria-hidden />
+        <X className="size-4" aria-hidden />
       </button>
     </li>
   );

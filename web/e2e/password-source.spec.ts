@@ -38,10 +38,16 @@ async function onlyTheSeededBatch(page: Page): Promise<void> {
   await page.route(
     (url) => url.pathname === "/api/batches",
     async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as { items: { id: string }[]; total: number };
-      const kept = body.items.filter((b) => b.id === seeded!.batch_id);
-      await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
+      // The Upload tab polls: a request still in flight when the test ends throws here, and
+      // would fail this test or the next. A list that is wrong fails the test's own checks.
+      try {
+        const response = await route.fetch();
+        const body = (await response.json()) as { items: { id: string }[]; total: number };
+        const kept = body.items.filter((b) => b.id === seeded!.batch_id);
+        await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
+      } catch {
+        // The test ended while this request was in flight.
+      }
     },
   );
 }

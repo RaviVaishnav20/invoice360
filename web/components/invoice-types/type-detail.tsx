@@ -168,9 +168,9 @@ export function TypeDetailView() {
   const shown = detail.versions.find((v) => v.version === viewing) ?? null;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-section">
       <BackLink />
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="page-title">{detail.displayName}</h1>
           <p data-testid="type-key" className="font-mono text-xs text-muted-foreground">
@@ -213,7 +213,7 @@ export function TypeDetailView() {
         <div
           role={notice.kind === "error" ? "alert" : "status"}
           className={cn(
-            "rounded-lg border px-3 py-2 text-sm",
+            "rounded-lg border px-4 py-2 text-sm",
             notice.kind === "error" && "border-destructive/40 text-destructive",
           )}
         >
@@ -228,13 +228,13 @@ export function TypeDetailView() {
             A saved version never changes. Edits are saved as a new one.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-2">
+        <CardContent className="flex flex-col gap-row">
           {detail.versions.map((v) => (
             <div
               key={v.id}
               data-testid="version-row"
               className={cn(
-                "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2",
+                "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-2",
                 viewing === v.version && "border-ring",
               )}
             >
@@ -246,12 +246,12 @@ export function TypeDetailView() {
                 <span className="flex items-center gap-2 font-medium">
                   v{v.version}
                   {v.isActive && (
-                    <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
+                    <span className="rounded-full bg-primary px-2 py-1 text-xs text-primary-foreground">
                       Active
                     </span>
                   )}
                   {v.rolledBackAt && (
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                    <span className="rounded-full bg-muted px-2 py-1 text-xs">
                       {rolledBackLabel(v.rolledBackBy)}
                     </span>
                   )}
@@ -266,7 +266,6 @@ export function TypeDetailView() {
               </button>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  size="sm"
                   variant="outline"
                   onClick={() => {
                     setEditing(v);
@@ -276,13 +275,12 @@ export function TypeDetailView() {
                   <Pencil aria-hidden />
                   Edit as new version
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => setTestVersion(v.version)}>
+                <Button variant="outline" onClick={() => setTestVersion(v.version)}>
                   <FlaskConical aria-hidden />
                   Test
                 </Button>
                 {!v.isActive && (
                   <Button
-                    size="sm"
                     disabled={busy || testing !== ""}
                     onClick={() => void startActivation(v.version)}
                   >
@@ -390,7 +388,7 @@ function Pre({ children, label }: { children: string; label: string }) {
   return (
     <pre
       aria-label={label}
-      className="max-h-96 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs whitespace-pre-wrap"
+      className="max-h-96 overflow-auto rounded-lg bg-muted p-4 font-mono text-xs whitespace-pre-wrap"
     >
       {children}
     </pre>
@@ -448,7 +446,7 @@ function GateCard({
       <CardContent className="flex flex-col gap-4">
         {gate.checks.length > 0 && (
           <div className="overflow-x-auto rounded-xl border">
-            <table className="w-full text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2 sm:[&_td]:px-3 sm:[&_th]:px-3">
+            <table className="w-full text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2 sm:[&_td]:px-4 sm:[&_th]:px-4">
               <thead className="table-head bg-muted/50">
                 <tr>
                   <th className="font-medium">Metric</th>
@@ -591,8 +589,8 @@ function VersionEditor({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form className="flex flex-col gap-3" onSubmit={submit}>
-          <div className="flex flex-col gap-1">
+        <form className="flex flex-col gap-4" onSubmit={submit}>
+          <div className="flex flex-col gap-field">
             <Label htmlFor="version-prompt">Prompt</Label>
             <textarea
               id="version-prompt"
@@ -602,7 +600,7 @@ function VersionEditor({
               className="rounded-lg border border-input bg-transparent p-2 font-mono text-xs"
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="version-schema">Extension schema (JSON, empty for none)</Label>
             <textarea
               id="version-schema"
@@ -639,7 +637,7 @@ function DiffLines({ lines, label }: { lines: string[]; label: string }) {
       <h3 className="text-sm font-medium">{label}</h3>
       <pre
         aria-label={`${label} diff`}
-        className="max-h-96 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs"
+        className="max-h-96 overflow-auto rounded-lg bg-muted p-4 font-mono text-xs"
       >
         {lines.map((line, i) => {
           const kind = diffLineKind(line);
@@ -683,9 +681,9 @@ function DiffCard({ base, versions }: { base: string; versions: TypeVersion[] })
       <CardHeader>
         <CardTitle>Compare versions</CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end gap-2">
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="diff-from">From</Label>
             <NativeSelect
               id="diff-from"
@@ -699,7 +697,7 @@ function DiffCard({ base, versions }: { base: string; versions: TypeVersion[] })
               ))}
             </NativeSelect>
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-field">
             <Label htmlFor="diff-to">To</Label>
             <NativeSelect id="diff-to" value={to} onChange={(e) => setTo(Number(e.target.value))}>
               {numbers.map((n) => (
@@ -813,7 +811,7 @@ function TestCard({
           one. Nothing is saved.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-4">
         {samples?.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             You have no invoices yet. Upload one to test on.
@@ -834,7 +832,7 @@ function TestCard({
                 ))}
               </NativeSelect>
             </div>
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-field">
               <Label htmlFor="test-version">Version</Label>
               <NativeSelect
                 id="test-version"
@@ -881,7 +879,7 @@ function TestCard({
 function TestOutput({ result }: { result: Extract<TestResult, { status: "done" }> }) {
   const changes = changedFields(result.current, result.output);
   return (
-    <div className="flex flex-col gap-3" data-testid="test-output">
+    <div className="flex flex-col gap-4" data-testid="test-output">
       <p className="text-sm" role="status">
         v{result.version}:{" "}
         {result.validationPassed === false
@@ -896,17 +894,17 @@ function TestOutput({ result }: { result: Extract<TestResult, { status: "done" }
           <table className="w-full text-sm">
             <thead className="table-head bg-muted/50">
               <tr>
-                <th className="px-3 py-2 font-medium">Field</th>
-                <th className="px-3 py-2 font-medium">Current</th>
-                <th className="px-3 py-2 font-medium">v{result.version}</th>
+                <th className="px-4 py-2 font-medium">Field</th>
+                <th className="px-4 py-2 font-medium">Current</th>
+                <th className="px-4 py-2 font-medium">v{result.version}</th>
               </tr>
             </thead>
             <tbody>
               {changes.map((c) => (
                 <tr key={c.path} className="border-t">
-                  <td className="px-3 py-2 font-mono text-xs">{c.path}</td>
-                  <td className="px-3 py-2">{showValue(c.before)}</td>
-                  <td className="px-3 py-2 font-medium">{showValue(c.after)}</td>
+                  <td className="px-4 py-2 font-mono text-xs">{c.path}</td>
+                  <td className="px-4 py-2">{showValue(c.before)}</td>
+                  <td className="px-4 py-2 font-medium">{showValue(c.after)}</td>
                 </tr>
               ))}
             </tbody>
@@ -915,7 +913,7 @@ function TestOutput({ result }: { result: Extract<TestResult, { status: "done" }
       )}
       <details>
         <summary className="cursor-pointer text-sm">Full answers side by side</summary>
-        <div className="mt-2 grid gap-3 md:grid-cols-2">
+        <div className="mt-2 grid gap-4 md:grid-cols-2">
           <Pre label="Current answer">{result.current ? json(result.current) : "None"}</Pre>
           <Pre label="Test answer">{json(result.output)}</Pre>
         </div>
@@ -951,12 +949,12 @@ function AliasesCard({
           Other names this merchant goes by. Matched ignoring case and punctuation.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-4">
         <ul className="flex flex-wrap gap-2">
           {detail.aliases.map((a) => (
             <li
               key={a.id}
-              className="flex items-center gap-1 rounded-full border py-0.5 pr-1 pl-3 text-sm"
+              className="flex items-center gap-1 rounded-full border py-1 pr-1 pl-4 text-sm"
             >
               {a.alias}
               <button
@@ -964,9 +962,9 @@ function AliasesCard({
                 aria-label={`Remove ${a.alias}`}
                 disabled={busy}
                 onClick={() => onRemove(a.id, a.alias)}
-                className="rounded-full p-0.5 hover:bg-muted"
+                className="rounded-full p-1 hover:bg-muted"
               >
-                <X aria-hidden className="size-3.5" />
+                <X aria-hidden className="size-4" />
               </button>
             </li>
           ))}

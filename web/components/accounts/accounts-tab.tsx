@@ -64,7 +64,7 @@ function CoverageStrip({ coverage }: { coverage: AccountCoverage | undefined }) 
             key={m.month}
             data-status={m.status}
             title={`${monthLabel(m.month)}: ${STATUS_LABELS[m.status].toLowerCase()}`}
-            className={cn("h-3 min-w-0 flex-1 rounded-sm", MONTH_COLOURS[m.status])}
+            className={cn("h-2 min-w-0 flex-1 rounded-sm", MONTH_COLOURS[m.status])}
           >
             <span className="sr-only">
               {monthLabel(m.month)}: {STATUS_LABELS[m.status].toLowerCase()}
@@ -75,7 +75,7 @@ function CoverageStrip({ coverage }: { coverage: AccountCoverage | undefined }) 
       {coverage.gaps.length === 0 ? (
         <p className="text-sm text-muted-foreground">Every month covered</p>
       ) : (
-        <ul aria-label="Gaps" className="flex flex-col gap-0.5 text-sm">
+        <ul aria-label="Gaps" className="flex flex-col gap-1 text-sm">
           {coverage.gaps.map((g) => (
             <li
               key={g.start}
@@ -118,10 +118,10 @@ function AccountCard({
   return (
     <li
       id={account.id}
-      className="flex scroll-mt-20 flex-col gap-3 rounded-xl border p-4"
+      className="flex scroll-mt-20 flex-col gap-4 rounded-xl border p-4"
       data-testid="account"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="truncate font-medium">{accountName(account)}</p>
           <p className="truncate text-sm text-muted-foreground">
@@ -251,26 +251,17 @@ export function AccountsTab() {
   const today = todayIso();
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex max-w-4xl flex-col gap-section">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="page-title">Accounts and statements</h1>
         <div className="flex flex-wrap gap-2">
-          <Link
-            href={TRANSACTIONS_HREF}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          >
+          <Link href={TRANSACTIONS_HREF} className={cn(buttonVariants({ variant: "outline" }))}>
             Transactions
           </Link>
-          <Link
-            href={LOANS_HREF}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          >
+          <Link href={LOANS_HREF} className={cn(buttonVariants({ variant: "outline" }))}>
             Loans
           </Link>
-          <Link
-            href="/settings#accounts"
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-          >
+          <Link href="/settings#accounts" className={cn(buttonVariants({ variant: "outline" }))}>
             Manage accounts
           </Link>
         </div>
@@ -300,7 +291,7 @@ export function AccountsTab() {
             <p
               id="merged-notice"
               role="status"
-              className="scroll-mt-20 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+              className="scroll-mt-20 rounded-lg border bg-muted/40 px-4 py-2 text-sm"
               data-testid="merged-notice"
             >
               Merged into {accountName(merged)}. To rename it or change its type,{" "}
@@ -318,7 +309,7 @@ export function AccountsTab() {
               Figures for {formatInvoiceDate(range.from)} – {formatInvoiceDate(range.to)}, in AED
             </p>
           )}
-          <ul aria-label="Accounts" className="flex flex-col gap-3">
+          <ul aria-label="Accounts" className="flex flex-col gap-4">
             {accounts.map((a) => (
               <AccountCard
                 key={a.id}

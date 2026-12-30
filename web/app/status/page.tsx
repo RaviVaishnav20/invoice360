@@ -15,7 +15,7 @@ const CHECKS = [
 
 function CheckRow({ label, status }: { label: string; status: CheckStatus | "loading" }) {
   return (
-    <li className="flex items-center justify-between rounded-lg border px-4 py-3">
+    <li className="flex items-center justify-between rounded-lg border px-4 py-4">
       <span className="font-medium">{label}</span>
       {status === "loading" ? (
         <span className="flex items-center gap-2 text-muted-foreground">
@@ -38,7 +38,7 @@ async function HealthChecks() {
   await connection();
   const health = await fetchHealth(API_URL);
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="flex flex-col gap-row">
       {CHECKS.map((c) => (
         <CheckRow key={c.key} label={c.label} status={health[c.key]} />
       ))}
@@ -48,7 +48,7 @@ async function HealthChecks() {
 
 function HealthChecksLoading() {
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="flex flex-col gap-row">
       {CHECKS.map((c) => (
         <CheckRow key={c.key} label={c.label} status="loading" />
       ))}

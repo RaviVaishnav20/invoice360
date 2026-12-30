@@ -79,12 +79,7 @@ export function NextToFix({
           Couldn&apos;t find the next one.
         </p>
       )}
-      <Button
-        size="sm"
-        onClick={() => void next()}
-        disabled={state === "busy"}
-        data-testid="next-to-fix"
-      >
+      <Button onClick={() => void next()} disabled={state === "busy"} data-testid="next-to-fix">
         {state === "busy" ? "Finding…" : "Next to fix"}
         <ArrowRight className="size-4" aria-hidden />
       </Button>

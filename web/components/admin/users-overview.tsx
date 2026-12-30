@@ -60,10 +60,10 @@ export function UsersOverview({
                   state={sort}
                   onSort={sortBy}
                   numeric={col.numeric}
-                  className="px-3 py-2 font-medium"
+                  className="px-4 py-2 font-medium"
                 />
               ))}
-              <th className="px-3 py-2">
+              <th className="px-4 py-2">
                 <span className="sr-only">View as</span>
               </th>
             </tr>
@@ -71,26 +71,25 @@ export function UsersOverview({
           <tbody>
             {sortRows(rows ?? [], SORT, sort).map((r) => (
               <tr key={r.id} className="border-t" data-testid="users-overview-row">
-                <td className="px-3 py-2">
+                <td className="px-4 py-2">
                   <span className="font-medium">{r.displayName}</span>
                   {r.isDemo && <span className="ml-2 text-xs text-muted-foreground">Demo</span>}
                   {r.status === "disabled" && (
                     <span className="ml-2 text-xs text-destructive">Disabled</span>
                   )}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{r.invoiceCount}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                <td className="px-4 py-2 text-right tabular-nums">{r.invoiceCount}</td>
+                <td className="px-4 py-2 text-right whitespace-nowrap tabular-nums">
                   {formatMoney(r.spendThisMonthAed, "AED")}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{r.needsReview}</td>
-                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                <td className="px-4 py-2 text-right tabular-nums">{r.needsReview}</td>
+                <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">
                   {r.lastUploadAt ? formatWhen(r.lastUploadAt) : "Never"}
                 </td>
-                <td className="px-3 py-1.5 text-right">
+                <td className="px-4 py-2 text-right">
                   {r.id !== selfId && (
                     <Button
                       type="button"
-                      size="sm"
                       variant="outline"
                       disabled={busyId !== null}
                       aria-label={`View as ${r.displayName}`}
@@ -106,7 +105,7 @@ export function UsersOverview({
             ))}
             {rows?.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">
+                <td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">
                   No users yet.
                 </td>
               </tr>

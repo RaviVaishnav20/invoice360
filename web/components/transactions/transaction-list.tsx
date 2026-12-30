@@ -67,7 +67,7 @@ export function MatchChip({ match }: { match: Match | null }) {
     <span
       data-testid="match-chip"
       className={cn(
-        "inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+        "inline-block rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap",
         MATCH_STYLES[match],
       )}
     >
@@ -150,7 +150,7 @@ export function TransactionList() {
   const pages = pageCount(page?.total ?? 0);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-section">
       <div className="flex flex-col gap-1">
         <Link
           href="/accounts"
@@ -164,7 +164,7 @@ export function TransactionList() {
 
       <form
         role="search"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
           go(withFilter(filters, { q: search }));
@@ -174,7 +174,7 @@ export function TransactionList() {
           <Label htmlFor="txn-search">Search</Label>
           <div className="relative">
             <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden
             />
             <Input
@@ -197,7 +197,7 @@ export function TransactionList() {
           onChange={(accountId) => go(withFilter(filters, { accountId }))}
           options={accounts.map((a) => ({ value: a.id, label: accountName(a) }))}
         />
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="txn-from">From</Label>
           <Input
             id="txn-from"
@@ -206,7 +206,7 @@ export function TransactionList() {
             onChange={(e) => go(withFilter(filters, { dateFrom: e.target.value }))}
           />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-field">
           <Label htmlFor="txn-to">To</Label>
           <Input
             id="txn-to"
@@ -274,8 +274,8 @@ export function TransactionList() {
       {/* Phones: one card per transaction, so the amount is never off screen. */}
       <ul className="flex flex-col divide-y rounded-xl border sm:hidden" aria-busy={loading}>
         {page?.items.map((row) => (
-          <li key={row.id} data-testid="txn-row" className="relative flex flex-col gap-1 p-3">
-            <div className="flex items-baseline justify-between gap-3">
+          <li key={row.id} data-testid="txn-row" className="relative flex flex-col gap-1 p-4">
+            <div className="flex items-baseline justify-between gap-2">
               <Link
                 href={detailHref(row.id, urlQuery)}
                 className="min-w-0 truncate font-medium after:absolute after:inset-0"
@@ -295,7 +295,7 @@ export function TransactionList() {
             <div className="truncate text-xs text-muted-foreground">
               {[formatInvoiceDate(row.date), row.account].filter(Boolean).join(" · ")}
             </div>
-            <div className="flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center justify-between gap-2 text-xs">
               <span className="min-w-0 truncate">
                 {typeLabel(row.txnType)}
                 {row.category ? ` · ${row.category}` : ""}
@@ -306,14 +306,14 @@ export function TransactionList() {
           </li>
         ))}
         {page && page.items.length === 0 && (
-          <li className="px-3 py-10 text-center text-sm text-muted-foreground">
+          <li className="px-4 py-10 text-center text-sm text-muted-foreground">
             {isFiltered(filters)
               ? "No transactions match these filters."
               : "No transactions yet. Upload a bank or card statement to see them here."}
           </li>
         )}
         {!page && !error && (
-          <li className="px-3 py-10 text-center text-sm text-muted-foreground">Loading…</li>
+          <li className="px-4 py-10 text-center text-sm text-muted-foreground">Loading…</li>
         )}
       </ul>
 
@@ -329,7 +329,7 @@ export function TransactionList() {
                   state={filters.sort}
                   onSort={(key) => go(withSort(filters, key))}
                   numeric={col.numeric}
-                  className="px-3 py-2 font-medium"
+                  className="px-4 py-2 font-medium"
                 />
               ))}
             </tr>
@@ -337,10 +337,10 @@ export function TransactionList() {
           <tbody>
             {page?.items.map((row) => (
               <tr key={row.id} data-testid="txn-row" className="border-t">
-                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">
                   {formatInvoiceDate(row.date)}
                 </td>
-                <td className="max-w-64 px-3 py-2">
+                <td className="max-w-64 px-4 py-2">
                   <Link
                     href={detailHref(row.id, urlQuery)}
                     className="block truncate font-medium hover:underline"
@@ -352,23 +352,23 @@ export function TransactionList() {
                     <div className="truncate text-xs text-muted-foreground">{row.description}</div>
                   )}
                 </td>
-                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                <td className="px-4 py-2 whitespace-nowrap text-muted-foreground">
                   {row.account ?? "—"}
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-4 py-2">
                   <div>{typeLabel(row.txnType)}</div>
                   <div className="text-xs text-muted-foreground">{statusLabel(row)}</div>
                 </td>
-                <td className="px-3 py-2 text-muted-foreground">{row.category ?? "—"}</td>
+                <td className="px-4 py-2 text-muted-foreground">{row.category ?? "—"}</td>
                 <td
                   className={cn(
-                    "px-3 py-2 text-right whitespace-nowrap tabular-nums",
+                    "px-4 py-2 text-right whitespace-nowrap tabular-nums",
                     row.direction === "credit" && "text-emerald-700 dark:text-emerald-400",
                   )}
                 >
                   {formatAmount(row)}
                 </td>
-                <td className="px-3 py-2">
+                <td className="px-4 py-2">
                   <MatchChip match={row.match} />
                 </td>
               </tr>
@@ -377,7 +377,7 @@ export function TransactionList() {
               <tr>
                 <td
                   colSpan={COLUMNS.length}
-                  className="px-3 py-10 text-center text-muted-foreground"
+                  className="px-4 py-10 text-center text-muted-foreground"
                 >
                   {isFiltered(filters)
                     ? "No transactions match these filters."
@@ -389,7 +389,7 @@ export function TransactionList() {
               <tr>
                 <td
                   colSpan={COLUMNS.length}
-                  className="px-3 py-10 text-center text-muted-foreground"
+                  className="px-4 py-10 text-center text-muted-foreground"
                 >
                   Loading…
                 </td>
@@ -400,7 +400,7 @@ export function TransactionList() {
       </div>
 
       {page && page.total > 0 && (
-        <nav aria-label="Pages" className="flex items-center justify-between gap-3 text-sm">
+        <nav aria-label="Pages" className="flex items-center justify-between gap-2 text-sm">
           <span data-testid="txn-count" className="whitespace-nowrap text-muted-foreground">
             {page.total} transaction{page.total === 1 ? "" : "s"}
           </span>
@@ -408,7 +408,6 @@ export function TransactionList() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={filters.page <= 1}
               onClick={() => go({ ...filters, page: filters.page - 1 })}
             >
@@ -422,7 +421,6 @@ export function TransactionList() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={filters.page >= pages}
               onClick={() => go({ ...filters, page: filters.page + 1 })}
             >
@@ -455,7 +453,7 @@ function FilterSelect({
       ? [...options, { value, label: "…" }]
       : options;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-field">
       <Label htmlFor={id}>{label}</Label>
       <NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">All</option>

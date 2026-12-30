@@ -39,7 +39,7 @@ export function KindPicker({
 }) {
   const id = useId();
   return (
-    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
       <label htmlFor={id} className="text-sm font-medium">
         What is it?
       </label>
