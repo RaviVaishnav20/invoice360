@@ -2,9 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
-// Travel (S-34.20). `make e2e` seeds two travel records: an IndiGo itinerary from 2019 for Asha
-// and Ravi Example (Mumbai → Goa and back), and a 2024 Emirates boarding pass for Asha (Dubai →
-// London). The test only reads, so both projects share them.
+// Travel (S-34.20, S-34.35). `make e2e` seeds four travel records: an IndiGo itinerary from 2019
+// for Asha and Ravi Example (Mumbai → Goa and back), a 2024 Emirates boarding pass for Asha (Dubai
+// → London), a 2022 train ticket (New Delhi → Jaipur) and a 2023 bus ticket (Dubai → Abu Dhabi),
+// both for Asha. The tests only read, so both projects share them.
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const USER_EMAIL = "e2e-user@example.com";
 
@@ -27,11 +28,12 @@ test("the Travel page shows the flights by year and filters by traveller", async
   await expect(page.getByRole("heading", { name: "Travel", level: 1 })).toBeVisible();
 
   const years = page.getByTestId("travel-year");
-  await expect(years).toHaveCount(2);
+  await expect(years).toHaveCount(4);
   await expect(years.nth(0).getByRole("heading")).toContainText("2024");
-  await expect(years.nth(1).getByRole("heading")).toContainText("2019 · 2 flights");
+  await expect(years.nth(3).getByRole("heading")).toContainText("2019 · 2 flights");
   const totals = page.getByTestId("travel-totals");
-  await expect(totals).toContainText("Flights3");
+  await expect(totals).toContainText("Journeys5");
+  await expect(totals).toContainText("3 flights · 1 train · 1 bus");
   await expect(totals).toContainText("Countries3");
 
   const dubai = years.nth(0).getByTestId("flight-row");
@@ -49,4 +51,34 @@ test("the Travel page shows the flights by year and filters by traveller", async
   await expect(goa.first()).toContainText("Goa GOI → Mumbai BOM");
   await expect(goa.first()).toContainText("IndiGo · 6E 346");
   await expect(totals).toContainText("Flights2");
+});
+
+test("the Travel page lists trains and buses, and filters by how I travelled", async ({ page }) => {
+  await signIn(page, USER_EMAIL);
+  await page.goto("/travel");
+  const rows = page.getByTestId("flight-row");
+  await expect(rows).toHaveCount(5);
+
+  const train = page.locator('[data-testid="flight-row"][data-mode="train"]');
+  await expect(train).toHaveCount(1);
+  await expect(train).toContainText("Delhi NDLS → Jaipur JP");
+  await expect(train).toContainText("12015");
+  await expect(train.getByRole("img", { name: "Train" })).toBeVisible();
+  const bus = page.locator('[data-testid="flight-row"][data-mode="bus"]');
+  await expect(bus).toContainText("Dubai → Abu Dhabi");
+  await expect(bus.getByRole("img", { name: "Bus" })).toBeVisible();
+
+  await page.getByLabel("How").selectOption("train");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-mode", "train");
+  const years = page.getByTestId("travel-year");
+  await expect(years).toHaveCount(1);
+  await expect(years.first().getByRole("heading")).toContainText("2022 · 1 journey");
+  const totals = page.getByTestId("travel-totals");
+  await expect(totals).toContainText("Journeys1");
+  await expect(totals).toContainText("1 train");
+
+  await page.getByLabel("How").selectOption("flight");
+  await expect(rows).toHaveCount(3);
+  await expect(totals).toContainText("Flights3");
 });

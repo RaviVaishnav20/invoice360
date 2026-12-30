@@ -1,0 +1,5 @@
+{
+  "names": ["ola", "ola cabs", "ani technologies", "roppen transportation services", "grab", "meru", "meru cabs", "hala", "hala taxi", "dubai taxi", "dubai taxi company", "bolt", "namma yatri"],
+  "prefixes": ["uber", "careem", "rapido", "yango", "indrive", "lyft", "grabtaxi", "blusmart"],
+  "not": ["eats", "food", "foods", "quik", "grocery", "groceries", "pay", "plus", "one", "freight", "delivery", "box", "rental", "rent"]
+}

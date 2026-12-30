@@ -75,6 +75,9 @@ FIXTURES = {
     "emirates_eticket_ae": "travel",
     "emirates_family_eticket_ae": "travel",  # S-34.20: two passengers, two legs
     "flipkart_order_confirmation_in": "ecommerce",  # S-34.3: no line prices
+    "irctc_train_ticket_in": "travel",  # S-34.35: a train ticket for two, two legs
+    "redbus_bus_ticket_in": "travel",  # S-34.35: a bus ticket
+    "uber_ride_ae": "travel",  # S-34.35: a cab ride
 }
 
 

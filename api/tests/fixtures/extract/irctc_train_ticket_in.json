@@ -1,0 +1,78 @@
+{
+ "merchant": "IRCTC",
+ "invoice_no": "TKT-88213",
+ "order_no": null,
+ "date": "2026-11-28",
+ "currency": "INR",
+ "subtotal": null,
+ "tax_total": null,
+ "discount": null,
+ "shipping": null,
+ "grand_total": "2345.01",
+ "payment_method": "card",
+ "card_last4": null,
+ "line_items": [
+  {
+   "description": "Train fare",
+   "qty": "1",
+   "unit": null,
+   "unit_price": "2345.01",
+   "line_total": "2345.01",
+   "tax_rate": null,
+   "tax_amount": null
+  }
+ ],
+ "category_fields": {
+  "booking_type": "train",
+  "city": null,
+  "booking_reference": "4512367890",
+  "supplier_references": null,
+  "booking_channel": "irctc.co.in",
+  "passengers": [
+   {
+    "name": "ASHA EXAMPLE",
+    "passenger_type": "adult",
+    "ticket_number": null
+   },
+   {
+    "name": "RAVI EXAMPLE",
+    "passenger_type": "adult",
+    "ticket_number": null
+   }
+  ],
+  "segments": [
+   {
+    "origin": "NDLS",
+    "destination": "BBS",
+    "departure_date": "2026-12-05",
+    "departure_time": "17:15",
+    "arrival_date": null,
+    "airline": "Indian Railways",
+    "flight_number": "12802",
+    "cabin": "3A",
+    "pnr": null
+   },
+   {
+    "origin": "BBS",
+    "destination": "NDLS",
+    "departure_date": "2026-12-12",
+    "departure_time": "09:20",
+    "arrival_date": null,
+    "airline": "Indian Railways",
+    "flight_number": "12801",
+    "cabin": "3A",
+    "pnr": null
+   }
+  ],
+  "base_fare": "2345.01",
+  "taxes_and_fees": null,
+  "tax_breakdown": [],
+  "add_ons": [],
+  "hotel_name": null,
+  "hotel_city": null,
+  "check_in": null,
+  "check_out": null,
+  "nights": null,
+  "rooms": null
+ }
+}

@@ -31,7 +31,8 @@ BASE_VERSION = 1
 # renewal date. travel (S-22.1) reads the booking reference, passengers, segments, fare breakdown,
 # add-ons and hotel stay; v2 (S-22.2) also reads the airline PNRs and hotel confirmation numbers a
 # booking site prints, so documents of one booking can be matched; v3 (S-34.20) the airline of
-# each segment, for the Travel page.
+# each segment, for the Travel page; v4 (S-34.35) cab rides (`booking_type` cab, the ride as a
+# segment, its city) and the train number and operator of a train or bus leg.
 CATEGORY_VERSIONS: dict[str, int] = {
     "ecommerce": 2,
     "grocery": 1,
@@ -42,7 +43,7 @@ CATEGORY_VERSIONS: dict[str, int] = {
     "utility": 1,
     "services": 1,
     "subscription": 1,
-    "travel": 3,
+    "travel": 4,
 }
 CATEGORIES = frozenset(CATEGORY_VERSIONS)
 REGIONS = frozenset({"AE", "IN"})

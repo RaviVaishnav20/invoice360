@@ -298,12 +298,15 @@ def test_seed_e2e_seeds_a_card_due_and_a_balance_once(
         # The Loans page's two (S-34.19), found once however often the seed runs.
         loans = scoped.scalars(select(Loan).order_by(Loan.loan_last4)).all()
         assert [(x.loan_last4, x.status) for x in loans] == [("6666", "active"), ("8888", "closed")]
-        # The Travel page's three flights (S-34.20), made once however often the seed runs.
+        # The Travel page's three flights (S-34.20), and its train and bus (S-34.35), made once
+        # however often the seed runs.
         flights = scoped.scalars(select(Flight).order_by(Flight.flight_date)).all()
-        assert [(f.flight_number, f.airline) for f in flights] == [
-            ("6E345", "IndiGo"),
-            ("6E346", "IndiGo"),
-            ("EK1", "Emirates"),
+        assert [(f.mode, f.flight_number, f.airline) for f in flights] == [
+            ("flight", "6E345", "IndiGo"),
+            ("flight", "6E346", "IndiGo"),
+            ("train", "12015", None),
+            ("bus", None, None),
+            ("flight", "EK1", "Emirates"),
         ]
         prompts = scoped.scalars(select(TransferPrompt)).all()
         assert sorted(p.status for p in prompts) == ["open", "open"]

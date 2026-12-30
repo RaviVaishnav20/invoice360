@@ -207,7 +207,10 @@ comes up during a story that's outside its scope.
 | Split EMIs into principal and interest | S-34.19 shows what is left of a loan's amount before interest; with the rate and tenure known, each EMI could be split and the true balance shown (and interest counted if the user wants) |
 | Read old boarding passes again | S-34.20 reads boarding passes and itineraries as travel records from triage v6 on; ones uploaded before stay `not_a_bill` until replaced or uploaded again. A one-off "triage `not_a_bill` documents again" command would bring them in |
 | Cancelled flights on Travel | S-34.20 lists every segment of a flight ticket, even when a refund later cancelled the booking; a fully refunded booking's flights could be hidden or marked cancelled |
-| Trains and buses on Travel | S-34.20 lists flights only; train and bus legs (IRCTC, RTA) are skipped |
+| Train and bus in the demo data | S-34.35 added no train or bus booking to `make seed-demo` (the demo plan is drawn from one random sequence, and its tests pin the totals); its Uber rides do show as cabs after `make sync-flights` |
+| Read old cab receipts again | A ride app receipt read before S-34.35 is a cab ride by its merchant, with no city, pickup or drop-off until read again by hand; a one-off command could read them again with travel layer v4 (AI cost) |
+| Metro, ferry and car rental on Travel | S-34.35 covers trains, buses and cabs; metro top-ups, ferries and car rentals aren't journeys |
+| Station codes outside India | `app.trips.places` knows Indian railway station codes only; elsewhere a train's place is read by its city name |
 | Travel record eval set | Triage v6's `travel_record` and `travel_record/v1` have recorded test fixtures only; add labelled boarding passes, itineraries and airline emails to `evals/` |
 | Region rules for a contract picked on upload | S-34.21 skips triage for a file the user says is a contract, so its terms are read without a country's date rules (`no_region`); the user's `home_country` could stand in |
 | Fake AI in the e2e stack | `make e2e` sends triage and extraction to the real Foundry models from `.env` (an upload of random pixels is really classified), so specs that go past the quality gate cost AI calls and can only check that a result arrives. A provider answering from recorded fixtures when `E2E_STACK=true` would make them exact |

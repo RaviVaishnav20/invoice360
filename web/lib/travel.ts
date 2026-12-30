@@ -1,8 +1,10 @@
-// Travel (S-34.20): every flight the user has taken. The API's answer, read safely, and how each
-// flight is shown: its route by city with the airport code, its airline and flight number, its
-// travellers and its price (AED first, the original currency next to it).
+// Travel (S-34.20): every flight the user has taken, and from S-34.35 every train, bus and cab
+// journey (`mode`). The API's answer, read safely, and how each journey is shown: its route by
+// city with the airport or station code, its airline or operator and number, its travellers and
+// its price (AED first, the original currency next to it).
 
 import { formatTotal } from "@/lib/invoices";
+import { countryLabel } from "@/lib/overview";
 
 export const FLIGHTS_PATH = "/flights";
 export const TRAVEL_HREF = "/travel";
@@ -16,8 +18,17 @@ export type FlightDocument = {
   invoiceId: string | null;
 };
 
+export const MODES = ["flight", "train", "bus", "cab"] as const;
+export type Mode = (typeof MODES)[number];
+
+const isMode = (v: unknown): v is Mode => MODES.includes(v as Mode);
+
 export type Flight = {
   id: string;
+  mode: Mode;
+  /** A cab ride's city as printed, and where that is. */
+  city: string | null;
+  cityPlace: Place | null;
   date: string;
   time: string | null;
   origin: string | null;
@@ -39,17 +50,25 @@ export type Flight = {
 };
 
 export type TravelTotals = {
+  /** Journeys of every mode. */
   flights: number;
   countries: number;
   airlines: number;
   distanceKm: number;
+  byMode: Record<Mode, number>;
 };
 
 export type Travel = {
   flights: Flight[];
   totals: TravelTotals;
   years: { year: number; flights: number }[];
-  options: { years: number[]; people: string[]; airlines: string[]; countries: string[] };
+  options: {
+    years: number[];
+    people: string[];
+    airlines: string[];
+    countries: string[];
+    modes: Mode[];
+  };
 };
 
 export type TravelFilters = {
@@ -57,9 +76,16 @@ export type TravelFilters = {
   person: string;
   airline: string;
   country: string;
+  mode: string;
 };
 
-export const NO_FILTERS: TravelFilters = { year: "", person: "", airline: "", country: "" };
+export const NO_FILTERS: TravelFilters = {
+  year: "",
+  person: "",
+  airline: "",
+  country: "",
+  mode: "",
+};
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DECIMAL = /^-?\d+(\.\d+)?$/;
@@ -101,6 +127,9 @@ export function parseFlight(raw: unknown): Flight | null {
   const distance = typeof r.distance_km === "number" && r.distance_km >= 0 ? r.distance_km : null;
   return {
     id,
+    mode: isMode(r.mode) ? r.mode : "flight",
+    city: text(r.city),
+    cityPlace: r.city_place ? parsePlace(r.city_place) : null,
     date,
     time: text(r.departure_time),
     origin: text(r.origin),
@@ -137,6 +166,12 @@ export function parseTravel(raw: unknown): Travel {
       countries: count(totals.countries),
       airlines: count(totals.airlines),
       distanceKm: count(totals.distance_km),
+      byMode: {
+        flight: count(obj(totals.by_mode).flight),
+        train: count(obj(totals.by_mode).train),
+        bus: count(obj(totals.by_mode).bus),
+        cab: count(obj(totals.by_mode).cab),
+      },
     },
     years: Array.isArray(r.years)
       ? r.years.flatMap((y) => {
@@ -151,6 +186,7 @@ export function parseTravel(raw: unknown): Travel {
       people: strings(options.people),
       airlines: strings(options.airlines),
       countries: strings(options.countries),
+      modes: Array.isArray(options.modes) ? options.modes.filter(isMode) : [],
     },
   };
 }
@@ -158,7 +194,7 @@ export function parseTravel(raw: unknown): Travel {
 /** The API path for these filters; empty ones are left out. */
 export function travelPath(filters: TravelFilters): string {
   const query = new URLSearchParams();
-  for (const key of ["year", "person", "airline", "country"] as const) {
+  for (const key of ["year", "person", "airline", "country", "mode"] as const) {
     if (filters[key]) query.set(key, filters[key]);
   }
   const qs = query.toString();
@@ -182,13 +218,29 @@ export function placeName(place: Place, printed: string | null): string {
   return place.label ?? printed ?? "—";
 }
 
-/** "Dubai DXB → Mumbai BOM". The code shows only when it isn't the name already. */
-export function routeLabel(flight: Pick<Flight, "from" | "to" | "origin" | "destination">): string {
+/** Where a cab ride was: its city, else the country of its receipt, else null. */
+export function cabPlace(flight: Pick<Flight, "city" | "cityPlace">): string | null {
+  const place = flight.cityPlace;
+  return place?.label ?? flight.city ?? (place?.country ? countryLabel(place.country) : null);
+}
+
+type Routed = Pick<Flight, "from" | "to" | "origin" | "destination"> &
+  Partial<Pick<Flight, "mode" | "city" | "cityPlace">>;
+
+/**
+ * "Dubai DXB → Mumbai BOM". The code shows only when it isn't the name already. A cab ride is
+ * "Dubai · Marina Mall → Airport Terminal 3", or its city alone, or "Cab ride".
+ */
+export function routeLabel(flight: Routed): string {
   const one = (place: Place, printed: string | null) => {
     const name = placeName(place, printed);
     return place.code && place.code !== name ? `${name} ${place.code}` : name;
   };
-  return `${one(flight.from, flight.origin)} → ${one(flight.to, flight.destination)}`;
+  const route = `${one(flight.from, flight.origin)} → ${one(flight.to, flight.destination)}`;
+  if (flight.mode !== "cab") return route;
+  const where = cabPlace({ city: flight.city ?? null, cityPlace: flight.cityPlace ?? null });
+  const routed = flight.origin !== null || flight.destination !== null;
+  return [where, routed ? route : null].filter(Boolean).join(" · ") || "Cab ride";
 }
 
 /** "EK501" → "EK 501", for reading. */
@@ -198,11 +250,18 @@ export function formatFlightNumber(value: string | null): string | null {
   return match ? `${match[1]} ${match[2]}` : value;
 }
 
-/** "Emirates · EK 501", or whichever of the two is known. */
-export function airlineLine(flight: Pick<Flight, "airline" | "flightNumber">): string {
-  return (
-    [flight.airline, formatFlightNumber(flight.flightNumber)].filter(Boolean).join(" · ") || "—"
-  );
+/**
+ * "Emirates · EK 501", or whichever of the two is known. A train's number is shown as printed
+ * ("Indian Railways · 12951").
+ */
+export function airlineLine(
+  flight: Pick<Flight, "airline" | "flightNumber"> & Partial<Pick<Flight, "mode">>,
+): string {
+  const number =
+    (flight.mode ?? "flight") === "flight"
+      ? formatFlightNumber(flight.flightNumber)
+      : flight.flightNumber;
+  return [flight.airline, number].filter(Boolean).join(" · ") || "—";
 }
 
 /** The price, AED first; "Not known" when no document gave one. */
@@ -219,6 +278,42 @@ export function formatDistance(km: number): string {
 /** "1 flight", "3 flights". */
 export function flightsLabel(count: number): string {
   return `${count} ${count === 1 ? "flight" : "flights"}`;
+}
+
+const MODE_WORDS: Record<Mode, [one: string, many: string]> = {
+  flight: ["flight", "flights"],
+  train: ["train", "trains"],
+  bus: ["bus", "buses"],
+  cab: ["cab ride", "cab rides"],
+};
+
+/** "Flights", "Trains", "Buses", "Cabs": a mode in the filter. */
+export function modeLabel(mode: Mode): string {
+  return { flight: "Flights", train: "Trains", bus: "Buses", cab: "Cabs" }[mode];
+}
+
+/** "Flight", "Train", "Bus", "Cab": one journey's mode. */
+export function modeName(mode: Mode): string {
+  return { flight: "Flight", train: "Train", bus: "Bus", cab: "Cab" }[mode];
+}
+
+/** "3 flights", "1 train", "2 cab rides". */
+export function modeCountLabel(mode: Mode, count: number): string {
+  return `${count} ${MODE_WORDS[mode][count === 1 ? 0 : 1]}`;
+}
+
+/** "3 flights" when every one is a flight, else "5 journeys". */
+export function journeysLabel(modes: readonly Mode[]): string {
+  const count = modes.length;
+  if (modes.every((mode) => mode === "flight")) return flightsLabel(count);
+  return `${count} ${count === 1 ? "journey" : "journeys"}`;
+}
+
+/** "3 flights · 1 train · 2 cab rides": the modes that have any, in order. */
+export function byModeLabel(byMode: Record<Mode, number>): string {
+  return MODES.filter((mode) => byMode[mode] > 0)
+    .map((mode) => modeCountLabel(mode, byMode[mode]))
+    .join(" · ");
 }
 
 /** Where a flight's document opens: its invoice, or the document itself (a boarding pass). */
@@ -238,6 +333,8 @@ export function documentKindLabel(docKind: string | null): string {
 // --- The add or edit form ---
 
 export type FlightForm = {
+  mode: Mode;
+  city: string;
   date: string;
   time: string;
   origin: string;
@@ -252,6 +349,8 @@ export type FlightForm = {
 };
 
 export const EMPTY_FORM: FlightForm = {
+  mode: "flight",
+  city: "",
   date: "",
   time: "",
   origin: "",
@@ -267,12 +366,16 @@ export const EMPTY_FORM: FlightForm = {
 
 export function flightForm(flight: Flight): FlightForm {
   return {
+    mode: flight.mode,
+    city: flight.city ?? "",
     date: flight.date,
     time: flight.time ?? "",
     origin: flight.origin ?? "",
     destination: flight.destination ?? "",
     airline: flight.airline ?? "",
-    flightNumber: formatFlightNumber(flight.flightNumber) ?? "",
+    flightNumber:
+      (flight.mode === "flight" ? formatFlightNumber(flight.flightNumber) : flight.flightNumber) ??
+      "",
     bookingReference: flight.bookingReference ?? "",
     cabin: flight.cabin ?? "",
     passengers: flight.passengers.join("\n"),
@@ -282,6 +385,8 @@ export function flightForm(flight: Flight): FlightForm {
 }
 
 export type FlightBody = {
+  mode: Mode;
+  city: string | null;
   flight_date: string;
   departure_time: string | null;
   origin: string | null;
@@ -299,14 +404,22 @@ const orNull = (value: string): string | null => value.trim() || null;
 
 /** The API body for a form, or the message to show when it can't be sent. */
 export function flightBody(form: FlightForm): FlightBody | string {
-  if (!ISO_DATE.test(form.date)) return "Enter the date of the flight.";
+  const { mode } = form;
+  if (!ISO_DATE.test(form.date)) {
+    return mode === "flight" ? "Enter the date of the flight." : "Enter the date of the journey.";
+  }
   if (form.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(form.time)) return "Enter the time as HH:MM.";
-  const flightNumber = orNull(form.flightNumber.toUpperCase());
+  // A bus and a cab have no number; a train's is kept as typed.
+  const typed = mode === "flight" || mode === "train" ? orNull(form.flightNumber) : null;
+  const flightNumber = typed && mode === "flight" ? typed.toUpperCase() : typed;
   const origin = orNull(form.origin);
   const destination = orNull(form.destination);
-  if (!flightNumber && (!origin || !destination)) {
+  const city = mode === "cab" ? orNull(form.city) : null;
+  const routed = origin !== null && destination !== null;
+  if (mode === "flight" && !flightNumber && !routed) {
     return "Enter the flight number, or where it flew from and to.";
   }
+  if ((mode === "train" || mode === "bus") && !routed) return "Enter where it went from and to.";
   const amount = orNull(form.amount.replace(/,/g, ""));
   const currency = orNull(form.currency.toUpperCase());
   if ((amount === null) !== (currency === null))
@@ -314,6 +427,8 @@ export function flightBody(form: FlightForm): FlightBody | string {
   if (amount !== null && !/^\d+(\.\d{1,2})?$/.test(amount)) return "Enter the price like 1250.00.";
   if (currency !== null && !/^[A-Z]{3}$/.test(currency)) return "Enter the currency like AED.";
   return {
+    mode,
+    city,
     flight_date: form.date,
     departure_time: orNull(form.time),
     origin,

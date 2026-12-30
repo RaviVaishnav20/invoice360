@@ -1,0 +1,56 @@
+{
+ "merchant": "Uber",
+ "invoice_no": "UBR-20261118-01",
+ "order_no": null,
+ "date": "2026-11-18",
+ "currency": "AED",
+ "subtotal": null,
+ "tax_total": null,
+ "discount": null,
+ "shipping": null,
+ "grand_total": "38.50",
+ "payment_method": "card",
+ "card_last4": null,
+ "line_items": [
+  {
+   "description": "Trip fare",
+   "qty": "1",
+   "unit": null,
+   "unit_price": "38.50",
+   "line_total": "38.50",
+   "tax_rate": null,
+   "tax_amount": null
+  }
+ ],
+ "category_fields": {
+  "booking_type": "cab",
+  "city": "Dubai",
+  "booking_reference": null,
+  "supplier_references": null,
+  "booking_channel": null,
+  "passengers": [],
+  "segments": [
+   {
+    "origin": "Dubai Marina Mall",
+    "destination": "Dubai International Airport Terminal 3",
+    "departure_date": "2026-11-18",
+    "departure_time": "21:10",
+    "arrival_date": null,
+    "airline": null,
+    "flight_number": null,
+    "cabin": null,
+    "pnr": null
+   }
+  ],
+  "base_fare": "38.50",
+  "taxes_and_fees": null,
+  "tax_breakdown": [],
+  "add_ons": [],
+  "hotel_name": null,
+  "hotel_city": null,
+  "check_in": null,
+  "check_out": null,
+  "nights": null,
+  "rooms": null
+ }
+}

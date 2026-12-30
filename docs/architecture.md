@@ -251,9 +251,12 @@ A `flight_ticket` is an e-ticket or ticket receipt with the fare paid, and a `ho
 confirmation or invoice with the price (triage v3, S-22.1). A boarding pass, a check-in reminder, a
 flight status notice or an itinerary with no price is not a bill: the purchase is on the ticket.
 From triage v6 (S-34.20) such a document that names a flight is a `travel_record`: the extract
-stage reads its flights (`schemas/travel_record/v1/`, `app.pipeline.travel_record`) instead of an
+stage reads its flights (`schemas/travel_record/v2/`, `app.pipeline.travel_record`) instead of an
 invoice, and it ends `processed` with no invoice, so it never adds to spend. Its flights join the
-user's Travel page (§11).
+user's Travel page (§11). From triage v9 (S-34.35) a train or bus ticket with no fare is a
+`travel_record` too (travel record v2 reads each leg's `mode`), and a train or bus ticket with its
+fare, or a taxi or ride app receipt, is an ordinary bill read under the travel category (layer v4:
+`booking_type` `cab`, the ride as its one segment from pickup to drop-off, and its `city`).
 
 ## 5. Schemas and the type registry
 
@@ -1201,6 +1204,26 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   other's documents, travellers and price. Travellers are compared by `app.flights.people`: titles,
   capitals, spaces, name order and usual spelling variants (dh/d, sh/s, ee/i, double letters) don't
   make a new person, "one letter apart" does; the most used spelling is shown.
+- **Travel: trains, buses and cabs** (S-34.35): the same `flights` rows with another `mode`
+  (`flight`, `train`, `bus`, `cab`), so Travel lists every way the user travelled. Each leg of a
+  travel booking whose `booking_type` is `train` or `bus`, and each such leg of a travel record, is
+  a journey with the booking's passengers and its share of the price; the same mode, day and route
+  is one journey when the references meet or one side has none. The rules inside one booking
+  (S-34.28) stay flights-only. A cab ride is one journey for each receipt (each ride, when a
+  receipt lists several), never joined to another: a booking read as `cab`, or any invoice whose
+  merchant is a ride app (`app/flights/ride_apps.json`; not its food arm, nor an invoice read as a
+  restaurant's or grocer's), so rides read before this story are listed without an AI call, with
+  no place until read again. Places: a flight's are airports; a train's or bus's station code or
+  printed place is read by `app.trips.places` (`places.json`: GeoNames cities of 15,000 people or
+  more, CC BY 4.0, and DataMeet's Indian railway station codes, CC0; built by
+  `infra/scripts/build_places.py`), choosing between cities of one name by the invoice's country;
+  the distance is the straight line between the two cities. A cab ride is placed in its `city`,
+  else only in its receipt's country, and adds no distance; its pickup and drop-off are shown as
+  printed and never looked up, so no address leaves the app. `GET /flights` takes `mode`, and
+  gives each journey's `mode`, the count by mode and the modes to choose from; airlines are
+  counted over flights only. The Travel page shows a mode icon on each row, a "How" filter once
+  there is more than flights, and "Add journey" with the mode. As with a flight, a journey is
+  never spend: its ticket or receipt is.
 - **Deleting documents** (S-34.28): a bulk delete, and disconnecting a Gmail account with its
   documents, is one commit that works out transfers, links, trips and flights once at the end. One
   pass per document would outlast the web proxy's 30 s limit.
@@ -1559,7 +1582,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `warranties` | line_item, invoice, kind (standard/extended), start, end, period_months, source (invoice/default/user), provider, serial_no (serial or IMEI), return_by |
 | `assets` + `asset_photos` | per line item: status (sold/disposed) and its date; photos of warranty cards or serial labels (JPEG file key, filename, size, width, height). Kept by line number when an invoice is read again |
 | `trips` + `trip_items` | name (null: the destination), destination and country, start, end, user_edited (merged or split); per item: invoice or transaction (statement-only spend, S-29.1; exactly one, each in one trip at most), role (flight / hotel / local), source (auto / user), excluded (taken out by the user) (S-22.3) |
-| `flights` + `flight_documents` | per flight segment: date, departure time, origin and destination (IATA code or as printed), airline, flight number, booking reference, cabin, passengers, price (amount, currency, rate, AED; null when no document gave one) and the priced invoice, match_key (the flight and day sync read it as), source (auto / user), user_edited, excluded (removed by the user); per link: flight, document (S-34.20) |
+| `flights` + `flight_documents` | per journey (a flight segment, a train or bus leg, a cab ride): mode (flight / train / bus / cab, S-34.35), city (a cab ride's), date, departure time, origin and destination (IATA or station code, or as printed; a cab's pickup and drop-off), airline or operator, flight or train number, booking reference, cabin or class, passengers, price (amount, currency, rate, AED; null when no document gave one) and the priced invoice, match_key (the flight and day sync read it as), source (auto / user), user_edited, excluded (removed by the user); per link: flight, document (S-34.20) |
 | `accounts` | bank, country, type, last4, currency, nickname, card_member, type_key, status |
 | `account_aliases` | account, bank, type, last4: an account merged into this one, so its statements still match (S-34.18) |
 | `document_passwords` | account or bank (exactly one; one row per account and per bank), encrypted_password (NULL when ask_every_time), hint, ask_every_time, last_used_at |

@@ -1,9 +1,17 @@
-"""Flights the user has taken (S-34.20, architecture §11).
+"""Journeys the user has taken: flights, and trains, buses and cabs (S-34.20, S-34.35,
+architecture §11).
 
 `flights` (per user, row-level security): one row per flight segment, whoever booked it and
 whether or not it was paid through an invoice in the app. Filled by `app.flights.sync` from
 `flight_ticket` invoices and from `travel_record` documents (boarding passes, itineraries,
-booking confirmations with no price), or added by the user.
+booking confirmations with no price), or added by the user. From S-34.35 the same table holds
+every leg of a train or bus booking and every cab ride, told apart by `mode`.
+
+- `mode`: `flight`, `train`, `bus` or `cab`. For a train, `flight_number` is the train number as
+  printed and `cabin` its class (3A); for a train, bus or cab, `airline` is who ran it (IRCTC, the
+  bus operator, Uber) and `origin` and `destination` the station code or place as printed (a
+  cab's pickup and drop-off). City, country and distance then come from `app.trips.places`.
+- `city`: the city a cab ride was in, as printed. Null for the other modes.
 
 - `flight_number` is normalised (`EK 001` → `EK1`); `origin` and `destination` are the IATA code
   when printed, else the place as printed. City, country and distance come from
@@ -52,11 +60,19 @@ class FlightSource(enum.StrEnum):
     USER = "user"  # added by hand
 
 
+class Mode(enum.StrEnum):
+    FLIGHT = "flight"
+    TRAIN = "train"
+    BUS = "bus"
+    CAB = "cab"
+
+
 class Flight(Base):
     __tablename__ = "flights"
     __table_args__ = (
         UniqueConstraint("id", "user_id", name="uq_flights_id_user_id"),
         CheckConstraint("source IN ('auto', 'user')", name="source"),
+        CheckConstraint("mode IN ('flight', 'train', 'bus', 'cab')", name="mode"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
         CheckConstraint("departure_time ~ '^[0-2][0-9]:[0-5][0-9]$'", name="departure_time"),
         ForeignKeyConstraint(
@@ -70,6 +86,10 @@ class Flight(Base):
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = _user_fk()
+    mode: Mapped[str] = mapped_column(
+        String(8), default=Mode.FLIGHT.value, server_default=Mode.FLIGHT.value
+    )
+    city: Mapped[str | None] = mapped_column(String(60))
     flight_date: Mapped[dt.date] = mapped_column(Date)
     departure_time: Mapped[str | None] = mapped_column(String(5))
     origin: Mapped[str | None] = mapped_column(String(60))

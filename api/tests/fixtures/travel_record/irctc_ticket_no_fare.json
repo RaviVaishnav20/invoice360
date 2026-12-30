@@ -1,0 +1,21 @@
+{
+  "booking_reference": "4698812345",
+  "supplier_references": null,
+  "passengers": [
+    "ASHA EXAMPLE"
+  ],
+  "segments": [
+    {
+      "mode": "train",
+      "origin": "CSMT",
+      "destination": "PUNE",
+      "departure_date": "2026-09-04",
+      "departure_time": "06:40",
+      "arrival_date": "2026-09-04",
+      "airline": null,
+      "flight_number": "12127",
+      "cabin": "CC",
+      "pnr": null
+    }
+  ]
+}

@@ -75,8 +75,9 @@ def natures(user_id: uuid.UUID, invoice_id: uuid.UUID) -> dict[str, str | None]:
 
 
 def test_the_travel_layer_is_in_use_and_joined_to_the_base() -> None:
-    # v2 (S-22.2) reads supplier references and PNRs; v3 (S-34.20) each segment's airline.
-    assert CATEGORY_VERSIONS["travel"] == 3
+    # v2 (S-22.2) reads supplier references and PNRs; v3 (S-34.20) each segment's airline; v4
+    # (S-34.35) cab rides and train numbers.
+    assert CATEGORY_VERSIONS["travel"] == 4
     plan = plan_for(SCHEMAS, load_prompt(SCHEMAS), {**triage_fixture("flight_ticket")})
     assert plan.category == "travel"
     assert len(plan.schema["allOf"]) == 2
@@ -164,8 +165,8 @@ def test_a_boarding_pass_is_not_a_bill(
 
 def test_triage_says_boarding_passes_are_not_bills_and_v2_is_kept() -> None:
     # v3's rule (S-22.1), carried into v4 (S-34.11) and v5 (S-34.12); v6 (S-34.20) reads them as
-    # travel records instead (`tests/test_flights.py`), and v7 and v8 keep that.
-    assert TRIAGE_VERSION == "triage/v8"
+    # travel records instead (`tests/test_flights.py`), and v7, v8 and v9 keep that.
+    assert TRIAGE_VERSION == "triage/v9"
     prompt = load_triage_prompt(SCHEMAS)
     assert "boarding pass" in prompt.system and "check-in reminder" in prompt.system
     assert "boarding pass" in str(prompt.schema["properties"]["doc_kind"]["description"])
