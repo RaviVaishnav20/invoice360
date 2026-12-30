@@ -50,7 +50,7 @@ export function Panel({
       className={cn("flex flex-col gap-3 rounded-xl border p-4", className)}
       data-testid={testId}
     >
-      <h2 className="text-sm font-medium">{title}</h2>
+      <h2 className="section-title">{title}</h2>
       {children}
     </section>
   );

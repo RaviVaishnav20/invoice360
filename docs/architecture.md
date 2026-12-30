@@ -1428,6 +1428,20 @@ written to the audit log (`export.spending`).
   offers the next invoice of that list (its filters and sort, from its first pages) still in
   review, in the order the list showed; none left says so, with Back.
 
+**Text roles (S-35.1, `web/app/globals.css`):** a line of text is styled by what it is, not by a
+size and a weight picked on the spot. Most important first:
+
+| Role | Utility | Used for |
+|---|---|---|
+| Page title | `page-title` | The one `h1` of a page; nothing on the page is larger |
+| Section title | `section-title` | A card's or panel's `h2` (`CardTitle`, `Panel`) |
+| Body | (default, `text-sm`) | Values, rows, sentences; the leading value of a row is `font-medium` |
+| Label | `field-label`, `table-head` | What names a value: field labels (`Label`), column headers, a figure's caption. Smaller and grey, never louder than the value |
+
+In a table the columns that identify the row (merchant, amount) are in the foreground colour and
+the rest are grey. A page has at most one filled button, its main action. In the sidebar the page
+being shown is filled and semibold; the other tabs are grey.
+
 ## 13. Users, roles and admin visibility
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.

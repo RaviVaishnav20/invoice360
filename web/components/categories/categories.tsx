@@ -62,7 +62,7 @@ export function Categories() {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-xl font-semibold">Categories</h1>
+        <h1 className="page-title">Categories</h1>
         <p className="text-sm text-muted-foreground">
           Every user&apos;s spending is grouped by this tree. The purchase type is what a line item
           in the category counts as unless something better is known.

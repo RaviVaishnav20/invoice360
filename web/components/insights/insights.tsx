@@ -113,7 +113,7 @@ export function Insights() {
     <div className="flex flex-col gap-4" aria-busy={loading}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold">Insights</h1>
+          <h1 className="page-title">Insights</h1>
           {data && <DisplayCurrencyBadge currency={data.changes.displayCurrency} />}
           {changes && (
             <span className="text-xs text-muted-foreground" data-testid="compared-with">

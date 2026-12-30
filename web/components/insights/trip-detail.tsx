@@ -226,7 +226,7 @@ export function TripDetail() {
               </form>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-semibold" data-testid="trip-name">
+                <h1 className="page-title" data-testid="trip-name">
                   {title}
                 </h1>
                 {!readOnly && (

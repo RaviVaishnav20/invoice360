@@ -73,7 +73,7 @@ function PricesView({ data }: { data: Prices }) {
     <>
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold">{data.name}</h1>
+          <h1 className="page-title">{data.name}</h1>
           <DisplayCurrencyBadge currency={currency} />
         </div>
         <p className="text-sm text-muted-foreground">Price per {unitWord(unit)}</p>

@@ -152,7 +152,7 @@ export function TravelPage() {
     <div className="flex max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">Travel</h1>
+          <h1 className="page-title">Travel</h1>
           <p className="text-sm text-muted-foreground">
             Every flight, train, bus and cab ride from your tickets, receipts and emails.
           </p>
@@ -160,7 +160,7 @@ export function TravelPage() {
         <div className="flex flex-wrap items-center gap-2">
           {hasAny && <ViewToggle view={view} onChange={showView} />}
           {!adding && (
-            <Button type="button" variant="outline" onClick={() => setAdding(true)}>
+            <Button type="button" onClick={() => setAdding(true)}>
               <Plus aria-hidden />
               Add journey
             </Button>
@@ -232,7 +232,7 @@ export function TravelPage() {
                   aria-labelledby={`year-${group.year}`}
                   data-testid="travel-year"
                 >
-                  <h2 id={`year-${group.year}`} className="text-base font-semibold">
+                  <h2 id={`year-${group.year}`} className="section-title">
                     {group.year}{" "}
                     <span className="text-sm font-normal text-muted-foreground">
                       · {journeysLabel(group.flights.map((f) => f.mode))}
@@ -425,7 +425,7 @@ function ByTraveller({ travel, onPerson }: { travel: Travel; onPerson: (person: 
       data-testid="travel-by-person"
     >
       <div className="flex flex-col gap-0.5">
-        <h2 id="travel-by-person-title" className="text-sm font-medium">
+        <h2 id="travel-by-person-title" className="section-title">
           By traveller
         </h2>
         <p className="text-xs text-muted-foreground">
@@ -550,7 +550,7 @@ function FlightTable({
           <col className="w-[24%]" />
           <col className="w-36" />
         </colgroup>
-        <thead className="hidden bg-muted/40 text-left text-xs text-muted-foreground sm:table-header-group">
+        <thead className="table-head hidden bg-muted/40 sm:table-header-group">
           <tr>
             <th scope="col" className="w-8" aria-label="Open" />
             {header("date", "Date")}
@@ -832,7 +832,7 @@ function FlightEditor({
       aria-label={title}
       onClick={(e) => e.stopPropagation()}
     >
-      <h2 className="text-base font-semibold">{title}</h2>
+      <h2 className="section-title">{title}</h2>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label htmlFor="flight-mode">How</Label>

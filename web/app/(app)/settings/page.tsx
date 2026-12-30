@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: "Settings · Invoice 360" };
 export default function SettingsPage() {
   return (
     <div className="flex max-w-xl flex-col gap-6">
-      <h1 className="text-xl font-semibold">Settings</h1>
+      <h1 className="page-title">Settings</h1>
       <Card>
         <CardHeader>
           <CardTitle>

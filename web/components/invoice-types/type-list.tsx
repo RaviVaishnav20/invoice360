@@ -74,7 +74,7 @@ export function TypeList() {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-xl font-semibold">Invoice types</h1>
+        <h1 className="page-title">Invoice types</h1>
         <p className="text-sm text-muted-foreground">
           How each kind of document is read. Needs review is the share of the last 30 days&apos;
           documents that failed the checks.
@@ -89,7 +89,7 @@ export function TypeList() {
 
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" aria-busy={types === null}>
-          <thead className="bg-muted/50 text-left">
+          <thead className="table-head bg-muted/50">
             <tr>
               {COLUMNS.map((col) => (
                 <SortableHeader

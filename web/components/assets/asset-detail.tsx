@@ -82,7 +82,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
     <>
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold">{detail.item}</h1>
+          <h1 className="page-title">{detail.item}</h1>
           <WarrantyChip row={detail} />
         </div>
         {brandModel(detail) && (
@@ -152,7 +152,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-3 rounded-xl border p-4" aria-label={title}>
-      <h2 className="font-medium">{title}</h2>
+      <h2 className="section-title">{title}</h2>
       {children}
     </section>
   );

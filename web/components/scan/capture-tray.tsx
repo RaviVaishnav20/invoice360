@@ -70,7 +70,7 @@ export function CaptureTray({
       className="flex flex-col gap-3 rounded-2xl border p-3"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <h2 id="capture-title" className="text-sm font-medium">
+        <h2 id="capture-title" className="section-title">
           {pages.length === 1 ? "1 page" : `${pages.length} pages`}
         </h2>
         <p className="text-xs text-muted-foreground">Hold and drag to reorder</p>

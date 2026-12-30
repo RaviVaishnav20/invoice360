@@ -47,7 +47,7 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
   return (
     <section className="flex max-w-4xl flex-col gap-4" data-testid="invoice-summary">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="min-w-0 truncate text-lg font-semibold" data-testid="invoice-title">
+        <h1 className="min-w-0 truncate page-title" data-testid="invoice-title">
           {header.merchant ?? "Unknown merchant"}
         </h1>
         <StatusChip status={detail.status} />
@@ -90,12 +90,12 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
       </dl>
 
       <section aria-labelledby="summary-lines-title" className="flex flex-col gap-2">
-        <h2 id="summary-lines-title" className="text-sm font-medium">
+        <h2 id="summary-lines-title" className="section-title">
           Line items
         </h2>
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+            <thead className="table-head bg-muted/50">
               <tr>
                 {LINE_COLUMNS.map((field) => (
                   <th key={field} scope="col" className="px-2 py-1.5 font-medium whitespace-nowrap">

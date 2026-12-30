@@ -199,7 +199,7 @@ function Summary({ statement }: { statement: Statement }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="min-w-0 truncate text-lg font-semibold" data-testid="statement-title">
+        <h1 className="min-w-0 truncate page-title" data-testid="statement-title">
           {statement.accountLabel ?? "Statement"}
         </h1>
         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
@@ -282,7 +282,7 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
       className="flex flex-col gap-3 rounded-lg border p-4"
       data-testid="statement-totals"
     >
-      <h2 className="text-sm font-medium">Totals</h2>
+      <h2 className="section-title">Totals</h2>
       {statement.checks.length > 0 && (
         <ul className="flex flex-col gap-1.5" aria-label="Checks">
           {statement.checks.map((c) => (
@@ -420,7 +420,7 @@ function TransferPrompts({
       aria-label="Transfers to check"
       className="flex scroll-mt-6 flex-col gap-3 rounded-lg border p-4"
     >
-      <h2 className="text-sm font-medium">
+      <h2 className="section-title">
         Transfers to check{" "}
         <span className="font-normal text-muted-foreground">
           ({statement.transferPrompts.length})
@@ -643,7 +643,7 @@ function Rows({
   return (
     <section className="flex flex-col gap-2 rounded-lg border" aria-label="Transactions">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-        <h2 className="text-sm font-medium">
+        <h2 className="section-title">
           Transactions{" "}
           <span className="font-normal text-muted-foreground">({statement.rows.length})</span>
         </h2>
@@ -661,7 +661,7 @@ function Rows({
       </div>
       <div className="@container overflow-x-auto">
         <table className="w-full text-sm" data-testid="statement-rows">
-          <thead className="border-b text-left text-xs text-muted-foreground">
+          <thead className="table-head border-b">
             <tr>
               <SortableHeader
                 {...header}

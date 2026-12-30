@@ -117,7 +117,7 @@ export function AssetList() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">Assets and warranties</h1>
+      <h1 className="page-title">Assets and warranties</h1>
 
       {data && data.items.length > 0 && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Warranty">
@@ -307,7 +307,7 @@ export function AssetList() {
           {/* Laptops: a table. */}
           <div className="hidden overflow-x-auto rounded-xl border sm:block">
             <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-left">
+              <thead className="table-head bg-muted/50">
                 <tr>
                   {COLUMNS.map((col) => (
                     <SortableHeader

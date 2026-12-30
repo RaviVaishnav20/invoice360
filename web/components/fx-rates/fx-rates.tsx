@@ -65,7 +65,7 @@ export function FxRates() {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-xl font-semibold">Exchange rates</h1>
+        <h1 className="page-title">Exchange rates</h1>
         <p className="text-sm text-muted-foreground">
           {overview === null
             ? "Loading…"
@@ -191,7 +191,7 @@ function ManualRatesCard({
 
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full text-sm" aria-busy={overview === null}>
-            <thead className="bg-muted/50 text-left">
+            <thead className="table-head bg-muted/50">
               <tr>
                 <SortableHeader
                   {...header}

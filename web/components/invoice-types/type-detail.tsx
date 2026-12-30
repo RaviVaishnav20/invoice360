@@ -172,7 +172,7 @@ export function TypeDetailView() {
       <BackLink />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">{detail.displayName}</h1>
+          <h1 className="page-title">{detail.displayName}</h1>
           <p data-testid="type-key" className="font-mono text-xs text-muted-foreground">
             {detail.key}
           </p>
@@ -449,7 +449,7 @@ function GateCard({
         {gate.checks.length > 0 && (
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2 sm:[&_td]:px-3 sm:[&_th]:px-3">
-              <thead className="bg-muted/50 text-left">
+              <thead className="table-head bg-muted/50">
                 <tr>
                   <th className="font-medium">Metric</th>
                   <th className="text-right font-medium">{baseline}</th>
@@ -894,7 +894,7 @@ function TestOutput({ result }: { result: Extract<TestResult, { status: "done" }
       {changes.length > 0 && (
         <div className="overflow-x-auto rounded-xl border">
           <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left">
+            <thead className="table-head bg-muted/50">
               <tr>
                 <th className="px-3 py-2 font-medium">Field</th>
                 <th className="px-3 py-2 font-medium">Current</th>

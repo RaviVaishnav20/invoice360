@@ -111,7 +111,7 @@ function TaxTable({
       <TaxList group={group} />
       <div className="-mx-1 hidden overflow-x-auto sm:block">
         <table className="w-full text-sm">
-          <thead className="text-left text-xs text-muted-foreground">
+          <thead className="table-head">
             <tr>
               <SortableHeader
                 label="Month"

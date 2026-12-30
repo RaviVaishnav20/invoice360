@@ -253,7 +253,7 @@ export function AccountsTab() {
   return (
     <div className="flex max-w-4xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Accounts and statements</h1>
+        <h1 className="page-title">Accounts and statements</h1>
         <div className="flex flex-wrap gap-2">
           <Link
             href={TRANSACTIONS_HREF}

@@ -111,7 +111,7 @@ export function RecurringSpend() {
   return (
     <div className="flex flex-col gap-4" aria-busy={data === null && error === null}>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Recurring</h1>
+        <h1 className="page-title">Recurring</h1>
         {data && <DisplayCurrencyBadge currency={data.displayCurrency} />}
       </div>
 
@@ -318,7 +318,7 @@ function ProductsPanel({ data, filter }: { data: Recurring; filter: string | nul
           </p>
           <div className="-mx-1 overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground">
+              <thead className="table-head">
                 <tr>
                   <SortableHeader {...header} label="Product" sortKey="product" className={th} />
                   <SortableHeader

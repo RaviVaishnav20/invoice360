@@ -167,7 +167,7 @@ function ContractEditor({
       data-testid="contract-form"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="min-w-0 truncate text-lg font-semibold" data-testid="contract-title">
+        <h1 className="min-w-0 truncate page-title" data-testid="contract-title">
           {contractTitle(contract)}
         </h1>
         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
