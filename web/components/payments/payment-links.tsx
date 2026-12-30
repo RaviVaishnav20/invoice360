@@ -115,7 +115,7 @@ export function PaymentLinks({
       data-testid="payment-links"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={`payments-${id}`} className="font-medium">
+        <h2 id={`payments-${id}`} className="section-title">
           {paymentsHeading(side, payments.refund)}
         </h2>
         {left && (

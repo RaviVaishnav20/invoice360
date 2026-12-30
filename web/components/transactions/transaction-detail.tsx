@@ -103,7 +103,7 @@ function Loaded({
     <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-xl font-semibold break-words">{rowName(txn)}</h1>
+          <h1 className="page-title break-words">{rowName(txn)}</h1>
           <p className="text-sm text-muted-foreground">
             {formatInvoiceDate(txn.date)}
             {txn.account ? ` · ${txn.account}` : ""}

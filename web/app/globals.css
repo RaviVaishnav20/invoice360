@@ -77,8 +77,8 @@
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-accent: oklch(0.935 0 0);
+  --sidebar-accent-foreground: oklch(0.145 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
 }
@@ -115,6 +115,27 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+}
+
+/*
+ * Text roles (S-35.1): what a line of text is, most important first. A page has one page title;
+ * a card or a part of a page has a section title; what names a value (a field, a column, a
+ * figure) is a label and stays quieter than the value. Use these, not a size and a weight.
+ */
+@utility page-title {
+  @apply text-2xl leading-tight font-semibold tracking-tight;
+}
+@utility section-title {
+  @apply text-base leading-snug font-semibold;
+}
+@utility field-label {
+  @apply text-xs font-medium text-muted-foreground;
+}
+@utility table-head {
+  @apply text-left text-xs text-muted-foreground;
+  & th {
+    @apply font-medium;
+  }
 }
 
 @layer base {

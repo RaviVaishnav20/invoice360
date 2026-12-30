@@ -78,7 +78,7 @@ export function RecentScans({
 
   return (
     <section aria-labelledby="recent-scans" className="flex flex-col gap-2">
-      <h2 id="recent-scans" className="text-sm font-medium">
+      <h2 id="recent-scans" className="section-title">
         Recent scans
       </h2>
       {error && (

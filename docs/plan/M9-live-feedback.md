@@ -1121,3 +1121,113 @@ other. Journeys with a place the app doesn't know are counted under the map.
 
 **Test it:** open Travel, switch to Map, pick a year, a traveller, a mode: the map redraws and
 zooms to what is left.
+
+---
+
+## E35 A clearer, better-looking app
+
+Five passes over the whole web app, one at a time and in this order. Each changes how the app
+looks and nothing about what it does. Look at each on a laptop and on a phone.
+
+### S-35.1 Visual hierarchy
+
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §12
+
+**Story:** As a user, I want each page to show me at a glance what it is, what its parts are and
+which numbers matter, instead of everything at the same weight.
+
+**Tasks**
+- [x] Text roles as utilities in `web/app/globals.css`: `page-title`, `section-title`,
+  `field-label`, `table-head`. Pages use a role, not a size and a weight.
+- [x] Every page has one page title (24px semibold), larger than anything else on it.
+- [x] Card and panel titles are section titles (16px semibold), a clear step above their content.
+- [x] Field labels and column headers are small, medium and grey: quieter than the value they name.
+- [x] Invoices and Transactions: the merchant and the amount lead; date, country, category,
+  account and source are grey.
+- [x] Sidebar: the page being shown is filled and semibold, the other tabs grey.
+- [x] Travel: "Add journey", the page's one action, is the filled button.
+
+**Acceptance criteria:** Playwright (`e2e/hierarchy.spec.ts`): every tab has exactly one page
+title and nothing in the page is larger; title, section title and label step down in size; a label
+is smaller and greyer than its value; the sidebar marks the current page; no tab fails to hydrate.
+
+**Test it:** open Overview, Invoices, Recurring, Settings and Accounts on a laptop and a phone. The
+page title is the first thing you read, then the section titles, then the figures; labels and
+secondary columns stay in the background.
+
+### S-35.2 Eight-point grid
+
+**Status:** To do · **Size:** L · **Depends on:** S-35.1 · **Architecture:** §12
+
+**Story:** As a user, I want spacing that is even everywhere, so pages look ordered.
+
+**Tasks**
+- [ ] Every gap, padding, margin and fixed height in the app is a multiple of 8px, with 4px
+  allowed inside a control (icon to text, label to field). No `0.5`, `1.5`, `2.5`, `3`, `3.5`,
+  `5` or arbitrary spacing values.
+- [ ] One spacing for each job, as named values: page padding, between sections, inside a card,
+  between a card's rows, between a label and its field.
+- [ ] Controls (buttons, inputs, selects) are 32 or 40px high; phone touch targets at least 40px.
+
+**Acceptance criteria:** a Vitest check over `web/app` and `web/components` that fails on a
+spacing class off the grid. Playwright: on each tab the cards' padding and gaps measure as
+multiples of 8.
+
+**Test it:** open each tab on a laptop and a phone: cards line up and gaps repeat.
+
+### S-35.3 Four-size type scale
+
+**Status:** To do · **Size:** M · **Depends on:** S-35.2 · **Architecture:** §12
+
+**Story:** As a user, I want text in a few sizes only, so each size means something.
+
+**Tasks**
+- [ ] Four sizes for the whole app, set in `globals.css` and carried by the S-35.1 roles: page
+  title, section title, body, label. Headline figures use the page title size.
+- [ ] Two weights: regular and semibold (medium only inside the label role).
+- [ ] Remove every other size (`text-lg`, `text-xl`, `text-[10px]`, `text-[11px]`,
+  `text-[0.8rem]`), with line heights on the 8-point grid.
+
+**Acceptance criteria:** a Vitest check that fails on a text size outside the four. Playwright:
+the visible text of each tab uses at most four font sizes.
+
+**Test it:** open each tab: no text looks slightly bigger or smaller than its neighbours.
+
+### S-35.4 Layered glass
+
+**Status:** To do · **Size:** L · **Depends on:** S-35.3 · **Architecture:** §12
+
+**Story:** As a user, I want surfaces that sit visibly on top of each other, so I can tell the
+page, a card and a menu apart.
+
+**Tasks**
+- [ ] Three levels as named values: the page, a card or panel on it, and what floats over both
+  (sidebar, phone header and bottom bar, menus, sheets, the selection bar).
+- [ ] Floating surfaces are translucent with a background blur, a hairline light border and a soft
+  shadow; cards are a lighter version. A plain fallback where blur isn't supported or "reduce
+  transparency" is on.
+- [ ] Text keeps a contrast of at least 4.5:1 on every level, light and dark.
+
+**Acceptance criteria:** Playwright: the sidebar, bottom bar and an open menu have a backdrop
+blur; text contrast on a card and on a menu is at least 4.5:1.
+
+**Test it:** scroll a long page on a phone: content shows softly through the header and bottom
+bar. Open a menu over a table.
+
+### S-35.5 Ambient light
+
+**Status:** To do · **Size:** M · **Depends on:** S-35.4 · **Architecture:** §12
+
+**Story:** As a user, I want a soft light behind the app, so the glass has something to show and
+the app feels less flat.
+
+**Tasks**
+- [ ] A fixed, very soft colour glow behind every page (two or three blurred gradients), light and
+  dark versions, that never reduces text contrast.
+- [ ] Cards pick the light up: a faint top highlight and a shadow tinted to match.
+- [ ] Still, not animated, unless it costs nothing; none of it moves with "reduce motion" on.
+
+**Acceptance criteria:** Playwright: the glow is present behind each tab and takes no pointer
+events; text contrast holds as in S-35.4.
+
+**Test it:** open Overview on a laptop and a phone, light and dark.

@@ -159,7 +159,7 @@ export function TransactionList() {
           <ChevronLeft className="size-4" aria-hidden />
           Accounts and statements
         </Link>
-        <h1 className="text-xl font-semibold">Transactions</h1>
+        <h1 className="page-title">Transactions</h1>
       </div>
 
       <form
@@ -319,7 +319,7 @@ export function TransactionList() {
 
       <div className="hidden overflow-x-auto rounded-xl border sm:block">
         <table className="w-full text-sm" aria-busy={loading}>
-          <thead className="bg-muted/50 text-left">
+          <thead className="table-head bg-muted/50">
             <tr>
               {COLUMNS.map((col) => (
                 <SortableHeader
@@ -337,7 +337,9 @@ export function TransactionList() {
           <tbody>
             {page?.items.map((row) => (
               <tr key={row.id} data-testid="txn-row" className="border-t">
-                <td className="px-3 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
+                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                  {formatInvoiceDate(row.date)}
+                </td>
                 <td className="max-w-64 px-3 py-2">
                   <Link
                     href={detailHref(row.id, urlQuery)}
@@ -350,12 +352,14 @@ export function TransactionList() {
                     <div className="truncate text-xs text-muted-foreground">{row.description}</div>
                   )}
                 </td>
-                <td className="px-3 py-2 whitespace-nowrap">{row.account ?? "—"}</td>
+                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                  {row.account ?? "—"}
+                </td>
                 <td className="px-3 py-2">
                   <div>{typeLabel(row.txnType)}</div>
                   <div className="text-xs text-muted-foreground">{statusLabel(row)}</div>
                 </td>
-                <td className="px-3 py-2">{row.category ?? "—"}</td>
+                <td className="px-3 py-2 text-muted-foreground">{row.category ?? "—"}</td>
                 <td
                   className={cn(
                     "px-3 py-2 text-right whitespace-nowrap tabular-nums",

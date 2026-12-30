@@ -123,7 +123,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Admin</h1>
+        <h1 className="page-title">Admin</h1>
         {!creating && (
           <Button
             onClick={() => {
@@ -211,7 +211,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
       <AiCostsSection onChanged={() => void reload()} />
 
       <section aria-labelledby="users-heading" className="flex flex-col gap-2">
-        <h2 id="users-heading" className="text-base font-medium">
+        <h2 id="users-heading" className="section-title">
           Users
         </h2>
         {users === null ? (
@@ -262,7 +262,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
       </section>
 
       <section aria-labelledby="failed-heading" className="flex flex-col gap-2">
-        <h2 id="failed-heading" className="text-base font-medium">
+        <h2 id="failed-heading" className="section-title">
           Failed documents
         </h2>
         {failed.length === 0 ? (
@@ -304,7 +304,7 @@ export function AdminConsole({ selfId }: { selfId: string }) {
       </section>
 
       <section aria-labelledby="audit-heading" className="flex flex-col gap-2">
-        <h2 id="audit-heading" className="text-base font-medium">
+        <h2 id="audit-heading" className="section-title">
           Recent activity
         </h2>
         {audit.length === 0 ? (

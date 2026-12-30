@@ -45,12 +45,12 @@ export function UsersOverview({
   const [sort, sortBy] = useUrlSort(SORT_KEYS, "users-");
   return (
     <section aria-labelledby="overview-heading" className="flex flex-col gap-2">
-      <h2 id="overview-heading" className="text-base font-medium">
+      <h2 id="overview-heading" className="section-title">
         Users overview
       </h2>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" aria-busy={rows === null} data-testid="users-overview">
-          <thead className="bg-muted/50 text-left">
+          <thead className="table-head bg-muted/50">
             <tr>
               {COLUMNS.map((col) => (
                 <SortableHeader

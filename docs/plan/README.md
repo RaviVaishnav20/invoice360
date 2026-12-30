@@ -1,7 +1,7 @@
 # Invoice 360 — build plan
 
-This folder is the work plan for Claude Code. The plan has 10 milestones (M0–M9), made of 34 epics
-(E1–E34), made of 125 stories (S-1.1 … S-34.12). Each story is small enough to build, test and push
+This folder is the work plan for Claude Code. The plan has 10 milestones (M0–M9), made of 35 epics
+(E1–E35), made of 156 stories (S-1.1 … S-35.5). Each story is small enough to build, test and push
 on its own.
 
 - Design and decisions: [`../architecture.md`](../architecture.md)
@@ -56,7 +56,7 @@ Each story in a milestone file has:
 | [M6 Statements](M6-statements.md) | E24 Accounts and passwords · E25 Reading statements · E26 Enrichment · E27 Own transfers and cash · E28 Matching · E29 Spend ledger and dashboards | Full spending picture, "paid with" for each product, every dirham counted once |
 | [M7 Gmail](M7-gmail.md) | E30 Google connection · E31 Review screen · E32 Processing and sync | Connect Gmail, pick bills 50 at a time, ongoing sync |
 | [M8 Hardening](M8-hardening.md) | E33 Quality and operations | Regression gate, cost view, backups, export, security pass |
-| [M9 Feedback from live use](M9-live-feedback.md) | E34 Feedback from live use | Delete from the review queue, locked PDFs name their email, prices on Indian assets, Overview filters |
+| [M9 Feedback from live use](M9-live-feedback.md) | E34 Feedback from live use · E35 A clearer, better-looking app | Delete from the review queue, locked PDFs name their email, prices on Indian assets, Overview filters |
 
 Ideas outside the plan go in [backlog.md](backlog.md).
 
@@ -262,3 +262,8 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-34.35 | [Travel: trains, buses and cabs](M9-live-feedback.md) | E34 | S-34.28 | L | Done |
 | S-34.36 | [Travel: spend, and each traveller's share](M9-live-feedback.md) | E34 | S-34.35 | M | Done |
 | S-34.37 | [Travel: map view](M9-live-feedback.md) | E34 | S-34.36 | L | Done |
+| S-35.1 | [Visual hierarchy](M9-live-feedback.md) | E35 | none | M | Ready for test |
+| S-35.2 | [Eight-point grid](M9-live-feedback.md) | E35 | S-35.1 | L | To do |
+| S-35.3 | [Four-size type scale](M9-live-feedback.md) | E35 | S-35.2 | M | To do |
+| S-35.4 | [Layered glass](M9-live-feedback.md) | E35 | S-35.3 | L | To do |
+| S-35.5 | [Ambient light](M9-live-feedback.md) | E35 | S-35.4 | M | To do |

@@ -68,7 +68,7 @@ export function LoansPage() {
           <ArrowLeft className="size-4" aria-hidden />
           Accounts
         </Link>
-        <h1 className="text-xl font-semibold">Loans</h1>
+        <h1 className="page-title">Loans</h1>
         <p className="text-sm text-muted-foreground">
           Found in your bank statements. Loan payments aren&apos;t counted as spending.
         </p>
@@ -99,7 +99,7 @@ export function LoansPage() {
           )}
           {closed.length > 0 && (
             <section className="flex flex-col gap-3" aria-labelledby="closed-loans">
-              <h2 id="closed-loans" className="text-base font-semibold">
+              <h2 id="closed-loans" className="section-title">
                 Closed
               </h2>
               <ul aria-label="Closed loans" className="flex flex-col divide-y rounded-xl border">

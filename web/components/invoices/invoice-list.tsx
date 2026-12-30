@@ -222,7 +222,7 @@ export function InvoiceList() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Invoices</h1>
+        <h1 className="page-title">Invoices</h1>
         {page && <DisplayCurrencyBadge currency={page.displayCurrency} />}
         {needsReview > 0 && viewAs && (
           <span
@@ -400,7 +400,7 @@ export function InvoiceList() {
 
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" aria-busy={loading}>
-          <thead className="bg-muted/50 text-left">
+          <thead className="table-head bg-muted/50">
             <tr>
               {canAct && (
                 <th scope="col" className="w-10 px-3 py-2">
@@ -451,7 +451,9 @@ export function InvoiceList() {
                     />
                   </td>
                 )}
-                <td className="px-3 py-2 whitespace-nowrap">{formatInvoiceDate(row.date)}</td>
+                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">
+                  {formatInvoiceDate(row.date)}
+                </td>
                 <td className="min-w-40 px-3 py-2 [overflow-wrap:anywhere]">
                   {row.kind === "document" ? (
                     <button
@@ -484,9 +486,9 @@ export function InvoiceList() {
                     </div>
                   )}
                 </td>
-                <td className="px-3 py-2">{row.country ?? "—"}</td>
-                <td className="px-3 py-2">{categoryLabel(row.category)}</td>
-                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                <td className="px-3 py-2 text-muted-foreground">{row.country ?? "—"}</td>
+                <td className="px-3 py-2 text-muted-foreground">{categoryLabel(row.category)}</td>
+                <td className="px-3 py-2 text-right font-medium whitespace-nowrap tabular-nums">
                   {formatTotal(row.grandTotal, row.currency, row.grandTotalAed, {
                     currency: page?.displayCurrency ?? "AED",
                     amount: row.grandTotalDisplay,
@@ -500,7 +502,7 @@ export function InvoiceList() {
                     </div>
                   )}
                 </td>
-                <td className="px-3 py-2">{sourceLabel(row.source)}</td>
+                <td className="px-3 py-2 text-muted-foreground">{sourceLabel(row.source)}</td>
               </tr>
             ))}
             {page && page.items.length === 0 && (

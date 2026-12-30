@@ -51,7 +51,7 @@ export function TaxPage() {
     <div className="flex flex-col gap-4" aria-busy={loading}>
       <BackLink target={back} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h1 className="text-xl font-semibold">Tax paid</h1>
+        <h1 className="page-title">Tax paid</h1>
         <InsightsRangeForm range={range} shown={data?.tax ?? null} idPrefix="tax" />
       </div>
       {error && error.path === path && (

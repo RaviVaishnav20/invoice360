@@ -603,7 +603,7 @@ function Shell({ children, action }: { children: React.ReactNode; action?: React
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Email</h1>
+        <h1 className="page-title">Email</h1>
         {action}
       </div>
       {children}

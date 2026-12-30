@@ -91,7 +91,7 @@ export function AiCostsSection({ onChanged }: { onChanged?: () => void }) {
       className="flex scroll-mt-20 flex-col gap-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="ai-cost-heading" className="text-base font-medium">
+        <h2 id="ai-cost-heading" className="section-title">
           AI cost
         </h2>
         <div className="flex items-center gap-1">
@@ -250,7 +250,7 @@ function CostTable({
       <h3 className="text-sm font-medium">{caption}</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid={testId}>
-          <thead className="bg-muted/50 text-left">
+          <thead className="table-head bg-muted/50">
             <tr>
               <SortableHeader
                 {...header}
@@ -309,7 +309,7 @@ function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
       <h3 className="text-sm font-medium">Failed calls</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid="ai-cost-failures">
-          <thead className="bg-muted/50 text-left">
+          <thead className="table-head bg-muted/50">
             <tr>
               <SortableHeader
                 {...header}
@@ -375,7 +375,7 @@ function UserCosts({
       <h3 className="text-sm font-medium">By user</h3>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm" data-testid="ai-cost-users">
-          <thead className="bg-muted/50 text-left">
+          <thead className="table-head bg-muted/50">
             <tr>
               <SortableHeader
                 {...header}

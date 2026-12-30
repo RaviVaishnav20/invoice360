@@ -135,7 +135,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Review</h1>
+        <h1 className="page-title">Review</h1>
         {queue && current && (
           <span
             className="text-sm text-muted-foreground tabular-nums"

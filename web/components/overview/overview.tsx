@@ -127,7 +127,7 @@ export function Overview() {
   return (
     <div className="flex flex-col gap-4" aria-busy={loading}>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Overview</h1>
+        <h1 className="page-title">Overview</h1>
         {data && <DisplayCurrencyBadge currency={data.displayCurrency} />}
         {data && <AlertChips alerts={data.alerts} />}
       </div>

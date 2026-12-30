@@ -252,7 +252,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="batches-heading">
-      <h2 id="batches-heading" className="text-base font-semibold">
+      <h2 id="batches-heading" className="section-title">
         Batches
       </h2>
       {error && (
