@@ -1234,6 +1234,23 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   (`share_amount`, `share_aed`) and the spend is the sum of their shares. The Travel page shows a
   "Spend" total, a "By traveller" breakdown (a click on a name filters by that traveller), and
   with a traveller picked every price as their share, next to the journey's price.
+- **Travel: map view** (S-34.37): a List / Map toggle (`?view=map` in the page URL) swaps the
+  list for a map of the same filtered `GET /flights` answer, so every filter changes it. The map
+  is drawn in the app as SVG from outlines bundled with it (Natural Earth 1:50m through the
+  `world-atlas` package, projected with `d3-geo`): there are no map tiles, nothing is fetched and
+  no place leaves the app. Each place the app knows carries `lat` and `lon` in the API (an
+  airport, a station's city, a city, a cab ride's city; never a cab's pickup or drop-off).
+  `web/lib/travel-map.ts` adds the journeys up: one line for each pair of places and mode,
+  whichever way it was travelled (thicker the more journeys; blue and solid for flights, orange
+  and dashed for trains, aqua and dotted for buses), a dot for each place, one bubble for each
+  city's cab rides, and the countries visited a shade darker (`web/lib/country-ids.json` maps
+  the outlines' ISO numbers to two-letter codes; `infra/scripts/build_country_ids.py` builds it).
+  The world is projected once (Mercator); zoom and pan are a transform on top, which fits
+  whatever is drawn and moves there over 0.7 s when the filters change (at once with reduced
+  motion). Drag, pinch, Ctrl + scroll or the buttons move it. Hover, focus or a tap on a line,
+  dot or bubble shows a card with its journeys, travellers and spend (a traveller's share when
+  one is picked). Journeys with a place the app doesn't know are counted under the map. The map
+  and its outlines load only when the Map view is opened.
 - **Deleting documents** (S-34.28): a bulk delete, and disconnecting a Gmail account with its
   documents, is one commit that works out transfers, links, trips and flights once at the end. One
   pass per document would outlast the web proxy's 30 s limit.

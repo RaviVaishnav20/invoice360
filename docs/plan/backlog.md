@@ -236,3 +236,5 @@ From the full scan of 2026-12-27 (each needs its own story):
 - On Amazon.in credit notes the AI sometimes reads the original invoice number as the note's own, or
   a wrong tax total. Two notes of one order then look like copies; read both from the text layer
   (found with S-34.34).
+- Travel map: a cab ride whose receipt gives only a country has no bubble; place it on the
+  country. And a year slider that plays the journeys in order (found with S-34.37).

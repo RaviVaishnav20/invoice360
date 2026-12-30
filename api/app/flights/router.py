@@ -44,10 +44,18 @@ class PlaceOut(BaseModel):
     code: str | None
     label: str | None
     country: str | None
+    lat: float | None  # for the map (S-34.37); null when the place isn't known
+    lon: float | None
 
     @classmethod
     def of(cls, place: Place) -> "PlaceOut":
-        return cls(code=place.code, label=place.label, country=place.country)
+        return cls(
+            code=place.code,
+            label=place.label,
+            country=place.country,
+            lat=place.lat,
+            lon=place.lon,
+        )
 
 
 class DocumentOut(BaseModel):

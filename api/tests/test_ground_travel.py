@@ -41,6 +41,7 @@ from tests.test_flights import (  # noqa: F401 - fixtures
     documents_of,
     flights_of,
     image,
+    named,
     sync,
     upload_record,
     upload_ticket,
@@ -151,7 +152,7 @@ def test_a_train_ticket_for_two_with_two_legs_gives_two_train_journeys(
     body = client.get("/flights").json()
     first = body["flights"][-1]
     assert first["mode"] == "train"
-    assert first["origin_place"] == {"code": "NDLS", "label": "Delhi", "country": "IN"}
+    assert named(first["origin_place"]) == {"code": "NDLS", "label": "Delhi", "country": "IN"}
     assert first["destination_place"]["label"] == "Bhubaneswar"
     assert 1200 < first["distance_km"] < 1350  # the straight line
     assert first["people"] == ["Asha Example", "Ravi Example"]
@@ -170,7 +171,7 @@ def test_a_bus_ticket_gives_a_bus_journey_between_its_cities(
     assert (bus.airline, bus.flight_number, bus.amount) == ("VRL Travels", None, D("1450.00"))
 
     [row] = client.get("/flights").json()["flights"]
-    assert row["origin_place"] == {"code": None, "label": "Bengaluru", "country": "IN"}
+    assert named(row["origin_place"]) == {"code": None, "label": "Bengaluru", "country": "IN"}
     assert row["destination_place"]["country"] == "IN" and 450 < row["distance_km"] < 550
 
 
@@ -248,7 +249,7 @@ def test_a_cab_receipt_is_one_ride_in_its_city_and_no_extra_spend(
 
     body = client.get("/flights").json()
     [row] = body["flights"]
-    assert row["city_place"] == {"code": None, "label": "Dubai", "country": "AE"}
+    assert named(row["city_place"]) == {"code": None, "label": "Dubai", "country": "AE"}
     assert row["origin_place"]["label"] == "Dubai Marina Mall"
     assert row["distance_km"] is None
     assert body["totals"]["countries"] == 1 and body["options"]["countries"] == ["AE"]
@@ -266,7 +267,7 @@ def test_a_ride_apps_receipt_read_before_is_a_cab_ride_by_its_merchant(
     assert (ride.mode, ride.airline, ride.city) == ("cab", "Uber", None)
     assert (ride.origin, ride.destination, ride.amount) == (None, None, D("38.50"))
     [row] = client.get("/flights").json()["flights"]
-    assert row["city_place"] == {"code": None, "label": None, "country": "AE"}
+    assert named(row["city_place"]) == {"code": None, "label": None, "country": "AE"}
 
     # Its food arm, and a restaurant bill from the app, are not rides.
     for merchant, category in (("Uber Eats", "other"), ("Uber", "restaurant")):
@@ -373,7 +374,7 @@ def test_a_journey_added_by_hand_keeps_its_mode(asha: User, client: TestClient) 
         json={"mode": "cab", "flight_date": "2025-03-02", "city": "Jaipur", "airline": "Ola"},
     )
     assert cab.status_code == 201, cab.text
-    assert cab.json()["city_place"] == {"code": None, "label": "Jaipur", "country": "IN"}
+    assert named(cab.json()["city_place"]) == {"code": None, "label": "Jaipur", "country": "IN"}
     bare = client.post("/flights", json={"mode": "cab", "flight_date": "2025-03-03"})
     assert bare.status_code == 201  # a receipt may print only the fare
     assert client.delete(f"/flights/{bare.json()['id']}").status_code == 204

@@ -1070,7 +1070,7 @@ receipt: it appears with its city, pickup and drop-off.
 
 ### S-34.36 Travel: spend, and each traveller's share
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-34.35 · **Architecture:** §11
+**Status:** Done · **Size:** M · **Depends on:** S-34.35 · **Architecture:** §11
 
 **Story:** As a user, I want to see what my travel cost, and what each traveller's share is, for
 whatever the filters show.
@@ -1095,23 +1095,29 @@ show their share.
 
 ### S-34.37 Travel: map view
 
-**Status:** To do · **Size:** L · **Depends on:** S-34.36 · **Architecture:** §11, §14
+**Status:** Ready for test · **Size:** L · **Depends on:** S-34.36 · **Architecture:** §11
 
 **Story:** As a user, I want to switch the Travel page to a map of everywhere I travelled, which
 changes with every filter.
 
 **Tasks**
-- [ ] A List / Map toggle, kept in the URL.
-- [ ] A vector world map drawn in the app from bundled Natural Earth outlines (`d3-geo`,
+- [x] A List / Map toggle, kept in the URL.
+- [x] A vector world map drawn in the app from bundled Natural Earth outlines (`d3-geo`,
   `topojson-client`, `world-atlas`): no map tiles and nothing sent to anyone.
-- [ ] Routes as curved lines, thicker the more often travelled, styled by mode; a dot for each
+- [x] Routes as curved lines, thicker the more often travelled, styled by mode; a dot for each
   place; cab rides as one bubble per city with rides and spend; countries visited tinted.
-- [ ] The map fits whatever the filters leave and moves there smoothly; zoom and pan; a card on
+- [x] The map fits whatever the filters leave and moves there smoothly; zoom and pan; a card on
   hover or tap with journeys, travellers and spend; light and dark; works on a phone.
-- [ ] The API gives each place its coordinates.
+- [x] The API gives each place its coordinates.
 
 **Acceptance criteria:** Vitest: routes are added up and the bounds fitted. Playwright: the toggle
 shows the map, and a filter changes the routes drawn.
+
+**How it was built:** the 1:50m outlines (the 1:110m ones are too coarse for the UAE); a Mercator
+projection, so a region zoomed into keeps its shape; each line bows by a fixed share of its
+length (more for a flight than a train or bus, so two modes between the same places stay apart)
+and is not the great circle; a route across the date line is drawn out of one edge and in by the
+other. Journeys with a place the app doesn't know are counted under the map.
 
 **Test it:** open Travel, switch to Map, pick a year, a traveller, a mode: the map redraws and
 zooms to what is left.

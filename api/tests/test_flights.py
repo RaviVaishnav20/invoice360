@@ -66,6 +66,11 @@ def client(asha: User) -> Iterator[TestClient]:
         yield c
 
 
+def named(place: dict[str, Any]) -> dict[str, Any]:
+    """A place without its coordinates."""
+    return {name: place[name] for name in ("code", "label", "country")}
+
+
 def flights_of(user_id: uuid.UUID, *, hidden: bool = False) -> list[Flight]:
     with user_session(user_id) as db:
         query = select(Flight).order_by(Flight.flight_date, Flight.flight_number)
@@ -306,7 +311,7 @@ def test_the_travel_page_lists_flights_with_totals_and_filters(
     body = client.get("/flights").json()
     assert [f["flight_number"] for f in body["flights"]] == ["EK2", "EK1", "6E346", "6E345"]
     first = body["flights"][1]
-    assert first["origin_place"] == {"code": "DXB", "label": "Dubai", "country": "AE"}
+    assert named(first["origin_place"]) == {"code": "DXB", "label": "Dubai", "country": "AE"}
     assert first["destination_place"]["label"] == "London"
     assert first["people"] == ["Asha Example", "Ravi Example"]
     assert first["amount"] == "3165.00" and first["documents"][0]["invoice_id"] is not None

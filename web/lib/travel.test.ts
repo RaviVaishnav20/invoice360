@@ -28,6 +28,8 @@ import {
   spendNote,
   spendPercent,
   travelPath,
+  travelView,
+  withTravelView,
   type Flight,
 } from "@/lib/travel";
 
@@ -276,6 +278,34 @@ describe("travelPath", () => {
   });
 });
 
+describe("the list or the map", () => {
+  it("reads the view from the page URL, the list by default", () => {
+    expect(travelView(new URLSearchParams(""))).toBe("list");
+    expect(travelView(new URLSearchParams("view=map"))).toBe("map");
+    expect(travelView(new URLSearchParams("view=globe"))).toBe("list");
+  });
+
+  it("puts the view in the URL and keeps what else is there", () => {
+    const sorted = new URLSearchParams("sort=price&dir=desc");
+    expect(withTravelView(sorted, "map")).toBe("sort=price&dir=desc&view=map");
+    expect(withTravelView(new URLSearchParams("view=map&sort=price"), "list")).toBe("sort=price");
+    expect(withTravelView(new URLSearchParams(""), "list")).toBe("");
+  });
+});
+
+describe("places", () => {
+  it("reads a place's coordinates, or none when they aren't a real position", () => {
+    const placed = parseFlight({
+      ...raw,
+      origin_place: { code: "DXB", label: "Dubai", country: "AE", lat: 25.2528, lon: 55.3644 },
+      destination_place: { code: null, label: "Nowhere", country: null, lat: 95, lon: 10 },
+    });
+    expect(placed?.from).toMatchObject({ lat: 25.2528, lon: 55.3644 });
+    expect(placed?.to).toMatchObject({ lat: null, lon: null });
+    expect(flight().from).toMatchObject({ lat: null, lon: null });
+  });
+});
+
 describe("byYear", () => {
   it("groups by year, newest first, keeping the order inside a year", () => {
     const groups = byYear([
@@ -292,7 +322,7 @@ describe("labels", () => {
   it("shows the route by city with its code", () => {
     expect(routeLabel(flight())).toBe("Dubai DXB → Mumbai BOM");
     const unknown = flight({
-      from: { code: null, label: "Kandla", country: null },
+      from: { code: null, label: "Kandla", country: null, lat: null, lon: null },
       origin: "Kandla",
     });
     expect(routeLabel(unknown)).toBe("Kandla → Mumbai BOM");
