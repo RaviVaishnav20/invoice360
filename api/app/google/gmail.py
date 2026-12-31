@@ -266,11 +266,16 @@ class Message:
     body_images: list[Attachment] = field(default_factory=list, repr=False)
 
 
+def _no_nul(text: str) -> str:
+    """`text` without NUL characters, which Postgres can't store in text or JSON (S-36.2)."""
+    return text.replace("\x00", "")
+
+
 def _header(headers: list[dict[str, Any]], name: str) -> str | None:
     for item in headers:
         if isinstance(item, dict) and str(item.get("name", "")).lower() == name:
             value = item.get("value")
-            return value if isinstance(value, str) else None
+            return _no_nul(value) if isinstance(value, str) else None
     return None
 
 
@@ -295,9 +300,9 @@ def _text_of(part: dict[str, Any]) -> str | None:
         return None
     raw = decode_data(data)
     try:
-        return raw.decode(_charset(part), errors="replace")
+        return _no_nul(raw.decode(_charset(part), errors="replace"))
     except LookupError:
-        return raw.decode("utf-8", errors="replace")
+        return _no_nul(raw.decode("utf-8", errors="replace"))
 
 
 class _TextOnly(HTMLParser):
@@ -371,8 +376,8 @@ def parse_message(raw: dict[str, Any]) -> Message:
     markup: list[str] = []
     body_images: list[Attachment] = []
     for part in _walk(payload):
-        mime = str(part.get("mimeType") or "").lower()
-        filename = part.get("filename") or ""
+        mime = _no_nul(str(part.get("mimeType") or "").lower())
+        filename = _no_nul(str(part.get("filename") or ""))
         body = part.get("body") or {}
         part_headers = part.get("headers") or []
         content_id = (_header(part_headers, "content-id") or "").strip().strip("<>") or None
@@ -380,7 +385,7 @@ def parse_message(raw: dict[str, Any]) -> Message:
         inline = body.get("data")
         attachment_id = body.get("attachmentId")
         found = Attachment(
-            filename=str(filename)[:255],
+            filename=filename[:255],
             mime_type=mime or "application/octet-stream",
             size=int(body.get("size") or 0),
             attachment_id=_check_id(attachment_id) if isinstance(attachment_id, str) else None,
@@ -403,6 +408,7 @@ def parse_message(raw: dict[str, Any]) -> Message:
                 rich.append(html_to_text(text))
 
     snippet = raw.get("snippet")
+    snippet = _no_nul(snippet) if isinstance(snippet, str) else None
     return Message(
         gmail_message_id=_check_id(str(raw.get("id") or "")),
         thread_id=_check_id(str(raw.get("threadId") or raw.get("id") or "")),
@@ -410,7 +416,7 @@ def parse_message(raw: dict[str, Any]) -> Message:
         from_email=(address.lower() or None) and address.lower()[:320],
         subject=(_decoded(_header(headers, "subject")) or "")[:998] or None,
         sent_at=sent_at,
-        snippet=html.unescape(snippet)[:500] if isinstance(snippet, str) and snippet else None,
+        snippet=_no_nul(html.unescape(snippet))[:500] if snippet else None,
         body_text=_tidy("\n".join(plain or rich)),
         attachments=attachments,
         body_html="\n".join(markup) or None,

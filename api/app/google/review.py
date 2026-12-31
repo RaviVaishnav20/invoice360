@@ -19,6 +19,10 @@
 5. Deciding (S-31.5): `decide` marks emails `processed` or `skipped` (or undoes a skip). A decided
    email's text is dropped. Sender rules (`app.google.sender_rules`) are applied as a page is saved.
 
+One email that can't be read or saved never fails its page (S-36.2): it is kept as a stub (its Gmail
+id and "couldn't be read"), so the page, and Gmail sync's position, move past it. Failures that
+aren't about one email (rate limits, access, Google's servers) still fail the page.
+
 Re-running a page never duplicates emails: a task delivered twice finds the page already done and
 stops. An email the user already decided about keeps its decision and has no body cached again.
 """
@@ -69,6 +73,9 @@ log = logging.getLogger(__name__)
 
 MAX_PDF_CHECK_BYTES = 10 * 1024 * 1024
 FETCH_THREADS = 4
+# A failed Gmail call with one of these statuses is about the one message, not the account.
+MESSAGE_STATUSES = frozenset({400, 404})
+STUB_SNIPPET = "This email couldn't be read. Open it in Gmail to see it."
 # A page still `loading` after this long lost its worker; it may be asked for again.
 STALE_AFTER = dt.timedelta(minutes=10)
 
@@ -221,6 +228,82 @@ def read_message(gmail: GmailClient, message_id: str) -> Message:
     return message
 
 
+def stub_message(message_id: str) -> Message:
+    """What is kept of an email that couldn't be read or saved: its id, so it isn't asked for
+    again, and a line saying so."""
+    return Message(
+        gmail_message_id=message_id,
+        thread_id=message_id,
+        from_name=None,
+        from_email=None,
+        subject=None,
+        sent_at=None,
+        snippet=STUB_SNIPPET,
+        body_text=None,
+    )
+
+
+def read_message_or_stub(gmail: GmailClient, message_id: str) -> Message:
+    """`read_message`, or a stub when only this message fails: Gmail's answer for it is broken,
+    too big or gone. Rate limits and failures of the account or of Google still raise."""
+    try:
+        return read_message(gmail, message_id)
+    except GmailRateLimited:
+        raise
+    except GoogleError as exc:
+        if exc.status is not None and exc.status not in MESSAGE_STATUSES:
+            raise
+        log.warning("Gmail message unreadable, kept as a stub: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - one odd email mustn't stop the page
+        log.warning("Gmail message unreadable, kept as a stub: %s", type(exc).__name__)
+    return stub_message(message_id)
+
+
+def _message_row(
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    session_id: uuid.UUID,
+    page: int,
+    position: int,
+    message: Message,
+) -> dict[str, object]:
+    return {
+        "user_id": user_id,
+        "connected_account_id": account_id,
+        "session_id": session_id,
+        "page_no": page,
+        "page_position": position,
+        "gmail_message_id": message.gmail_message_id,
+        "thread_id": message.thread_id,
+        "from_name": message.from_name,
+        "from_email": message.from_email,
+        "subject": message.subject,
+        "sent_at": message.sent_at,
+        "snippet": message.snippet,
+        "attachments": [a.as_json() for a in message.attachments],
+        "body_text": message.body_text,
+    }
+
+
+def _upsert_message(db: Session, values: dict[str, object]) -> None:
+    statement = insert(MailMessage).values(**values)
+    excluded = statement.excluded
+    updates = {
+        name: getattr(excluded, name)
+        for name in values
+        if name not in ("user_id", "connected_account_id", "gmail_message_id", "body_text")
+    }
+    # A decided email's body isn't cached again (S-31.5 clears it on deciding).
+    updates["body_text"] = case((MailMessage.decision.is_(None), excluded.body_text), else_=None)
+    updates["updated_at"] = dt.datetime.now(dt.UTC)
+    db.execute(
+        statement.on_conflict_do_update(
+            index_elements=["user_id", "connected_account_id", "gmail_message_id"],
+            set_=updates,
+        )
+    )
+
+
 def save_messages(
     db: Session,
     user_id: uuid.UUID,
@@ -229,42 +312,21 @@ def save_messages(
     page: int,
     messages: list[Message],
 ) -> None:
-    """Upsert `messages` as page `page` of the session (one row per account and Gmail id)."""
+    """Upsert `messages` as page `page` of the session (one row per account and Gmail id). Each
+    email is saved in a savepoint; one the database refuses is saved as a stub instead."""
     for position, message in enumerate(messages):
-        values = {
-            "user_id": user_id,
-            "connected_account_id": account_id,
-            "session_id": session_id,
-            "page_no": page,
-            "page_position": position,
-            "gmail_message_id": message.gmail_message_id,
-            "thread_id": message.thread_id,
-            "from_name": message.from_name,
-            "from_email": message.from_email,
-            "subject": message.subject,
-            "sent_at": message.sent_at,
-            "snippet": message.snippet,
-            "attachments": [a.as_json() for a in message.attachments],
-            "body_text": message.body_text,
-        }
-        statement = insert(MailMessage).values(**values)
-        excluded = statement.excluded
-        updates = {
-            name: getattr(excluded, name)
-            for name in values
-            if name not in ("user_id", "connected_account_id", "gmail_message_id", "body_text")
-        }
-        # A decided email's body isn't cached again (S-31.5 clears it on deciding).
-        updates["body_text"] = case(
-            (MailMessage.decision.is_(None), excluded.body_text), else_=None
-        )
-        updates["updated_at"] = dt.datetime.now(dt.UTC)
-        db.execute(
-            statement.on_conflict_do_update(
-                index_elements=["user_id", "connected_account_id", "gmail_message_id"],
-                set_=updates,
-            )
-        )
+        try:
+            with db.begin_nested():
+                _upsert_message(
+                    db, _message_row(user_id, account_id, session_id, page, position, message)
+                )
+        except Exception as exc:  # noqa: BLE001 - one odd email mustn't stop the page
+            log.warning("Gmail message not saved, kept as a stub: %s", type(exc).__name__)
+            stub = stub_message(message.gmail_message_id)
+            with db.begin_nested():
+                _upsert_message(
+                    db, _message_row(user_id, account_id, session_id, page, position, stub)
+                )
 
 
 def fetch_page(
@@ -291,7 +353,9 @@ def fetch_page(
             if isinstance(item, dict) and item.get("id")
         ]
         with ThreadPoolExecutor(max_workers=FETCH_THREADS) as pool:
-            messages = list(pool.map(lambda message_id: read_message(gmail, message_id), ids))
+            messages = list(
+                pool.map(lambda message_id: read_message_or_stub(gmail, message_id), ids)
+            )
     except GmailRateLimited as exc:
         log.warning("Gmail page failed: session=%s page=%d: %s", session_id, work.page, exc)
         _fail(user_id, session_id, work.page, RATE_LIMITED)

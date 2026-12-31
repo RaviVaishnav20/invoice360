@@ -19,7 +19,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.google import importing, sync, tasks
+from app.google import importing, review, sender_rules, sync, tasks
 from app.google.gmail import HISTORY_URL, MESSAGES_URL, PROFILE_URL
 from app.google.oauth import GoogleError
 from app.models import (
@@ -40,6 +40,7 @@ from tests.test_mail_review import (  # noqa: F401 - fixtures used by name
     FakeGmail,
     asha,
     asha_client,
+    b64,
     ben,
     ben_client,
     clock,
@@ -605,3 +606,89 @@ def test_the_sync_command_runs_a_sync_of_every_account_now(
     assert "Queued a Gmail sync of 1 account(s)." in capsys.readouterr().out
     assert [r.gmail_message_id for r in synced(asha.id)] == ["m001"]
     assert account_of(asha.id, account).sync_status == "ok"
+
+
+# --- One odd email never stops the sync (S-36.2) ---
+
+
+def test_an_email_with_a_nul_is_saved_without_it(mailbox: SyncGmail, asha: User) -> None:
+    account = connect_synced(asha.id)
+    message_id = mailbox.add(1)
+    odd = mailbox.messages[1]
+    odd["snippet"] = "Total\x00 due"
+    odd["payload"]["headers"] = [
+        {"name": "From", "value": "Shop\x00 1 <billing@shop1.ae>"},
+        {"name": "Subject", "value": "Your\x00 invoice"},
+    ]
+    odd["payload"]["parts"][0]["body"]["data"] = b64(b"Total AED\x00 42")
+
+    result = run(asha.id, account)
+
+    assert result.saved == 1 and result.skipped is None
+    [row] = synced(asha.id)
+    assert row.gmail_message_id == message_id
+    assert (row.subject, row.from_name, row.snippet) == ("Your invoice", "Shop 1", "Total due")
+    assert row.body_text == "Total AED 42"
+    saved = account_of(asha.id, account)
+    assert (saved.history_id, saved.sync_status) == (str(mailbox.position), "ok")
+
+
+def test_an_email_that_cant_be_saved_is_a_stub_and_the_position_moves(
+    mailbox: SyncGmail, asha: User
+) -> None:
+    account = connect_synced(asha.id)
+    unsaveable = mailbox.add(1)
+    unreadable = mailbox.add(2)
+    fine = mailbox.add(4)
+    # Postgres can't store a lone surrogate; Gmail's JSON can carry one.
+    mailbox.messages[1]["payload"]["headers"][1]["value"] = "Your invoice \ud800"
+    mailbox.messages[2]["id"] = "not an id!"  # Gmail answered something broken for this one
+
+    result = run(asha.id, account)
+
+    assert result.saved == 3 and result.skipped is None
+    rows = {r.gmail_message_id: r for r in synced(asha.id)}
+    assert set(rows) == {unsaveable, unreadable, fine}
+    for stub in (rows[unsaveable], rows[unreadable]):
+        assert (stub.subject, stub.from_email, stub.body_text) == (None, None, None)
+        assert stub.snippet == review.STUB_SNIPPET
+    assert rows[fine].subject == "Your invoice 4"
+    saved = account_of(asha.id, account)
+    assert (saved.history_id, saved.sync_status, saved.sync_error) == (
+        str(mailbox.position),
+        "ok",
+        None,
+    )
+
+    finish_labels(asha.id)
+    later = mailbox.add(5)
+    run(asha.id, account)
+
+    assert later in {r.gmail_message_id for r in synced(asha.id)}  # the stubs held nothing back
+
+
+def test_a_failed_save_says_so_and_the_next_run_saves(
+    mailbox: SyncGmail, asha: User, asha_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = connect_synced(asha.id)
+    mailbox.add(1)
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("database went away")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sender_rules, "apply_to_page", broken)
+        result = run(asha.id, account)
+
+    assert result.skipped == "failed"
+    [item] = asha_client.get("/connected-accounts").json()
+    assert (item["sync_status"], item["sync_error"]) == ("failed", sync.FAILED)
+    assert account_of(asha.id, account).history_id == START
+    assert synced(asha.id) == []  # the page was rolled back as a whole
+
+    result = run(asha.id, account)
+
+    assert result.saved == 1
+    [item] = asha_client.get("/connected-accounts").json()
+    assert (item["sync_status"], item["sync_error"]) == ("ok", None)
+    assert [r.gmail_message_id for r in synced(asha.id)] == ["m001"]

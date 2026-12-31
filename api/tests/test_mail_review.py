@@ -25,6 +25,7 @@ from app.google.gmail import (
     COST_MESSAGE,
     MAX_BODY_CHARS,
     MESSAGES_URL,
+    GmailRateLimited,
     QuotaBudget,
     parse_message,
 )
@@ -769,3 +770,43 @@ def test_logs_carry_no_email_content(
     logged = caplog.text + json.dumps([r.args for r in caplog.records], default=str)
     for secret in (SECRET_BODY, "Your invoice", "shop1.ae", "Shop 1", ACCESS, REFRESH, "invoice-3"):
         assert secret not in logged
+
+
+class _Failing:
+    """A Gmail client whose message call raises `error`."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def get_message(self, message_id: str) -> dict[str, Any]:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        GoogleError("Gmail gave an id that doesn't look like one"),
+        GoogleError("Google answered HTTP 404: notFound", status=404),
+        GoogleError("Google answered HTTP 400: invalidArgument", status=400),
+        KeyError("payload"),
+    ],
+)
+def test_one_unreadable_email_is_kept_as_a_stub(error: Exception) -> None:
+    stub = review.read_message_or_stub(_Failing(error), "m007")  # type: ignore[arg-type]
+
+    assert (stub.gmail_message_id, stub.thread_id, stub.subject) == ("m007", "m007", None)
+    assert stub.snippet == review.STUB_SNIPPET
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        GmailRateLimited("Gmail kept refusing", status=429),
+        GoogleError("Google answered HTTP 401: UNAUTHENTICATED", status=401),
+        GoogleError("Google answered HTTP 403: PERMISSION_DENIED", status=403),
+        GoogleError("Google answered HTTP 503", status=503),
+    ],
+)
+def test_failures_of_the_account_or_google_still_fail_the_page(error: Exception) -> None:
+    with pytest.raises(type(error)):
+        review.read_message_or_stub(_Failing(error), "m007")  # type: ignore[arg-type]

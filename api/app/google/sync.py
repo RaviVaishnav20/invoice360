@@ -25,7 +25,9 @@ connected account of every active user (`accounts_to_sync`), and each runs `sync
    emails are read, so no quick read is made: the run is skipped (`budget`) and the position stays,
    so the emails come in once the user is under budget again.
 
-`sync_status` (`ok` or `failed`) and `sync_error` say how the last sync went (Settings shows them).
+`sync_status` (`ok` or `failed`) and `sync_error` say how the last sync went (Settings shows them);
+any failure, saving included, is recorded there. One email that can't be read or saved is kept as
+a stub (`review.stub_message`), so it never holds the position back (S-36.2).
 Runs never overlap for one account (a lock in Redis), and running twice changes nothing: emails are
 unique per account and Gmail id. The Gmail calls run with no database transaction open.
 
@@ -56,7 +58,7 @@ from app.google.review import (
     RECONNECT,
     STALE_AFTER,
     page_messages,
-    read_message,
+    read_message_or_stub,
     save_messages,
 )
 from app.google.search import build_query
@@ -344,7 +346,7 @@ def _read_new(user_id: uuid.UUID, work: _Work, gmail: GmailClient) -> _Found:
     fresh = [i for i in bills if i not in known]
     take = fresh[:PAGE_SIZE]
     with ThreadPoolExecutor(max_workers=FETCH_THREADS) as pool:
-        messages = list(pool.map(lambda message_id: read_message(gmail, message_id), take))
+        messages = list(pool.map(lambda message_id: read_message_or_stub(gmail, message_id), take))
     return _Found(position, messages, len(fresh) <= PAGE_SIZE)
 
 
@@ -405,6 +407,7 @@ def sync_account(
             budget = QuotaBudget(redis_client, work.account_id, sleep=sleep, clock=review._clock)
             gmail = GmailClient(http, work.token, budget, sleep=sleep)
             found = _read_new(user_id, work, gmail)
+            result = _save(user_id, work, found, now)
         except GmailRateLimited as exc:
             log.warning("Gmail sync failed: account=%s: %s", account_id, exc)
             _set_status(user_id, account_id, SyncStatus.FAILED, RATE_LIMITED)
@@ -417,7 +420,6 @@ def sync_account(
             log.exception("Gmail sync failed: account=%s: %s", account_id, type(exc).__name__)
             _set_status(user_id, account_id, SyncStatus.FAILED, FAILED)
             return SyncResult(session_id=work.session_id, skipped="failed")
-        result = _save(user_id, work, found, now)
     log.info(
         "Gmail sync: account=%s saved=%d caught_up=%s",
         account_id,

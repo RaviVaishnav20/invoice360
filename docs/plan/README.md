@@ -271,7 +271,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-35.7 | [Invoice page to read first, and invoice cards on phones](M9-live-feedback.md) | E35 | S-35.6 | L | To do |
 | S-35.8 | [Plain words, shorter pages and one accent colour](M9-live-feedback.md) | E35 | S-35.7 | L | To do |
 | S-36.1 | [Split parts keep their files](M9-live-feedback.md) | E36 | none | M | Done |
-| S-36.2 | [Safe sign-in redirect, and Gmail sync that can't get stuck](M9-live-feedback.md) | E36 | none | S | To do |
+| S-36.2 | [Safe sign-in redirect, and Gmail sync that can't get stuck](M9-live-feedback.md) | E36 | none | S | Ready for test |
 | S-36.3 | [Salary, loans and the right transaction types](M9-live-feedback.md) | E36 | none | M | To do |
 | S-36.4 | [Duplicates and repeats that don't remove real spending](M9-live-feedback.md) | E36 | none | M | To do |
 | S-36.5 | [Transfers, instalments and refunds counted once](M9-live-feedback.md) | E36 | none | M | To do |
