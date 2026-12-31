@@ -245,7 +245,12 @@ From the full scan of 2026-12-27 (each needs its own story):
 - Nothing in the app ever sets the `dark` class, so the dark theme is never seen: a switch in
   Settings, or following the system setting (found with S-35.4).
 - A field or an outline button directly on the page has no fill and looks sunk next to one on a
-  card; give controls a fill of their own (found with S-35.4).
+  card; give controls a fill of their own (found with S-35.4; planned in S-35.8).
 - In one full `make test` run, 56 tests of `tests/test_admin_spending.py` errored in setup and the
   rest passed; the file passes when run alone. Find what an earlier test leaves behind (found with
   S-35.4).
+- Recheck L4 (per-user locks held during AI calls) from the code review of 2026-12-31.
+- Deleting invoices and documents can't be undone: keep them for a while and offer "Undo" (UX check
+  of 2026-12-31).
+- Trips are on Insights, away from the journeys on Travel: show them on Travel too, or move them
+  (UX check of 2026-12-31).

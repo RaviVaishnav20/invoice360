@@ -1278,3 +1278,380 @@ be (bare, under each glow colour at its strongest, under all three at once) and 
 ratio. `lib/ambient.test.ts` holds the stylesheet; `e2e/ambient.spec.ts` measures each tab.
 
 **Test it:** open Overview on a laptop and a phone, light and dark.
+
+### S-35.6 No lost edits, no misleading figures
+
+**Status:** To do · **Size:** M · **Depends on:** S-35.5 · **Architecture:** §12
+
+**Story:** As a user, I want what I type to be kept and every figure to mean what it says, so I
+can trust the app.
+
+From the UX check of 2026-12-31, on demo data: in Review, a changed merchant followed by "Approve
+as is" approved the invoice and threw the change away.
+
+**Tasks**
+- [ ] Review: once a field is edited, "Approve as is" becomes "Save and approve", which saves
+  first and approves only if the save worked.
+- [ ] Ask before unsaved invoice edits are lost: Previous and Next in Review, a link or Back inside
+  the app, closing or reloading the tab. No question when nothing was edited.
+- [ ] Overview bars: every row's track has the same width, with or without the sub-category arrow,
+  so bar lengths compare.
+- [ ] Overview: keep the figures the date range doesn't change ("This month", "Year to date", the
+  12-month trend) apart from the ones it does, and label each group.
+- [ ] Insights: when the period before has no spending, say "No earlier data to compare" once
+  instead of "New" on every figure, and don't show "Change by category" as growth.
+- [ ] Loans: the loan's amount ("Of AED 30,000.00") goes under "Left", not "Next payment". An
+  active loan whose next payment date has passed doesn't show it as upcoming.
+
+**Acceptance criteria:** Playwright: an edit followed by "Save and approve" is in the saved
+invoice; leaving with an edit asks, and without one doesn't; all category bar tracks on the Overview
+have the same width. Vitest: Insights with an empty period before shows no "New"; a past next
+payment isn't shown as upcoming.
+
+**Test it:** in Review, change a merchant and approve: the invoice has the new name. Change
+another and press Next: the app asks first. On the Overview pick one past month: it is clear which
+figures changed.
+
+### S-35.7 Invoice page to read first, and invoice cards on phones
+
+**Status:** To do · **Size:** L · **Depends on:** S-35.6 · **Architecture:** §12
+
+**Story:** As a user, I want to see what a bill is before I'm asked to edit it, and to see amounts
+in the list on my phone.
+
+**Tasks**
+- [ ] The invoice page opens to read: merchant, total, date, status and items first, next to the
+  document. "Edit" opens today's form; saving or cancelling goes back to reading.
+- [ ] "Paid with" and "Add to a trip" go below the invoice, on the invoice page and in Review.
+- [ ] An invoice that needs review opens ready to edit, with its failing fields shown.
+- [ ] On a phone the merchant and total are on the first screen, above the document.
+- [ ] Line items fit a laptop without scrolling sideways, category included; on a phone each item is
+  a card.
+- [ ] Invoices on a phone: a card per invoice with merchant, amount, date and status, like
+  Transactions. Ticking, bulk delete and approve, and a way to sort still work.
+
+**Acceptance criteria:** Playwright: at 380px no part of the Invoices list or the invoice page
+scrolls sideways, and each invoice card shows its amount and status; at 1440px the line items don't
+scroll sideways; a processed invoice shows no input until "Edit" is pressed.
+
+**Test it:** on a phone, open Invoices: amounts show without swiping. Open one: the merchant and
+total are at the top. Press Edit, change the date, save.
+
+### S-35.8 Plain words, shorter pages and one accent colour
+
+**Status:** To do · **Size:** L · **Depends on:** S-35.7 · **Architecture:** §12
+
+**Story:** As a user, I want plain words, less scrolling and a colour that shows me what matters.
+
+**Tasks**
+- [ ] Plain labels: "Processed" to "Done", "Statement only" to "No invoice", "Excluded" to "Not
+  counted", "Batches" to "Uploads", "POS" to "Card machine", and the menu's "Accounts and
+  statements" to "Accounts". Labels only: stored values don't change.
+- [ ] One set of category names: the Invoices list and filter use the Overview's names.
+- [ ] "Paid from": invoices waiting for a statement say "no statement yet", not "to fix".
+- [ ] Phones: the filters of Overview, Invoices, Transactions and Assets sit behind one "Filters"
+  button that shows how many are on; search stays visible. Overview and Insights get "This month",
+  "Last month", "This year" and "Last 12 months".
+- [ ] Upload: an open batch shows 20 documents, then "Show more". Documents that need something from
+  the user come first.
+- [ ] Settings: a section menu that jumps to each part; existing `/settings#...` links still work.
+- [ ] A page-not-found page inside the app, with its menu and a link to the Overview. The question
+  before deleting one invoice names its merchant and amount.
+- [ ] One accent colour for charts, the main button and the current tab, light and dark, at the
+  contrast S-35.4 asks for. Fields get a fill of their own, so they show on the page.
+- [ ] Overview shows placeholders while it loads. Right-aligned column heads line up with the rest.
+
+**Acceptance criteria:** Vitest: each new label; both category lists give the same names.
+Playwright: a batch of more than 20 shows 20; an unknown address shows the menu; at 380px one
+"Filters" button replaces the filter fields; the contrast test passes with the accent colour.
+
+**Test it:** open Overview, Invoices, Upload and Settings on a phone and a laptop. Every label is
+clear without help, and the figure or button that matters stands out.
+
+## E36 Fixes from the code review
+
+From the code review of 2026-12-31 (the earlier review's findings rechecked on `main`, plus a review
+of `4a2ff66..HEAD`). Numbers in brackets are the review's: `#n` from the new-code review, `Hn`, `Mn`
+and `Ln` from the earlier one. M2 ("Approve as is" drops edits) is in S-35.6. Every fix starts with a
+test that reproduces the bug.
+
+### S-36.1 Split parts keep their files
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §5, §7 ·
+**Files:** `app.documents.fixes`, `app.documents.splitting`, `app.pipeline.preprocess`
+
+**Story:** As a user, I want fixing one part of a split upload to change only that part, so the
+original and its other parts are never lost.
+
+**Tasks**
+- [ ] "Replace file" and "Replace page" on a split part delete only files that part owns, never a
+  key the original or another part still points at [#1].
+- [ ] A split part that gets a file of its own is preprocessed from that file: it is no longer
+  treated as pages copied from the original [#2].
+- [ ] "Try again" on a receipt cut from a photo keeps its crop and doesn't go back to the whole
+  photo [#3].
+
+**Acceptance criteria:** pytest: split a PDF into two parts, replace part 1's file with a PDF:
+the original's file and part 2's pages still open, and part 1 gets pages from the new file. Same
+with "Replace page". A cropped receipt that is tried again has the crop's size.
+
+**Test it:** upload a PDF with two bills, split it, replace the file of the first part with another
+PDF. Both parts show pages, and the original still opens.
+
+### S-36.2 Safe sign-in redirect, and Gmail sync that can't get stuck
+
+**Status:** To do · **Size:** S · **Depends on:** none · **Architecture:** §11, §13 ·
+**Files:** `web/lib/redirect.ts`, `app.google.sync`, `app.google.gmail`, `app.google.review`
+
+**Story:** As a user, I want signing in to keep me on this app, and one odd email never to stop my
+Gmail sync.
+
+**Tasks**
+- [ ] `safeNextPath` resolves `next` against the current origin and keeps it only when the origin
+  is the same; tabs, newlines and other control characters are refused [M9].
+- [ ] NUL characters are stripped from all mail text before it is saved [H4].
+- [ ] `_save` runs inside the `try`, so a failed save sets the status to failed; a message that
+  fails on its own is stored as a stub and the sync position moves past it [H4].
+
+**Acceptance criteria:** Vitest: `/\t//evil.example/login`, `/\n/evil.example` and the
+review's other inputs go to the home page; normal paths with a query are kept. pytest: an email
+with a NUL in its body is saved without it; a message that fails to save doesn't stop the next
+sync, and the account's status says what happened.
+
+**Test it:** open `/sign-in?next=%2F%09%2Fevil.example%2Flogin` and sign in: you land on the
+Overview. Run a Gmail sync: it finishes.
+
+### S-36.3 Salary, loans and the right transaction types
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §9, §10 ·
+**Files:** `schemas/txn_type/`, `app.statements.classify`, `app.loans.detect`,
+`app.statements.special`
+
+**Story:** As a user, I want my salary counted as income and each loan shown once, as long as its
+statement is there.
+
+**Tasks**
+- [ ] "SALARY DISBURSEMENT" and similar are typed as salary: the loan rule no longer matches a bare
+  "disbursement" or "disbursal", or salary words are tried first. A new rules version, the old one
+  kept [#4].
+- [ ] Two loans don't merge: the paying account's number is never read as the loan number, and the
+  grouping key includes the lender [#7].
+- [ ] Deleting a statement works loans out again, so a loan seen only on it goes away [#9].
+
+**Acceptance criteria:** pytest: "SALARY DISBURSEMENT" is salary and "LOAN DISBURSEMENT" a loan
+disbursal; two lenders' loans with the same paying account stay two loans; a loan disappears when
+its only statement is deleted.
+
+**Test it:** check last month's salary on the Overview's income. Delete a statement that was the
+only one for a loan: the loan is gone from Loans.
+
+### S-36.4 Duplicates and repeats that don't remove real spending
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
+**Files:** `app.documents.duplicates`, `app.statements.overlap`, `app.documents.service`
+
+**Story:** As a user, I want two real purchases that look alike to both count.
+
+**Tasks**
+- [ ] Invoices without invoice numbers are near-duplicates only when the amounts are equal and the
+  printed time or line items agree; when unsure, suggest instead of excluding [M3].
+- [ ] Statement rows that both print a posting date must have the same posting date to be one
+  transaction, and a different running balance rules a match out [M6].
+- [ ] "Not a repeat" on a row merged as an overlap counts it again and keeps it counted [M6].
+- [ ] Deleting a split upload refreshes every account its parts used, so rows on other statements
+  aren't left marked as duplicates [#5].
+
+**Acceptance criteria:** pytest: Careem rides of 20.00 and 20.10 on one day both count (40.10);
+two AED 50 Salik rows with different posting dates on consecutive statements both count (100);
+"Not a repeat" survives a re-run; after deleting a split upload, the other statement's matching rows
+count again.
+
+**Test it:** upload two consecutive card statements with a repeated top-up: the Overview counts
+each top-up once per real charge.
+
+### S-36.5 Transfers, instalments and refunds counted once
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §10 ·
+**Files:** `app.statements.transfers`, `app.statements.reclassify`, `app.statements.classify`,
+`app.matching.engine`
+
+**Story:** As a user, I want a purchase never hidden as a card payment, and no amount added or taken
+away twice.
+
+**Tasks**
+- [ ] A debit already typed as a purchase pairs with a card's "payment received" only with a signal
+  on the debit side too; otherwise it's asked about [M4].
+- [ ] Merchant type rules leave instalments linked to a purchase alone [M5].
+- [ ] Rows left untyped after a failed AI call are typed again by a beat job, and the Overview shows
+  how many are waiting [M7].
+- [ ] A reversed charge linked to its invoice in the same run takes off the refund once [#8].
+
+**Acceptance criteria:** pytest: AED 500 at Lulu plus a card's AED 500 payment received the next
+day keeps 500 in spend; a 3,600 purchase with a 300 instalment stays 3,600 after a "purchase" rule;
+an untyped row is typed by the job; the review's reversed-charge case subtracts once.
+
+**Test it:** on the Overview, the untyped count is 0 after the job runs, and totals for a month with
+a card payment don't change.
+
+### S-36.6 Corrections that stay
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §7, §8 ·
+**Files:** `app.pipeline.save`, `app.documents.merging`, `app.pipeline.triage`,
+`app.flights.service`
+
+**Story:** As a user, I want my corrections kept, or to be told before they're lost.
+
+**Tasks**
+- [ ] Re-reading a document (merge, split, try again) sets it back to "needs review", and the app
+  warns first when it has corrections [M1].
+- [ ] The "not what you said it was" choice is always kept, so a document in review has its
+  buttons [#6].
+- [ ] Editing a journey changes its AED amount only when the price or currency changed, and keeps
+  its invoice link [#10].
+
+**Acceptance criteria:** pytest: a corrected total, then a merge, leaves the document "needs
+review"; the triage choice survives the case the review names; a journey edit of the seat only
+keeps the AED amount and the link. Playwright: the warning shows before a re-read of a corrected
+document.
+
+**Test it:** correct a total, accept a "Merge?" suggestion: the app warns, and the result is back in
+Review.
+
+### S-36.7 Trusted senders, private data and sign-in limits
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §11, §13 ·
+**Files:** `app.google.sender_rules`, `app.registry.redact`, `app.registry.generator`,
+`app.registry.proposals`, `app.statements.merchants`, `app.budget.service`, `app.auth`
+
+**Story:** As a user, I want a faked email, another user's documents or a missing price never to
+change my data or leak it.
+
+**Tasks**
+- [ ] "Always process" applies only when Gmail's own `Authentication-Results` header shows DMARC
+  pass; otherwise the email goes to review [M14].
+- [ ] Redaction catches spaced and dashed card numbers, Emirates IDs and PANs; `few_shots` is no
+  longer stored and existing rows are cleared by a migration; payee names are cached per user [M13].
+- [ ] A generated type switches on only with samples from two different users or an admin's
+  approval [M12].
+- [ ] A budget can't be set while a configured model has no price, and manual Gmail searches count
+  against it [M15].
+- [ ] Sessions have an absolute limit as well as the idle one [L1].
+
+**Acceptance criteria:** pytest: a spoofed always-process email without DMARC pass waits for
+review; `redact()` masks `4111 1111 1111 1111`, `784-1990-1234567-1` and an Indian PAN; isolation
+test for per-user payee names; one user's two samples don't switch a type on; a session past the
+limit is refused.
+
+**Test it:** send yourself a mail that fails DMARC from an always-process sender: it shows in "New
+from Gmail" for review.
+
+### S-36.8 Production containers without root or spare secrets
+
+**Status:** To do · **Size:** L · **Depends on:** none · **Architecture:** §14 ·
+**Files:** `api/Dockerfile`, `web/Dockerfile`, `docker-compose*.yml`, `app.google.render`,
+`Makefile`
+
+**Story:** As the owner, I want the public app to run built images as a normal user, each service
+with only the secrets it needs.
+
+**Tasks**
+- [ ] A production Compose file used by `make up-tunnel`: built images, `next build`, no source
+  mounts, no reload, restart policies [M10].
+- [ ] API and worker run as a non-root user; each service gets only its own secrets instead of the
+  whole `.env` [M11].
+- [ ] Email rendering runs with Playwright's Chromium sandbox on, with no secrets and no network
+  [M11].
+- [ ] CSP without `unsafe-eval`; API docs and schema off outside development; `cloudflared`
+  pinned [M10, L7].
+- [ ] User task: change `POSTGRES_PASSWORD` from the placeholder and `chmod 600 .env` on the Windows
+  machine (steps in `docs/setup/`) [M11, L7].
+
+**Acceptance criteria:** `docker compose ... exec api id -u` isn't 0; `next build` runs in CI;
+the worker can't read the web's secrets; `/api/docs` gives 404 in production; e2e passes against
+the production stack.
+
+**Test it:** `make up-tunnel`, then upload a bill and sync Gmail on invoices.eveenara.com.
+
+### S-36.9 Restore that can't lose the database
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §14 ·
+**Files:** `app.backup`
+
+**Story:** As the owner, I want a failed restore to leave the live data as it was, and more than
+one backup to choose from.
+
+**Tasks**
+- [ ] Restore loads into a new database, checks it (migration version, row counts), and only then
+  swaps it with the live one; a failure leaves the live one untouched [M16].
+- [ ] Keep several backups (e.g. 7 daily and 4 weekly), with a setting for how many.
+
+**Acceptance criteria:** pytest: a restore that fails halfway leaves the live database
+unchanged; a good restore swaps; old backups are pruned to the setting.
+
+**Test it:** run a backup, then a restore from it on the `check-migrations` stack; the data matches.
+
+### S-36.10 A web app that recovers from interruptions
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §12 ·
+**Files:** `web/lib/use-document-events.ts`, `web/lib/upload.ts`,
+`web/components/scan/scan-screen.tsx`, `web/components/shell/`,
+`web/components/viewer/pdf-page.tsx`, `app.overview.service`
+
+**Story:** As a user, I want the app to keep working after a dropped connection, a big folder or a
+slow scan, and dates to follow my time zone.
+
+**Tasks**
+- [ ] Live status reopens with backoff after any error [M18].
+- [ ] Uploads retry on 429 after the time the server gives [M18].
+- [ ] Photos added while a scan is sending stay and are sent next [M18].
+- [ ] Starting or leaving "view as" reloads the other tabs [M18].
+- [ ] Sign-out shows an error when it fails instead of leaving the session open [L5].
+- [ ] pdf.js gets its `wasm`, `cmaps` and `standard_fonts` folders, and a failed decode falls back
+  to the page image [M17].
+- [ ] "This month" and card due labels use the user's time zone, not UTC [L3].
+
+**Acceptance criteria:** Vitest for each item in `web/lib`; component tests for the scan screen
+and the user menu [L8]; Playwright: a folder of 80 small files all upload; a CCITT scan shows its
+page. pytest: at 01:00 Dubai on the 1st, "This month" is the new month.
+
+**Test it:** upload a folder of 80 photos on the phone: all arrive. Turn Wi-Fi off and on while a
+document is processing: its status still updates.
+
+### S-36.11 Checks before every merge
+
+**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §15 ·
+**Files:** `.github/workflows/ci.yml`, `app.llm`, `web/e2e/`
+
+**Story:** As the owner, I want lint, tests and e2e to run on every push and pull request, without
+real AI calls.
+
+**Tasks**
+- [ ] CI runs on push and pull request [M19].
+- [ ] A fake AI provider, chosen by setting, answers from recorded fixtures; the e2e upload tests
+  use it [M19].
+- [ ] E2e runs in CI; the flaky tests listed in the backlog are fixed or listed as known [M19].
+
+**Acceptance criteria:** a pull request shows lint, test and e2e checks; e2e runs with no Foundry
+keys set.
+
+**Test it:** push a branch and open a pull request: all checks run and pass.
+
+### S-36.12 Text-first statements read every row
+
+**Status:** To do · **Size:** S · **Depends on:** none · **Architecture:** §9 ·
+**Files:** `app.statements.extract`, `app.llm.claude_foundry`
+
+**Story:** As a user, I want text-first statement reading (`STATEMENT_TEXT_FIRST`) never to drop
+rows, before it's turned on.
+
+**Tasks**
+- [ ] A page whose text is over the limit is read from the image instead of being cut [#11].
+- [ ] Statement text is escaped so it can't close the data block and add instructions [#12].
+- [ ] Claude replies cut off at the token limit are detected and retried or failed, as the GPT
+  provider does [L6].
+
+**Acceptance criteria:** pytest: a page of 20,000 characters goes to the image path; text holding
+the closing tag stays inside the data block; a `max_tokens` stop reason raises.
+
+**Test it:** with `STATEMENT_TEXT_FIRST=true`, upload a dense statement: the row count matches the
+statement.

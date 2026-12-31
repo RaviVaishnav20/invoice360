@@ -1,7 +1,7 @@
 # Invoice 360 — build plan
 
-This folder is the work plan for Claude Code. The plan has 10 milestones (M0–M9), made of 35 epics
-(E1–E35), made of 156 stories (S-1.1 … S-35.5). Each story is small enough to build, test and push
+This folder is the work plan for Claude Code. The plan has 10 milestones (M0–M9), made of 36 epics
+(E1–E36), made of 171 stories (S-1.1 … S-36.12). Each story is small enough to build, test and push
 on its own.
 
 - Design and decisions: [`../architecture.md`](../architecture.md)
@@ -56,7 +56,7 @@ Each story in a milestone file has:
 | [M6 Statements](M6-statements.md) | E24 Accounts and passwords · E25 Reading statements · E26 Enrichment · E27 Own transfers and cash · E28 Matching · E29 Spend ledger and dashboards | Full spending picture, "paid with" for each product, every dirham counted once |
 | [M7 Gmail](M7-gmail.md) | E30 Google connection · E31 Review screen · E32 Processing and sync | Connect Gmail, pick bills 50 at a time, ongoing sync |
 | [M8 Hardening](M8-hardening.md) | E33 Quality and operations | Regression gate, cost view, backups, export, security pass |
-| [M9 Feedback from live use](M9-live-feedback.md) | E34 Feedback from live use · E35 A clearer, better-looking app | Delete from the review queue, locked PDFs name their email, prices on Indian assets, Overview filters |
+| [M9 Feedback from live use](M9-live-feedback.md) | E34 Feedback from live use · E35 A clearer, better-looking app · E36 Fixes from the code review | Delete from the review queue, locked PDFs name their email, prices on Indian assets, Overview filters |
 
 Ideas outside the plan go in [backlog.md](backlog.md).
 
@@ -267,3 +267,18 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-35.3 | [Four-size type scale](M9-live-feedback.md) | E35 | S-35.2 | M | Done |
 | S-35.4 | [Layered glass](M9-live-feedback.md) | E35 | S-35.3 | L | Done |
 | S-35.5 | [Ambient light](M9-live-feedback.md) | E35 | S-35.4 | M | Done |
+| S-35.6 | [No lost edits, no misleading figures](M9-live-feedback.md) | E35 | S-35.5 | M | To do |
+| S-35.7 | [Invoice page to read first, and invoice cards on phones](M9-live-feedback.md) | E35 | S-35.6 | L | To do |
+| S-35.8 | [Plain words, shorter pages and one accent colour](M9-live-feedback.md) | E35 | S-35.7 | L | To do |
+| S-36.1 | [Split parts keep their files](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.2 | [Safe sign-in redirect, and Gmail sync that can't get stuck](M9-live-feedback.md) | E36 | none | S | To do |
+| S-36.3 | [Salary, loans and the right transaction types](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.4 | [Duplicates and repeats that don't remove real spending](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.5 | [Transfers, instalments and refunds counted once](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.6 | [Corrections that stay](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.7 | [Trusted senders, private data and sign-in limits](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.8 | [Production containers without root or spare secrets](M9-live-feedback.md) | E36 | none | L | To do |
+| S-36.9 | [Restore that can't lose the database](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.10 | [A web app that recovers from interruptions](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.11 | [Checks before every merge](M9-live-feedback.md) | E36 | none | M | To do |
+| S-36.12 | [Text-first statements read every row](M9-live-feedback.md) | E36 | none | S | To do |
