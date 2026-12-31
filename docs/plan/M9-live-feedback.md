@@ -1423,7 +1423,7 @@ Overview. Run a Gmail sync: it finishes.
 
 ### S-36.3 Salary, loans and the right transaction types
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §9, §10 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §9, §10 ·
 **Files:** `schemas/txn_type/`, `app.statements.classify`, `app.loans.detect`,
 `app.statements.special`
 
