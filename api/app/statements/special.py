@@ -48,6 +48,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, and_, exists, not_, or_, select
 from sqlalchemy.orm import Session, aliased
 
+from app.loans.detect import detect_loans
 from app.models import (
     Account,
     AccountType,
@@ -414,8 +415,9 @@ def refresh_accounts(
     db: Session, user_id: uuid.UUID, account_ids: Iterable[uuid.UUID | None]
 ) -> int:
     """Everything worked out across an account's statements, again: the overlaps (S-25.5), the
-    instalments and reversals, each row's spend status (S-26.2), then the user's transfer pairs
-    across accounts (S-27.1). Returns how many rows are duplicates. The caller commits.
+    instalments and reversals, each row's spend status (S-26.2), the user's transfer pairs
+    across accounts (S-27.1), then their loans (S-34.19): a loan whose rows went with a deleted or
+    re-read statement goes too (S-36.3). Returns how many rows are duplicates. The caller commits.
 
     Takes the user's transaction lock first: another statement of the account saved at the same
     time must commit before the overlaps are worked out, or neither sees the other's rows."""
@@ -425,4 +427,5 @@ def refresh_accounts(
     refresh_special(db, user_id, ids)
     spend.refresh(db, user_id, ids)
     refresh_pairs(db, user_id)
+    detect_loans(db, user_id)
     return duplicates

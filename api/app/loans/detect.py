@@ -1,12 +1,16 @@
 """Finding the user's loans in their bank statement rows (S-34.19, architecture §9.4).
 
 `detect_loans` groups the user's `loan_disbursal` and `loan_payment` rows (typed by the rules in
-`schemas/txn_type/v2/rules.json`, the AI or the user, `app.statements.classify`) into loans and
+`schemas/txn_type/v3/rules.json`, the AI or the user, `app.statements.classify`) into loans and
 links each row to its loan (`transactions.loan_id`). Rows left out of spend as repeats or
 reversals are skipped.
 
 **Grouping.** A row whose description prints a loan number ("LOAN A/C 001234567890") is grouped by
-its last 4 digits (`no:1234`); the full number is never stored or logged. A payment without one
+its lender and the number's last 4 digits (`no:<lender>:1234`); the full number is never stored or
+logged. Only a number after a loan word counts ("A/C 1234" alone is the paying account's, S-36.3),
+and never one ending in the paying account's last 4. Rows of one number whose merchant isn't named
+(their lender is the account's bank) join that number's one named lender, so two lenders' loans
+with the same last 4 stay two and one loan's rows stay one. A payment without one
 joins the one number group of the same lender with the same EMI (within 1%), else a group of its
 lender and EMI (`emi:<lender>:<emi>`); a final or settlement payment, whose amount is the balance,
 joins the lender's group paid last before it. The lender is the merchant the row names, else the
@@ -14,7 +18,9 @@ paying account's bank. A disbursal without a number joins the group of the same 
 whose first payment follows it within `DISBURSAL_DAYS`, else is a loan of its own (`disb:…`).
 
 **Loans.** A group becomes the loan that holds its key in `match_keys`; else a loan of the same
-lender with the same monthly payment (an EMI group whose usual amount moved); else a new loan. Two
+lender with the same monthly payment (an EMI group whose usual amount moved); else a loan not
+claimed yet that holds the key of the number without its lender (`no:1234`, written before S-36.3),
+which then takes the new key in its place; else a new loan. Two
 groups that land on one loan (the user merged them) are one loan. Its fields come from its rows:
 lender, last 4, currency, start (the disbursal, else the first payment), amount (the disbursal),
 monthly payment (the most common payment) and kind (car, home or personal words), except the ones
@@ -30,8 +36,9 @@ Loans page asks the user (`app.loans.service.needs_check`). A loan closed as pai
 when later payments are found.
 
 Running it again sets the same values and adds nothing. A row that is no longer a loan's loses its
-link, and a loan left with no rows goes, unless the user changed it. Descriptions are document
-content: never log them.
+link, and a loan left with no rows goes, unless the user changed it: deleting or re-reading a
+statement works loans out again (`app.statements.special.refresh_accounts`), so a loan seen only
+on it goes too. Descriptions are document content: never log them.
 """
 
 import datetime as dt
@@ -75,10 +82,10 @@ KNOWN_MERCHANT = frozenset(
 )
 
 # "LOAN A/C 001234567890", "LN NO: XXXX5678", "PL ACCT 12345678": the loan number, at least 6
-# characters ending in 4 digits.
+# characters ending in 4 digits, after a loan word. "A/C 12345678" alone is the paying account.
 _LOAN_NO = re.compile(
-    r"\b(?:loan|ln|pl|a\s*/\s*c|acc?t|account)\b\.?\s*(?:no\b\.?|num(?:ber)?\b)?\s*[:#-]?\s*"
-    r"([0-9xX*]{2,}[0-9]{4})\b",
+    r"\b(?:loan|ln|pl)\b\.?\s*(?:(?:a\s*/\s*c|acc?t|account)\b\.?\s*)?"
+    r"(?:no\b\.?|num(?:ber)?\b)?\s*[:#-]?\s*([0-9xX*]{2,}[0-9]{4})\b",
     re.IGNORECASE,
 )
 _FINAL = re.compile(
@@ -106,10 +113,14 @@ def add_months(day: dt.date, months: int) -> dt.date:
     raise ValueError(day)  # pragma: no cover - every month has a 28th
 
 
-def loan_number(description: str | None) -> str | None:
-    """The last 4 digits of the loan number a description prints, if any."""
-    found = _LOAN_NO.search(description or "")
-    return found.group(1)[-4:] if found else None
+def loan_number(description: str | None, account_last4: str | None = None) -> str | None:
+    """The last 4 digits of the loan number a description prints, if any. A number ending in the
+    paying account's last 4 (`account_last4`) is that account's, not the loan's."""
+    for found in _LOAN_NO.finditer(description or ""):
+        last4 = found.group(1)[-4:]
+        if last4 != account_last4:
+            return last4
+    return None
 
 
 def is_final(description: str | None) -> bool:
@@ -162,6 +173,7 @@ class Row:
     lender: str  # as shown
     lender_key: str
     number: str | None
+    named: bool  # the lender is the merchant the row names, not the account's bank
 
     @property
     def payment(self) -> bool:
@@ -195,11 +207,11 @@ def _close(a: Decimal, b: Decimal) -> bool:
     return abs(a - b) <= max(a, b) * EMI_TOLERANCE
 
 
-def _lender(row: Transaction, accounts: dict[uuid.UUID, Account]) -> str:
+def _lender(row: Transaction, account: Account | None) -> tuple[str, bool]:
+    """The row's lender, and whether the row names it (else it is the account's bank)."""
     if row.merchant and row.merchant_source in KNOWN_MERCHANT:
-        return row.merchant[:LENDER_MAX]
-    account = accounts.get(row.account_id) if row.account_id else None
-    return account.bank[:LENDER_MAX] if account else UNKNOWN_LENDER
+        return row.merchant[:LENDER_MAX], True
+    return (account.bank[:LENDER_MAX] if account else UNKNOWN_LENDER), False
 
 
 def _rows(db: Session, user_id: uuid.UUID) -> list[Row]:
@@ -220,10 +232,10 @@ def _rows(db: Session, user_id: uuid.UUID) -> list[Row]:
         day = txn.txn_date or txn.post_date
         if day is None:
             continue
-        lender = _lender(txn, accounts)
-        out.append(
-            Row(txn, day, lender, normalise(lender) or "loan", loan_number(txn.description_raw))
-        )
+        account = accounts.get(txn.account_id) if txn.account_id else None
+        lender, named = _lender(txn, account)
+        number = loan_number(txn.description_raw, account.last4 if account else None)
+        out.append(Row(txn, day, lender, normalise(lender) or "loan", number, named))
     return out
 
 
@@ -245,9 +257,17 @@ def group_rows(rows: Sequence[Row]) -> list[Group]:
     def add(key: str, row: Row) -> None:
         groups.setdefault(key, Group(key)).rows.append(row)
 
+    # Rows with a number: by lender and number. Rows whose lender is only the account's bank join
+    # the number's one named lender; with none, or several, they keep their own.
+    by_number: dict[str, list[Row]] = {}
     for row in rows:
         if row.number:
-            add(f"no:{row.number}", row)
+            by_number.setdefault(row.number, []).append(row)
+    for number, rs in by_number.items():
+        named = {r.lender_key for r in rs if r.named}
+        for row in rs:
+            lender_key = next(iter(named)) if len(named) == 1 else row.lender_key
+            add(f"no:{lender_key}:{number}", row)
     numbered = list(groups.values())
 
     # Payments without a number: the one numbered group of the lender with that EMI, else by EMI.
@@ -318,10 +338,19 @@ def _lender_of_key(key: str) -> str | None:
     return parts[1] if parts[0] in ("emi", "disb") and len(parts) == 3 else None
 
 
+def legacy_key(key: str) -> str | None:
+    """The key a number group had before S-36.3, without its lender: `no:1234`."""
+    parts = key.split(":")
+    return f"no:{parts[2]}" if parts[0] == "no" and len(parts) == 3 else None
+
+
 def _find_loan(group: Group, loans: Sequence[Loan], claimed: set[uuid.UUID]) -> Loan | None:
     for loan in loans:
         if group.key in loan.match_keys:
             return loan
+    old = legacy_key(group.key)
+    if old is not None:
+        return next((x for x in loans if x.id not in claimed and old in x.match_keys), None)
     lender_key = _lender_of_key(group.key)
     emi = usual_amount([r.txn.amount for r in group.payments])
     if not group.key.startswith("emi:") or emi is None:
@@ -426,7 +455,8 @@ def detect_loans(db: Session, user_id: uuid.UUID) -> DetectResult:
             result.created += 1
         claimed.add(loan.id)
         if group.key not in loan.match_keys:
-            loan.match_keys = [*loan.match_keys, group.key]
+            old = legacy_key(group.key)
+            loan.match_keys = [*(k for k in loan.match_keys if k != old), group.key]
         members.setdefault(loan.id, []).extend(group.rows)
 
     linked = {r.txn.id: loan_id for loan_id, rs in members.items() for r in rs}

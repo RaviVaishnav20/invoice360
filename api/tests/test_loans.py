@@ -1,7 +1,7 @@
 """Loans from bank statements (S-34.19).
 
 Statement rows are written straight to the database untyped, then classified by the rules
-(`schemas/txn_type/v2/rules.json`, no AI), which also groups them into loans (`app.loans.detect`).
+(`schemas/txn_type/v3/rules.json`, no AI), which also groups them into loans (`app.loans.detect`).
 No test calls an AI service.
 """
 
@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.db import user_session
 from app.loans.detect import add_months, detect_loans, group_rows, kind_of, loan_number
-from app.models import Loan, Transaction, User, UserRole
+from app.models import Loan, Statement, Transaction, User, UserRole
 from app.statements.classify import classify_rows
 from tests.helpers import make_user, signed_in
 from tests.isolation import assert_isolated
@@ -196,6 +196,123 @@ def test_emis_without_a_number_are_grouped_by_lender_and_amount(asha: User) -> N
     bank.classify()
     found = sorted((x.monthly_payment, x.kind) for x in loans(asha.id))
     assert found == [(D("800.00"), "other"), (D("1500.00"), "car")]
+
+
+def named(user_id: uuid.UUID, row_id: uuid.UUID, merchant: str) -> None:
+    """Name the row's merchant, as the brand list would (S-26.1)."""
+    with user_session(user_id) as db:
+        row = db.get_one(Transaction, row_id)
+        row.merchant, row.merchant_source = merchant, "rule"
+        db.commit()
+
+
+def test_salary_disbursement_is_income_not_a_loan(asha: User) -> None:
+    bank = Bank(asha.id)
+    account = bank.account()
+    salary = bank.add(account, dt.date(2026, 11, 28), "25000.00", "SALARY DISBURSEMENT", CREDIT)
+    disbursal = bank.add(account, dt.date(2026, 11, 2), "40000.00", "LOAN DISBURSEMENT", CREDIT)
+    bank.classify()
+    got = txn(asha.id, salary)
+    assert (got.txn_type, got.spend_status, got.loan_id) == ("salary", "income", None)
+    assert txn(asha.id, disbursal).txn_type == "loan_disbursal"
+    [loan] = loans(asha.id)
+    assert loan.amount == D("40000.00")
+
+
+def test_the_paying_accounts_number_is_never_the_loan_number() -> None:
+    assert loan_number("LOAN EMI DR FROM A/C XXXXXX1000") is None  # no loan word before it
+    assert loan_number("TRANSFER A/C 0012345678") is None
+    assert loan_number("LOAN A/C XXXX1000 CAR EMI", account_last4="1000") is None
+    assert loan_number("LOAN A/C XXXX1000 LOAN NO 556677", account_last4="1000") == "6677"
+    assert loan_number("LOAN A/C 009876543210", account_last4="1000") == "3210"
+
+
+def test_two_lenders_paid_from_one_account_stay_two_loans(asha: User) -> None:
+    bank = Bank(asha.id)
+    account = bank.account()  # its last 4 are 1000
+    for month in (2, 3, 4):
+        bank.add(account, dt.date(2026, month, 1), "2300.00", "LOAN A/C XXXX1000 CAR EMI")
+        bank.add(account, dt.date(2026, month, 8), "900.00", "LOAN EMI DR FROM A/C XXXXXX1000")
+    bank.classify()
+    found = sorted((x.monthly_payment, x.loan_last4) for x in loans(asha.id))
+    assert found == [(D("900.00"), None), (D("2300.00"), None)]
+
+
+def test_two_lenders_with_the_same_last_4_stay_two_loans(asha: User) -> None:
+    bank = Bank(asha.id)
+    account = bank.account()
+    for month in (2, 3):
+        hdfc = bank.add(account, dt.date(2026, month, 1), "2300.00", "PL EMI LOAN NO 11115555")
+        bajaj = bank.add(account, dt.date(2026, month, 9), "700.00", "EMI LOAN NO 99995555")
+        named(asha.id, hdfc, "HDFC Bank")
+        named(asha.id, bajaj, "Bajaj Finance")
+    bank.classify()
+    found = sorted((x.lender, x.monthly_payment, x.loan_last4) for x in loans(asha.id))
+    assert found == [
+        ("Bajaj Finance", D("700.00"), "5555"),
+        ("HDFC Bank", D("2300.00"), "5555"),
+    ]
+    assert sorted(k for x in loans(asha.id) for k in x.match_keys) == [
+        "no:bajaj finance:5555",
+        "no:hdfc bank:5555",
+    ]
+
+
+def test_rows_without_a_name_join_the_numbers_one_named_lender(asha: User) -> None:
+    bank = Bank(asha.id)
+    account = bank.account()
+    bank.add(account, dt.date(2026, 1, 5), "50000.00", f"LOAN DISBURSAL {LOAN_NO}", CREDIT)
+    for month in (2, 3):
+        emi = bank.add(account, dt.date(2026, month, 5), "2300.00", f"PL EMI {LOAN_NO}")
+        named(asha.id, emi, "HDFC Bank")
+    bank.classify()
+    [loan] = loans(asha.id)
+    assert (loan.lender, loan.amount, loan.match_keys) == (
+        "HDFC Bank",
+        D("50000.00"),
+        ["no:hdfc bank:3210"],
+    )
+
+
+def test_a_loan_saved_with_the_old_key_keeps_its_id_and_the_users_changes(asha: User) -> None:
+    bank = Bank(asha.id)
+    account = bank.account()
+    personal_loan(bank, account)
+    with user_session(asha.id) as db:
+        old = Loan(
+            user_id=asha.id,
+            lender="My car loan",
+            currency="AED",
+            kind="car",
+            status="active",
+            match_keys=["no:3210"],  # as S-34.19 wrote it
+            edited=["lender", "kind"],
+        )
+        db.add(old)
+        db.commit()
+        old_id = old.id
+    bank.classify()
+    [loan] = loans(asha.id)
+    assert (loan.id, loan.lender, loan.kind) == (old_id, "My car loan", "car")
+    assert loan.match_keys == ["no:emirates nbd:3210"]
+    assert loan.amount == D("50000.00")
+
+
+def test_a_loan_goes_when_its_only_statement_is_deleted(asha: User, client: TestClient) -> None:
+    bank = Bank(asha.id)
+    first, second = bank.account(), bank.account()
+    personal_loan(bank, first)
+    for month in (2, 3):
+        bank.add(second, dt.date(2026, month, 1), "1500.00", "CAR LOAN EMI")
+    bank.classify()
+    assert sorted(str(x.monthly_payment) for x in loans(asha.id)) == ["1500.00", "2300.00"]
+
+    with user_session(asha.id) as db:
+        document_id = db.get_one(Statement, bank.statements[first]).document_id
+    assert client.delete(f"/documents/{document_id}").status_code == 204
+    [left] = loans(asha.id)
+    assert left.monthly_payment == D("1500.00")
+    assert [x["monthly_payment"] for x in client.get("/loans").json()] == ["1500.00"]
 
 
 # --- closing ---

@@ -831,7 +831,7 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   loan_payment (S-34.19).
 - **Types, categories and spend status (S-26.2, `app.statements.classify`):**
   - the type: an instalment S-25.6 found stays one; then the versioned rules
-    (`schemas/txn_type/v2/rules.json`: direction, account type, channel, a known merchant and
+    (`schemas/txn_type/v3/rules.json`: direction, account type, channel, a known merchant and
     keywords, e.g. salary, interest, the bank's fees, ATM cash, card bill payments, investments,
     loans paid into and out of a bank account);
     then one batched AI call (small model) for the rest. The model gets only the direction, the
@@ -850,10 +850,11 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     and card payments
   - it runs after the merchants are named, and again (rules and caches, AI in the background)
     when a row's description or direction is edited
-- **Loans (S-34.19, `app.loans`):** after every classification the user's `loan_disbursal` and
-  `loan_payment` rows are grouped into `loans` and linked to them (`app.loans.detect`): by the
-  last 4 digits of a loan number the description prints, else by lender (the row's merchant, else
-  the account's bank) and EMI (within 1%); a disbursal joins the loan whose first payment follows
+- **Loans (S-34.19, `app.loans`):** after every classification, and after a statement is deleted
+  or read again (S-36.3), the user's `loan_disbursal` and `loan_payment` rows are grouped into
+  `loans` and linked to them (`app.loans.detect`): by lender and the last 4 digits of a loan number
+  the description prints after a loan word (never the paying account's number, S-36.3), else by
+  lender (the row's merchant, else the account's bank) and EMI (within 1%); a disbursal joins the loan whose first payment follows
   within 60 days; a final or settlement payment joins its lender's loan. A loan's start, amount
   (the disbursal), monthly payment (the most common EMI) and kind come from its rows unless the
   user changed them. It closes on a final, settlement or foreclosure payment, or when the payments

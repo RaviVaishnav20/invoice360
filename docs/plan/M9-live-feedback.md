@@ -1423,7 +1423,7 @@ Overview. Run a Gmail sync: it finishes.
 
 ### S-36.3 Salary, loans and the right transaction types
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §9, §10 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §9, §10 ·
 **Files:** `schemas/txn_type/`, `app.statements.classify`, `app.loans.detect`,
 `app.statements.special`
 
@@ -1431,12 +1431,12 @@ Overview. Run a Gmail sync: it finishes.
 statement is there.
 
 **Tasks**
-- [ ] "SALARY DISBURSEMENT" and similar are typed as salary: the loan rule no longer matches a bare
+- [x] "SALARY DISBURSEMENT" and similar are typed as salary: the loan rule no longer matches a bare
   "disbursement" or "disbursal", or salary words are tried first. A new rules version, the old one
   kept [#4].
-- [ ] Two loans don't merge: the paying account's number is never read as the loan number, and the
+- [x] Two loans don't merge: the paying account's number is never read as the loan number, and the
   grouping key includes the lender [#7].
-- [ ] Deleting a statement works loans out again, so a loan seen only on it goes away [#9].
+- [x] Deleting a statement works loans out again, so a loan seen only on it goes away [#9].
 
 **Acceptance criteria:** pytest: "SALARY DISBURSEMENT" is salary and "LOAN DISBURSEMENT" a loan
 disbursal; two lenders' loans with the same paying account stay two loans; a loan disappears when
