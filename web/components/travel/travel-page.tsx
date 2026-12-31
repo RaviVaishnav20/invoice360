@@ -396,7 +396,10 @@ function Totals({ travel, person }: { travel: Travel; person: string }) {
         {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
       </div>
       {figures.map((f) => (
-        <div key={f.label} className="flex min-w-0 flex-col gap-1 rounded-xl border p-4">
+        <div
+          key={f.label}
+          className="flex min-w-0 flex-col gap-1 rounded-xl border surface-card p-4"
+        >
           <dt className="text-xs text-muted-foreground">{f.label}</dt>
           <dd className="figure">{f.value}</dd>
           {f.note && (
@@ -419,7 +422,7 @@ function ByTraveller({ travel, onPerson }: { travel: Travel; onPerson: (person: 
   return (
     <section
       aria-labelledby="travel-by-person-title"
-      className="flex flex-col gap-4 rounded-xl border p-4"
+      className="flex flex-col gap-4 rounded-xl border surface-card p-4"
       data-testid="travel-by-person"
     >
       <div className="flex flex-col gap-1">
@@ -480,7 +483,11 @@ function Timeline({
   if (years.length < 2) return null;
   const most = Math.max(...years.map((y) => y.flights), 1);
   return (
-    <section aria-label="Journeys by year" className="rounded-xl border p-4" data-testid="timeline">
+    <section
+      aria-label="Journeys by year"
+      className="rounded-xl border surface-card p-4"
+      data-testid="timeline"
+    >
       <div className="flex h-28 items-end gap-2 overflow-x-auto">
         {years.map((y) => {
           const active = year === String(y.year);
@@ -537,7 +544,7 @@ function FlightTable({
     />
   );
   return (
-    <div className="overflow-hidden rounded-xl border">
+    <div className="overflow-hidden rounded-xl border surface-card">
       {/* Fixed columns from sm up, so every year's table lines up with the others. */}
       <table className="w-full text-sm sm:table-fixed">
         <colgroup className="hidden sm:table-column-group">
@@ -820,7 +827,7 @@ function FlightEditor({
   return (
     <form
       onSubmit={(e) => void submit(e)}
-      className="flex flex-col gap-4 rounded-xl border bg-background p-4"
+      className="flex flex-col gap-4 rounded-xl border surface-card p-4"
       aria-label={title}
       onClick={(e) => e.stopPropagation()}
     >

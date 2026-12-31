@@ -93,7 +93,7 @@ export function InvoiceSummary({ detail }: { detail: Detail }) {
         <h2 id="summary-lines-title" className="section-title">
           Line items
         </h2>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-lg border surface-card">
           <table className="w-full text-sm">
             <thead className="table-head bg-muted/50">
               <tr>

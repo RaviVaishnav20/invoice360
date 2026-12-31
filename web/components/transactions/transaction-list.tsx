@@ -272,7 +272,10 @@ export function TransactionList() {
       )}
 
       {/* Phones: one card per transaction, so the amount is never off screen. */}
-      <ul className="flex flex-col divide-y rounded-xl border sm:hidden" aria-busy={loading}>
+      <ul
+        className="flex flex-col divide-y rounded-xl border surface-card sm:hidden"
+        aria-busy={loading}
+      >
         {page?.items.map((row) => (
           <li key={row.id} data-testid="txn-row" className="relative flex flex-col gap-1 p-4">
             <div className="flex items-baseline justify-between gap-2">
@@ -317,7 +320,7 @@ export function TransactionList() {
         )}
       </ul>
 
-      <div className="hidden overflow-x-auto rounded-xl border sm:block">
+      <div className="hidden overflow-x-auto rounded-xl border surface-card sm:block">
         <table className="w-full text-sm" aria-busy={loading}>
           <thead className="table-head bg-muted/50">
             <tr>

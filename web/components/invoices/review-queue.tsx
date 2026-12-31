@@ -155,7 +155,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
       ) : !current ? (
         <div
           data-testid="review-done"
-          className="flex flex-col items-center gap-2 rounded-lg border py-16 text-center"
+          className="flex flex-col items-center gap-2 rounded-lg border surface-card py-16 text-center"
         >
           <Check className="size-8 text-emerald-600" aria-hidden />
           <p className="section-title">All caught up</p>

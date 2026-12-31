@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { cn } from "cn";
 
+import { AXIS_TICK } from "@/lib/chart";
 import {
   aedFirst,
   DUE_SOON_DAYS,
@@ -121,8 +122,15 @@ function BalanceTrend({ summary, currency }: { summary: AccountSummary; currency
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-            <XAxis dataKey="month" tickLine={false} axisLine={false} fontSize={12} />
+            <XAxis
+              dataKey="month"
+              tick={AXIS_TICK}
+              tickLine={false}
+              axisLine={false}
+              fontSize={12}
+            />
             <YAxis
+              tick={AXIS_TICK}
               tickLine={false}
               axisLine={false}
               fontSize={12}
@@ -183,8 +191,9 @@ function IncomeVsSpend({ summary }: { summary: AccountSummary }) {
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="month" tickLine={false} axisLine={false} fontSize={12} />
+          <XAxis dataKey="month" tick={AXIS_TICK} tickLine={false} axisLine={false} fontSize={12} />
           <YAxis
+            tick={AXIS_TICK}
             tickLine={false}
             axisLine={false}
             fontSize={12}

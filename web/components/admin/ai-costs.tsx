@@ -248,7 +248,7 @@ function CostTable({
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">{caption}</h3>
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border surface-card">
         <table className="w-full text-sm" data-testid={testId}>
           <thead className="table-head bg-muted/50">
             <tr>
@@ -302,7 +302,7 @@ function FailedCallsTable({ failures }: { failures: FailedCalls[] }) {
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">Failed calls</h3>
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border surface-card">
         <table className="w-full text-sm" data-testid="ai-cost-failures">
           <thead className="table-head bg-muted/50">
             <tr>
@@ -353,7 +353,7 @@ function UserCosts({
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">By user</h3>
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border surface-card">
         <table className="w-full text-sm" data-testid="ai-cost-users">
           <thead className="table-head bg-muted/50">
             <tr>

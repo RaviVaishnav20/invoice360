@@ -148,7 +148,7 @@ export function NotificationBell({
           <span
             aria-hidden
             data-testid="notification-badge"
-            className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-white"
+            className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-white dark:text-background"
           >
             {badge}
           </span>

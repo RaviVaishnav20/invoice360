@@ -160,7 +160,7 @@ function StatementView({ statementId }: { statementId: string }) {
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <section
         aria-label="Document"
-        className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
+        className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border surface-card lg:sticky lg:top-4"
       >
         {doc ? (
           <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} jumpTo={jumpTo} />
@@ -279,7 +279,7 @@ function Totals({ statement, onSaved }: { statement: Statement; onSaved: (s: Sta
   return (
     <form
       onSubmit={(e) => void save(e)}
-      className="flex flex-col gap-4 rounded-lg border p-4"
+      className="flex flex-col gap-4 rounded-lg border surface-card p-4"
       data-testid="statement-totals"
     >
       <h2 className="section-title">Totals</h2>
@@ -414,7 +414,7 @@ function TransferPrompts({
     <section
       id="transfers"
       aria-label="Transfers to check"
-      className="flex scroll-mt-6 flex-col gap-4 rounded-lg border p-4"
+      className="flex scroll-mt-6 flex-col gap-4 rounded-lg border surface-card p-4"
     >
       <h2 className="section-title">
         Transfers to check{" "}
@@ -633,7 +633,10 @@ function Rows({
   };
 
   return (
-    <section className="flex flex-col gap-2 rounded-lg border" aria-label="Transactions">
+    <section
+      className="flex flex-col gap-2 rounded-lg border surface-card"
+      aria-label="Transactions"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
         <h2 className="section-title">
           Transactions{" "}

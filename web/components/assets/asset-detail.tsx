@@ -151,7 +151,7 @@ function AssetView({ detail, onChange }: { detail: Detail; onChange: (d: Detail)
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-4 rounded-xl border p-4" aria-label={title}>
+    <section className="flex flex-col gap-4 rounded-xl border surface-card p-4" aria-label={title}>
       <h2 className="section-title">{title}</h2>
       {children}
     </section>

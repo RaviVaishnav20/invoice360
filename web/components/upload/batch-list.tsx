@@ -396,7 +396,7 @@ function BatchCard({
       data-testid="batch"
       data-batch-id={batch.id}
       data-running={running || undefined}
-      className="flex flex-col rounded-lg border"
+      className="flex flex-col rounded-lg border surface-card"
     >
       <button
         type="button"
@@ -524,7 +524,7 @@ function BatchCard({
                   <h3 className="field-label">
                     {group.label} · {group.documents.length}
                   </h3>
-                  <ul className="flex flex-col divide-y rounded-lg border">
+                  <ul className="flex flex-col divide-y rounded-lg border surface-card">
                     {group.documents.map((doc) => (
                       <DocumentRow
                         key={doc.id}
@@ -561,7 +561,7 @@ function BatchCard({
               {detail.skipped.length > 0 && (
                 <div className="flex flex-col gap-2" data-testid="skipped-files">
                   <h3 className="field-label">Skipped · {detail.skipped.length}</h3>
-                  <ul className="flex flex-col divide-y rounded-lg border">
+                  <ul className="flex flex-col divide-y rounded-lg border surface-card">
                     {detail.skipped.map((file, i) => (
                       <li key={i} className="flex flex-col gap-1 px-4 py-2 text-sm">
                         <span className="truncate font-semibold">{file.filename}</span>

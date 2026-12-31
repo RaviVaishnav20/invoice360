@@ -67,7 +67,7 @@ export function CaptureTray({
     <section
       data-testid="capture-tray"
       aria-labelledby="capture-title"
-      className="flex flex-col gap-4 rounded-2xl border p-4"
+      className="flex flex-col gap-4 rounded-2xl border surface-card p-4"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="capture-title" className="section-title">

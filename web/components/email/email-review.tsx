@@ -316,7 +316,7 @@ export function EmailReview() {
   if (accounts.length === 0) {
     return (
       <Shell>
-        <div className="flex flex-col items-start gap-2 rounded-lg border p-6">
+        <div className="flex flex-col items-start gap-2 rounded-lg border surface-card p-6">
           <p className="text-sm">Connect a Gmail account to find bills in your email.</p>
           <Link href={SETTINGS_SECTION} className="text-sm font-semibold text-primary underline">
             Go to connected accounts
@@ -473,7 +473,7 @@ export function EmailReview() {
               No emails here on this page.
             </p>
           ) : (
-            <ul className="rounded-lg border" aria-label="Emails">
+            <ul className="rounded-lg border surface-card" aria-label="Emails">
               {shown.map((row) => (
                 <EmailRow
                   key={row.lead.id}
@@ -505,7 +505,7 @@ export function EmailReview() {
           {/* Stays on screen while the 50 rows scroll: above the phone's bottom navigation (3.5rem
               and the safe area), at the bottom of the window from md up. */}
           <div
-            className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
+            className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t surface-float px-4 py-2 md:bottom-0 md:mx-0 md:px-0"
             data-testid="review-actions"
           >
             <Button
@@ -649,7 +649,7 @@ function SearchForm({
   return (
     <form
       onSubmit={(e) => void submit(e)}
-      className="flex max-w-xl flex-col gap-4 rounded-lg border p-4"
+      className="flex max-w-xl flex-col gap-4 rounded-lg border surface-card p-4"
       aria-label="Search Gmail"
     >
       <p className="text-sm text-muted-foreground">

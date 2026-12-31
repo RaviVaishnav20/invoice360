@@ -108,7 +108,10 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
 
   if (allRows.length === 0) {
     return (
-      <div className="flex flex-col gap-1 rounded-lg border p-6" data-testid="new-empty">
+      <div
+        className="flex flex-col gap-1 rounded-lg border surface-card p-6"
+        data-testid="new-empty"
+      >
         <p className="text-sm font-semibold">No new bills from Gmail yet</p>
         <p className="text-sm text-muted-foreground">
           New bill emails show up here a few minutes after they arrive.
@@ -207,7 +210,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
       {shown.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">No emails here.</p>
       ) : (
-        <ul className="rounded-lg border" aria-label="Emails">
+        <ul className="rounded-lg border surface-card" aria-label="Emails">
           {shown.map((row) => (
             <EmailRow
               key={row.lead.id}
@@ -238,7 +241,7 @@ export function NewEmails({ onCount }: { onCount: (count: number) => void }) {
       )}
       {/* Above the phone's bottom navigation (3.5rem and the safe area), at the bottom from md up. */}
       <div
-        className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
+        className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t surface-float px-4 py-2 md:bottom-0 md:mx-0 md:px-0"
         data-testid="review-actions"
       >
         <Button

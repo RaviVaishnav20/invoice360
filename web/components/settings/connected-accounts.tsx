@@ -124,7 +124,10 @@ export function ConnectedAccountsSettings() {
       ) : accounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">No accounts connected.</p>
       ) : (
-        <ul aria-label="Connected accounts" className="flex flex-col divide-y rounded-lg border">
+        <ul
+          aria-label="Connected accounts"
+          className="flex flex-col divide-y rounded-lg border surface-card"
+        >
           {accounts.map((account) => (
             <AccountRow
               key={account.id}

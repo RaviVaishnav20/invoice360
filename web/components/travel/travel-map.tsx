@@ -480,12 +480,12 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
         </div>
 
         {view && size && data.points.length === 0 && (
-          <p className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 rounded-full border bg-card/90 px-4 py-2 text-sm text-muted-foreground">
+          <p className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 rounded-full border surface-float px-4 py-2 text-sm text-muted-foreground">
             No places to show for these filters.
           </p>
         )}
 
-        <div className="absolute top-4 right-4 flex flex-col overflow-hidden rounded-lg border bg-card shadow-sm">
+        <div className="absolute top-4 right-4 flex flex-col overflow-hidden rounded-lg border surface-float">
           <ZoomButton label="Zoom in" icon={Plus} onClick={() => zoom(2)} />
           <ZoomButton label="Zoom out" icon={Minus} onClick={() => zoom(0.5)} />
           <ZoomButton
@@ -497,7 +497,7 @@ export default function TravelMap({ flights, person }: { flights: Flight[]; pers
 
         {lit && (
           <div
-            className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col gap-1 rounded-lg border bg-card/95 p-4 text-sm shadow-md sm:right-auto sm:max-w-xs sm:min-w-56"
+            className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col gap-1 rounded-lg border surface-float p-4 text-sm sm:right-auto sm:max-w-xs sm:min-w-56"
             role="status"
             data-testid="map-card"
           >

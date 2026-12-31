@@ -397,7 +397,7 @@ export function InvoiceList() {
         </p>
       )}
 
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border surface-card">
         <table className="w-full text-sm" aria-busy={loading}>
           <thead className="table-head bg-muted/50">
             <tr>
@@ -559,7 +559,7 @@ export function InvoiceList() {
           the safe area), at the bottom of the window from md up. Only while rows are ticked. */}
       {canAct && chosen.length > 0 && (
         <div
-          className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:bottom-0 md:mx-0 md:px-0"
+          className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 -mx-4 flex flex-wrap items-center gap-2 border-t surface-float px-4 py-2 md:bottom-0 md:mx-0 md:px-0"
           data-testid="invoice-actions"
         >
           <Button

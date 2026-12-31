@@ -216,7 +216,7 @@ export function Overview() {
               currency={currency}
               testId="card-range"
             />
-            <div className="rounded-xl border p-4" data-testid="card-count">
+            <div className="rounded-xl border surface-card p-4" data-testid="card-count">
               <p className="text-xs text-muted-foreground">Purchases in range</p>
               <p className="mt-1 figure">{data.cards.purchaseCount}</p>
             </div>

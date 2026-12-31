@@ -15,7 +15,7 @@ const CHECKS = [
 
 function CheckRow({ label, status }: { label: string; status: CheckStatus | "loading" }) {
   return (
-    <li className="flex items-center justify-between rounded-lg border px-4 py-4">
+    <li className="flex items-center justify-between rounded-lg border surface-card px-4 py-4">
       <span className="font-semibold">{label}</span>
       {status === "loading" ? (
         <span className="flex items-center gap-2 text-muted-foreground">

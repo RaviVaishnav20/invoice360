@@ -87,7 +87,7 @@ export function TypeList() {
         </p>
       )}
 
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border surface-card">
         <table className="w-full text-sm" aria-busy={types === null}>
           <thead className="table-head bg-muted/50">
             <tr>

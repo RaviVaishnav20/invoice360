@@ -111,7 +111,7 @@ export function PaymentLinks({
   return (
     <section
       aria-labelledby={`payments-${id}`}
-      className="flex flex-col gap-4 rounded-lg border bg-background px-4 py-4 text-sm"
+      className="flex flex-col gap-4 rounded-lg border surface-card px-4 py-4 text-sm"
       data-testid="payment-links"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">

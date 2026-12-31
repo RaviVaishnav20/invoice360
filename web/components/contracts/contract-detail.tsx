@@ -99,7 +99,7 @@ function ContractView({ contractId }: { contractId: string }) {
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <section
         aria-label="Document"
-        className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border lg:sticky lg:top-4"
+        className="flex h-[70vh] min-h-96 flex-col overflow-hidden rounded-lg border surface-card lg:sticky lg:top-4"
       >
         {doc ? (
           <DocumentViewer source={viewSource(doc)} openUrl={openUrl(doc)} />

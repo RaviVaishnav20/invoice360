@@ -91,7 +91,7 @@ export function RecentScans({
         <p className="text-sm text-muted-foreground">Nothing yet. Scan your first bill.</p>
       )}
       {docs && docs.length > 0 && (
-        <ul data-testid="recent-scans" className="divide-y rounded-xl border">
+        <ul data-testid="recent-scans" className="divide-y rounded-xl border surface-card">
           {docs.map((doc) => (
             <DocumentRow key={doc.id} doc={doc} now={loadedAt} onOpen={() => setOpenId(doc.id)} />
           ))}

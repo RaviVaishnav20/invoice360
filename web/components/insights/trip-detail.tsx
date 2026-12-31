@@ -258,7 +258,7 @@ export function TripDetail() {
               currency={currency}
               testId="trip-total"
             />
-            <div className="rounded-xl border p-4">
+            <div className="rounded-xl border surface-card p-4">
               <TripSplit trip={data.trip} currency={currency} />
             </div>
           </div>

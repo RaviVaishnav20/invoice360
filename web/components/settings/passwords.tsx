@@ -84,7 +84,10 @@ export function PasswordsSettings() {
       ) : saved.length === 0 ? (
         <p className="text-sm text-muted-foreground">No passwords saved.</p>
       ) : (
-        <ul aria-label="Statement passwords" className="flex flex-col divide-y rounded-lg border">
+        <ul
+          aria-label="Statement passwords"
+          className="flex flex-col divide-y rounded-lg border surface-card"
+        >
           {saved.map((item) => {
             const name = passwordName(item, accounts);
             const details = [
@@ -249,7 +252,7 @@ function PasswordForm({
       onSubmit={onSubmit}
       noValidate
       aria-label={title}
-      className="flex flex-col gap-4 rounded-lg border p-4"
+      className="flex flex-col gap-4 rounded-lg border surface-card p-4"
     >
       <p className="text-sm font-semibold">{title}</p>
       <div className="grid gap-4 sm:grid-cols-2">

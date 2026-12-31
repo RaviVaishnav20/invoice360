@@ -242,3 +242,10 @@ From the full scan of 2026-12-27 (each needs its own story):
   (hydration errors showing classes from two stories back). Find out whether the build cache kept
   in the `.next` volume is the cause, and run the live stack on a production build (found with
   S-35.3).
+- Nothing in the app ever sets the `dark` class, so the dark theme is never seen: a switch in
+  Settings, or following the system setting (found with S-35.4).
+- A field or an outline button directly on the page has no fill and looks sunk next to one on a
+  card; give controls a fill of their own (found with S-35.4).
+- In one full `make test` run, 56 tests of `tests/test_admin_spending.py` errored in setup and the
+  rest passed; the file passes when run alone. Find what an earlier test leaves behind (found with
+  S-35.4).

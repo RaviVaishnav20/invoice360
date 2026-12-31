@@ -27,7 +27,10 @@ export function UploadRow({ row }: { row: Row }) {
       data-testid="upload-row"
       data-outcome={row.outcome}
       data-in-archive={row.inArchive || undefined}
-      className={cn("flex flex-col gap-2 rounded-lg border p-4", row.inArchive && "ml-6 py-2")}
+      className={cn(
+        "flex flex-col gap-2 rounded-lg border surface-card p-4",
+        row.inArchive && "ml-6 py-2",
+      )}
     >
       <div className="flex items-center gap-2 text-sm">
         <RowIcon row={row} />

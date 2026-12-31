@@ -34,7 +34,7 @@ async function Shell({ children }: { children: ReactNode }) {
           <div className="flex min-w-0 flex-1 flex-col">
             {user.viewAs && <ViewAsBanner viewAs={user.viewAs} />}
             {!viewing && !user.mustChangePassword && <GmailReconnectBanner />}
-            <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-background px-4 py-2 md:hidden">
+            <header className="sticky top-0 z-30 flex items-center justify-between border-b surface-float px-4 py-2 md:hidden">
               <span className="section-title">Invoice 360</span>
               <div className="flex items-center gap-1">
                 {!viewing && <NotificationBell />}
@@ -61,7 +61,7 @@ async function Shell({ children }: { children: ReactNode }) {
 function ShellLoading() {
   return (
     <div className="flex min-h-dvh flex-1">
-      <div className="hidden w-60 shrink-0 border-r bg-sidebar md:block" />
+      <div className="hidden w-60 shrink-0 border-r surface-float md:block" />
       <div className="flex-1" />
     </div>
   );

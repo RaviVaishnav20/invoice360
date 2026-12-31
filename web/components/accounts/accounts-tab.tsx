@@ -118,7 +118,7 @@ function AccountCard({
   return (
     <li
       id={account.id}
-      className="flex scroll-mt-20 flex-col gap-4 rounded-xl border p-4"
+      className="flex scroll-mt-20 flex-col gap-4 rounded-xl border surface-card p-4"
       data-testid="account"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">

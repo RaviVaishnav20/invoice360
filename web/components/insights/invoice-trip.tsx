@@ -68,7 +68,7 @@ export function InvoiceTrip({ invoiceId, readOnly }: { invoiceId: string; readOn
 
   return (
     <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border px-4 py-4 text-sm"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border surface-card px-4 py-4 text-sm"
       data-testid="invoice-trip"
     >
       <Plane className="size-4 shrink-0 text-muted-foreground" aria-hidden />

@@ -91,7 +91,7 @@ export function AccountsSettings({ homeCountry }: { homeCountry: string | null }
       ) : active.length === 0 ? (
         <p className="text-sm text-muted-foreground">No accounts yet.</p>
       ) : (
-        <ul aria-label="Accounts" className="flex flex-col divide-y rounded-lg border">
+        <ul aria-label="Accounts" className="flex flex-col divide-y rounded-lg border surface-card">
           {active.map((a) => (
             <AccountRow key={a.id} account={a}>
               <Button
@@ -127,7 +127,7 @@ export function AccountsSettings({ homeCountry }: { homeCountry: string | null }
           </summary>
           <ul
             aria-label="Archived accounts"
-            className="mt-2 flex flex-col divide-y rounded-lg border"
+            className="mt-2 flex flex-col divide-y rounded-lg border surface-card"
           >
             {archived.map((a) => (
               <AccountRow key={a.id} account={a} muted>
@@ -287,7 +287,7 @@ export function AccountForm({
       onSubmit={onSubmit}
       noValidate
       aria-label={account ? `Edit ${accountName(account)}` : "Add account or card"}
-      className="flex flex-col gap-4 rounded-lg border p-4"
+      className="flex flex-col gap-4 rounded-lg border surface-card p-4"
     >
       <p className="text-sm font-semibold">
         {account ? `Edit ${accountName(account)}` : "Add account or card"}

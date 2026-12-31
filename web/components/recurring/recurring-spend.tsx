@@ -140,13 +140,13 @@ export function RecurringSpend() {
                 testId="card-average"
               />
             ) : (
-              <div className="rounded-xl border p-4" data-testid="card-average">
+              <div className="rounded-xl border surface-card p-4" data-testid="card-average">
                 <p className="text-xs text-muted-foreground">Average a month</p>
                 <p className="mt-1 text-sm text-muted-foreground">Needs one full month.</p>
               </div>
             )}
             <div
-              className="rounded-xl border p-4 sm:col-span-2 lg:col-span-1"
+              className="rounded-xl border surface-card p-4 sm:col-span-2 lg:col-span-1"
               data-testid="card-share"
             >
               <p className="text-xs text-muted-foreground">Share of spending</p>

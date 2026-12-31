@@ -28,7 +28,7 @@ export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?:
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 flex border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex border-t surface-float pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       {primary.map((tab) => {
         const active = isActive(tab, pathname);

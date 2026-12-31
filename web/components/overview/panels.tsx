@@ -22,7 +22,7 @@ export function NumberCard({
   const shown = shownAmount(value, currency);
   const aed = shownAmount(value, "AED");
   return (
-    <div className={cn("rounded-xl border p-4", className)} data-testid={testId}>
+    <div className={cn("rounded-xl border surface-card p-4", className)} data-testid={testId}>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 figure whitespace-nowrap">{shown}</p>
       {shown !== aed && <p className="text-xs text-muted-foreground tabular-nums">{aed}</p>}
@@ -45,7 +45,7 @@ export function Panel({
 }) {
   return (
     <section
-      className={cn("flex flex-col gap-4 rounded-xl border p-4", className)}
+      className={cn("flex flex-col gap-4 rounded-xl border surface-card p-4", className)}
       data-testid={testId}
     >
       <h2 className="section-title">{title}</h2>

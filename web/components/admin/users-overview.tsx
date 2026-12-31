@@ -48,7 +48,7 @@ export function UsersOverview({
       <h2 id="overview-heading" className="section-title">
         Users overview
       </h2>
-      <div className="overflow-x-auto rounded-xl border">
+      <div className="overflow-x-auto rounded-xl border surface-card">
         <table className="w-full text-sm" aria-busy={rows === null} data-testid="users-overview">
           <thead className="table-head bg-muted/50">
             <tr>

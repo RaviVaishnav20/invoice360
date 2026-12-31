@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { AXIS_TICK } from "@/lib/chart";
 import { chartValue, monthLabel, shownAmount, type Amount } from "@/lib/overview";
 
 /** Spend per month on the things bought often, for the category the filter picks (S-34.16). One
@@ -42,8 +43,9 @@ export function MonthlySpendChart({
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={bars} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="month" tickLine={false} axisLine={false} fontSize={12} />
+          <XAxis dataKey="month" tick={AXIS_TICK} tickLine={false} axisLine={false} fontSize={12} />
           <YAxis
+            tick={AXIS_TICK}
             tickLine={false}
             axisLine={false}
             fontSize={12}

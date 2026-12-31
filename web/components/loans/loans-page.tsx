@@ -102,7 +102,10 @@ export function LoansPage() {
               <h2 id="closed-loans" className="section-title">
                 Closed
               </h2>
-              <ul aria-label="Closed loans" className="flex flex-col divide-y rounded-xl border">
+              <ul
+                aria-label="Closed loans"
+                className="flex flex-col divide-y rounded-xl border surface-card"
+              >
                 {closed.map((loan) => (
                   <ClosedLoan key={loan.id} loan={loan} onChanged={reload} />
                 ))}
@@ -164,7 +167,7 @@ function ActiveLoan({
     .join(" · ");
 
   return (
-    <li className="flex flex-col gap-4 rounded-xl border p-4" data-testid="loan">
+    <li className="flex flex-col gap-4 rounded-xl border surface-card p-4" data-testid="loan">
       <div className="flex min-w-0 flex-col gap-1">
         <p className="truncate font-semibold">{loanName(loan)}</p>
         <p className="truncate text-sm text-muted-foreground">{subtitle}</p>

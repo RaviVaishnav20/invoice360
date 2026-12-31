@@ -1479,6 +1479,29 @@ needs room at 24px: figure cards are one column on a phone. `web/lib/type-scale.
 a size, weight, line height or literal `fontSize` off the scale, and `web/e2e/type-scale.spec.ts`
 measures the sizes, weights and line heights each tab draws.
 
+**Surfaces (S-35.4, `web/app/globals.css`):** three levels, each with a utility that carries its
+fill, border colour, shadow and backdrop blur. A component picks a level; it never builds a
+surface from a fill and a blur of its own (`bg-card`, `bg-popover`, `bg-background/80`,
+`backdrop-*`).
+
+| Level | Utility | Look | Used for |
+|---|---|---|---|
+| Page | `surface-page` | Opaque; light grey, not white, so a card shows on it | `<body>` |
+| Card or panel | `surface-card` | 80% fill, 8px blur, hairline border, small shadow | `Card`, and the bordered boxes a page is made of: tables, lists, figure tiles, forms |
+| Floating | `surface-float` | About 70% fill, 20px blur, hairline border, larger shadow | Sidebar, phone header and bottom bar, menus, sheets, the selection bar, a map's or a chart's overlay |
+
+The border's width stays with the element (`border`, `border-t`); the utility colours it. A panel
+inside a card or panel is part of that level and draws its outline only. Tints (`bg-muted`,
+`bg-accent`, `bg-secondary`) are 5% black in light mode, so they show on every level, and a box
+tinted that way is content, not a level. Coloured banners (view-as, Gmail reconnect) and a
+document's own page stay opaque. Where the browser can't blur what is behind, or the person asked
+for less transparency (`prefers-reduced-transparency`), cards and floating surfaces are opaque and
+unblurred, and keep their border and shadow. Text keeps 4.5:1 on every level, light and dark:
+`--muted-foreground` is darker than shadcn's for that, and a chart's axis labels take it
+(`AXIS_TICK` in `web/lib/chart.ts`). `web/lib/surfaces.test.ts` fails on a hand-made surface, and
+`web/e2e/glass.spec.ts` measures the blur, the fallback and the contrast of every tab. Nothing in
+the app switches to dark yet; the dark values exist and are tested.
+
 ## 13. Users, roles and admin visibility
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.

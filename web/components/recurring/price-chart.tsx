@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { AXIS_TICK } from "@/lib/chart";
 import { formatInvoiceDate } from "@/lib/invoices";
 import { chartValue, monthLabel, shownAmount } from "@/lib/overview";
 import { perUnit, quantityLabel, storeLabel, type PricePoint } from "@/lib/recurring";
@@ -53,12 +54,14 @@ export function PriceChart({
             scale="time"
             domain={["dataMin", "dataMax"]}
             tickFormatter={(v: number) => monthLabel(new Date(v).toISOString().slice(0, 10))}
+            tick={AXIS_TICK}
             tickLine={false}
             axisLine={false}
             fontSize={12}
             minTickGap={24}
           />
           <YAxis
+            tick={AXIS_TICK}
             tickLine={false}
             axisLine={false}
             fontSize={12}
@@ -71,7 +74,7 @@ export function PriceChart({
               const dot = active ? (payload?.[0]?.payload as Dot | undefined) : undefined;
               if (!dot) return null;
               return (
-                <div className="rounded-md border bg-popover px-4 py-2 text-xs shadow-sm">
+                <div className="rounded-md border surface-float px-4 py-2 text-xs">
                   <p className="font-semibold">{dot.price}</p>
                   <p className="text-muted-foreground">
                     {dot.store} · {dot.date}

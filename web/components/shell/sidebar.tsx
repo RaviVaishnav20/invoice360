@@ -14,7 +14,7 @@ import { UserMenu } from "./user-menu";
 export function Sidebar({ user }: { user: CurrentUser }) {
   const pathname = usePathname();
   return (
-    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
+    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r surface-float text-sidebar-foreground md:flex">
       <div className="flex items-center justify-between py-4 pr-2 pl-4">
         <span className="section-title">Invoice 360</span>
         {!user.viewAs && <NotificationBell align="start" />}

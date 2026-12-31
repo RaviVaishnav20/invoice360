@@ -57,7 +57,7 @@ function Tile({
   testId: string;
 }) {
   return (
-    <div className="rounded-xl border px-4 py-4" data-testid={testId} title={tooltip}>
+    <div className="rounded-xl border surface-card px-4 py-4" data-testid={testId} title={tooltip}>
       <p className="text-xs text-muted-foreground">{label}</p>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <p className="figure whitespace-nowrap">{value}</p>

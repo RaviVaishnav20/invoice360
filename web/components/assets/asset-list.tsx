@@ -280,7 +280,7 @@ export function AssetList() {
                 <Link
                   href={assetHref(row.id, query)}
                   data-testid="asset-card"
-                  className="flex flex-col gap-1 rounded-xl border p-4 hover:bg-muted/50"
+                  className="flex flex-col gap-1 rounded-xl border surface-card p-4 hover:bg-muted/50"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold">{row.item}</span>
@@ -305,7 +305,7 @@ export function AssetList() {
           </ul>
 
           {/* Laptops: a table. */}
-          <div className="hidden overflow-x-auto rounded-xl border sm:block">
+          <div className="hidden overflow-x-auto rounded-xl border surface-card sm:block">
             <table className="w-full text-sm">
               <thead className="table-head bg-muted/50">
                 <tr>

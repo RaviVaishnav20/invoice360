@@ -445,7 +445,7 @@ function GateCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {gate.checks.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border">
+          <div className="overflow-x-auto rounded-xl border surface-card">
             <table className="w-full text-sm [&_td]:px-2 [&_td]:py-2 [&_th]:px-2 [&_th]:py-2 sm:[&_td]:px-4 sm:[&_th]:px-4">
               <thead className="table-head bg-muted/50">
                 <tr>
@@ -890,7 +890,7 @@ function TestOutput({ result }: { result: Extract<TestResult, { status: "done" }
         {result.currentPromptVersion ? ` (${result.currentPromptVersion})` : ""}.
       </p>
       {changes.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border">
+        <div className="overflow-x-auto rounded-xl border surface-card">
           <table className="w-full text-sm">
             <thead className="table-head bg-muted/50">
               <tr>

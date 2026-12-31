@@ -1217,21 +1217,34 @@ and Travel's spend has a row of its own above its four counts.
 
 ### S-35.4 Layered glass
 
-**Status:** To do · **Size:** L · **Depends on:** S-35.3 · **Architecture:** §12
+**Status:** Ready for test · **Size:** L · **Depends on:** S-35.3 · **Architecture:** §12
 
 **Story:** As a user, I want surfaces that sit visibly on top of each other, so I can tell the
 page, a card and a menu apart.
 
 **Tasks**
-- [ ] Three levels as named values: the page, a card or panel on it, and what floats over both
+- [x] Three levels as named values: the page, a card or panel on it, and what floats over both
   (sidebar, phone header and bottom bar, menus, sheets, the selection bar).
-- [ ] Floating surfaces are translucent with a background blur, a hairline light border and a soft
+- [x] Floating surfaces are translucent with a background blur, a hairline light border and a soft
   shadow; cards are a lighter version. A plain fallback where blur isn't supported or "reduce
   transparency" is on.
-- [ ] Text keeps a contrast of at least 4.5:1 on every level, light and dark.
+- [x] Text keeps a contrast of at least 4.5:1 on every level, light and dark.
 
 **Acceptance criteria:** Playwright: the sidebar, bottom bar and an open menu have a backdrop
 blur; text contrast on a card and on a menu is at least 4.5:1.
+
+**How it was built:** the levels are `surface-page`, `surface-card` and `surface-float` in
+`globals.css`, each carrying its fill, border colour, shadow and blur. The page went from white to
+a light grey so a card shows on it. `Card` and the bordered boxes a page is made of (tables, lists,
+figure tiles, forms: about sixty) are cards; one inside another draws its outline only. Boxes with
+a tint, warnings and dashed empty states are content and were left. To hold 4.5:1 on the grey
+page, label grey is darker (`--muted-foreground`), and the tints became 5% black so they show on
+every level. Found by the dark check and fixed: chart axis labels used the chart library's own
+grey, and the notification count was white on light red. `web/lib/surfaces.test.ts` fails on a
+hand-made surface (`bg-card`, `bg-background/80`, `backdrop-*`). Outline buttons have no fill of
+their own now, so they take the level they sit on. The sidebar is glass too, but nothing passes
+under it until S-35.5 puts a glow behind the page. Nothing in the app switches to dark, so the
+dark values are checked by the test only.
 
 **Test it:** scroll a long page on a phone: content shows softly through the header and bottom
 bar. Open a menu over a table.

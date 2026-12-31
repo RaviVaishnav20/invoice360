@@ -104,7 +104,10 @@ export function Categories() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ul className="flex flex-col divide-y rounded-xl border" aria-busy={categories === null}>
+          <ul
+            className="flex flex-col divide-y rounded-xl border surface-card"
+            aria-busy={categories === null}
+          >
             {flatten(tree).map((node) =>
               editing === node.id ? (
                 <EditRow

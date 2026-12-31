@@ -224,7 +224,7 @@ export function ReceiptMarker({
                       <button
                         type="button"
                         aria-label={`Remove receipt ${n}`}
-                        className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background"
+                        className="absolute top-1 right-1 grid size-6 place-items-center rounded-full bg-background text-foreground shadow-sm hover:bg-muted"
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => remove(i)}
                       >
