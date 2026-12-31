@@ -34,6 +34,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       {/* Browser extensions (e.g. ColorZilla) add attributes to <body> before React loads.
           This ignores attribute differences on <body> only, not on anything inside it. */}
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        {/* The soft light behind every page (S-35.5): fixed, under everything, takes no clicks. */}
+        <div aria-hidden className="ambient-light" data-testid="ambient-light" />
         {children}
         <ServiceWorker />
       </body>

@@ -1251,18 +1251,30 @@ bar. Open a menu over a table.
 
 ### S-35.5 Ambient light
 
-**Status:** To do · **Size:** M · **Depends on:** S-35.4 · **Architecture:** §12
+**Status:** Ready for test · **Size:** M · **Depends on:** S-35.4 · **Architecture:** §12
 
 **Story:** As a user, I want a soft light behind the app, so the glass has something to show and
 the app feels less flat.
 
 **Tasks**
-- [ ] A fixed, very soft colour glow behind every page (two or three blurred gradients), light and
+- [x] A fixed, very soft colour glow behind every page (two or three blurred gradients), light and
   dark versions, that never reduces text contrast.
-- [ ] Cards pick the light up: a faint top highlight and a shadow tinted to match.
-- [ ] Still, not animated, unless it costs nothing; none of it moves with "reduce motion" on.
+- [x] Cards pick the light up: a faint top highlight and a shadow tinted to match.
+- [x] Still, not animated, unless it costs nothing; none of it moves with "reduce motion" on.
 
 **Acceptance criteria:** Playwright: the glow is present behind each tab and takes no pointer
 events; text contrast holds as in S-35.4.
+
+**How it was built:** one `<div>` in the root layout with the `ambient-light` utility
+(`globals.css`): fixed to the screen, under everything, no pointer events, so it is behind sign-in
+too. Three radial gradients that fade to nothing, from `--ambient-1` (blue, top left),
+`--ambient-2` (violet, top right) and `--ambient-3` (warm, bottom right), each at most 50% strong,
+with their own dark values. No blur filter: a fading gradient is already soft, and a blurred
+full-screen layer is slow on a phone. It is still, so "reduce motion" has nothing to stop. Cards
+take the light through `--surface-card-shadow`: a slightly stronger top highlight and a shadow in
+the glow's blue instead of black. "Never reduces contrast" is held as "never under 4.5:1": the
+S-35.4 contrast measure moved to `e2e/contrast.ts` and now takes the page to be each colour it can
+be (bare, under each glow colour at its strongest, under all three at once) and counts the lowest
+ratio. `lib/ambient.test.ts` holds the stylesheet; `e2e/ambient.spec.ts` measures each tab.
 
 **Test it:** open Overview on a laptop and a phone, light and dark.
