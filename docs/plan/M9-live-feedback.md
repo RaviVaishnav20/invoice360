@@ -1377,7 +1377,7 @@ test that reproduces the bug.
 
 ### S-36.1 Split parts keep their files
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §5, §7 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §5, §7 ·
 **Files:** `app.documents.fixes`, `app.documents.splitting`, `app.pipeline.preprocess`
 
 **Story:** As a user, I want fixing one part of a split upload to change only that part, so the
