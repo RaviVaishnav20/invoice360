@@ -254,3 +254,5 @@ From the full scan of 2026-12-27 (each needs its own story):
   of 2026-12-31).
 - Trips are on Insights, away from the journeys on Travel: show them on Travel too, or move them
   (UX check of 2026-12-31).
+- Read the printed time on invoices and receipts (a new base schema version), so the near-duplicate
+  check can tell two equal purchases on one day apart by time, not only by line items (S-36.4).

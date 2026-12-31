@@ -21,6 +21,10 @@ queues the AI call for a text neither knows. A changed description or direction 
 again, with its category and spend status (`app.statements.classify`, S-26.2), from the rules and
 the cache; the AI call for the rest is queued the same way. Saving the same values twice writes
 nothing. Values are document content: never log them, only field paths.
+
+"Not a repeat" (`not_a_repeat`, S-36.4) keeps a row the overlap check took for a repeat of an
+earlier statement's row: it counts again, and stays counted whenever the account is worked out
+again.
 """
 
 import datetime as dt
@@ -82,6 +86,10 @@ Positive = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
 
 UNKNOWN_ACCOUNT = "Couldn't tell which account this statement is for."
 NOT_READ = "Its transactions can't be read yet: there is no statement type for its country."
+
+
+class NotARepeat(Exception):
+    """The row doesn't repeat an earlier statement's row."""
 
 
 class NotEditable(Exception):
@@ -472,3 +480,15 @@ def apply_row_edit(db: Session, statement: Statement, row: Transaction, edit: Ro
         classify_rows(db, statement.user_id, [row], use_ai=False)
     _recheck(db, document, statement, changed)
     return changed
+
+
+def not_a_repeat(db: Session, statement: Statement, row: Transaction) -> None:
+    """The user says `row` is a transaction of its own, not a repeat of an earlier statement's row:
+    it counts, now and whenever the account is worked out again. The caller commits. Raises
+    `NotARepeat` when the row isn't marked as a repeat."""
+    if row.duplicate_of_id is None:
+        raise NotARepeat(row.id)
+    row.not_repeat = True
+    db.flush()
+    refresh_accounts(db, statement.user_id, [statement.account_id])
+    log.info("statement row %s kept as not a repeat", row.id)

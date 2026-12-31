@@ -4,6 +4,9 @@ The matching rules on their own, the month arithmetic on its own, then the accep
 to end: January uploaded twice and a Jan-Feb statement add no duplicate, and March shows as
 missing. Deleting, reading again and correcting a statement keep the marks right.
 
+S-36.4: two equal charges a day apart on consecutive statements are two charges, "Not a repeat"
+keeps a row counted, and deleting a split upload works out the accounts its parts used again.
+
 No test calls an AI service: page answers are made up here and served by `PageRouter`.
 """
 
@@ -63,6 +66,8 @@ def txn(
     direction: str = "debit",
     reference: str | None = None,
     post_day: int | None = None,
+    balance: str | None = None,
+    not_repeat: bool = False,
 ) -> Transaction:
     return Transaction(
         id=uuid.uuid4(),
@@ -72,6 +77,8 @@ def txn(
         post_date=dt.date(2026, 1, post_day) if post_day else None,
         description_raw=description,
         reference=reference,
+        balance_after=D(balance) if balance else None,
+        not_repeat=not_repeat,
     )
 
 
@@ -147,6 +154,33 @@ def test_a_posting_date_on_one_matches_the_transaction_date_on_the_other() -> No
     pdf = [txn("120.50", 3, post_day=5)]
     export = [txn("120.50", 5)]  # the export prints only the posting date
     assert duplicates(pdf, export)[1] == [True]
+
+
+def test_two_posting_dates_must_be_the_same() -> None:
+    """S-36.4: a toll on the 30th posted the 31st, and another on the 31st posted the 1st, share
+    a date, but each statement printed its own posting date: two tolls."""
+    first = [txn("50.00", 30, "SALIK DUBAI", post_day=31)]
+    later = txn("50.00", 31, "SALIK DUBAI")
+    later.post_date = dt.date(2026, 2, 1)
+    assert duplicates(first, [later])[1] == [False]
+    assert duplicates(first, [txn("50.00", 30, "SALIK DUBAI", post_day=31)])[1] == [True]
+    # One without a posting date still matches on the other's.
+    assert duplicates(first, [txn("50.00", 31, "SALIK DUBAI")])[1] == [True]
+
+
+def test_a_different_running_balance_rules_a_match_out() -> None:
+    first = [txn("50.00", 30, "SALIK DUBAI", balance="1000.00")]
+    assert duplicates(first, [txn("50.00", 30, "SALIK DUBAI", balance="950.00")])[1] == [False]
+    assert duplicates(first, [txn("50.00", 30, "SALIK DUBAI", balance="1000.00")])[1] == [True]
+    assert duplicates(first, [txn("50.00", 30, "SALIK DUBAI")])[1] == [True]
+
+
+def test_a_row_that_is_not_a_repeat_is_never_marked() -> None:
+    first = [txn("9.00", 2)]
+    kept = [txn("9.00", 2, not_repeat=True)]
+    third = [txn("9.00", 2), txn("9.00", 2)]
+    # The third statement's two rows repeat the first's and the kept row, one each.
+    assert duplicates(first, kept, third) == [[False], [False], [True, True]]
 
 
 def test_references_decide_when_both_rows_have_one() -> None:
@@ -406,3 +440,114 @@ def test_a_statement_without_a_period_covers_its_first_to_last_row(
     [account] = asha_client.get("/accounts/coverage").json()
     january = account["months"][0]
     assert january == {"month": "2026-01", "status": "partial", "days_covered": 18, "days": 31}
+
+
+# --- S-36.4 end to end ---
+
+
+def review(client: TestClient, user_id: uuid.UUID, document_id: uuid.UUID) -> list[dict[str, Any]]:
+    statement_id = rows_of(user_id, document_id)[0].statement_id
+    response = client.get(f"/statements/{statement_id}")
+    assert response.status_code == 200, response.text
+    rows: list[dict[str, Any]] = response.json()["transactions"]
+    return rows
+
+
+def test_salik_tolls_with_different_posting_dates_on_consecutive_statements_both_count(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    toll = {"description": "SALIK DUBAI AE", "debit": "50.00"}
+    jan = upload_statement(
+        asha_client,
+        monkeypatch,
+        "jan",
+        page(*JAN, [{**toll, "date": "2026-01-30", "posting_date": "2026-01-31"}]),
+    )
+    feb = upload_statement(
+        asha_client,
+        monkeypatch,
+        "feb",
+        page(
+            "2026-01-31",
+            "2026-02-28",
+            [{**toll, "date": "2026-01-31", "posting_date": "2026-02-01"}],
+        ),
+    )
+    assert marks(asha.id, jan) == [False]
+    assert marks(asha.id, feb) == [False]
+    rows = [*review(asha_client, asha.id, jan), *review(asha_client, asha.id, feb)]
+    assert sum(D(r["debit"]) for r in rows if r["counted"]) == D("100.00")
+
+
+def test_not_a_repeat_counts_the_row_again_and_keeps_it_counted(
+    monkeypatch: pytest.MonkeyPatch, three: list[uuid.UUID], asha: User, asha_client: TestClient
+) -> None:
+    jan, again, jan_feb = three
+    row = rows_of(asha.id, again)[0]
+    response = asha_client.post(f"/statements/{row.statement_id}/transactions/{row.id}/not-repeat")
+    assert response.status_code == 200, response.text
+    first = response.json()["transactions"][0]
+    assert (first["duplicate"], first["counted"]) == (False, True)
+    assert marks(asha.id, again) == [False, True, True, True]
+    # The Jan-Feb statement's copy of that row repeats the kept row now, or January's: never both.
+    assert marks(asha.id, jan_feb) == [True] * 4 + [False] * 2
+
+    # Worked out again: January read again (new row ids), and a statement deleted.
+    fake_statement_pages(monkeypatch, list(page(*JAN, JANUARY)))
+    run_extract_again(asha.id, jan)
+    assert marks(asha.id, again) == [False, True, True, True]
+    assert asha_client.delete(f"/documents/{jan_feb}").status_code == 204
+    assert marks(asha.id, again) == [False, True, True, True]
+    assert review(asha_client, asha.id, again)[0]["counted"] is True
+
+
+def test_not_a_repeat_needs_a_repeat_and_the_users_own_row(
+    db: Session, three: list[uuid.UUID], asha: User, asha_client: TestClient
+) -> None:
+    jan, again, _ = three
+    mine = rows_of(asha.id, jan)[0]
+    url = f"/statements/{mine.statement_id}/transactions/{mine.id}/not-repeat"
+    assert asha_client.post(url).status_code == 409
+    repeat = rows_of(asha.id, again)[0]
+    url = f"/statements/{repeat.statement_id}/transactions/{repeat.id}/not-repeat"
+    other = f"/statements/{mine.statement_id}/transactions/{repeat.id}/not-repeat"
+    assert asha_client.post(other).status_code == 404  # not a row of that statement
+    ravi = make_user(db, email="ravi@example.com", name="Ravi")
+    with signed_in(ravi.email) as client:
+        assert client.post(url).status_code == 404
+    assert marks(asha.id, again)[0] is True
+
+
+def test_deleting_a_split_upload_makes_the_other_statements_rows_count_again(
+    monkeypatch: pytest.MonkeyPatch, seeded: Session, asha: User, asha_client: TestClient
+) -> None:
+    """#5: the statement is a part cut from an upload; deleting the upload deletes the part, and
+    the account the part used is worked out again."""
+    part = upload_statement(asha_client, monkeypatch, "jan", page(*JAN, JANUARY))
+    counted_there = [r["counted"] for r in review(asha_client, asha.id, part)]
+    assert counted_there == [True, True, True, False]  # a card payment isn't spending
+    with user_session(asha.id) as db:
+        upload = Document(
+            user_id=asha.id,
+            source_channel="upload",
+            original_filename="bills.pdf",
+            mime="application/pdf",
+            size_bytes=1,
+            sha256=uuid.uuid4().hex * 2,
+            status="split",
+        )
+        db.add(upload)
+        db.flush()
+        cut = db.get(Document, part)
+        assert cut is not None
+        cut.split_from, cut.split_first_page, cut.split_last_page = upload.id, 1, 1
+        db.commit()
+        upload_id = upload.id
+    again = upload_statement(asha_client, monkeypatch, "jan-again", page(*JAN, JANUARY))
+    assert [r["counted"] for r in review(asha_client, asha.id, again)] == [False] * 4
+
+    assert asha_client.delete(f"/documents/{upload_id}").status_code == 204
+    with user_session(asha.id) as db:
+        assert db.get(Document, part) is None
+    assert marks(asha.id, again) == [False] * 4
+    assert [r["counted"] for r in review(asha_client, asha.id, again)] == counted_there

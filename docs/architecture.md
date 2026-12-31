@@ -167,12 +167,18 @@ ingest → preprocess → quality gate → triage → route
 8. **Enrich:** category, purchase type, product, warranty, AED conversion, near-duplicate check,
    payment matching.
    - **Near-duplicates** (the same invoice in another form, e.g. the emailed PDF and a photo):
-     same merchant + invoice number, or same merchant + date + currency + total within ±1% (unless
-     both show different invoice numbers). The later upload becomes `duplicate`, linked to the
-     earlier one; its invoice is kept but not counted, and shows in the Overview's "possible
-     duplicates" alert (exact re-uploads don't). **Not a duplicate** puts it back as it was and
-     remembers the pair (`not_duplicate_of`), so it's never marked again. Pairs S-17.3 judged as
-     pages of one invoice are left out.
+     same merchant + invoice number, or, when there are no numbers to compare, same merchant +
+     date + currency + equal total + the same line items (S-36.4). The later upload becomes
+     `duplicate`, linked to the earlier one; its invoice is kept but not counted, and shows in the
+     Overview's "possible duplicates" alert (exact re-uploads don't). **Not a duplicate** puts it
+     back as it was and remembers the pair (`not_duplicate_of`), so it's never marked again. Pairs
+     S-17.3 judged as pages of one invoice are left out.
+   - Two real purchases often look alike (two rides of 20.00 and 20.10 on one day), so totals
+     must be equal and differing line items make two purchases. When the date, currency and total
+     agree but one has no line items to compare, the check only **suggests**: the later invoice
+     keeps counting, `documents.possible_duplicate_of` names the earlier one, it shows in the
+     "possible duplicates" alert, and its page asks "It's a duplicate" (marked as above) or "Not a
+     duplicate" (never suggested again). Printed times aren't read yet (backlog).
 
 ### 4.2 Document statuses
 
@@ -790,10 +796,15 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     80% alike (or one cut short from the other)
   - before that, rows with the same amount, direction and running balance are the same transaction,
     however each statement words it (at most 4 days apart, 15 with equal wording; S-34.25)
+  - two rows that both print a posting date must have the same one, and two that both print a
+    running balance must have the same one: a toll posted on the 31st and one posted on the 1st
+    are two charges, even when they share a date (S-36.4)
+  - "Not a repeat" on a row marked as a repeat (`transactions.not_repeat`, S-36.4) counts it
+    again; it is never marked again, though a later statement's row may repeat it
   - matching is one to one between two statements and never inside one: two equal coffees on one
     day are two transactions
   - the account is worked out again whenever one of its statements is saved, read again, has a
-    row corrected or is deleted
+    row corrected or is deleted (deleting a split upload works out every account its parts used)
 - **Special rows (S-25.6):** worked out per account across its statements, after the overlaps
   and whenever they are
   - instalment plans on a credit card (EMI / Easy Payment Plan; on a bank account an EMI is a

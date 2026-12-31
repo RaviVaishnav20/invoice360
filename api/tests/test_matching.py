@@ -20,7 +20,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.documents.duplicates import check_document
+from app.documents.duplicates import check_document, confirm_duplicate
 from app.matching.__main__ import main as matching_cli
 from app.matching.engine import link_transactions, refresh_links
 from app.models import (
@@ -209,7 +209,12 @@ def test_a_copy_marked_as_duplicate_gives_the_charge_back(asha: User) -> None:
         copy = db.scalar(select(Invoice.document_id).where(Invoice.id == second))
     assert copy is not None
 
-    assert check_document(asha.id, copy) == [copy]
+    # The same day and total, nothing else to compare: only suggested (S-36.4), so it still
+    # counts; "It's a duplicate" marks it, and the charge goes back to the first.
+    assert check_document(asha.id, copy) == []
+    with user_session(asha.id) as db:
+        confirm_duplicate(db, asha.id, second)
+        db.commit()
 
     assert links(asha.id) == {(first, charge): AUTO}
 

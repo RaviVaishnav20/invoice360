@@ -60,6 +60,7 @@ from app.models import (
     DocumentStatus,
     Invoice,
     SourceChannel,
+    Statement,
 )
 from app.pipeline.tasks import start_pipeline
 from app.statements.save import drop_statement, statement_account
@@ -620,7 +621,14 @@ def _remove(db: Session, documents: Sequence[Document]) -> tuple[int, list[str]]
     prefixes = [document_prefix(user_id, d) for d in ids]
     restore_for_deleted(db, user_id, list(ids))  # their invoices no longer replace a screenshot
     regroup_for_deleted(db, user_id, list(ids))  # nor stand for a booking or a purchase
-    account_ids = list(dict.fromkeys(statement_account(db, d.id) for d in chosen))
+    # Every document going, parts included: each part of a split upload has its own account.
+    account_ids = list(
+        db.scalars(
+            select(Statement.account_id)
+            .where(Statement.user_id == user_id, Statement.document_id.in_(list(ids)))
+            .distinct()
+        )
+    )
     db.execute(
         delete(Document)
         .where(Document.user_id == user_id, Document.id.in_(list(ids)))

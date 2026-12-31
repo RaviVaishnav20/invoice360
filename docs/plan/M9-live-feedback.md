@@ -1447,18 +1447,18 @@ only one for a loan: the loan is gone from Loans.
 
 ### S-36.4 Duplicates and repeats that don't remove real spending
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
 **Files:** `app.documents.duplicates`, `app.statements.overlap`, `app.documents.service`
 
 **Story:** As a user, I want two real purchases that look alike to both count.
 
 **Tasks**
-- [ ] Invoices without invoice numbers are near-duplicates only when the amounts are equal and the
+- [x] Invoices without invoice numbers are near-duplicates only when the amounts are equal and the
   printed time or line items agree; when unsure, suggest instead of excluding [M3].
-- [ ] Statement rows that both print a posting date must have the same posting date to be one
+- [x] Statement rows that both print a posting date must have the same posting date to be one
   transaction, and a different running balance rules a match out [M6].
-- [ ] "Not a repeat" on a row merged as an overlap counts it again and keeps it counted [M6].
-- [ ] Deleting a split upload refreshes every account its parts used, so rows on other statements
+- [x] "Not a repeat" on a row merged as an overlap counts it again and keeps it counted [M6].
+- [x] Deleting a split upload refreshes every account its parts used, so rows on other statements
   aren't left marked as duplicates [#5].
 
 **Acceptance criteria:** pytest: Careem rides of 20.00 and 20.10 on one day both count (40.10);

@@ -91,6 +91,7 @@ describe("parseInvoiceDetail", () => {
     expect(Object.keys(detail?.validation?.fields ?? {})).toHaveLength(3);
     expect(detail?.correctionsCount).toBe(2);
     expect(detail?.duplicateOf).toBeNull();
+    expect(detail?.possibleDuplicateOf).toBeNull();
     expect(detail?.countsInTotals).toBe(true);
     expect(detail?.linkedInvoiceId).toBeNull();
     expect(detail?.paidWith).toEqual([]);
@@ -123,6 +124,12 @@ describe("parseInvoiceDetail", () => {
     const detail = parseInvoiceDetail({ ...BODY, status: "duplicate", duplicate_of: "inv-1" });
     expect(detail?.status).toBe("duplicate");
     expect(detail?.duplicateOf).toBe("inv-1");
+  });
+
+  it("reads the earlier invoice a counted one may duplicate (S-36.4)", () => {
+    const detail = parseInvoiceDetail({ ...BODY, possible_duplicate_of: "inv-1" });
+    expect(detail?.status).toBe(BODY.status);
+    expect(detail?.possibleDuplicateOf).toBe("inv-1");
   });
 
   it("refuses a body without ids", () => {
