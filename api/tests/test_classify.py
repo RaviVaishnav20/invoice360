@@ -131,6 +131,13 @@ RULE_TABLE: list[tuple[str, str, str, TxnType | None]] = [
     ("CREDIT INTEREST", CREDIT, BANK, TxnType.INTEREST),
     ("PROFIT PAID ON SAVINGS", CREDIT, BANK, TxnType.INTEREST),
     ("DIVIDEND HDFC LTD", CREDIT, BANK, TxnType.INCOME_OTHER),
+    # Salary words come before a loan's (v3, S-36.3), and interest paid in before salary.
+    ("SALARY DISBURSEMENT ACME TECHNOLOGIES", CREDIT, BANK, TxnType.SALARY),
+    ("PAYROLL DISBURSAL NOV 2026", CREDIT, BANK, TxnType.SALARY),
+    ("LOAN DISBURSEMENT 009876543210", CREDIT, BANK, TxnType.LOAN_DISBURSAL),
+    ("DISBURSAL BAJAJ FINANCE", CREDIT, BANK, TxnType.LOAN_DISBURSAL),
+    ("INT CR SALARY ACCOUNT", CREDIT, BANK, TxnType.INTEREST),
+    ("LOAN EMI 009876543210", DEBIT, BANK, TxnType.LOAN_PAYMENT),
     ("CASH DEPOSIT CDM DEIRA", CREDIT, BANK, TxnType.INCOME_OTHER),
     # The bank's charges.
     ("VAT ON ANNUAL FEE", DEBIT, CARD, TxnType.FEE),
@@ -438,7 +445,7 @@ def test_rules_first_then_one_batched_call_for_the_rest(
     # The two bookshop rows are one item: the merchant and the description's words.
     assert user.count("| Kinokuniya Book Stores | KINOKUNIYA BOOK STORES DUBAI AE") == 1
     assert "debit, bank_account | imps | John Doe | IMPS JOHN DOE HDFC GIFT" in user
-    assert request["context"].prompt_version == "txn_type/v2"
+    assert request["context"].prompt_version == "txn_type/v3"
     assert "Bank and transfer fees" in request["system"]
     assert merchant_cache() == {"kinokuniya book stores": "Other"}
 

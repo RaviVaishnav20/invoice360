@@ -8,8 +8,9 @@ to it (`transactions.loan_id`); the user can then edit it, merge it into another
 - `amount`: what was lent (the disbursal), null until known. `monthly_payment`: the usual EMI.
 - `status`: `active` or `closed`, with when and why (`closed_reason`).
 - `active_confirmed_on`: the day the user said a loan whose payments stopped is still running.
-- `match_keys`: what detection groups its rows by (`no:<last4>`, or the paying account, lender and
-  EMI); a merged loan's keys move to the loan it joined, so detection never makes it again.
+- `match_keys`: what detection groups its rows by (`no:<lender>:<last4>`, or the paying account,
+  lender and EMI); a merged loan's keys move to the loan it joined, so detection never makes it
+  again.
 - `edited`: the fields the user changed: detection leaves them as the user set them.
 
 The admin never sees loans: no `admin_spending_*` view and no grant to `app_admin` (§13).

@@ -6,11 +6,12 @@ Each statement transaction, after its merchant is named (S-26.1), gets three thi
    first rule in `schemas/txn_type/v<n>/rules.json` that matches the row's direction, account
    type, channel, whether its merchant is known (and from the brand list), and the words of its
    description wins: salary, interest, the bank's fees, ATM cash, card bill payments, own-account
-   wording, investments, wallet top-ups, loans paid into and out of a bank account (v2, S-34.19),
-   then card and POS purchases and refunds, and debit card payments at a listed brand. A row no
-   rule knows goes to one batched `txn_type` AI call (up to `BATCH_SIZE` distinct items a call).
-   A type the AI gave is kept on later runs; a row whose call failed stays without a type, and a
-   later run asks again (`make classify-transactions`).
+   wording, investments, wallet top-ups, loans paid into and out of a bank account (v2, S-34.19;
+   v3 tries interest paid in and salary before loans, S-36.3), then card and POS purchases and
+   refunds, and debit card payments at a listed brand. A row no rule knows goes to one batched
+   `txn_type` AI call (up to `BATCH_SIZE` distinct items a call). A type the AI gave is kept on
+   later runs; a row whose call failed stays without a type, and a later run asks again (`make
+   classify-transactions`).
 2. **Category**. Fees, and interest charged, go under "Bank and transfer fees"; cash withdrawals
    under "Cash"; money sent to others under "Transfers to others". A purchase, refund, wallet
    top-up or instalment gets its merchant's category: the category rules (merchant names, then
@@ -68,8 +69,8 @@ from app.statements.merchants import is_code, normalise
 
 log = logging.getLogger(__name__)
 
-PROMPT_DIR = Path("txn_type") / "v2"
-PROMPT_VERSION = "txn_type/v2"
+PROMPT_DIR = Path("txn_type") / "v3"
+PROMPT_VERSION = "txn_type/v3"
 SCHEMA_NAME = "txn_type"
 BATCH_SIZE = 100
 WORDS_MAX = 120  # the most of a description's words sent to the model
@@ -136,7 +137,7 @@ class Prompt:
 
 @cache
 def load_prompt(schemas_path: Path) -> Prompt:
-    """The txn_type prompt files and rules in `<schemas_path>/txn_type/v2/`."""
+    """The txn_type prompt files and rules in `<schemas_path>/txn_type/v3/`."""
     folder = schemas_path / PROMPT_DIR
     try:
         rules = json.loads((folder / "rules.json").read_text(encoding="utf-8"))
