@@ -60,7 +60,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.documents.filetypes import PDF, TABLE_MIMES, TEXT, decode_text
-from app.documents.keys import page_key
+from app.documents.keys import document_prefix, page_key
 from app.documents.states import transition
 from app.models import Document, DocumentPage, DocumentStatus
 from app.passwords.unlock import unlock as unlock_with_saved_passwords
@@ -359,6 +359,14 @@ def _sources(db: Session, document: Document) -> list[str]:
     return list(dict.fromkeys(keys))
 
 
+def _keeps_copied_pages(db: Session, document: Document) -> bool:
+    """`document` is a part with no file of its own (see `preprocess_document`)."""
+    if document.split_from is None or document.original_key is not None:
+        return False
+    own = document_prefix(document.user_id, document.id) + "/"
+    return not any(key.startswith(own) for key in _sources(db, document))
+
+
 def _read(storage: Storage, key: str) -> bytes:
     with storage.open(key) as handle:
         return handle.read()
@@ -477,10 +485,12 @@ def preprocess_document(db: Session, document: Document, storage: Storage | None
     and a password-protected PDF `password_needed`, each with a reason the user can read; its
     pages are then left as uploaded.
 
-    A part cut from a PDF (S-34.11) has no file of its own: it keeps the pages copied from its
-    original, so a retry goes on with them."""
+    A part cut from an upload (S-34.11) or a receipt cropped from a page (S-34.12) keeps the pages
+    copied from its original while it has no file of its own, so a retry goes on with them: its
+    pages' sources are the original's whole files. Once the user replaces its file or a page, it is
+    preprocessed from that like any upload."""
     storage = storage or get_storage()
-    if document.split_from is not None and document.mime == PDF.mime:
+    if _keeps_copied_pages(db, document):
         return
     try:
         if document.mime in TABLE_MIMES:
