@@ -1502,6 +1502,21 @@ unblurred, and keep their border and shadow. Text keeps 4.5:1 on every level, li
 `web/e2e/glass.spec.ts` measures the blur, the fallback and the contrast of every tab. Nothing in
 the app switches to dark yet; the dark values exist and are tested.
 
+**Ambient light (S-35.5, `web/app/globals.css`):** one layer behind every page, sign-in included,
+drawn by the `ambient-light` utility on a `<div>` in the root layout. It is fixed to the screen
+with a negative `z-index`, so content scrolls over it and the sidebar, header and bottom bar have
+a colour to blur, and it takes no pointer events. Three radial gradients, each from one of
+`--ambient-1`, `--ambient-2`, `--ambient-3` (blue top left, violet top right, warm bottom right)
+to nothing; light and dark have their own values. No blur filter (a gradient that fades out is
+already soft, and a blurred full-screen layer is slow on a phone), no animation and no transition,
+so "reduce motion" has nothing to stop. A card picks the light up through `--surface-card-shadow`:
+a top highlight and a shadow in the glow's blue instead of black. Text keeps 4.5:1 over the glow:
+the contrast measure (`web/e2e/contrast.ts`, used by `glass.spec.ts`) takes the page to be each
+colour it can be, bare, under each glow colour at its strongest and under all three at once, and
+counts the lowest ratio. `web/lib/ambient.test.ts` holds the stylesheet (colours at most 50%
+strong, fixed, no pointer events, still, used once) and `web/e2e/ambient.spec.ts` measures what
+each tab draws.
+
 ## 13. Users, roles and admin visibility
 
 - **Roles:** `user` and `admin`. The first admin is created from the command line.

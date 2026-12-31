@@ -1,14 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { lowContrast, MIN_CONTRAST } from "./contrast";
 import { TABS } from "./tabs";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // Seeded by `python -m app.cli seed-e2e` (run by `make e2e`).
 const PASSWORD = process.env.E2E_PASSWORD ?? "";
 const USER = "e2e-user@example.com";
-
-/** WCAG AA for body text. */
-const MIN_CONTRAST = 4.5;
 
 test.beforeAll(() => {
   if (!PASSWORD) throw new Error("Set E2E_PASSWORD (make e2e does this).");
@@ -72,91 +70,6 @@ async function expectPlain(locator: Locator, name: string) {
   const drawn = await surface(locator);
   expect(drawn.blur, `${name}: no blur`).toBe(0);
   expect(drawn.alpha, `${name}: opaque fill`).toBe(1);
-}
-
-type Low = { text: string; ratio: number; color: string; on: string };
-
-/**
- * The text inside `scope` whose contrast with what is painted behind it is under `min`. What is
- * behind is each ancestor's fill laid over the next, down to the page, so a see-through surface
- * counts as it is drawn over the page's own colour.
- */
-async function lowContrast(scope: Locator, min: number): Promise<Low[]> {
-  return scope.evaluateAll((roots, min) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const context = canvas.getContext("2d", { willReadFrequently: true })!;
-    type Rgba = [number, number, number, number];
-    const rgba = (color: string): Rgba => {
-      context.clearRect(0, 0, 1, 1);
-      context.fillStyle = color;
-      context.fillRect(0, 0, 1, 1);
-      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
-      return [r, g, b, a / 255];
-    };
-    const over = (top: Rgba, under: Rgba): Rgba => [
-      top[0] * top[3] + under[0] * (1 - top[3]),
-      top[1] * top[3] + under[1] * (1 - top[3]),
-      top[2] * top[3] + under[2] * (1 - top[3]),
-      1,
-    ];
-    const luminance = ([r, g, b]: Rgba) => {
-      const linear = (c: number) => {
-        const s = c / 255;
-        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-      };
-      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-    };
-    const behind = (el: Element): Rgba => {
-      const fills: Rgba[] = [];
-      for (let node: Element | null = el; node; node = node.parentElement) {
-        const fill = rgba(getComputedStyle(node).backgroundColor);
-        if (fill[3] > 0) fills.push(fill);
-        if (fill[3] === 1) break;
-      }
-      return fills.reduceRight((under, top) => over(top, under), [255, 255, 255, 1] as Rgba);
-    };
-    const faded = (el: Element) => {
-      for (let node: Element | null = el; node; node = node.parentElement) {
-        if (Number(getComputedStyle(node).opacity) < 1) return true;
-      }
-      return false;
-    };
-
-    const found: Low[] = [];
-    const seen = new Set<Element>();
-    for (const root of roots) {
-      for (const el of [root, ...Array.from(root.querySelectorAll("*"))]) {
-        if (seen.has(el)) continue;
-        seen.add(el);
-        const text = Array.from(el.childNodes)
-          .filter((node) => node.nodeType === Node.TEXT_NODE)
-          .map((node) => node.textContent?.trim() ?? "")
-          .join(" ")
-          .trim();
-        if (!text || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
-          continue;
-        }
-        // Read by screen readers only, or switched off (drawn faded on purpose).
-        if (el.closest(".sr-only") || el.closest(":disabled, [aria-disabled=true]")) continue;
-        if (faded(el)) continue;
-        const style = getComputedStyle(el);
-        const background = behind(el);
-        const ink = over(rgba(el instanceof SVGElement ? style.fill : style.color), background);
-        const [light, dark] = [luminance(ink), luminance(background)].sort((a, b) => b - a);
-        const ratio = (light + 0.05) / (dark + 0.05);
-        if (ratio < min) {
-          found.push({
-            text: text.slice(0, 40),
-            ratio: Math.round(ratio * 100) / 100,
-            color: style.color,
-            on: `rgb(${background.slice(0, 3).map(Math.round).join(" ")})`,
-          });
-        }
-      }
-    }
-    return found;
-  }, min);
 }
 
 const MENU = '[data-slot="dropdown-menu-content"]';
