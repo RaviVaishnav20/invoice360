@@ -1400,17 +1400,17 @@ PDF. Both parts show pages, and the original still opens.
 
 ### S-36.2 Safe sign-in redirect, and Gmail sync that can't get stuck
 
-**Status:** To do · **Size:** S · **Depends on:** none · **Architecture:** §11, §13 ·
+**Status:** Ready for test · **Size:** S · **Depends on:** none · **Architecture:** §11, §13 ·
 **Files:** `web/lib/redirect.ts`, `app.google.sync`, `app.google.gmail`, `app.google.review`
 
 **Story:** As a user, I want signing in to keep me on this app, and one odd email never to stop my
 Gmail sync.
 
 **Tasks**
-- [ ] `safeNextPath` resolves `next` against the current origin and keeps it only when the origin
+- [x] `safeNextPath` resolves `next` against the current origin and keeps it only when the origin
   is the same; tabs, newlines and other control characters are refused [M9].
-- [ ] NUL characters are stripped from all mail text before it is saved [H4].
-- [ ] `_save` runs inside the `try`, so a failed save sets the status to failed; a message that
+- [x] NUL characters are stripped from all mail text before it is saved [H4].
+- [x] `_save` runs inside the `try`, so a failed save sets the status to failed; a message that
   fails on its own is stored as a stub and the sync position moves past it [H4].
 
 **Acceptance criteria:** Vitest: `/\t//evil.example/login`, `/\n/evil.example` and the
