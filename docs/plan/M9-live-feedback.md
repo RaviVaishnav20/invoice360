@@ -1251,7 +1251,7 @@ bar. Open a menu over a table.
 
 ### S-35.5 Ambient light
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-35.4 · **Architecture:** §12
+**Status:** Done · **Size:** M · **Depends on:** S-35.4 · **Architecture:** §12
 
 **Story:** As a user, I want a soft light behind the app, so the glass has something to show and
 the app feels less flat.
