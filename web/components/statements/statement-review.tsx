@@ -590,6 +590,60 @@ function AccountPicker({
   );
 }
 
+/**
+ * "Not a repeat" (S-36.4): the row was taken for one an earlier statement of the account printed
+ * already, but it is a charge of its own. It counts again, and stays counted.
+ */
+function NotRepeatButton({
+  statementId,
+  row,
+  onSaved,
+}: {
+  statementId: string;
+  row: StatementRow;
+  onSaved: (s: Statement) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const keep = async (event: React.MouseEvent) => {
+    event.stopPropagation();
+    setSaving(true);
+    setError(null);
+    const result = await callApi<unknown>(
+      "POST",
+      `/statements/${encodeURIComponent(statementId)}/transactions/${encodeURIComponent(row.id)}/not-repeat`,
+    );
+    setSaving(false);
+    const next = result.ok ? parseStatement(result.data) : null;
+    if (!next) {
+      setError(result.ok ? "Done, but couldn't show the result. Reload the page." : result.message);
+      return;
+    }
+    onSaved(next);
+  };
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="link"
+        className="mt-1 flex h-auto px-0 py-1 text-xs md:h-auto"
+        disabled={saving}
+        onClick={(e) => void keep(e)}
+        data-testid="not-repeat"
+      >
+        {saving ? "Saving…" : "Not a repeat"}
+      </Button>
+      {error && (
+        <span role="alert" className="block text-xs text-destructive">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
 function Rows({
   statement,
   onSaved,
@@ -749,6 +803,9 @@ function Rows({
                           {tag.label}
                         </span>
                       ))}
+                      {row.duplicate && (
+                        <NotRepeatButton statementId={statement.id} row={row} onSaved={onSaved} />
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
                       {row.debit ? formatMoney(row.debit, null) : ""}

@@ -215,6 +215,13 @@ class Document(Base):
             ondelete="SET NULL (connected_account_id)",
         ),
         Index("ix_documents_connected_account_id", "connected_account_id"),
+        # An invoice that may be the same as an earlier one (S-36.4). Kept null if that goes.
+        ForeignKeyConstraint(
+            ["possible_duplicate_of", "user_id"],
+            ["documents.id", "documents.user_id"],
+            name="fk_documents_possible_duplicate_of_documents",
+            ondelete="SET NULL (possible_duplicate_of)",
+        ),
         # The email it was imported from (S-32.1): one document per part of an email, ever.
         ForeignKeyConstraint(
             ["mail_message_id", "user_id"],
@@ -264,6 +271,9 @@ class Document(Base):
     duplicate_of: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("documents.id", ondelete="SET NULL")
     )
+    # The earlier invoice this one may be the same as, when the near-duplicate check can't be sure
+    # (S-36.4): it still counts, and its page asks. Cleared once the user answers.
+    possible_duplicate_of: Mapped[uuid.UUID | None] = mapped_column()
     # Documents the user said this one is not a duplicate of (S-17.4): never marked so again.
     not_duplicate_of: Mapped[list[uuid.UUID]] = mapped_column(
         ARRAY(Uuid), default=list, server_default="{}"

@@ -42,6 +42,7 @@ from app import ledger
 from app.accounts.attribution import UNLINKED
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
+from app.documents.duplicates import FINISHED
 from app.fx.convert import FILS, DisplayConverter
 from app.models import Document, DocumentStatus, Invoice, PaymentLink, Transaction
 from app.models.payment_link import LinkStatus
@@ -553,8 +554,9 @@ class Aggregator:
             )
             or 0
         )
-        # Near-duplicates only (S-17.4): a `duplicate` with an invoice. An exact re-upload is
-        # certain, not "possible", and has no invoice.
+        # Near-duplicates only (S-17.4): a `duplicate` with an invoice, or one only suggested
+        # (S-36.4), which still counts. An exact re-upload is certain, not "possible", and has
+        # no invoice.
         duplicates = self.db.scalar(
             select(func.count())
             .select_from(Invoice)
@@ -564,7 +566,13 @@ class Aggregator:
             )
             .where(
                 Invoice.user_id == self.user_id,
-                Document.status == DocumentStatus.DUPLICATE.value,
+                or_(
+                    Document.status == DocumentStatus.DUPLICATE.value,
+                    and_(
+                        Document.possible_duplicate_of.is_not(None),
+                        Document.status.in_(FINISHED),
+                    ),
+                ),
                 *kept,
             )
         )

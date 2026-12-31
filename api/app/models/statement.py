@@ -351,6 +351,8 @@ class Transaction(Base):
     # The row on an earlier statement of the account that already printed this transaction
     # (S-25.5, `app.statements.overlap`): this one stays on its statement but is never counted.
     duplicate_of_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The user said it is a transaction of its own ("Not a repeat", S-36.4): never a repeat.
+    not_repeat: Mapped[bool] = mapped_column(default=False, server_default="false")
     # Charged in another currency (S-25.6), as printed: the original amount and currency, the
     # bank's rate (statement currency per 1 unit of it) and a fee printed with the row (the bank's
     # own fee row, when it prints one, stays a transaction of its own).

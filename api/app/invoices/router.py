@@ -6,7 +6,9 @@
     PUT /invoices/{id}     save the detail form: corrections, validators again, status (S-8.2)
     POST /invoices/{id}/approve     accept a needs_review invoice as it is (S-8.3)
     POST /invoices/{id}/reprocess   admins: read it again with a chosen provider (S-8.3)
-    POST /invoices/{id}/not-duplicate   a near-duplicate isn't one: counted again (S-17.4)
+    POST /invoices/{id}/not-duplicate   a near-duplicate isn't one: counted again (S-17.4), or
+                                        a suggested one isn't: never suggested again (S-36.4)
+    POST /invoices/{id}/duplicate       a suggested duplicate is one: no longer counted (S-36.4)
     PUT /invoices/{id}/lines/{line_id}/category   recategorise one item; remembered (S-13.2)
     PUT /invoices/{id}/paid-with   the account or card that paid it (S-34.9)
 
@@ -62,7 +64,13 @@ from app.categorise.nature import refresh_invoice_natures
 from app.categorise.service import category_labels, set_line_category
 from app.categorise.tasks import queue_categorise
 from app.config import Provider
-from app.documents.duplicates import NotADuplicate, not_a_duplicate
+from app.documents.duplicates import (
+    FINISHED,
+    NoSuggestion,
+    NotADuplicate,
+    confirm_duplicate,
+    not_a_duplicate,
+)
 from app.documents.source import SourceEmail
 from app.fx.convert import DisplayConverter, conversion_date
 from app.invoices.editing import EDITABLE, BadEdit, InvoiceEdit, NotEditable, apply_edit
@@ -230,6 +238,8 @@ class InvoiceDetail(BaseModel):
     # A near-duplicate (status `duplicate`, S-17.4): the invoice it is a duplicate of, if it's
     # still there.
     duplicate_of: uuid.UUID | None = None
+    # Counted, but maybe the same as this earlier invoice (S-36.4): its page asks.
+    possible_duplicate_of: uuid.UUID | None = None
     # False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
     # the invoice it paid (S-18.2), which `linked_invoice_id` points at while it is still there.
     counts_in_totals: bool = True
@@ -250,6 +260,7 @@ NOT_FOUND = "Invoice not found."
 NOT_EDITABLE = "This invoice can't be edited while its document is being processed."
 NOT_IN_REVIEW = "This invoice isn't waiting for review."
 NOT_DUPLICATE = "This invoice isn't marked as a duplicate."
+NO_SUGGESTION = "This invoice isn't suggested as a duplicate."
 LINE_NOT_FOUND = "Line item not found."
 BAD_MERCHANT = "That merchant isn't valid."
 ACCOUNT_NOT_FOUND = "Account not found."
@@ -388,6 +399,21 @@ def _listed(cols: _Columns, user_id: uuid.UUID) -> Select[*tuple[Any, ...]]:
     )
 
 
+def _suggested(read_only: bool, user_id: uuid.UUID) -> Select[Any]:
+    """The documents of the user's invoices that may be duplicates (S-36.4): counted, and asking.
+    In "view as", from the admin's documents view (its `near_duplicate` covers them too)."""
+    if read_only:
+        d = views.DOCUMENTS.c
+        return select(d.id).where(
+            d.user_id == user_id, d.near_duplicate.is_(True), d.status.in_(FINISHED)
+        )
+    return select(Document.id).where(
+        Document.user_id == user_id,
+        Document.possible_duplicate_of.is_not(None),
+        Document.status.in_(FINISHED),
+    )
+
+
 def _like(text: str) -> str:
     """`text` as an ILIKE pattern matching it anywhere, with its own wildcards taken literally."""
     escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -513,7 +539,10 @@ def list_invoices(
     if category:
         query = query.where(c.category.in_(category))
     if status:
-        query = query.where(c.status.in_([s.value for s in status]))
+        chosen = c.status.in_([s.value for s in status])
+        if DocumentStatus.DUPLICATE in status:  # with the suggested ones (S-36.4)
+            chosen = or_(chosen, c.document_id.in_(_suggested(scope.read_only, scope.user_id)))
+        query = query.where(chosen)
     if q and q.strip():
         query = query.where(_search(listing, q.strip()))
 
@@ -630,6 +659,7 @@ def invoice_detail(
     db: Session, user_id: uuid.UUID, invoice_id: uuid.UUID, display_currency: str = "AED"
 ) -> InvoiceDetail:
     original = aliased(Invoice)
+    suggested = aliased(Invoice)
     row = db.execute(
         select(
             Invoice,
@@ -639,6 +669,7 @@ def invoice_detail(
             Document.created_at,
             original.id,
             Document.source_email,
+            suggested.id,
         )
         .join(
             Document,
@@ -652,11 +683,19 @@ def invoice_detail(
                 original.user_id == Invoice.user_id,
             ),
         )
+        .outerjoin(
+            suggested,
+            and_(
+                suggested.document_id == Document.possible_duplicate_of,
+                suggested.user_id == Invoice.user_id,
+                Document.status.in_(FINISHED),
+            ),
+        )
         .where(Invoice.id == invoice_id, Invoice.user_id == user_id)
     ).one_or_none()
     if row is None:
         raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND)
-    invoice, doc_status, source, merchant, uploaded_at, duplicate_of, source_email = row
+    (invoice, doc_status, source, merchant, uploaded_at, duplicate_of, source_email, possible) = row
     lines = db.scalars(
         select(LineItem)
         .where(LineItem.invoice_id == invoice.id, LineItem.user_id == user_id)
@@ -722,6 +761,7 @@ def invoice_detail(
         validation=invoice.validation,
         corrections_count=corrections or 0,
         duplicate_of=duplicate_of,
+        possible_duplicate_of=possible,
         counts_in_totals=invoice.counts_in_totals,
         linked_invoice_id=invoice.linked_invoice_id,
         paid_with=paid_with(db, user_id, [invoice.id]).get(invoice.id, []),
@@ -868,7 +908,7 @@ def approve_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Inv
 )
 def mark_not_duplicate(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> InvoiceDetail:
     """Not a duplicate: the invoice is counted again, in the status it had, and this pair is never
-    marked as duplicates again (S-17.4)."""
+    marked as duplicates again (S-17.4). On a suggestion (S-36.4) it is never suggested again."""
     try:
         not_a_duplicate(db, user.id, invoice_id)
     except LookupError:
@@ -877,6 +917,21 @@ def mark_not_duplicate(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> 
     except NotADuplicate:
         db.rollback()
         raise HTTPException(http.HTTP_409_CONFLICT, NOT_DUPLICATE) from None
+    db.commit()
+    return invoice_detail(db, user.id, invoice_id, user.display_currency)
+
+
+@router.post("/{invoice_id}/duplicate", response_model=InvoiceDetail, responses={404: {}, 409: {}})
+def mark_duplicate(invoice_id: uuid.UUID, user: CurrentUser, db: UserDB) -> InvoiceDetail:
+    """It's a duplicate: a suggested duplicate (S-36.4) becomes one, and is no longer counted."""
+    try:
+        confirm_duplicate(db, user.id, invoice_id)
+    except LookupError:
+        db.rollback()
+        raise HTTPException(http.HTTP_404_NOT_FOUND, NOT_FOUND) from None
+    except NoSuggestion:
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, NO_SUGGESTION) from None
     db.commit()
     return invoice_detail(db, user.id, invoice_id, user.display_currency)
 

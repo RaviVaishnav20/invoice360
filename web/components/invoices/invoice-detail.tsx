@@ -225,6 +225,18 @@ export function InvoiceView({
           }}
         />
       )}
+      {detail.status !== "duplicate" && detail.possibleDuplicateOf && (
+        <SuggestedDuplicateBanner
+          detail={detail}
+          possibleDuplicateOf={detail.possibleDuplicateOf}
+          onAnswered={(next) => {
+            setDetail(next);
+            setVersion((v) => v + 1);
+            setNotice(next.status === "duplicate" ? "Marked as a duplicate." : "Kept.");
+            onSaved?.(next);
+          }}
+        />
+      )}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section
           aria-label="Document"
@@ -428,6 +440,86 @@ function DuplicateBanner({ detail, onKept }: { detail: Detail; onKept: (next: De
       >
         {busy ? "Saving…" : "Not a duplicate"}
       </Button>
+      {error && (
+        <p role="alert" className="w-full text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A suggested duplicate (S-36.4): same merchant, day and total as an earlier invoice, but nothing
+ * else to tell them apart. It still counts until the user answers: "It's a duplicate" stops
+ * counting it, "Not a duplicate" keeps it and never asks again.
+ */
+function SuggestedDuplicateBanner({
+  detail,
+  possibleDuplicateOf,
+  onAnswered,
+}: {
+  detail: Detail;
+  possibleDuplicateOf: string;
+  onAnswered: (next: Detail) => void;
+}) {
+  const origin = useOrigin();
+  const [busy, setBusy] = useState<"duplicate" | "not-duplicate" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const answer = async (action: "duplicate" | "not-duplicate") => {
+    setBusy(action);
+    setError(null);
+    const result = await callApi<unknown>(
+      "POST",
+      `/invoices/${encodeURIComponent(detail.id)}/${action}`,
+    );
+    setBusy(null);
+    const next = result.ok ? parseInvoiceDetail(result.data) : null;
+    if (!next) {
+      setError(result.ok ? "Done, but couldn't show the result. Reload the page." : result.message);
+      return;
+    }
+    onAnswered(next);
+  };
+
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-4 text-sm dark:border-amber-700 dark:bg-amber-950"
+      data-testid="suggested-duplicate-banner"
+    >
+      <p className="min-w-0 flex-1">
+        Same shop, day and total as{" "}
+        <Link
+          href={withFrom(`/invoices/${encodeURIComponent(possibleDuplicateOf)}`, origin)}
+          className="font-semibold underline underline-offset-2"
+          data-testid="suggested-original"
+        >
+          an earlier invoice
+        </Link>
+        . It&apos;s counted until you say it&apos;s a duplicate.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy !== null}
+          onClick={() => void answer("duplicate")}
+          data-testid="confirm-duplicate"
+        >
+          {busy === "duplicate" ? "Saving…" : "It's a duplicate"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy !== null}
+          onClick={() => void answer("not-duplicate")}
+          data-testid="not-duplicate"
+        >
+          {busy === "not-duplicate" ? "Saving…" : "Not a duplicate"}
+        </Button>
+      </div>
       {error && (
         <p role="alert" className="w-full text-destructive">
           {error}

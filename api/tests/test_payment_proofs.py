@@ -316,12 +316,17 @@ def test_it_doesnt_link_outside_them(
 def test_a_proof_never_links_to_another_proof(
     monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
 ) -> None:
-    # Two screenshots of one payment: neither is the bill. The near-duplicate check takes the
-    # second, so the payment still counts once.
+    # Two screenshots of one payment: neither is the bill. With no items or number to compare,
+    # the second is only suggested as a duplicate (S-36.4); once confirmed, it counts once.
     answers(monkeypatch, (PROOF_TRIAGE, PROOF), (PROOF_TRIAGE, PROOF))
     first, second = screenshot(asha_client), screenshot(asha_client)
     assert invoice(asha.id, first).linked_invoice_id is None
-    assert invoice(asha.id, second).linked_invoice_id is None
+    copy = invoice(asha.id, second)
+    assert copy.linked_invoice_id is None
+    with user_session(asha.id) as db:
+        assert db.get(Document, second).possible_duplicate_of == first  # type: ignore[union-attr]
+    response = asha_client.post(f"/invoices/{copy.id}/duplicate")
+    assert response.status_code == 200, response.text
     assert spend(asha_client) == ("173.25", 1)
 
 

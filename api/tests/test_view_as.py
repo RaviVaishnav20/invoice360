@@ -291,6 +291,32 @@ def test_possible_duplicates_match_the_users_own(
     assert viewing.get("/overview").json()["alerts"] == own
 
 
+def test_suggested_duplicates_match_the_users_own(
+    asha: User,  # noqa: F811
+    asha_client: TestClient,
+    viewing: TestClient,
+) -> None:
+    """A suggested duplicate (S-36.4) still counts, and is a possible duplicate in both."""
+    original = add_invoice(asha.id, date=dt.date(2026, 12, 15), total="50.00")
+    suggested = add_invoice(asha.id, date=dt.date(2026, 12, 15), total="50.00")
+    with user_session(asha.id) as db:
+        documents = {
+            i.id: i.document_id
+            for i in db.scalars(select(Invoice).where(Invoice.id.in_([original, suggested])))
+        }
+        found = db.get(Document, documents[suggested])
+        assert found is not None
+        found.possible_duplicate_of = documents[original]
+        db.commit()
+    own = asha_client.get("/overview").json()
+    assert own["alerts"]["possible_duplicates"] == 1
+    seen = viewing.get("/overview").json()
+    assert seen["alerts"] == own["alerts"]
+    assert seen["cards"]["in_range"] == own["cards"]["in_range"]
+    listed = viewing.get("/invoices", params={"status": "duplicate"}).json()
+    assert [row["id"] for row in listed["items"]] == [str(suggested)]
+
+
 def test_overview_category_drill_down_matches(
     sample: dict[str, uuid.UUID],  # noqa: F811
     asha_client: TestClient,

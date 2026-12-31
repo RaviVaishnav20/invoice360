@@ -15,8 +15,13 @@ whichever statement was saved, read again, corrected or deleted last:
   no reference) descriptions at least `SIMILAR` alike once normalised
 - rows with the same direction, amount and running balance are the same transaction even when the
   two statements word it differently (S-34.25); these pair before the rule above
+- two rows that both print a posting date must have the same one, and two that both print a
+  running balance must have the same one (S-36.4): two AED 50 tolls a day apart are two charges,
+  even when one's transaction date is the other's posting date
 - matching is one to one between two statements, and never inside one statement: two equal
   coffees on one day are two transactions, and a second copy of that day pairs with each once
+- a row the user said is "Not a repeat" (`not_repeat`, S-36.4) is never marked; a later
+  statement's row may still repeat it
 
 Rows without an account are never compared. Descriptions are document content: never log them.
 """
@@ -63,9 +68,21 @@ def _dates(row: Transaction) -> set[object]:
     return {d for d in (row.txn_date, row.post_date) if d is not None}
 
 
+def _differ(a: object, b: object) -> bool:
+    """Both printed, and not the same."""
+    return a is not None and b is not None and a != b
+
+
+def ruled_out(later: Transaction, earlier: Transaction) -> bool:
+    """Both rows print a posting date, or a running balance, and it differs: two transactions."""
+    return _differ(later.post_date, earlier.post_date) or _differ(
+        later.balance_after, earlier.balance_after
+    )
+
+
 def repeats(later: Transaction, earlier: Transaction) -> bool:
     """`later` prints the same transaction as `earlier` (amount and direction already equal)."""
-    if not _dates(later) & _dates(earlier):
+    if ruled_out(later, earlier) or not _dates(later) & _dates(earlier):
         return False
     ref_a, ref_b = (normalise(r.reference).replace(" ", "") for r in (later, earlier))
     if ref_a and ref_b:
@@ -100,6 +117,8 @@ def same_balance(later: Transaction, earlier: Transaction) -> bool:
     apart, and further apart only when the wording is the same."""
     if later.balance_after is None or later.balance_after != earlier.balance_after:
         return False
+    if _differ(later.post_date, earlier.post_date):
+        return False
     days = _days_apart(later, earlier)
     if days is None:
         return False
@@ -113,7 +132,7 @@ def same_balance(later: Transaction, earlier: Transaction) -> bool:
 def mark_duplicates(statements: Iterable[list[Transaction]]) -> dict[uuid.UUID, uuid.UUID | None]:
     """For every row of `statements` (each in printed order, the statements in upload order), the
     id of the earlier row it repeats, or None. Rows with the same balance pair first, so two equal
-    payments on one day each find their own."""
+    payments on one day each find their own. A row marked "Not a repeat" repeats nothing."""
     pool = _Pool()
     found: dict[uuid.UUID, uuid.UUID | None] = {}
     for rows in statements:
@@ -121,7 +140,7 @@ def mark_duplicates(statements: Iterable[list[Transaction]]) -> dict[uuid.UUID, 
         matched: dict[uuid.UUID, uuid.UUID] = {}
         for same in (same_balance, repeats):
             for row in rows:
-                if row.id in matched:
+                if row.id in matched or row.not_repeat:
                     continue
                 match = next(
                     (c for c in pool.candidates(row) if c.id not in used and same(row, c)), None

@@ -104,6 +104,8 @@ export type InvoiceDetail = {
   correctionsCount: number;
   /** A near-duplicate (status `duplicate`, S-17.4): the invoice it repeats, if it's still there. */
   duplicateOf: string | null;
+  /** Counted, but maybe the same as this earlier invoice (S-36.4): its page asks. */
+  possibleDuplicateOf: string | null;
   /** False for an order screenshot replaced by its invoice (S-18.1) or a payment proof linked to
    * the invoice it paid (S-18.2), which `linkedInvoiceId` points at while it is still there. */
   countsInTotals: boolean;
@@ -181,6 +183,7 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     validation: parseValidation(b.validation),
     correctionsCount: typeof b.corrections_count === "number" ? b.corrections_count : 0,
     duplicateOf: text(b.duplicate_of),
+    possibleDuplicateOf: text(b.possible_duplicate_of),
     countsInTotals: b.counts_in_totals !== false,
     linkedInvoiceId: text(b.linked_invoice_id),
     paidWith: parsePaidWith(b.paid_with),

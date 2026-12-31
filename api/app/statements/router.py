@@ -3,6 +3,9 @@
     GET /statements/{id}                      the statement: totals, checks, every row and its check
     PUT /statements/{id}                      save the totals; the checks run again
     PUT /statements/{id}/transactions/{tid}   save one row; the checks run again
+    POST /statements/{id}/transactions/{tid}/not-repeat
+                                              "Not a repeat": a row taken for a repeat of an
+                                              earlier statement's counts again (S-36.4)
     POST /statements/{id}/transfer-prompts/{pid}/add-account
                                               "Yes": add the account a probable own transfer
                                               went to (S-27.3)
@@ -57,10 +60,12 @@ from app.statements.probable import (
 from app.statements.review import (
     EDITABLE,
     HeaderEdit,
+    NotARepeat,
     NotEditable,
     RowEdit,
     apply_header_edit,
     apply_row_edit,
+    not_a_repeat,
     transactions_of,
 )
 from app.statements.tasks import queue_merchants
@@ -71,6 +76,7 @@ NOT_FOUND = "Statement not found."
 ROW_NOT_FOUND = "Transaction not found."
 NOT_EDITABLE = "This statement is being read again. Try again in a moment."
 PROMPT_NOT_FOUND = "This transfer was already sorted out."
+NOT_REPEAT = "This row isn't marked as a repeat."
 
 
 class CheckOut(BaseModel):
@@ -360,6 +366,21 @@ def _found(db: Session, user_id: uuid.UUID, statement_id: uuid.UUID) -> Statemen
     return statement
 
 
+def _row(
+    db: Session, user_id: uuid.UUID, statement: Statement, transaction_id: uuid.UUID
+) -> Transaction:
+    row = db.scalar(
+        select(Transaction).where(
+            Transaction.id == transaction_id,
+            Transaction.statement_id == statement.id,
+            Transaction.user_id == user_id,
+        )
+    )
+    if row is None:
+        raise HTTPException(http.HTTP_404_NOT_FOUND, ROW_NOT_FOUND)
+    return row
+
+
 @router.get("/{statement_id}", response_model=StatementOut, responses={404: {}})
 def read_statement(statement_id: uuid.UUID, user: CurrentUser, db: UserDB) -> StatementOut:
     return statement_out(db, _found(db, user.id, statement_id))
@@ -395,15 +416,7 @@ def save_statement_row(
 ) -> StatementOut:
     """Save one row. Every changed value becomes a correction; the checks run again."""
     statement = _found(db, user.id, statement_id)
-    row = db.scalar(
-        select(Transaction).where(
-            Transaction.id == transaction_id,
-            Transaction.statement_id == statement.id,
-            Transaction.user_id == user.id,
-        )
-    )
-    if row is None:
-        raise HTTPException(http.HTTP_404_NOT_FOUND, ROW_NOT_FOUND)
+    row = _row(db, user.id, statement, transaction_id)
     try:
         changed = apply_row_edit(db, statement, row, edit)
     except NotEditable:
@@ -414,6 +427,27 @@ def save_statement_row(
         row.merchant_source == MerchantSource.TEXT.value or needs_work(row)
     ):
         queue_merchants(user.id, statement.id)
+    db.refresh(statement)
+    return statement_out(db, statement)
+
+
+@router.post(
+    "/{statement_id}/transactions/{transaction_id}/not-repeat",
+    response_model=StatementOut,
+    responses={404: {}, 409: {}},
+)
+def mark_not_repeat(
+    statement_id: uuid.UUID, transaction_id: uuid.UUID, user: CurrentUser, db: UserDB
+) -> StatementOut:
+    """Not a repeat: the row is a transaction of its own and counts, and stays so (S-36.4)."""
+    statement = _found(db, user.id, statement_id)
+    row = _row(db, user.id, statement, transaction_id)
+    try:
+        not_a_repeat(db, statement, row)
+    except NotARepeat:
+        db.rollback()
+        raise HTTPException(http.HTTP_409_CONFLICT, NOT_REPEAT) from None
+    db.commit()
     db.refresh(statement)
     return statement_out(db, statement)
 
