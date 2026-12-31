@@ -1400,7 +1400,7 @@ PDF. Both parts show pages, and the original still opens.
 
 ### S-36.2 Safe sign-in redirect, and Gmail sync that can't get stuck
 
-**Status:** Ready for test · **Size:** S · **Depends on:** none · **Architecture:** §11, §13 ·
+**Status:** Done · **Size:** S · **Depends on:** none · **Architecture:** §11, §13 ·
 **Files:** `web/lib/redirect.ts`, `app.google.sync`, `app.google.gmail`, `app.google.review`
 
 **Story:** As a user, I want signing in to keep me on this app, and one odd email never to stop my
