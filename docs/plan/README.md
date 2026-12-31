@@ -265,5 +265,5 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-35.1 | [Visual hierarchy](M9-live-feedback.md) | E35 | none | M | Done |
 | S-35.2 | [Eight-point grid](M9-live-feedback.md) | E35 | S-35.1 | L | Done |
 | S-35.3 | [Four-size type scale](M9-live-feedback.md) | E35 | S-35.2 | M | Done |
-| S-35.4 | [Layered glass](M9-live-feedback.md) | E35 | S-35.3 | L | Ready for test |
+| S-35.4 | [Layered glass](M9-live-feedback.md) | E35 | S-35.3 | L | Done |
 | S-35.5 | [Ambient light](M9-live-feedback.md) | E35 | S-35.4 | M | To do |

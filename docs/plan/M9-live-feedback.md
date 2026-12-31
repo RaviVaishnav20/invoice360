@@ -1217,7 +1217,7 @@ and Travel's spend has a row of its own above its four counts.
 
 ### S-35.4 Layered glass
 
-**Status:** Ready for test · **Size:** L · **Depends on:** S-35.3 · **Architecture:** §12
+**Status:** Done · **Size:** L · **Depends on:** S-35.3 · **Architecture:** §12
 
 **Story:** As a user, I want surfaces that sit visibly on top of each other, so I can tell the
 page, a card and a menu apart.
