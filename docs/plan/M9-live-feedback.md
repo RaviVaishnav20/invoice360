@@ -1377,18 +1377,18 @@ test that reproduces the bug.
 
 ### S-36.1 Split parts keep their files
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §5, §7 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §5, §7 ·
 **Files:** `app.documents.fixes`, `app.documents.splitting`, `app.pipeline.preprocess`
 
 **Story:** As a user, I want fixing one part of a split upload to change only that part, so the
 original and its other parts are never lost.
 
 **Tasks**
-- [ ] "Replace file" and "Replace page" on a split part delete only files that part owns, never a
+- [x] "Replace file" and "Replace page" on a split part delete only files that part owns, never a
   key the original or another part still points at [#1].
-- [ ] A split part that gets a file of its own is preprocessed from that file: it is no longer
+- [x] A split part that gets a file of its own is preprocessed from that file: it is no longer
   treated as pages copied from the original [#2].
-- [ ] "Try again" on a receipt cut from a photo keeps its crop and doesn't go back to the whole
+- [x] "Try again" on a receipt cut from a photo keeps its crop and doesn't go back to the whole
   photo [#3].
 
 **Acceptance criteria:** pytest: split a PDF into two parts, replace part 1's file with a PDF:

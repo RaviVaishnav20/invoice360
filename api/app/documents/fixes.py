@@ -25,8 +25,10 @@
 
 Replace and retake are open to a document in a status the user can fix (`REPLACEABLE`). The new
 file is stored under a new key before the database changes; if they don't commit, it is deleted
-again, and the old files are deleted only after the commit. A file with the same bytes as one the
-user already has is refused, so a fix never makes a hidden duplicate.
+again, and the old files are deleted only after the commit. Only files in the document's own
+folder are deleted: a part cut from an upload (S-34.11) or a document another was merged into
+(S-17.3) points at files of the original or the merged document, which those still need. A file
+with the same bytes as one the user already has is refused, so a fix never makes a hidden duplicate.
 """
 
 import hashlib
@@ -38,7 +40,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.documents.filetypes import PDF, SNIFF_BYTES, TABLE_MIMES, TEXT, FileType, sniff
-from app.documents.keys import replacement_key
+from app.documents.keys import document_prefix, replacement_key
 from app.documents.kinds import KIND_MISMATCH, NOT_A_BILL, TRAVEL_RECORD, UserKind
 from app.documents.service import (
     MAX_FILE_BYTES,
@@ -136,6 +138,12 @@ def _reset_findings(document: Document) -> None:
     document.password_attempts = 0  # a new file gets five tries of its own (S-24.3)
 
 
+def _own_files(document: Document, keys: Iterable[str]) -> set[str]:
+    """The keys among `keys` in `document`'s own folder: never another document's file."""
+    own = document_prefix(document.user_id, document.id) + "/"
+    return {key for key in keys if key.startswith(own)}
+
+
 def _delete_files(storage: Storage, keys: Iterable[str]) -> None:
     for key in keys:
         try:
@@ -207,7 +215,7 @@ def replace_file(db: Session, storage: Storage, document: Document, incoming: In
         raise
     _commit_or_discard(db, storage, stored.key)
     log.info("document %s: file replaced", document.id)
-    _delete_files(storage, old_keys - {stored.key})
+    _delete_files(storage, _own_files(document, old_keys - {stored.key}))
     start_pipeline(document.user_id, document.id)
 
 
@@ -292,7 +300,7 @@ def replace_page(
     _commit_or_discard(db, storage, stored.key)
     log.info("document %s: page %s replaced", document.id, page_no)
     kept = set(sources) | {stored.key}
-    _delete_files(storage, old_keys - kept)
+    _delete_files(storage, _own_files(document, old_keys - kept))
     start_pipeline(document.user_id, document.id)
 
 
