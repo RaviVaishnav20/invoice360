@@ -94,10 +94,10 @@ gen-key: .env ## Print a new APP_ENCRYPTION_KEY
 gen-backup-key: .env ## Print a new BACKUP_KEY (an age secret key) for .env
 	@$(API_RUN_NODEPS) sh -c 'age-keygen 2>/dev/null | grep AGE-SECRET-KEY'
 
-backup: .env ## Back up the database and files to BACKUP_DIR/invoice360-latest.backup (replaces it; docs/setup/backup.md)
+backup: .env ## Back up the database and files to a new dated file in BACKUP_DIR, then prune old ones (docs/setup/backup.md)
 	$(API_RUN) python -m app.backup create
 
-restore: .env ## Replace all data with a backup (asks first): make restore [FILE=path/to/file.backup] (default: the latest in BACKUP_DIR)
+restore: .env ## Replace all data with a backup (asks first): make restore [FILE=path/to/file.backup] (default: the newest in BACKUP_DIR)
 	$(COMPOSE) stop api worker worker-llm worker-maintenance beat web
 	$(COMPOSE) run --rm --build --quiet-build $(if $(FILE),-v "$(abspath $(dir $(FILE))):/restore:ro") \
 		cli python -m app.backup restore \

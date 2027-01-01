@@ -390,7 +390,11 @@ class Settings(BaseSettings):
     # (the folder on the laptop, default ./backups) here.
     backup_path: Path = Path("/backups")
     # The scheduled job makes a new backup when the last one is this many days old.
-    backup_interval_days: int = Field(default=7, ge=1)
+    backup_interval_days: int = Field(default=1, ge=1)
+    # Backups kept after each new one (S-36.9): the newest of each of this many days, and the
+    # newest of each of this many weeks. Older ones are deleted.
+    backup_keep_daily: int = Field(default=7, ge=1)
+    backup_keep_weekly: int = Field(default=4, ge=0)
     # Set by infra/settings-env.sh when .env has a BACKUP_KEY: the API shows whether backups are
     # set up without holding the key (S-36.8).
     backup_key_set: bool = False

@@ -1,23 +1,32 @@
 # Backups and restore
 
-The app keeps **one backup file**, `invoice360-latest.backup`, in a folder you choose
-(`BACKUP_DIR`, default `./backups` in the repo). It holds:
+The app keeps **several backup files** in a folder you choose (`BACKUP_DIR`, default `./backups`
+in the repo), each named for when it was made, in UTC: `invoice360-20270102T103000Z.backup`.
+Each one holds:
 
 - the whole database (every user, document, invoice, statement and setting), from `pg_dump`
 - every stored file: uploads and page images
 
-The file is encrypted with `BACKUP_KEY` (age). Without that key nobody can read it, and neither can
-you.
+The files are encrypted with `BACKUP_KEY` (age). Without that key nobody can read them, and
+neither can you.
 
 **When it runs:**
-- Every hour, the `maintenance` worker checks the file. If it is missing or at least 7 days old
-  (`BACKUP_INTERVAL_DAYS`), the worker makes a new one. If the laptop was off or asleep at the
-  usual time, the backup runs in the first hour the app is up again.
+- Every hour, the `maintenance` worker checks the newest file. If there is none, or it is at least
+  1 day old (`BACKUP_INTERVAL_DAYS`), the worker makes a new one. If the laptop was off or asleep,
+  the backup runs in the first hour the app is up again.
 - `make backup` makes one straight away.
 
-Each new backup replaces the same file, so you always have the latest one only. The new file is
-written under a hidden name first and swapped in only once it is complete, so a failed backup
-leaves the previous one in place.
+**How many are kept:** after each new backup, the newest of each of the last 7 days
+(`BACKUP_KEEP_DAILY`) and the newest of each of the last 4 weeks (`BACKUP_KEEP_WEEKLY`) are kept.
+Older ones are deleted. With a backup a day that is about 10 files, going back about a month. So if
+bad data gets in, there is still a backup from before it.
+
+A new file is written under a hidden name first and gets its real name only once it is complete,
+so a failed backup leaves no half file.
+
+**From before January 2027:** the app kept one file, `invoice360-latest.backup`. It is never
+deleted and still counts as a backup. Once you have a dated backup, you can delete the old file
+yourself.
 
 ## Set it up (once)
 
@@ -81,7 +90,7 @@ Restore **replaces everything** in the app with the backup: every user, document
    `APP_ENCRYPTION_KEY` in `.env`, with the same database passwords or new ones. Put the backup
    file in `BACKUP_DIR`.
 
-2. Restore the latest backup in `BACKUP_DIR`:
+2. Restore the newest backup in `BACKUP_DIR`:
 
    ```
    make restore
@@ -90,19 +99,20 @@ Restore **replaces everything** in the app with the backup: every user, document
    Or restore a file somewhere else:
 
    ```
-   make restore FILE=/Volumes/Backup/invoice360-latest.backup
+   make restore FILE=/Volumes/Backup/invoice360-20270102T103000Z.backup
    ```
 
    It stops the app, then asks you to type `restore`. Then it:
    - decrypts and unpacks the whole file
    - checks the file and the key
-   - recreates the database and loads the dump
+   - loads the dump into a new database beside the current one
    - checks every table's row count against the backup
-   - migrates to the current code
-   - swaps in the files
+   - migrates it to the current code and checks its version
+   - only then swaps the new database and the files in for the current ones, and deletes the old
+     ones
 
-   If the key is wrong, the file is damaged, or `APP_ENCRYPTION_KEY` differs, it stops before
-   changing anything.
+   If the key is wrong, the file is damaged, `APP_ENCRYPTION_KEY` differs, or any step fails (a
+   full disk, for example), it stops and the current data stays as it was.
 
 3. Start the app again:
 

@@ -49,7 +49,8 @@ Before you start:
 5. Copy these to the Windows laptop with a USB drive or a cloud folder, never by email or chat
    (`.env` holds every secret):
    - `.env`
-   - the backup file, `invoice360-latest.backup` in `BACKUP_DIR` (default `./backups`)
+   - the newest backup file, `invoice360-<date and time>.backup` in `BACKUP_DIR` (default
+     `./backups`)
    - optional: `evals/private/`, if you run evals on Windows
 
 6. Save `BACKUP_KEY` and `APP_ENCRYPTION_KEY` in a password manager. A restore refuses a backup
@@ -125,7 +126,7 @@ cp /mnt/c/Users/<you>/Downloads/.env ~/invoice360/.env
 ```
 
 ```
-mkdir -p ~/invoice360/backups && cp /mnt/c/Users/<you>/Downloads/invoice360-latest.backup ~/invoice360/backups/
+mkdir -p ~/invoice360/backups && cp /mnt/c/Users/<you>/Downloads/invoice360-*.backup ~/invoice360/backups/
 ```
 
 Then check `.env`:

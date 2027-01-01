@@ -1,8 +1,10 @@
-"""Backups from the command line (S-33.3); the Makefile runs these in a one-off api container.
+"""Backups from the command line (S-33.3, S-36.9); the Makefile runs these in a one-off container.
 
-    python -m app.backup create            # make backup: write BACKUP_DIR/invoice360-latest.backup
+    python -m app.backup create            # make backup: a new dated backup in BACKUP_DIR, then
+                                           # prune the old ones
     python -m app.backup restore [--file F] [--yes]
-                                           # make restore: replace all data with the backup
+                                           # make restore: replace all data with a backup (the
+                                           # newest in BACKUP_DIR by default)
 
 Exit codes: 0 done, 1 failed (the reason is printed), 2 restore not confirmed.
 """
@@ -12,7 +14,7 @@ import logging
 import sys
 from pathlib import Path
 
-from app.backup import LATEST_NAME, BackupError, backup_lock, create_backup, restore_backup
+from app.backup import BackupError, backup_lock, latest_backup, make_backup, restore_backup
 from app.config import get_settings
 
 
@@ -27,9 +29,9 @@ def _size(num: float) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.backup")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("create", help="write the backup file, replacing the previous one")
+    sub.add_parser("create", help="write a new backup, then prune the old ones")
     restore = sub.add_parser("restore", help="replace all data with a backup")
-    restore.add_argument("--file", type=Path, help=f"backup file (default: {LATEST_NAME})")
+    restore.add_argument("--file", type=Path, help="backup file (default: the newest)")
     restore.add_argument("--yes", action="store_true", help="don't ask for confirmation")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -37,17 +39,20 @@ def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
     try:
         if args.command == "create":
-            dest = settings.backup_path / LATEST_NAME
             with backup_lock():
-                manifest = create_backup(dest, settings)
+                dest, manifest = make_backup(settings)
             print(
-                f"Backup written to BACKUP_DIR/{LATEST_NAME} ({_size(dest.stat().st_size)}): "
+                f"Backup written to BACKUP_DIR/{dest.name} ({_size(dest.stat().st_size)}): "
                 f"{manifest.tables.get('users', 0)} users, {manifest.tables.get('documents', 0)} "
                 f"documents, {manifest.files} files."
             )
             return 0
 
-        source = args.file or settings.backup_path / LATEST_NAME
+        source = args.file or latest_backup(settings.backup_path)
+        if source is None:
+            print("Failed: there is no backup in BACKUP_DIR", file=sys.stderr)
+            return 1
+        print(f"Backup: {source.name}")
         if not args.yes:
             print("Restore replaces every user, document and file in this app with the backup.")
             if input("Type 'restore' to continue: ").strip() != "restore":

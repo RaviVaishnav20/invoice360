@@ -51,8 +51,8 @@ so the session cookie belongs to the web app's address.
 | `make reset` | Stop every service and wipe all volumes: the database, uploaded files, Redis and Caddy's certificates. Runs only in a terminal, asks you to type the project name (`invoice360`), and wants a backup from the last hour (`make backup`); `NO_BACKUP=1` skips that check |
 | `make check-migrations` | Applies every migration to an empty database in a stack of its own (`invoice360-fresh`), then removes it. Use it instead of `make reset && make up` to check a new migration: your data is never touched |
 | `make gen-backup-key` | Print a new `BACKUP_KEY` (an age secret key) for `.env`. See [docs/setup/backup.md](docs/setup/backup.md) |
-| `make backup` | Back up the database and every stored file, encrypted with `BACKUP_KEY`, to `BACKUP_DIR/invoice360-latest.backup` (default `./backups`). Replaces the previous backup only once the new one is complete. The `maintenance` worker also does this on its own every `BACKUP_INTERVAL_DAYS` (7) |
-| `make restore [FILE=…]` | Replace every user, document and file with a backup (asks first; `YES=1` skips the question). Stops the app, restores, checks every table's row count, and migrates to head. Default file: the latest in `BACKUP_DIR`. Then `make up` (or `make up-tunnel`) |
+| `make backup` | Back up the database and every stored file, encrypted with `BACKUP_KEY`, to a new dated file in `BACKUP_DIR` (default `./backups`), then delete old backups beyond `BACKUP_KEEP_DAILY` (7) days and `BACKUP_KEEP_WEEKLY` (4) weeks. The `maintenance` worker also does this on its own every `BACKUP_INTERVAL_DAYS` (1) |
+| `make restore [FILE=…]` | Replace every user, document and file with a backup (asks first; `YES=1` skips the question). Stops the app, loads the backup into a new database beside the live one, checks every table's row count, migrates it to head, and only then swaps it and the files in. If any step fails, the live data stays as it was. Default file: the newest in `BACKUP_DIR`. Then `make up` (or `make up-tunnel`) |
 | `make logs` | Follow logs from every service (of the stack started last: development or production) |
 | `make shell-api` | Open a shell in the `api` container |
 | `make shell-db` | Open `psql` in the `db` container |
@@ -108,9 +108,9 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **`APP_BASE_URL`** is the address users open: scheme, host and optional port, no path.
   `http://localhost:3000` on the laptop alone; `https://<hostname>` for phones, which also marks the
   session cookie `Secure`. Phone setup: [docs/setup/phone.md](docs/setup/phone.md).
-- **Backups** (`BACKUP_KEY`, `BACKUP_DIR`, `BACKUP_INTERVAL_DAYS`): one encrypted backup file,
-  replaced every 7 days by the `maintenance` worker and by `make backup`. Without `BACKUP_KEY` no
-  backup is made. Setup, where to keep the keys, and restoring:
+- **Backups** (`BACKUP_KEY`, `BACKUP_DIR`, `BACKUP_INTERVAL_DAYS`, `BACKUP_KEEP_DAILY`,
+  `BACKUP_KEEP_WEEKLY`): an encrypted backup file a day from the `maintenance` worker and from
+  `make backup`, keeping the last 7 days and 4 weeks. Without `BACKUP_KEY` no backup is made. Setup, where to keep the keys, and restoring:
   [docs/setup/backup.md](docs/setup/backup.md).
 - **Optional for now:** Azure Foundry endpoints and keys, and Google OAuth. They become required in
   the stories that use them.
@@ -789,8 +789,8 @@ monthly fee and the card bill payment.
 | `db` | 5432 | PostgreSQL 16; data in the `db-data` volume |
 | `worker` | — | Celery worker for the `pipeline` queue (local document work), `WORKER_PIPELINE_CONCURRENCY` processes; same code and settings as `api`; restarts when a Python file in `api/app/` changes |
 | `worker-llm` | — | The same for the `llm` queue (stages that call a model), `WORKER_LLM_CONCURRENCY` processes |
-| `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes; writes the weekly backup to `BACKUP_DIR` (mounted at `/backups`) |
-| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders, the hourly Google token check, the Gmail sync every 5 minutes, the resume of budget-paused documents every 10 minutes, the hourly check for a due weekly backup) to the `maintenance` queue; one instance only |
+| `worker-maintenance` | — | The same for the `maintenance` queue (scheduled jobs), `WORKER_MAINTENANCE_CONCURRENCY` processes; writes the daily backup to `BACKUP_DIR` (mounted at `/backups`) |
+| `beat` | — | Celery beat: sends scheduled jobs (the hourly type watchdog, the weekday ECB rate update, the nightly recurring detection, the nightly trip grouping, the daily warranty and return reminders, the hourly Google token check, the Gmail sync every 5 minutes, the resume of budget-paused documents every 10 minutes, the hourly check for a due backup) to the `maintenance` queue; one instance only |
 | `redis` | 6379 | Redis 7: Celery broker, sessions, live status pub/sub. Kept on disk (`redis-data`), so `make down` and `make up` keep queued jobs and sessions |
 
 `make lint`, `make fmt`, `make test` and `make migrate` run in one-off containers (rebuilt first if
