@@ -1447,7 +1447,7 @@ only one for a loan: the loan is gone from Loans.
 
 ### S-36.4 Duplicates and repeats that don't remove real spending
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §9.3, §10.1 ·
 **Files:** `app.documents.duplicates`, `app.statements.overlap`, `app.documents.service`
 
 **Story:** As a user, I want two real purchases that look alike to both count.
