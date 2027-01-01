@@ -1,7 +1,43 @@
 name: invoice360
 
+# The development stack (`make up`): source mounted, live reload, API docs on.
+# docker-compose.prod.yml turns this into the production stack (`make up-tunnel`, S-36.8): built
+# images with no source, no reload and no API docs.
+#
 # Every service restarts by itself (`restart: unless-stopped`): after a crash, when someone quits
 # Docker by mistake, and when Docker starts again after a reboot. `make down` stops them for good.
+#
+# Secrets (S-36.8): the app containers read their settings from .run/settings.env, which is .env
+# without its secrets (infra/settings-env.sh writes it before each start). Each service gets only
+# the secrets it needs, by name, from the groups below (app.config.ROLE_SECRETS). The app
+# containers run as the normal user `app` (uid 10001), never as root.
+
+x-secrets:
+  # API and workers: the database as app_user, Redis, the encryption key, the AI keys and Google.
+  serving: &serving-secrets
+    DATABASE_URL: ${DATABASE_URL:-}
+    REDIS_URL: ${REDIS_URL:-}
+    APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
+    FOUNDRY_CLAUDE_API_KEY: ${FOUNDRY_CLAUDE_API_KEY:-}
+    FOUNDRY_GPT_API_KEY: ${FOUNDRY_GPT_API_KEY:-}
+    GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  # Setting up the database roles and migrating: the superuser and the two app roles' URLs.
+  migrate: &migrate-secrets
+    DATABASE_URL: ${DATABASE_URL:-}
+    DATABASE_OWNER_URL: ${DATABASE_OWNER_URL:-}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+  # Backups (pg_dump as the superuser, encrypted with BACKUP_KEY) and the scheduled jobs.
+  maintenance: &maintenance-secrets
+    <<: *serving-secrets
+    DATABASE_OWNER_URL: ${DATABASE_OWNER_URL:-}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    BACKUP_KEY: ${BACKUP_KEY:-}
+
+x-api-build: &api-build
+  context: ./api
+  # The repo's schemas/ folder, copied into the image (the development stack also mounts it).
+  additional_contexts:
+    schemas: ./schemas
 
 services:
   db:
@@ -37,25 +73,66 @@ services:
       timeout: 3s
       retries: 10
 
-  api:
-    build: ./api
-    restart: unless-stopped
-    # All app settings (DATABASE_URL, REDIS_URL, APP_ENCRYPTION_KEY, …) come from .env.
-    env_file: .env
+  # Runs once at each start, the only app container that runs as root, with no secrets: gives the
+  # `app` user the files that containers running as root wrote before S-36.8.
+  volume-init:
+    build: *api-build
+    user: root
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - find /data/files /backups ! -user 10001 -exec chown 10001:10001 {} + 2>/dev/null; exit 0
+    volumes:
+      - file-data:/data/files
+      - ${BACKUP_DIR:-./backups}:/backups
+
+  # Runs once at each start: checks the settings, sets up the database roles and migrates the
+  # database as app_owner. The API and workers start after it has finished.
+  migrate:
+    build: *api-build
+    restart: "no"
+    env_file: .run/settings.env
     environment:
+      <<: *migrate-secrets
+    command:
+      - sh
+      - -c
+      - python -m app.config --role migrate && python -m app.db_roles && alembic upgrade head
+    volumes:
+      - ./api:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: *api-build
+    restart: unless-stopped
+    env_file: .run/settings.env
+    environment:
+      <<: *serving-secrets
+      APP_ENV: development
       # true only in the stack `make e2e` starts (infra/e2e.sh, REVIEW H1). Never set it in .env.
       E2E_STACK: ${E2E_STACK:-false}
+    command:
+      - sh
+      - -c
+      - python -m app.config --role api && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     volumes:
       - ./api:/app
       # Uploaded files and page images (STORAGE_PATH in .env must stay /data/files).
       - file-data:/data/files
       # Versioned prompts and schemas (SCHEMAS_PATH, default /schemas).
       - ./schemas:/schemas:ro
-      # Backups (S-33.3): BACKUP_DIR on the laptop, where `make backup` writes the backup file.
+      # Backups (S-33.3): BACKUP_DIR on the laptop; the admin page shows when the last one ran.
       - ${BACKUP_DIR:-./backups}:/backups
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
-    depends_on:
+    depends_on: &app-depends
+      migrate:
+        condition: service_completed_successfully
+      volume-init:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       redis:
@@ -66,7 +143,7 @@ services:
   # code, settings and files as the API; each restarts when a Python file under app/ changes, like
   # the API's --reload.
   worker: &worker
-    build: ./api
+    build: *api-build
     restart: unless-stopped
     # Local document work: preprocessing, quality checks, validation.
     command:
@@ -75,20 +152,22 @@ services:
       - python
       - celery -A app.worker worker -Q pipeline -n pipeline@%h --concurrency ${WORKER_PIPELINE_CONCURRENCY:-2} -l info
       - app
-    env_file: .env
+    env_file: .run/settings.env
     environment:
+      <<: *serving-secrets
       E2E_STACK: ${E2E_STACK:-false}
     volumes:
       - ./api:/app
       - file-data:/data/files
       - ./schemas:/schemas:ro
+    # `render`: the renderer for emails with no attachment; `default`: everything else.
+    networks: [default, render]
     depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      <<: *app-depends
       # The API container applies migrations at start.
       api:
+        condition: service_started
+      renderer:
         condition: service_started
 
   worker-llm:
@@ -103,6 +182,9 @@ services:
 
   worker-maintenance:
     <<: *worker
+    environment:
+      <<: *maintenance-secrets
+      E2E_STACK: ${E2E_STACK:-false}
     volumes:
       - ./api:/app
       - file-data:/data/files
@@ -118,25 +200,53 @@ services:
       - app
 
   beat:
-    build: ./api
+    build: *api-build
     restart: unless-stopped
     # Celery beat: sends the scheduled jobs (the hourly type watchdog, S-11.4) to the worker. One
-    # instance only. Its schedule state lives in /tmp, out of the mounted source.
+    # instance only. Its schedule state lives in /tmp, out of the mounted source. Only Redis.
     command:
       - watchfiles
       - --filter
       - python
       - celery -A app.worker beat -l info --schedule /tmp/celerybeat-schedule
       - app
-    env_file: .env
+    env_file: .run/settings.env
+    environment:
+      REDIS_URL: ${REDIS_URL:-}
     volumes:
       - ./api:/app
     depends_on:
       redis:
         condition: service_healthy
 
+  # Prints emails with no attachment to PDF with headless Chromium (S-32.1, S-36.8). No settings,
+  # secrets or volumes, a read-only disk, and only the `render` network, which has no internet
+  # and reaches only the workers. Chromium's sandbox is on: it needs this seccomp profile (Docker's
+  # default plus user namespaces with chroot). It checks the sandbox works before it serves.
+  renderer:
+    build: *api-build
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - python -m app.render_service check && exec uvicorn app.render_service:app --host 0.0.0.0 --port 8080 --reload
+    environment:
+      HOME: /tmp
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - seccomp=./infra/chromium-seccomp.json
+      - no-new-privileges:true
+    volumes:
+      - ./api:/app:ro
+    networks: [render]
+
   web:
-    build: ./web
+    build:
+      context: ./web
+      target: dev
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:8000
@@ -151,6 +261,32 @@ services:
       - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
     depends_on:
       - api
+
+  # One-off commands (`make migrate`, `make test`, `make backup`, `make eval`, …): every app
+  # secret, as root, with the source and the files the tests check. Never started by `make up`.
+  cli:
+    profiles: [cli]
+    build: *api-build
+    user: root
+    env_file: .run/settings.env
+    environment:
+      <<: *maintenance-secrets
+      E2E_STACK: ${E2E_STACK:-false}
+    volumes:
+      - ./api:/app
+      - file-data:/data/files
+      - ./schemas:/schemas:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+      # Read by the tests that check each service gets only its own secrets (test_secrets).
+      - ./infra/secret-names.txt:/repo/infra/secret-names.txt:ro
+      - ./.env.example:/repo/.env.example:ro
+      - ./docker-compose.yml:/repo/docker-compose.yml:ro
+      - ./docker-compose.prod.yml:/repo/docker-compose.prod.yml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
   # HTTPS hostname for phones on the home network (S-16.1, docs/setup/phone.md option a).
   # `make up-phone` starts it. Listens on every network interface, so phones on the Wi-Fi reach it.
@@ -175,15 +311,22 @@ services:
 
   # Cloudflare Tunnel to the same hostname (S-16.1, docs/setup/phone.md option b).
   # `make up-tunnel` starts it. Cloudflare serves HTTPS; the tunnel sends requests to web:3000.
+  # Pinned (L7): to update, change the tag and its digest together (docs/setup/production.md).
   cloudflared:
     profiles: [tunnel]
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - web
+
+networks:
+  default:
+  # Workers to the renderer only: `internal`, so nothing on it reaches the internet.
+  render:
+    internal: true
 
 volumes:
   db-data:

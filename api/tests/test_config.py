@@ -10,7 +10,16 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 
-from app.config import Settings, SettingsError, Stage, get_settings
+from app.config import (
+    ROLE_SECRETS,
+    SECRET_NAMES,
+    Settings,
+    SettingsError,
+    Stage,
+    check,
+    get_settings,
+    main,
+)
 
 API_ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,7 +64,7 @@ def _all_secrets(settings: Settings) -> list[str]:
         SECRET_SUPERUSER_PASSWORD,
         SECRET_API_KEY,
         SECRET_GOOGLE,
-        settings.app_encryption_key.get_secret_value(),
+        settings.secret("app_encryption_key").get_secret_value(),
     ]
 
 
@@ -84,28 +93,88 @@ def test_logging_settings_masks_secrets(
         assert secret not in caplog.text
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
-        "DATABASE_URL",
-        "DATABASE_OWNER_URL",
-        "POSTGRES_PASSWORD",
-        "REDIS_URL",
-        "APP_ENCRYPTION_KEY",
-        "APP_BASE_URL",
-        "STORAGE_PATH",
-    ],
-)
+@pytest.mark.parametrize("name", ["APP_BASE_URL", "STORAGE_PATH"])
 def test_missing_required_variable_is_named(env: pytest.MonkeyPatch, name: str) -> None:
     env.delenv(name)
     with pytest.raises(SettingsError, match=f"Missing required environment variable.*{name}"):
         get_settings()
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["DATABASE_URL", "DATABASE_OWNER_URL", "POSTGRES_PASSWORD", "REDIS_URL", "APP_ENCRYPTION_KEY"],
+)
+def test_missing_secret_is_named_by_the_full_check(env: pytest.MonkeyPatch, name: str) -> None:
+    env.delenv(name)
+    with pytest.raises(SettingsError, match=f"Missing required environment variable.*{name}"):
+        check()
+
+
 def test_blank_variable_counts_as_missing(env: pytest.MonkeyPatch) -> None:
     env.setenv("DATABASE_URL", "")
     with pytest.raises(SettingsError, match="DATABASE_URL"):
-        get_settings()
+        check()
+
+
+# S-36.8: each kind of service starts with only its own secrets.
+ROLE_ENV = {
+    "migrate": {"DATABASE_URL", "DATABASE_OWNER_URL", "POSTGRES_PASSWORD"},
+    "api": {"DATABASE_URL", "REDIS_URL", "APP_ENCRYPTION_KEY"},
+    "worker": {"DATABASE_URL", "REDIS_URL", "APP_ENCRYPTION_KEY"},
+    "maintenance": {
+        "DATABASE_URL",
+        "DATABASE_OWNER_URL",
+        "POSTGRES_PASSWORD",
+        "REDIS_URL",
+        "APP_ENCRYPTION_KEY",
+    },
+    "beat": {"REDIS_URL"},
+}
+
+
+@pytest.mark.parametrize("role", sorted(ROLE_ENV))
+def test_each_service_starts_with_only_its_own_secrets(env: pytest.MonkeyPatch, role: str) -> None:
+    for name in SECRET_NAMES:
+        if name.upper() not in ROLE_ENV[role]:
+            env.delenv(name.upper(), raising=False)
+    get_settings.cache_clear()
+    check(role)  # type: ignore[arg-type]
+    assert main(["--role", role]) == 0
+
+
+@pytest.mark.parametrize(
+    ("role", "name"), [(role, name) for role in sorted(ROLE_ENV) for name in sorted(ROLE_ENV[role])]
+)
+def test_a_service_missing_one_of_its_secrets_names_it(
+    env: pytest.MonkeyPatch, role: str, name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env.delenv(name)
+    assert main(["--role", role]) == 1
+    assert f"Missing required environment variable(s): {name}" in capsys.readouterr().err
+
+
+def test_role_secrets_are_the_documented_ones() -> None:
+    assert {role: {n.upper() for n in names} for role, names in ROLE_SECRETS.items()} == {
+        **ROLE_ENV,
+        "all": ROLE_ENV["maintenance"],
+    }
+
+
+def test_a_secret_the_service_was_not_given_is_named(env: pytest.MonkeyPatch) -> None:
+    env.delenv("POSTGRES_PASSWORD")
+    settings = get_settings()
+    with pytest.raises(SettingsError, match="POSTGRES_PASSWORD is not set for this service"):
+        settings.secret("postgres_password")
+    assert settings.secret("redis_url").get_secret_value() == "redis://redis:6379/0"
+
+
+def test_backups_show_as_set_up_without_the_key(env: pytest.MonkeyPatch) -> None:
+    env.delenv("BACKUP_KEY", raising=False)
+    env.delenv("BACKUP_KEY_SET", raising=False)
+    assert get_settings().backups_configured is False
+    env.setenv("BACKUP_KEY_SET", "true")
+    get_settings.cache_clear()
+    assert get_settings().backups_configured is True
 
 
 def test_invalid_encryption_key_is_named_without_its_value(env: pytest.MonkeyPatch) -> None:

@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   // to any host but localhost.
   allowedDevOrigins: devOrigins(process.env.APP_BASE_URL),
   cacheComponents: true,
+  // The production image (S-36.8) runs .next/standalone/server.js: only the files it needs.
+  output: "standalone",
   experimental: {
     // proxy.ts makes Next.js buffer every request body, /api/* included, and it silently cuts
     // the body at this size (default 10 MB). Uploads go through /api/documents: one file is at

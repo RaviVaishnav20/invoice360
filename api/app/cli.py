@@ -275,6 +275,8 @@ E2E_SPLIT_PAGES = 4
 # Two photos of one receipt with a "Merge?" suggestion between them (S-36.6): the first's total
 # was corrected, so merging asks first. In an upload batch of its own; rows only, no files.
 E2E_CORRECTED_FILENAME = "e2e-corrected-{n}.jpg"
+# Their merchant: not E2E_MERCHANT, whose invoices the list tests count (S-36.8 found the clash).
+E2E_CORRECTED_MERCHANT = "E2E Receipt Kiosk"
 # A made-up photo of two receipts on a table, waiting for its receipts to be marked (S-34.12): one
 # per Playwright project, as marking them crops it. In an upload batch of its own, with its files.
 E2E_RECEIPTS_FILENAME = "e2e-two-receipts-{project}.jpg"
@@ -439,7 +441,9 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_yearly_statement(scoped, user.id)
                 _seed_e2e_transfer_prompts(scoped, user.id)
                 _seed_e2e_split_order(scoped, user.id)
-                _seed_e2e_corrected_merge(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
+                _seed_e2e_corrected_merge(
+                    scoped, user.id, _e2e_merchant(db, E2E_CORRECTED_MERCHANT)
+                )
                 _seed_e2e_receipts_to_mark(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.

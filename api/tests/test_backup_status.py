@@ -41,6 +41,7 @@ def backups(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     folder.mkdir()
     monkeypatch.setenv("BACKUP_PATH", str(folder))
     monkeypatch.delenv("BACKUP_KEY", raising=False)
+    monkeypatch.delenv("BACKUP_KEY_SET", raising=False)
     get_settings.cache_clear()
     yield folder
     monkeypatch.undo()
@@ -64,6 +65,15 @@ def test_no_backup_key_is_reported(admin_client: TestClient, backups: Path) -> N
     response = admin_client.get("/admin/backup")
     assert response.status_code == 200
     assert response.json() == {"configured": False, "last_backup_at": None, "overdue": True}
+
+
+def test_an_api_without_the_key_sees_it_is_set_in_env(
+    admin_client: TestClient, backups: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # S-36.8: the API isn't given BACKUP_KEY; infra/settings-env.sh tells it one is set.
+    monkeypatch.setenv("BACKUP_KEY_SET", "true")
+    get_settings.cache_clear()
+    assert admin_client.get("/admin/backup").json()["configured"] is True
 
 
 def test_a_key_without_a_backup_yet_is_overdue(

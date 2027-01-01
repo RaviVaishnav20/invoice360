@@ -21,6 +21,7 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT TERM
 
-docker compose -p "$PROJECT" run --rm --build --quiet-build api \
-  sh -c "python -m app.config && python -m app.db_roles && alembic upgrade head"
+infra/settings-env.sh
+# The `migrate` service: the same command the stacks run at each start (S-36.8).
+docker compose -p "$PROJECT" run --rm --build --quiet-build migrate
 echo "Every migration applies to an empty database."

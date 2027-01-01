@@ -392,7 +392,7 @@ def test_temporary_database_is_migrated_and_dropped(owner_engine: Engine) -> Non
     assert back == "invoice360_test"
     from app.config import get_settings
 
-    assert get_settings().database_url.get_secret_value().endswith("/invoice360_test")
+    assert get_settings().secret("database_url").get_secret_value().endswith("/invoice360_test")
 
 
 @pytest.mark.parametrize("name", ["invoice360", "invoice360_test", 'invoice360_eval_x"; --'])

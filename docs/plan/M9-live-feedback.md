@@ -1547,7 +1547,7 @@ from Gmail" for review.
 
 ### S-36.8 Production containers without root or spare secrets
 
-**Status:** To do · **Size:** L · **Depends on:** none · **Architecture:** §14 ·
+**Status:** Ready for test · **Size:** L · **Depends on:** none · **Architecture:** §15 ·
 **Files:** `api/Dockerfile`, `web/Dockerfile`, `docker-compose*.yml`, `app.google.render`,
 `Makefile`
 
@@ -1555,16 +1555,16 @@ from Gmail" for review.
 with only the secrets it needs.
 
 **Tasks**
-- [ ] A production Compose file used by `make up-tunnel`: built images, `next build`, no source
+- [x] A production Compose file used by `make up-tunnel`: built images, `next build`, no source
   mounts, no reload, restart policies [M10].
-- [ ] API and worker run as a non-root user; each service gets only its own secrets instead of the
+- [x] API and worker run as a non-root user; each service gets only its own secrets instead of the
   whole `.env` [M11].
-- [ ] Email rendering runs with Playwright's Chromium sandbox on, with no secrets and no network
+- [x] Email rendering runs with Playwright's Chromium sandbox on, with no secrets and no network
   [M11].
-- [ ] CSP without `unsafe-eval`; API docs and schema off outside development; `cloudflared`
+- [x] CSP without `unsafe-eval`; API docs and schema off outside development; `cloudflared`
   pinned [M10, L7].
 - [ ] User task: change `POSTGRES_PASSWORD` from the placeholder and `chmod 600 .env` on the Windows
-  machine (steps in `docs/setup/`) [M11, L7].
+  machine (steps in `docs/setup/production.md`) [M11, L7].
 
 **Acceptance criteria:** `docker compose ... exec api id -u` isn't 0; `next build` runs in CI;
 the worker can't read the web's secrets; `/api/docs` gives 404 in production; e2e passes against

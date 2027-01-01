@@ -53,13 +53,15 @@ os.environ["STATEMENT_TEXT_FIRST"] = "false"
 # Point the app at the test database before any test imports app code that caches settings.
 get_settings.cache_clear()
 _settings = get_settings()
-TEST_DATABASE_URL = make_url(_settings.database_url.get_secret_value()).set(database=TEST_DB_NAME)
-TEST_OWNER_URL = make_url(_settings.database_owner_url.get_secret_value()).set(
+TEST_DATABASE_URL = make_url(_settings.secret("database_url").get_secret_value()).set(
+    database=TEST_DB_NAME
+)
+TEST_OWNER_URL = make_url(_settings.secret("database_owner_url").get_secret_value()).set(
     database=TEST_DB_NAME
 )
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL.render_as_string(hide_password=False)
 os.environ["DATABASE_OWNER_URL"] = TEST_OWNER_URL.render_as_string(hide_password=False)
-_redis_parts = urlsplit(_settings.redis_url.get_secret_value())
+_redis_parts = urlsplit(_settings.secret("redis_url").get_secret_value())
 os.environ["REDIS_URL"] = urlunsplit(_redis_parts._replace(path=f"/{TEST_REDIS_DB}"))
 get_settings.cache_clear()
 

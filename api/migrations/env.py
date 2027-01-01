@@ -24,7 +24,7 @@ target_metadata = Base.metadata
 
 def _database_url() -> str:
     url = config.attributes.get("database_url")
-    return str(url) if url else get_settings().database_owner_url.get_secret_value()
+    return str(url) if url else get_settings().secret("database_owner_url").get_secret_value()
 
 
 def run_migrations_offline() -> None:

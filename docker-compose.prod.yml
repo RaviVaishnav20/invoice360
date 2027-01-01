@@ -1,0 +1,73 @@
+# The production stack (S-36.8, review M10): `make up-tunnel` starts docker-compose.yml with this
+# file on top. Built images only: no source folders mounted, no reload, no API docs, and the web
+# app built by `next build`. Changing a branch or a file changes nothing until the next
+# `make up-tunnel`, which rebuilds the images.
+
+services:
+  migrate:
+    volumes: !reset []
+
+  api:
+    environment:
+      APP_ENV: production
+    # The image's own command: no --reload.
+    command: !reset null
+    volumes: !override
+      - file-data:/data/files
+      - ${BACKUP_DIR:-./backups}:/backups
+
+  worker:
+    command:
+      - sh
+      - -c
+      - python -m app.config --role worker && exec celery -A app.worker worker -Q pipeline -n pipeline@%h --concurrency ${WORKER_PIPELINE_CONCURRENCY:-2} -l info
+    volumes: !override
+      - file-data:/data/files
+
+  worker-llm:
+    command:
+      - sh
+      - -c
+      - python -m app.config --role worker && exec celery -A app.worker worker -Q llm -n llm@%h --concurrency ${WORKER_LLM_CONCURRENCY:-2} -l info
+    volumes: !override
+      - file-data:/data/files
+
+  worker-maintenance:
+    command:
+      - sh
+      - -c
+      - python -m app.config --role maintenance && exec celery -A app.worker worker -Q maintenance -n maintenance@%h --concurrency ${WORKER_MAINTENANCE_CONCURRENCY:-1} -l info
+    volumes: !override
+      - file-data:/data/files
+      - ${BACKUP_DIR:-./backups}:/backups
+
+  beat:
+    command:
+      - sh
+      - -c
+      - python -m app.config --role beat && exec celery -A app.worker beat -l info --schedule /tmp/celerybeat-schedule
+    volumes: !reset []
+
+  renderer:
+    command:
+      - sh
+      - -c
+      - python -m app.render_service check && exec uvicorn app.render_service:app --host 0.0.0.0 --port 8080
+    volumes: !reset []
+
+  web:
+    build:
+      context: ./web
+      target: runner
+      args:
+        API_INTERNAL_URL: http://api:8000
+        APP_BASE_URL: ${APP_BASE_URL:-}
+    environment: !override
+      API_INTERNAL_URL: http://api:8000
+    volumes: !reset []
+
+  # One-off commands against the production stack run the code in the image, not the checkout.
+  cli:
+    volumes: !override
+      - file-data:/data/files
+      - ${BACKUP_DIR:-./backups}:/backups

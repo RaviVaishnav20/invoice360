@@ -29,7 +29,7 @@ QUEUES = ("pipeline", "llm", "maintenance")
 
 
 def create_celery() -> Celery:
-    broker = get_settings().redis_url.get_secret_value()
+    broker = get_settings().secret("redis_url").get_secret_value()
     tasks = [
         "app.pipeline.tasks",
         "app.pipeline.stuck",

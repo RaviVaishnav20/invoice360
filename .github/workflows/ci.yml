@@ -15,7 +15,7 @@ permissions:
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -26,6 +26,8 @@ jobs:
         run: make lint
       - name: Test
         run: make test
+      - name: Build the production images (next build)
+        run: make build-prod
       - name: Security audit
         run: make audit
       - name: Stop services

@@ -9,6 +9,9 @@
 # test accounts can be seeded or sign in. Beat isn't started (no Gmail sync or scheduled jobs), and
 # BACKUP_DIR is a throwaway folder, so a backup there never replaces the real one.
 #
+# It runs the production stack (S-36.8): the images `make up-tunnel` runs, built by `next build`,
+# as a normal user, with each service's own secrets only.
+#
 #   infra/e2e.sh [playwright arguments]     e.g. infra/e2e.sh e2e/admin.spec.ts
 #   E2E_KEEP=1 infra/e2e.sh                 leave the stack up afterwards, to look at a failure
 set -eu
@@ -24,7 +27,9 @@ BACKUP_DIR="$(mktemp -d)"
 export BACKUP_DIR
 PASSWORD="$(openssl rand -hex 24)"
 
-compose() { docker compose -p "$PROJECT" "$@"; }
+compose() { docker compose -p "$PROJECT" -f docker-compose.yml -f docker-compose.prod.yml "$@"; }
+
+infra/settings-env.sh
 
 finish() {
   status=$?
@@ -42,7 +47,7 @@ trap 'exit 130' INT TERM
 
 echo "Starting the e2e stack ($PROJECT)..."
 compose up -d --build --quiet-build --wait db redis
-compose up -d --build --quiet-build api worker worker-llm worker-maintenance web
+compose up -d --build --quiet-build api worker worker-llm worker-maintenance renderer web
 
 # The API applies migrations as it starts; wait until it answers.
 tries=0

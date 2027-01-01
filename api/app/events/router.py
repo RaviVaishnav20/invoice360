@@ -82,7 +82,7 @@ async def status_stream(
     heartbeat: float = HEARTBEAT_SECONDS,
 ) -> AsyncGenerator[str]:
     """Server-sent events for one user until their session ends (or the client goes away)."""
-    client = aioredis.Redis.from_url(get_settings().redis_url.get_secret_value())
+    client = aioredis.Redis.from_url(get_settings().secret("redis_url").get_secret_value())
     pubsub = client.pubsub()
     try:
         await pubsub.subscribe(user_channel(user_id))

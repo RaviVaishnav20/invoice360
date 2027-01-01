@@ -262,3 +262,11 @@ From the full scan of 2026-12-27 (each needs its own story):
   arrives, instead of waiting for the admin (S-36.7).
 - A Gmail search over the AI budget shows "Couldn't sort these emails"; say the budget is used up
   instead (S-36.7).
+- The full `make e2e` run fails 7 phone tests that pass on their own (back-to-origin, mark-receipts,
+  password-source, split-order, statement-parts). The Upload panel lists the 20 newest batches, and
+  the batches the upload tests add during the run push the seeded ones off that first page. The
+  tests should open their seeded document by address, or the seed should reload before each spec
+  (S-36.8).
+- The Chromium seccomp profile (`infra/chromium-seccomp.json`) is Docker's default of 2027-01; take
+  Docker's new default and add `chroot`, `clone`, `setns`, `unshare` again when Docker changes it
+  (S-36.8).
