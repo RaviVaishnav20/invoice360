@@ -1519,7 +1519,7 @@ Review.
 
 ### S-36.7 Trusted senders, private data and sign-in limits
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §11, §13 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §11, §13 ·
 **Files:** `app.google.sender_rules`, `app.registry.redact`, `app.registry.generator`,
 `app.registry.proposals`, `app.statements.merchants`, `app.budget.service`, `app.auth`
 
