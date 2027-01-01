@@ -1471,7 +1471,7 @@ each top-up once per real charge.
 
 ### S-36.5 Transfers, instalments and refunds counted once
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §10 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §10 ·
 **Files:** `app.statements.transfers`, `app.statements.reclassify`, `app.statements.classify`,
 `app.matching.engine`
 
