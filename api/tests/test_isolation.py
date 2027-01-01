@@ -181,7 +181,9 @@ def report_scope(session: UserDB) -> dict[str, str | None]:
 def test_signed_in_requests_are_scoped_to_the_user(db: Session) -> None:
     user = make_user(db)
     settings = get_settings()
-    token = SessionStore(get_redis(), settings.session_ttl_seconds).create(user.id)
+    token = SessionStore(
+        get_redis(), settings.session_ttl_seconds, settings.session_max_age_seconds
+    ).create(user.id)
     with TestClient(probe) as client:
         assert client.get("/scope").status_code == 401
         client.cookies.set(settings.session_cookie_name, token)

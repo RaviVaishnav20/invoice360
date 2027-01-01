@@ -30,6 +30,10 @@ The call is best effort: when it fails the page stays usable without labels (`la
 `failed`), and nothing is ticked. Running it twice on the same page changes nothing: the second
 run finds the page already `done`.
 
+The quick read counts against the user's AI budget (S-36.7): once this month's cost has reached
+it, no call is made and the page is `failed` the same way, for a search the user started as for
+sync.
+
 Email contents are personal data: they are never logged, only counts and ids. Amounts stay
 strings (two decimals), never floats.
 """
@@ -48,6 +52,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.budget import service as ai_budget
 from app.config import Stage, get_settings
 from app.db import user_session
 from app.google import grouping, importing, sender_rules
@@ -265,6 +270,7 @@ class _Work:
     ids: list[uuid.UUID]
     emails: list[Email]
     accounts: list[OwnAccount]
+    over_budget: bool = False
 
 
 def _prepare(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> _Work | None:
@@ -298,7 +304,8 @@ def _prepare(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> _Work | No
                 )
             )
         ]
-        return _Work([r.id for r in rows], [Email.of(r) for r in rows], accounts)
+        over_budget = bool(rows) and ai_budget.budget_reached(db, user_id)
+        return _Work([r.id for r in rows], [Email.of(r) for r in rows], accounts, over_budget)
 
 
 def _finish(
@@ -430,6 +437,10 @@ def label_page(user_id: uuid.UUID, session_id: uuid.UUID, page: int) -> list[uui
     if work is None:
         return []
     labels: dict[uuid.UUID, dict[str, Any]] = {}
+    if work.over_budget:
+        log.info("email labels skipped: session=%s page=%d: AI budget reached", session_id, page)
+        _finish(user_id, session_id, page, None, work.accounts)
+        return []
     if work.emails:
         try:
             prompt = load_prompt(get_settings().schemas_path)

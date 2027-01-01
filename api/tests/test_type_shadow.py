@@ -31,6 +31,7 @@ from app.models import (
 )
 from app.models.invoice import REVIEW_REVIEWED
 from app.registry import shadow
+from app.registry.admin import activate, system_session
 from app.registry.generator import record_failure
 from app.registry.proposals import count_failure
 from app.registry.seed import seed_types
@@ -511,7 +512,10 @@ def test_a_switch_on_notifies_admins_and_is_audited(db: Session, people: tuple[U
     admin, user = people
     proposal_id = make_proposal(db, ProposalStatus.TESTING, 0)
     version_id = draft_for(proposal_id)
-    assert shadow.save_outcome(proposal_id, version_id, GateOutcome(True, []), [])
+    saved = shadow.save_outcome(
+        proposal_id, version_id, GateOutcome(True, []), [], [admin.id, user.id]
+    )
+    assert saved == ProposalStatus.ACTIVE
 
     [notice] = notifications_of(admin)
     assert notice.title == "New invoice type active: Spinneys AE · UAE (v1)"
@@ -528,5 +532,36 @@ def test_a_switch_on_notifies_admins_and_is_audited(db: Session, people: tuple[U
 def test_a_failed_test_sends_no_switch_on_notice(db: Session, people: tuple[User, User]) -> None:
     proposal_id = make_proposal(db, ProposalStatus.TESTING, 0)
     version_id = draft_for(proposal_id)
-    assert shadow.save_outcome(proposal_id, version_id, GateOutcome(False, [VALIDATORS]), [])
+    saved = shadow.save_outcome(
+        proposal_id, version_id, GateOutcome(False, [VALIDATORS]), [], [u.id for u in people]
+    )
+    assert saved == ProposalStatus.TESTING
     assert notifications_of(people[0]) == []
+
+
+def test_one_users_samples_wait_for_an_admin(db: Session, people: tuple[User, User]) -> None:
+    """S-36.7: a draft that passes with every sample from one user isn't switched on; the admin
+    is asked, and switching it on from the type's page makes the proposal active."""
+    admin, user = people
+    proposal_id = make_proposal(db, ProposalStatus.TESTING, 0)
+    version_id = draft_for(proposal_id)
+    saved = shadow.save_outcome(
+        proposal_id, version_id, GateOutcome(True, []), [], [user.id, user.id]
+    )
+    assert saved == ProposalStatus.APPROVAL
+
+    db.expire_all()
+    assert db.get_one(TypeProposal, proposal_id).status == ProposalStatus.APPROVAL.value
+    assert not db.get_one(InvoiceTypeVersion, version_id).is_active
+    assert db.scalars(select(AuditLog).where(AuditLog.action == "type.auto_activate")).all() == []
+    [notice] = notifications_of(admin)
+    assert notice.title == "Invoice type waiting for approval: Spinneys AE · UAE (v1)"
+    assert notice.link == f"/invoice-types/{KEY}"
+    assert notifications_of(user) == []
+
+    with system_session() as system:
+        activate(system, KEY, 1)
+        system.commit()
+    db.expire_all()
+    assert db.get_one(TypeProposal, proposal_id).status == ProposalStatus.ACTIVE.value
+    assert db.get_one(InvoiceTypeVersion, version_id).is_active

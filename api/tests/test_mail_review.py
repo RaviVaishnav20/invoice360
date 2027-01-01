@@ -4,6 +4,7 @@ isolation and the admin. Gmail is never called: `FakeGmail` answers instead."""
 
 import base64
 import datetime as dt
+import email.utils
 import json
 import uuid
 from collections.abc import Iterator
@@ -27,6 +28,7 @@ from app.google.gmail import (
     MESSAGES_URL,
     GmailRateLimited,
     QuotaBudget,
+    dmarc_pass,
     parse_message,
 )
 from app.google.oauth import TOKEN_URL, GoogleError
@@ -74,6 +76,18 @@ PLAIN_PDF = pdf_bytes(encrypted=False)
 LOCKED_PDF = pdf_bytes(encrypted=True)
 
 
+def gmail_auth(sender: str, dmarc: str = "pass") -> dict[str, str]:
+    """The `Authentication-Results` header Gmail adds to mail from `sender` (S-36.7)."""
+    domain = email.utils.parseaddr(sender)[1].rpartition("@")[2].lower()
+    return {
+        "name": "Authentication-Results",
+        "value": (
+            f"mx.google.com; dkim=pass header.i=@{domain}; spf=pass smtp.mailfrom={domain}; "
+            f"dmarc={dmarc} (p=REJECT sp=REJECT dis=NONE) header.from={domain}"
+        ),
+    }
+
+
 def gmail_message(index: int) -> dict[str, Any]:
     """Message `m000`... : every third has a PDF (every sixth an encrypted one), every fifth an
     HTML body only."""
@@ -109,6 +123,7 @@ def gmail_message(index: int) -> dict[str, Any]:
             "headers": [
                 {"name": "From", "value": f"Shop {index} <Billing@Shop{index}.ae>"},
                 {"name": "Subject", "value": f"Your invoice {index}"},
+                gmail_auth(f"Billing@Shop{index}.ae"),
             ],
             "parts": parts,
         },
@@ -515,6 +530,42 @@ def test_parsing_handles_encoded_headers_small_inline_pdfs_and_long_bodies() -> 
     assert message.body_text is not None and len(message.body_text) == MAX_BODY_CHARS
     [attachment] = message.attachments
     assert attachment.is_pdf and attachment.attachment_id is None and attachment.data == LOCKED_PDF
+
+
+SENDER = "bills@noon.com"
+GMAIL_PASS = gmail_auth(SENDER)["value"]
+
+
+@pytest.mark.parametrize(
+    ("values", "sender", "verified"),
+    [
+        ([GMAIL_PASS], SENDER, True),
+        ([GMAIL_PASS.upper()], SENDER, True),
+        ([GMAIL_PASS], "Bills@NOON.com", True),
+        ([], SENDER, False),
+        ([gmail_auth(SENDER, dmarc="fail")["value"]], SENDER, False),
+        ([gmail_auth(SENDER, dmarc="none")["value"]], SENDER, False),
+        # DMARC passed for another domain than the From address's.
+        ([gmail_auth("x@evil.com")["value"]], SENDER, False),
+        # Only Gmail's own header counts, and Gmail's is the first.
+        ([GMAIL_PASS.replace("mx.google.com", "mx.evil.com")], SENDER, False),
+        ([gmail_auth(SENDER, dmarc="fail")["value"], GMAIL_PASS], SENDER, False),
+        ([GMAIL_PASS], None, False),
+        (["mx.google.com; dkim=pass header.i=@noon.com; spf=pass"], SENDER, False),
+    ],
+)
+def test_the_sender_is_verified_only_by_gmails_dmarc_pass(
+    values: list[str], sender: str | None, verified: bool
+) -> None:
+    headers: list[dict[str, Any]] = [{"name": "Authentication-Results", "value": v} for v in values]
+    assert dmarc_pass(headers, sender) is verified
+
+
+def test_a_parsed_message_says_whether_its_sender_is_verified() -> None:
+    raw = gmail_message(1)
+    assert parse_message(raw).sender_verified
+    raw["payload"]["headers"] = raw["payload"]["headers"][:2]  # no Authentication-Results
+    assert not parse_message(raw).sender_verified
 
 
 def test_a_page_is_never_saved_twice(

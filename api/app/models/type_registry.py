@@ -87,6 +87,8 @@ class ProposalStatus(StrEnum):
     COLLECTING = "collecting"  # waiting for enough samples
     GENERATING = "generating"
     TESTING = "testing"
+    # S-36.7: passed its test, but its samples all came from one user: an admin switches it on.
+    APPROVAL = "approval"
     ACTIVE = "active"  # its generated type switched on
     FAILED = "failed"  # gave up after repeated failures
 
@@ -177,8 +179,6 @@ class InvoiceTypeVersion(Base):
     prompt: Mapped[str] = mapped_column(Text)
     schema_ext: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # type extension layer
     detection_hints: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
-    # PII-redacted extracted JSON, never raw documents (§5.4).
-    few_shots: Mapped[list[Any]] = mapped_column(JSONB, server_default="[]")
     column_mapping: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # statements (M6)
     model_pref: Mapped[str | None] = mapped_column(String(64))
     # Where it came from: `types/<key>/v<n>` for seeded files; None for generated versions.

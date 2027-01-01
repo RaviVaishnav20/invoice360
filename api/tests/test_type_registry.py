@@ -366,7 +366,7 @@ def test_a_saved_version_never_changes(seeded: Session) -> None:
         db.execute(
             update(InvoiceTypeVersion)
             .where(InvoiceTypeVersion.id == version_id)
-            .values(few_shots=[{"x": 1}])
+            .values(model_pref="gpt")
         )
     db.rollback()
 

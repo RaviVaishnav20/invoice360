@@ -13,6 +13,12 @@ Once the month's cost reaches the budget:
   from where it stopped once the user is under budget again.
 - **Single uploads continue**: a one-file upload, a scan, a share or a Shortcut.
 - **The user and the admins are notified**, once a month (`notify_reached`).
+- **A Gmail search's quick read** isn't made (`app.google.label`, S-36.7): the page is listed
+  without AI sorting, for the user to tick.
+
+A budget needs every cost to be known (S-36.7): a call to a deployment without a price in
+`LLM_PRICES` is logged with no cost and would never add up to the budget, so no budget can be set
+while a configured deployment has none (`unpriced_models`).
 
 Paused documents go on from the stage they waited before (`resume_user`) when the user is under
 budget again: the admin raised or removed the budget, or a new month began. `budget.resume_paused`
@@ -31,6 +37,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_sessionmaker, user_session
 from app.documents.states import transition
 from app.models import (
@@ -80,6 +87,12 @@ def month_bounds(month: dt.date) -> tuple[dt.datetime, dt.datetime]:
     start = dt.datetime.combine(month, dt.time(), BUDGET_TZ)
     end = dt.datetime.combine(next_month(month), dt.time(), BUDGET_TZ)
     return start, end
+
+
+def unpriced_models() -> list[str]:
+    """The configured deployments with no price in `LLM_PRICES`, sorted."""
+    settings = get_settings()
+    return sorted(settings.configured_deployments() - settings.llm_prices.keys())
 
 
 def month_cost(db: Session, user_id: uuid.UUID, month: dt.date | None = None) -> Decimal:

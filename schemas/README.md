@@ -148,9 +148,9 @@ Never change a version that has been used. Add a new version instead. There are 
   - `type_prompt.md`: the generated version's system prompt: the generic rules with
     `{display_name}` and `{merchant_rules}` filled in, keeping `{category}` and `{region_rules}`
     for the extract stage.
-  Drafts are saved as an `origin = generated` type's next version, switched off, with few-shot
-  examples stored as redacted extracted JSON (customer names, addresses, phones, emails and long
-  digit runs removed), never images.
+  Drafts are saved as an `origin = generated` type's next version, switched off. The generator
+  sees the samples as redacted extracted JSON (customer names, addresses, phones, emails, Emirates
+  IDs, PANs and card or account numbers removed), never images; no example is stored (S-36.7).
 - `generator/improve/v1/improve.md`: added to the generator's user message when a generated type
   is improved from user corrections (S-11.5, `app.registry.improve`). Code fills in `{version}`,
   `{current_rules}` (the current version's merchant rules) and `{corrected_fields}` (field names

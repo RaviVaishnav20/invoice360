@@ -339,7 +339,6 @@ def _ensure_version(db: Session, type_: InvoiceType, seed: SeedVersion, report: 
                 prompt=seed.prompt,
                 schema_ext=seed.schema_ext,
                 detection_hints=seed.hints,
-                few_shots=[],
                 source=seed.source,
                 source_sha256=seed.sha256,
             )

@@ -256,3 +256,9 @@ From the full scan of 2026-12-27 (each needs its own story):
   (UX check of 2026-12-31).
 - Read the printed time on invoices and receipts (a new base schema version), so the near-duplicate
   check can tell two equal purchases on one day apart by time, not only by line items (S-36.4).
+- `merchant_categories` is still a global cache keyed by merchant names, which for transfers can
+  be a person's name: make it per user like `merchant_aliases` (S-36.7).
+- A generated type waiting in `approval` could switch on by itself once a second user's sample
+  arrives, instead of waiting for the admin (S-36.7).
+- A Gmail search over the AI budget shows "Couldn't sort these emails"; say the budget is used up
+  instead (S-36.7).

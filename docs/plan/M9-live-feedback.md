@@ -1519,7 +1519,7 @@ Review.
 
 ### S-36.7 Trusted senders, private data and sign-in limits
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §11, §13 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §11, §13 ·
 **Files:** `app.google.sender_rules`, `app.registry.redact`, `app.registry.generator`,
 `app.registry.proposals`, `app.statements.merchants`, `app.budget.service`, `app.auth`
 
@@ -1527,15 +1527,15 @@ Review.
 change my data or leak it.
 
 **Tasks**
-- [ ] "Always process" applies only when Gmail's own `Authentication-Results` header shows DMARC
+- [x] "Always process" applies only when Gmail's own `Authentication-Results` header shows DMARC
   pass; otherwise the email goes to review [M14].
-- [ ] Redaction catches spaced and dashed card numbers, Emirates IDs and PANs; `few_shots` is no
+- [x] Redaction catches spaced and dashed card numbers, Emirates IDs and PANs; `few_shots` is no
   longer stored and existing rows are cleared by a migration; payee names are cached per user [M13].
-- [ ] A generated type switches on only with samples from two different users or an admin's
+- [x] A generated type switches on only with samples from two different users or an admin's
   approval [M12].
-- [ ] A budget can't be set while a configured model has no price, and manual Gmail searches count
+- [x] A budget can't be set while a configured model has no price, and manual Gmail searches count
   against it [M15].
-- [ ] Sessions have an absolute limit as well as the idle one [L1].
+- [x] Sessions have an absolute limit as well as the idle one [L1].
 
 **Acceptance criteria:** pytest: a spoofed always-process email without DMARC pass waits for
 review; `redact()` masks `4111 1111 1111 1111`, `784-1990-1234567-1` and an Indian PAN; isolation

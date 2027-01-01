@@ -277,6 +277,7 @@ def _message_row(
         "thread_id": message.thread_id,
         "from_name": message.from_name,
         "from_email": message.from_email,
+        "sender_verified": message.sender_verified,
         "subject": message.subject,
         "sent_at": message.sent_at,
         "snippet": message.snippet,

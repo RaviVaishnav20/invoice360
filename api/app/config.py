@@ -143,6 +143,8 @@ class Settings(BaseSettings):
     # --- Sign-in (architecture §13) ---
     session_cookie_name: str = "i360_session"
     session_ttl_seconds: int = 60 * 60 * 24 * 7  # sliding: renewed on each request
+    # S-36.7: a session ends this long after sign-in, however often it is used.
+    session_max_age_seconds: int = Field(default=60 * 60 * 24 * 30, ge=60)
     login_max_failures: int = 5  # per email and client IP
     login_max_failures_all_ips: int = Field(default=50, ge=1)  # per email, from every address
     login_lockout_seconds: int = 15 * 60
@@ -441,6 +443,16 @@ class Settings(BaseSettings):
             self, f"llm_{stage.value}_fallback_model_class"
         ) or getattr(self, f"llm_{stage.value}_model_class")
         return provider, self.class_deployment(provider, model_class)
+
+    def configured_deployments(self) -> set[str]:
+        """Every deployment a stage may call: its model and its fallback's."""
+        found: set[str] = set()
+        for stage in Stage:
+            found.add(self.stage_model(stage)[1])
+            fallback = self.stage_fallback(stage)
+            if fallback is not None:
+                found.add(fallback[1])
+        return found
 
 
 def parse_database_url(value: SecretStr) -> URL:

@@ -218,10 +218,11 @@ def people(monkeypatch: pytest.MonkeyPatch, seeded: Session) -> tuple[User, User
 Owned = list[tuple[User, uuid.UUID]]
 
 
-def documents_of_v1(people: tuple[User, User, User]) -> Owned:
-    """Five documents read with Spinneys v1: two samples switch it on, three more follow."""
+def documents_of_v1(people: tuple[User, User, User], owners: list[User] | None = None) -> Owned:
+    """Five documents read with Spinneys v1 (or one for each of `owners`): two samples, from
+    two users, switch it on, the others follow."""
     _, asha, ravi = people
-    owners = [asha, ravi, asha, ravi, asha]
+    owners = owners or [asha, ravi, asha, ravi, asha]
     documents = []
     for n, user in enumerate(owners):
         with signed_in(user.email) as client:  # a different photo each time: no duplicates
@@ -305,7 +306,7 @@ def test_after_five_corrections_a_better_version_switches_on(
     assert request["context"].prompt_version == "generator/improve/v1"
     assert request["context"].user_id is None
     assert "- invoice_no: 5" in request["messages"][0]["content"]
-    assert [shot["extraction"]["invoice_no"] for shot in v2.few_shots] == [CORRECTED] * 5
+    assert CORRECTED in request["messages"][0]["content"]  # the corrected values as examples
 
     # Each corrected document was read with both versions, under its owner.
     compared = reads.requests[calls:]
@@ -364,6 +365,30 @@ def test_a_draft_that_is_not_better_stays_a_draft(
     kind, title = notices(seeded, admin)[-1]
     assert kind == "warning"
     assert title == "Invoice type improvement kept as a draft: Spinneys tax invoice · UAE (v2)"
+    assert spinneys(seeded).improving_at is None
+
+
+def test_one_users_corrections_wait_for_an_admin(
+    monkeypatch: pytest.MonkeyPatch, people: tuple[User, User, User], seeded: Session
+) -> None:
+    """S-36.7: a better draft made only from one user's corrections stays a draft, and the
+    admins are asked to check it."""
+    admin, asha, ravi = people
+    read_by_version(monkeypatch, {V2: numbered(CORRECTED)})  # v2 reads it right
+    fake_generate(monkeypatch)
+    documents = documents_of_v1(people, [asha, ravi, asha, asha, asha, asha])
+    for user, document_id in documents:
+        if user.id == asha.id:
+            correct(user, document_id)
+
+    v1, v2 = versions(seeded)
+    assert v1.is_active
+    assert not v2.is_active and v2.activation is None
+    assert (v2.eval_scores or {})["better"] is True
+    assert notices(seeded, admin)[-1] == (
+        "info",
+        "Invoice type improvement waiting for approval: Spinneys tax invoice · UAE (v2)",
+    )
     assert spinneys(seeded).improving_at is None
 
 

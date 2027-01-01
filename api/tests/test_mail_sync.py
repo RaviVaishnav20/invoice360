@@ -46,6 +46,7 @@ from tests.test_mail_review import (  # noqa: F401 - fixtures used by name
     clock,
     connect,
     gmail,
+    gmail_auth,
     gmail_message,
 )
 
@@ -563,6 +564,57 @@ def test_an_always_process_senders_new_email_is_imported_with_no_click(
     assert note.body == (
         "Review them on the Email tab. 1 from senders you always process is being imported."
     )
+
+
+GMAIL_FAIL = gmail_auth("billing@shop3.ae", dmarc="fail")
+FORGED_PASS = gmail_auth("billing@shop3.ae")  # written by the sender, below Gmail's own
+
+
+@pytest.mark.parametrize(
+    "auth",
+    [
+        pytest.param([], id="no-result"),
+        pytest.param([GMAIL_FAIL], id="dmarc-fail"),
+        pytest.param([GMAIL_FAIL, FORGED_PASS], id="forged-pass-below-gmails"),
+        pytest.param(
+            [{**FORGED_PASS, "value": FORGED_PASS["value"].replace("mx.google.com", "mx.evil")}],
+            id="not-gmails",
+        ),
+    ],
+)
+def test_a_faked_always_process_email_waits_for_review(
+    mailbox: SyncGmail,
+    asha: User,
+    asha_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    auth: list[dict[str, str]],
+) -> None:
+    """S-36.7: anyone can write an always-process sender's address. Without DMARC pass in Gmail's
+    own header the email is neither processed nor ticked: it waits in the new emails for review."""
+    monkeypatch.setattr(tasks, "IMPORT_PROCESSED", True)
+    monkeypatch.setattr(importing, "render_email", FakeRender())
+    account = connect_synced(asha.id)
+    response = asha_client.put(
+        "/mail/sender-rules", json={"sender": "billing@shop3.ae", "rule": "always_process"}
+    )
+    assert response.status_code == 200
+    headers = mailbox.messages[3]["payload"]["headers"]
+    headers[:] = [h for h in headers if h["name"] != "Authentication-Results"] + auth
+    mailbox.add(3)
+    fake_email_label(monkeypatch, {"items": [label(1, "promotion")]})
+
+    tasks.sync_account_task(str(asha.id), str(account))
+
+    [row] = synced(asha.id)
+    assert (row.decision, row.decided_by, row.ticked, row.sender_verified) == (
+        None,
+        None,
+        False,
+        False,
+    )
+    assert documents(asha.id) == []
+    listed = asha_client.get("/mail/sync/new").json()["messages"]
+    assert [(m["gmail_message_id"], m["decision"]) for m in listed] == [("m003", None)]
 
 
 def test_a_failed_quick_read_still_lists_and_notifies(

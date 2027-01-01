@@ -439,6 +439,27 @@ def test_a_fetched_page_is_labelled_and_the_api_shows_labels_and_ticks(
     assert asha_client.get(f"/mail/sessions/{session['id']}").json()["label_status"] == "done"
 
 
+def test_a_search_over_the_ai_budget_makes_no_quick_read(
+    monkeypatch: pytest.MonkeyPatch,
+    gmail: FakeGmail,
+    asha: User,
+    asha_client: TestClient,
+    account: uuid.UUID,
+) -> None:
+    """S-36.7 (REVIEW M15): a search the user starts counts against their AI budget. Once it is
+    reached, the page is listed without AI sorting and no call is made."""
+    from app.budget import service as ai_budget
+
+    router = fake_email_label(monkeypatch)
+    monkeypatch.setattr(ai_budget, "budget_reached", lambda db, user_id: user_id == asha.id)
+    session = search(asha_client, account)
+    assert session["status"] == "ready"
+    assert session["label_status"] == "failed"
+    assert router.requests == []
+    messages = page(asha_client, session["id"], 1)["messages"]
+    assert messages and all(m["label"] is None and not m["ticked"] for m in messages)
+
+
 def test_the_stage_is_email_label(monkeypatch: pytest.MonkeyPatch, asha: User) -> None:
     stages: list[Stage] = []
     router = fake_email_label(monkeypatch, RECORDED["answer"])

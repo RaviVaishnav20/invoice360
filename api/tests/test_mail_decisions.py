@@ -33,6 +33,7 @@ from tests.test_mail_review import (  # noqa: F401 - fixtures used by name
     clock,
     connect,
     gmail,
+    gmail_auth,
     load_ahead,
     page,
     search,
@@ -75,6 +76,8 @@ def send_as(gmail: FakeGmail, index: int, sender: str) -> None:
     """Make message `index` come from `sender`."""
     headers = gmail.messages[index]["payload"]["headers"]
     headers[0] = {"name": "From", "value": sender}
+    headers[:] = [h for h in headers if h["name"] != "Authentication-Results"]
+    headers.append(gmail_auth(sender))
 
 
 # --- Process, skip, undo ---

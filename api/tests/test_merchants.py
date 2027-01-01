@@ -41,6 +41,7 @@ from app.statements.merchants import (
     tidy,
 )
 from tests.helpers import make_user, signed_in
+from tests.isolation import assert_isolated
 from tests.pipeline_helpers import fake_merchant
 from tests.test_statement_checks import open_statement, row_body
 from tests.test_statement_overlap import page, rows_of, upload_statement
@@ -341,8 +342,9 @@ def name(user_id: uuid.UUID, statement_id: uuid.UUID, *, use_ai: bool = True) ->
         ]
 
 
-def cache() -> dict[str, tuple[str | None, str | None]]:
-    with system_session() as db:
+def cache(user_id: uuid.UUID) -> dict[str, tuple[str | None, str | None]]:
+    """The user's cached answers, as their own session sees them."""
+    with user_session(user_id) as db:
         return {a.pattern: (a.merchant, a.location) for a in db.scalars(select(MerchantAlias))}
 
 
@@ -377,12 +379,17 @@ def test_unknown_texts_go_to_one_batched_call_and_are_cached(
     user = router.requests[0]["messages"][0]["content"]
     assert "1: CAFE NERO | Dubai, AE, pos" in user and "2: INTEREST CHARGED" in user
     assert router.requests[0]["context"].prompt_version == "merchants/v1"
-    assert cache() == {"cafe nero": ("Cafe Nero", None), "interest charged": (None, None)}
+    assert cache(asha.id) == {
+        "cafe nero": ("Cafe Nero", None),
+        "interest charged": (None, None),
+    }
 
-    # Another user's rows come from the cache: no second call.
+    # S-36.7: the cache is per user, so another user's texts are asked about for them.
     other = statement_with(ben.id, ["CAFE NERO 0099 DUBAI AE", "INTEREST CHARGED"])
-    assert name(ben.id, other) == [("Cafe Nero", None, "alias"), (None, None, "none")]
-    assert len(router.requests) == 1
+    assert name(ben.id, other) == [("Cafe Nero", None, "ai"), (None, None, "none")]
+    assert len(router.requests) == 2
+    assert router.requests[1]["context"].user_id == ben.id
+    assert cache(ben.id) == cache(asha.id)
 
 
 def test_only_the_merchant_text_is_sent(monkeypatch: pytest.MonkeyPatch, asha: User) -> None:
@@ -407,7 +414,7 @@ def test_a_failed_call_keeps_the_text_and_a_later_run_asks_again(
     fake_merchant(monkeypatch, LLMProviderError("down"))
     statement_id = statement_with(asha.id, ["CAFE NERO JBR DUBAI AE"])
     assert name(asha.id, statement_id) == [("Cafe Nero", "Jumeirah Beach Residence", "text")]
-    assert cache() == {}
+    assert cache(asha.id) == {}
 
     router = fake_merchant(
         monkeypatch, {"items": [{"item": 1, "name": "Caffè Nero", "location": None}]}
@@ -442,22 +449,43 @@ def test_naming_again_adds_no_rows_and_changes_nothing(
     ]
     with user_session(asha.id) as db:
         assert db.scalar(select(func.count()).select_from(Transaction)) == 2
-    assert len(cache()) == 1
+    assert len(cache(asha.id)) == 1
 
 
-def test_users_read_the_cache_but_cant_write_it(asha: User) -> None:
-    with system_session() as db:
-        db.add(MerchantAlias(pattern="cafe nero", merchant="Cafe Nero"))
-        db.commit()
+def make_alias(db: Session, user_id: uuid.UUID) -> uuid.UUID:
+    alias = MerchantAlias(user_id=user_id, pattern="rahul kumar", merchant="Rahul Kumar")
+    db.add(alias)
+    db.flush()
+    return alias.id
+
+
+def test_merchant_aliases_are_isolated(clean_state: None) -> None:
+    assert_isolated("merchant_aliases", make_alias)
+
+
+def test_a_users_payee_names_are_theirs_alone(asha: User, ben: User) -> None:
+    """Isolation (S-36.7): the names a user's transfers paid are cached for that user only. Ben
+    can't read, change, delete or add to Asha's cache, nor can the system session read it."""
     with user_session(asha.id) as db:
-        assert db.scalar(select(func.count()).select_from(MerchantAlias)) == 1
-        with pytest.raises(DBAPIError):
-            db.execute(text("INSERT INTO merchant_aliases (pattern, merchant) VALUES ('x', 'X')"))
-        db.rollback()
+        db.add(MerchantAlias(user_id=asha.id, pattern="rahul kumar", merchant="Rahul Kumar"))
+        db.commit()
+    with user_session(ben.id) as db:
+        assert db.scalar(select(func.count()).select_from(MerchantAlias)) == 0
         db.execute(text("DELETE FROM merchant_aliases"))  # sees no row it may delete
         db.execute(text("UPDATE merchant_aliases SET merchant = 'Evil'"))
         db.commit()
-    assert cache() == {"cafe nero": ("Cafe Nero", None)}
+        with pytest.raises(DBAPIError):
+            db.execute(
+                text(
+                    "INSERT INTO merchant_aliases (user_id, pattern, merchant) "
+                    "VALUES (:asha, 'x', 'X')"
+                ),
+                {"asha": asha.id},
+            )
+        db.rollback()
+    with system_session() as db:
+        assert db.scalar(select(func.count()).select_from(MerchantAlias)) == 0
+    assert cache(asha.id) == {"rahul kumar": ("Rahul Kumar", None)}
 
 
 # --- End to end ---
