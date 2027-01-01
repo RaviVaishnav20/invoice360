@@ -272,19 +272,24 @@ def triage_document(db: Session, document: Document, storage: Storage | None = N
         ),
     )
 
-    document.triage = {**result, "prompt_version": PROMPT_VERSION}
+    # Built whole, then assigned once: a JSONB dict changed in place after a query has flushed it
+    # is never saved (the "not what you said" mark was lost that way, S-36.6).
+    stored: dict[str, Any] = {**result, "prompt_version": PROMPT_VERSION}
     moved = left_out_reason(db, document.user_id, result)
     if moved is not None:
         result = as_not_a_bill(result, moved)  # the model's own answer stays stored
     kind = answered_kind(result)
+    # Not what the user said: they decide, before it is split or read (S-34.21).
+    why: str | None = None
     if user_kind is not None:
-        document.triage["user_kind"] = user_kind.value
+        stored["user_kind"] = user_kind.value
         if not fits(user_kind, kind):
-            # Not what the user said: they decide, before it is split or read (S-34.21).
-            document.triage[KIND_MISMATCH] = True
+            stored[KIND_MISMATCH] = True
             why = mismatch_reason(user_kind, kind, result.get("not_a_bill_reason"))
-            _settle(db, document, storage, None, DocumentStatus.NEEDS_REVIEW, why)
-            return
+    document.triage = stored
+    if why is not None:
+        _settle(db, document, storage, None, DocumentStatus.NEEDS_REVIEW, why)
+        return
 
     ranges = split_ranges(result, document, pages)
     if ranges:

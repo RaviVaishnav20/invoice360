@@ -55,6 +55,7 @@ from app.models import (
     AuditLog,
     Batch,
     Category,
+    Correction,
     Document,
     DocumentPage,
     DocumentPassword,
@@ -66,6 +67,9 @@ from app.models import (
     Loan,
     Merchant,
     MerchantSource,
+    MergeSignal,
+    MergeState,
+    MergeSuggestion,
     Notification,
     PromptStatus,
     PurchaseNature,
@@ -268,6 +272,9 @@ E2E_YEARLY_PARTS = (
 # upload batch of its own. Rows only: no files, and its parts have no invoices.
 E2E_SPLIT_FILENAME = "e2e-split-order.pdf"
 E2E_SPLIT_PAGES = 4
+# Two photos of one receipt with a "Merge?" suggestion between them (S-36.6): the first's total
+# was corrected, so merging asks first. In an upload batch of its own; rows only, no files.
+E2E_CORRECTED_FILENAME = "e2e-corrected-{n}.jpg"
 # A made-up photo of two receipts on a table, waiting for its receipts to be marked (S-34.12): one
 # per Playwright project, as marking them crops it. In an upload batch of its own, with its files.
 E2E_RECEIPTS_FILENAME = "e2e-two-receipts-{project}.jpg"
@@ -432,6 +439,7 @@ def seed_e2e(db: Session, password: str) -> list[User]:
                 _seed_e2e_yearly_statement(scoped, user.id)
                 _seed_e2e_transfer_prompts(scoped, user.id)
                 _seed_e2e_split_order(scoped, user.id)
+                _seed_e2e_corrected_merge(scoped, user.id, _e2e_merchant(db, E2E_MERCHANT))
                 _seed_e2e_receipts_to_mark(scoped, user.id)
             else:
                 # The admin's own review queue (S-8.3): one invoice, approved by the e2e test.
@@ -903,6 +911,76 @@ def _seed_e2e_split_order(db: Session, user_id: uuid.UUID) -> None:
                 split_last_page=page,
             )
         )
+    db.flush()
+
+
+def _seed_e2e_corrected_merge(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
+    """Replace the batch of two processed photos of one receipt with a "Merge?" suggestion, the
+    first with a corrected total (S-36.6)."""
+    names = [E2E_CORRECTED_FILENAME.format(n=n) for n in (1, 2)]
+    old = select(Document.batch_id).where(
+        Document.user_id == user_id, Document.original_filename.in_(names)
+    )
+    db.execute(delete(Batch).where(Batch.user_id == user_id, Batch.id.in_(old)))
+    db.execute(
+        delete(Document).where(Document.user_id == user_id, Document.original_filename.in_(names))
+    )
+    batch = Batch(user_id=user_id, source_channel="upload")
+    db.add(batch)
+    db.flush()
+    documents = []
+    for n, name in enumerate(names, start=1):
+        document = Document(
+            user_id=user_id,
+            batch_id=batch.id,
+            source_channel="upload",
+            original_filename=name,
+            mime="image/jpeg",
+            size_bytes=1,
+            sha256=hashlib.sha256(f"{user_id}:corrected:{n}".encode()).hexdigest(),
+            status=DocumentStatus.PROCESSED,
+            doc_kind="receipt",
+        )
+        db.add(document)
+        db.flush()
+        invoice = Invoice(
+            user_id=user_id,
+            document_id=document.id,
+            merchant_id=merchant.id,
+            doc_kind="receipt",
+            invoice_no="E2E-C1" if n == 1 else None,
+            date=dt.date(2026, 5, 1),
+            country="AE",
+            currency="AED",
+            grand_total=Decimal("105.00") if n == 1 else None,
+            fx_rate=Decimal(1) if n == 1 else None,
+            grand_total_aed=Decimal("105.00") if n == 1 else None,
+            review_status="reviewed" if n == 1 else "unreviewed",
+            extras={"category": "grocery"},
+        )
+        db.add(invoice)
+        db.flush()
+        if n == 1:
+            db.add(
+                Correction(
+                    user_id=user_id,
+                    invoice_id=invoice.id,
+                    field_path="grand_total",
+                    old_value="150.00",
+                    new_value="105.00",
+                )
+            )
+        documents.append(document)
+    db.add(
+        MergeSuggestion(
+            user_id=user_id,
+            batch_id=batch.id,
+            first_id=documents[0].id,
+            second_id=documents[1].id,
+            signal=MergeSignal.WEAK.value,
+            state=MergeState.SUGGESTED.value,
+        )
+    )
     db.flush()
 
 

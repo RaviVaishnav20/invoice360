@@ -107,6 +107,7 @@ from app.passwords.prompt import (
     submit_password,
 )
 from app.passwords.service import MAX_PASSWORD_LENGTH
+from app.pipeline.save import corrected_documents
 from app.ratelimit import limit_upload
 from app.statements.review import missing_pages
 from app.storage import Storage, get_storage
@@ -260,6 +261,9 @@ class DocumentDetail(DocumentOut):
     # A statement saved without pages the AI model couldn't read (S-34.31): those pages, while
     # they wait for "Retry" or "Continue without"; empty otherwise.
     unread_pages: list[int] = []
+    # Its invoice has the user's corrections, which "Read again as…" replaces: the web asks first
+    # (S-36.6).
+    corrected: bool = False
 
 
 class ReadAsIn(BaseModel):
@@ -435,6 +439,7 @@ def _detail(db: Session, user_id: uuid.UUID, document: Document) -> DocumentDeta
             "mark_receipts_on": mark_target(db, document),
             "looks_like": _looks_like(document),
             "unread_pages": _unread_pages(document),
+            "corrected": document.id in corrected_documents(db, [document.id]),
         }
     )
 

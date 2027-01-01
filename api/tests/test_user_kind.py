@@ -277,6 +277,24 @@ def test_a_mismatch_goes_to_review_saying_so(
     assert detail["events"][-1]["details"]["reason"] == "kind_mismatch"
 
 
+def test_a_mismatch_on_a_transfer_keeps_its_choice(
+    monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
+) -> None:
+    """A transfer receipt is checked against the user's own names, a query of its own: the
+    "not what you said" mark must still be saved, so the document in review has its buttons."""
+    moved = {**triage_fixture("amazon_invoice"), "money_moved": "transfer", "transfer_to": "Omar"}
+    fake_triage(monkeypatch, moved)
+    document_id = upload(asha_client, "other")
+
+    assert status_of(asha.id, document_id) == S.NEEDS_REVIEW
+    document = document_of(asha.id, document_id)
+    assert document.triage is not None
+    assert (document.triage["kind_mismatch"], document.triage["user_kind"]) == (True, "other")
+    assert asha_client.get(f"/documents/{document_id}").json()["looks_like"] == "invoice"
+    response = asha_client.post(f"/documents/{document_id}/keep-kind")
+    assert response.status_code == 200, response.text
+
+
 def test_a_mismatch_is_never_split(
     monkeypatch: pytest.MonkeyPatch, asha: User, asha_client: TestClient
 ) -> None:

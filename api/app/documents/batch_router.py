@@ -40,6 +40,7 @@ from app.documents.merging import (
 )
 from app.documents.source import SourceEmail, gmail_accounts
 from app.models import Batch, DocumentStatus, MergeSignal, MergeSuggestion
+from app.pipeline.save import corrected_documents
 from app.storage import Storage, get_storage
 
 router = APIRouter(prefix="/batches", tags=["batches"], responses={401: {}})
@@ -92,6 +93,9 @@ class BatchDocumentOut(BaseModel):
     # Gmail account it came through. None for an upload. Never the email's body.
     source_email: SourceEmail | None = None
     gmail_account: str | None = None
+    # Its invoice has the user's corrections, which reading it again (merge, split) replaces: the
+    # web asks first (S-36.6).
+    corrected: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -170,6 +174,7 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
         summary.counts[d.status] = summary.counts.get(d.status, 0) + 1
         summary.updated_at = max(summary.updated_at, d.updated_at)
     gmail = gmail_accounts(db, user.id, (d.connected_account_id for d in documents))
+    corrected = corrected_documents(db, (d.id for d in documents))
     return BatchDetail(
         **_out(summary).model_dump(),
         documents=[
@@ -191,6 +196,7 @@ def get_batch_detail(batch_id: uuid.UUID, user: CurrentUser, db: UserDB) -> Batc
                 doc_kind=d.doc_kind,
                 source_email=SourceEmail.model_validate(d.source_email) if d.source_email else None,
                 gmail_account=gmail.get(d.connected_account_id) if d.connected_account_id else None,
+                corrected=d.id in corrected,
                 created_at=d.created_at,
                 updated_at=d.updated_at,
             )

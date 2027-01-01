@@ -40,7 +40,7 @@ import {
 import { applyStatusEvent, type StatusEvent } from "@/lib/events";
 import { timeAgo } from "@/lib/notifications";
 import { partsOf } from "@/lib/splits";
-import { hasReason } from "@/lib/upload";
+import { hasReason, rereadQuestion } from "@/lib/upload";
 import { useDocumentEvents } from "@/lib/use-document-events";
 
 /** A document in these can't be split yet: the API only splits finished documents. */
@@ -369,7 +369,14 @@ function BatchCard({
     else setActionError(result.message);
   }
 
+  /** Merging or splitting reads the document again: ask first when that replaces corrections. */
+  function confirmReread(ids: readonly string[]): boolean {
+    const question = rereadQuestion(detail?.documents ?? [], ids);
+    return question === null || window.confirm(question);
+  }
+
   function answer(suggestion: MergeSuggestion, action: "merge" | "dismiss") {
+    if (action === "merge" && !confirmReread([suggestion.firstId, suggestion.secondId])) return;
     const base = `/batches/${encodeURIComponent(batch.id)}/suggestions`;
     void mergeAction(
       `${action}-${suggestion.id}`,
@@ -378,6 +385,7 @@ function BatchCard({
   }
 
   function split(documentId: string) {
+    if (!confirmReread([documentId])) return;
     void mergeAction(`split-${documentId}`, `/documents/${encodeURIComponent(documentId)}/split`);
   }
 

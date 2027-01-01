@@ -257,7 +257,21 @@ export type RecentDocument = {
   /** The email it was imported from and its Gmail account (S-34.2); null for an upload. */
   sourceEmail?: SourceEmail | null;
   gmailAccount?: string | null;
+  /** Its invoice has the user's corrections, which reading it again replaces (S-36.6). */
+  corrected?: boolean;
 };
+
+/** Asked before a merge, a split or "Read again as…" of a corrected invoice (S-36.6). */
+export const REREAD_QUESTION =
+  "Read it again? Your corrections are replaced by the new reading, and it goes back to Review.";
+
+/** `REREAD_QUESTION` when any of `ids` is a corrected document; null when there's nothing to lose. */
+export function rereadQuestion(
+  documents: readonly Pick<RecentDocument, "id" | "corrected">[],
+  ids: readonly string[],
+): string | null {
+  return documents.some((d) => d.corrected && ids.includes(d.id)) ? REREAD_QUESTION : null;
+}
 
 /** `GET /documents` → its items; rows that don't fit are dropped. */
 export function parseDocumentList(body: unknown): RecentDocument[] {

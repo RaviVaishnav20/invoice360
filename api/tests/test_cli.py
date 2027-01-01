@@ -440,9 +440,12 @@ def test_seed_e2e_invoices_replace_earlier_ones(
     # once (S-34.6); E2E-U-*: invoices with no merchant, opened from the Overview (S-34.9);
     # E2E-NEXT-*: two invoices in review per project, for "Next to fix" (S-34.10); E2E-A*: the
     # Assets sort and filters, and E2E-P*: more than a page of invoices to sort (S-34.13);
-    # E2E-NOON-*: noon orders for the Recurring tab (S-34.16).
+    # E2E-NOON-*: noon orders for the Recurring tab (S-34.16); E2E-C1 and one with no number: two
+    # photos of one receipt with a "Merge?" suggestion, the first corrected (S-36.6).
     assert invoice_nos("e2e-user@example.com") == sorted(
         [
+            "",
+            "E2E-C1",
             *(f"E2E-A{n}" for n in range(1, len(cli.E2E_ASSETS) + 1)),
             *(f"E2E-P{n}" for n in range(1, cli.E2E_PAGING_COUNT + 1)),
             "E2E-1",

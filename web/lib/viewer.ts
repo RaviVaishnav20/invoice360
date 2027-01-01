@@ -54,6 +54,8 @@ export type ViewerDocument = {
   looksLike: UserKind | null;
   /** A statement saved without pages the AI model couldn't read (S-34.31): those pages. */
   unreadPages: number[];
+  /** Its invoice has the user's corrections, which "Read again as…" replaces (S-36.6). */
+  corrected: boolean;
 } & DocumentSource;
 
 /**
@@ -118,6 +120,7 @@ export function parseDocumentDetail(body: unknown): ViewerDocument | null {
     userKind: parseUserKind(d.user_kind),
     looksLike: parseUserKind(d.looks_like),
     unreadPages: pageNumbers(d.unread_pages),
+    corrected: d.corrected === true,
     ...parseDocumentSource(d),
   };
 }

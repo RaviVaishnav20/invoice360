@@ -41,6 +41,7 @@ from tests.pipeline_helpers import (
     triage_fixture,
 )
 from tests.test_documents import stored_files
+from tests.test_invoice_edit import form
 
 S = DocumentStatus
 
@@ -270,6 +271,59 @@ def test_weak_signals_make_a_suggestion_that_can_be_merged(
     # Merging it again is refused: it's no longer open.
     again = asha_client.post(f"/batches/{batch_id}/suggestions/{suggestion['id']}/merge")
     assert again.status_code == 409
+
+
+def correct_total(client: TestClient, document_id: uuid.UUID, total: str) -> uuid.UUID:
+    """The user corrects the total of `document_id`'s invoice on its detail page."""
+    [invoice] = [i for i in invoices_of_client(client) if i["document_id"] == str(document_id)]
+    detail = client.get(f"/invoices/{invoice['id']}").json()
+    response = client.put(f"/invoices/{invoice['id']}", json=form(detail, grand_total=total))
+    assert response.status_code == 200, response.text
+    assert response.json()["review_status"] == "reviewed"
+    return uuid.UUID(invoice["id"])
+
+
+def invoices_of_client(client: TestClient) -> list[dict[str, Any]]:
+    response = client.get("/invoices", params={"limit": 100})
+    assert response.status_code == 200, response.text
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
+
+
+def test_merging_a_corrected_invoice_sends_it_back_to_review(
+    asha: User, asha_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    weak_pair(monkeypatch)
+    batch_id, (first, _) = upload_zip(asha_client, 2)
+    invoice_id = correct_total(asha_client, first, "105.00")
+    detail = asha_client.get(f"/batches/{batch_id}").json()
+    corrected = {d["id"]: d["corrected"] for d in detail["documents"]}
+    assert corrected[str(first)] is True  # the web warns before re-reading it
+    [suggestion] = detail["suggestions"]
+
+    response = asha_client.post(f"/batches/{batch_id}/suggestions/{suggestion['id']}/merge")
+    assert response.status_code == 200, response.text
+
+    # The new reading replaced the correction: it's back in review, not left "reviewed".
+    assert document(asha.id, first).status == S.NEEDS_REVIEW
+    [invoice] = invoices(asha.id)
+    assert invoice.id == invoice_id
+    assert invoice.grand_total == Decimal("200.00")
+    assert (invoice.review_status, invoice.reviewed_at) == ("unreviewed", None)
+    queue = asha_client.get("/invoices", params={"status": "needs_review"}).json()
+    assert [i["id"] for i in queue["items"]] == [str(invoice_id)]
+
+
+def test_an_untouched_invoice_read_again_is_decided_by_its_checks(
+    asha: User, asha_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    weak_pair(monkeypatch)
+    batch_id, (first, _) = upload_zip(asha_client, 2)
+    detail = asha_client.get(f"/batches/{batch_id}").json()
+    assert {d["corrected"] for d in detail["documents"]} == {False}
+    [suggestion] = detail["suggestions"]
+    asha_client.post(f"/batches/{batch_id}/suggestions/{suggestion['id']}/merge")
+    assert document(asha.id, first).status == S.PROCESSED
 
 
 def test_a_dismissed_suggestion_is_gone_and_never_comes_back(
