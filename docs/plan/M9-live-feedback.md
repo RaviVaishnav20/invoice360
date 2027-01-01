@@ -1495,7 +1495,7 @@ a card payment don't change.
 
 ### S-36.6 Corrections that stay
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §7, §8 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §7, §8 ·
 **Files:** `app.pipeline.save`, `app.documents.merging`, `app.pipeline.triage`,
 `app.flights.service`
 
