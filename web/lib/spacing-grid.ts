@@ -30,7 +30,10 @@ const HAIRLINE = new Set(["h", "size"]);
 /** Icons and dots sit inside a control, on its 4px step: `size-3` to `size-6` (12 to 24px). */
 const LARGEST_ICON = 6;
 
-/** Removes the variants in front of a class: `max-md:has-[a:b]:px-3` → `px-3`. */
+/**
+ * Removes the variants in front of a class, such as a breakpoint and a `has-` selector before
+ * `px-3`, leaving `px-3`. (An example class written out here would be built into the CSS.)
+ */
 function withoutVariants(className: string): string {
   let depth = 0;
   let start = 0;

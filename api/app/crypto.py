@@ -19,7 +19,7 @@ def generate_key() -> str:
 
 def _fernet(key: str | None) -> Fernet:
     if key is None:
-        key = get_settings().app_encryption_key.get_secret_value()
+        key = get_settings().secret("app_encryption_key").get_secret_value()
     return Fernet(key)
 
 

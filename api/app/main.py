@@ -10,7 +10,7 @@ from app.admin.router import router as admin_router
 from app.assets.router import router as assets_router
 from app.auth.router import router as auth_router
 from app.categories.router import router as categories_router
-from app.config import get_settings
+from app.config import check
 from app.contracts.router import router as contracts_router
 from app.documents.batch_router import router as batches_router
 from app.documents.router import router as documents_router
@@ -50,8 +50,17 @@ async def validation_error(_: Request, exc: Exception) -> JSONResponse:
 
 
 def create_app() -> FastAPI:
-    get_settings()  # Fail fast, naming any missing or invalid variable.
-    app = FastAPI(title="Invoice 360 API", version="0.1.0")
+    settings = check("api")  # Fail fast, naming any missing or invalid variable.
+    # Docs and the schema only in development (L7): the web app passes /api/* through without a
+    # session, so in production they would list every route to anyone.
+    docs = settings.docs_enabled
+    app = FastAPI(
+        title="Invoice 360 API",
+        version="0.1.0",
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_middleware(SecurityHeaders)
     hide_callback_query_in_access_log()

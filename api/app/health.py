@@ -29,7 +29,7 @@ def _engine() -> Engine:
     settings = get_settings()
     timeout = max(1, int(settings.health_timeout_seconds))
     return create_engine(
-        settings.database_url.get_secret_value(),
+        settings.secret("database_url").get_secret_value(),
         pool_pre_ping=True,
         hide_parameters=True,
         connect_args={"connect_timeout": timeout},
@@ -50,7 +50,7 @@ def check_redis() -> Status:
     settings = get_settings()
     try:
         client = redis.Redis.from_url(
-            settings.redis_url.get_secret_value(),
+            settings.secret("redis_url").get_secret_value(),
             socket_connect_timeout=settings.health_timeout_seconds,
             socket_timeout=settings.health_timeout_seconds,
         )

@@ -80,7 +80,7 @@ class Manifest:
 
 def key_fingerprint(settings: Settings) -> str:
     """Short hash of APP_ENCRYPTION_KEY: tells whether two keys are the same, reveals nothing."""
-    key = settings.app_encryption_key.get_secret_value().encode()
+    key = settings.secret("app_encryption_key").get_secret_value().encode()
     return hashlib.sha256(b"invoice360-backup:" + key).hexdigest()[:16]
 
 
@@ -109,7 +109,7 @@ def _recipient(secret_key: str) -> str:
 
 
 def _database(settings: Settings, database: str | None) -> str:
-    return database or str(parse_database_url(settings.database_owner_url).database)
+    return database or str(parse_database_url(settings.secret("database_owner_url")).database)
 
 
 def _pg_env(settings: Settings, database: str) -> dict[str, str]:
@@ -204,7 +204,7 @@ def backup_status(settings: Settings, now: dt.datetime | None = None) -> BackupS
         last = None
     limit = dt.timedelta(days=settings.backup_interval_days + 1)
     overdue = last is None or (now or dt.datetime.now(dt.UTC)) - last > limit
-    return BackupStatus(settings.backup_key is not None, last, overdue)
+    return BackupStatus(settings.backups_configured, last, overdue)
 
 
 def is_due(path: Path, interval: dt.timedelta, now: dt.datetime | None = None) -> bool:
@@ -382,7 +382,7 @@ def _recreate_database(settings: Settings, database: str) -> None:
 
 
 def _migrate(settings: Settings, database: str) -> None:
-    owner: URL = parse_database_url(settings.database_owner_url).set(database=database)
+    owner: URL = parse_database_url(settings.secret("database_owner_url")).set(database=database)
     cfg = Config(str(API_ROOT / "alembic.ini"))
     cfg.attributes["database_url"] = owner.render_as_string(hide_password=False)
     cfg.attributes["configure_logger"] = False

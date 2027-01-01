@@ -56,10 +56,10 @@ _KINDS = {
 
 def superuser_url(settings: Settings, database: str | None = None) -> URL:
     """URL for POSTGRES_USER on DATABASE_OWNER_URL's server; its database unless one is given."""
-    owner = parse_database_url(settings.database_owner_url)
+    owner = parse_database_url(settings.secret("database_owner_url"))
     return owner.set(
         username=settings.postgres_user,
-        password=settings.postgres_password.get_secret_value(),
+        password=settings.secret("postgres_password").get_secret_value(),
         database=database or owner.database,
     )
 
@@ -138,8 +138,8 @@ def ensure_ownership(conn: psycopg.Connection[tuple[object, ...]], database: str
 def setup(settings: Settings, database: str | None = None) -> int:
     """Roles, then ownership of `database` (DATABASE_OWNER_URL's by default). Returns how many
     objects were handed to app_owner."""
-    owner_url = parse_database_url(settings.database_owner_url)
-    user_url = parse_database_url(settings.database_url)
+    owner_url = parse_database_url(settings.secret("database_owner_url"))
+    user_url = parse_database_url(settings.secret("database_url"))
     # Both passwords are present: Settings checks it.
     passwords = {APP_OWNER_ROLE: str(owner_url.password), APP_USER_ROLE: str(user_url.password)}
     database = database or str(owner_url.database)

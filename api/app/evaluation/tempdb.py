@@ -95,8 +95,10 @@ def temporary_database(name: str | None = None) -> Iterator[str]:
     name = name or database_name()
     _check_name(name)
     settings = get_settings()
-    user_url = make_url(settings.database_url.get_secret_value()).set(database=name)
-    owner_url = make_url(settings.database_owner_url.get_secret_value()).set(database=name)
+    user_url = make_url(settings.secret("database_url").get_secret_value()).set(database=name)
+    owner_url = make_url(settings.secret("database_owner_url").get_secret_value()).set(
+        database=name
+    )
     saved = {key: os.environ.get(key) for key in _ENV}
     storage = Path(tempfile.mkdtemp(prefix="invoice360-eval-files-"))
 

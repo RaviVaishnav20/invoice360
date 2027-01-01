@@ -144,6 +144,8 @@ Access policy (Zero Trust → Access → Applications, e.g. a one-time code sent
    Visitors then get a code by email before they see the sign-in page.
 
 From then on, start the app with `make up-tunnel`; plain `make up` leaves the tunnel stopped.
+`make up-tunnel` and `make up-phone` run the production stack: built images, with no live reload
+([production.md](production.md)). Run the command again after changing the code or `.env`.
 
 Cloudflare's free plan accepts request bodies up to 100 MB, which matches the app's upload limit.
 
@@ -166,7 +168,7 @@ If it doesn't work:
 | Tunnel shows Down (b) | `CLOUDFLARE_TUNNEL_TOKEN` is missing or copied wrong; copy it again from the tunnel |
 | Phone: times out | (a) Laptop firewall, or the laptop's IP changed; check step 1 and 6 |
 | Certificate warning | (a) Caddy has no certificate yet; read `docker compose logs caddy` (a wrong token says so) |
-| Page loads, then stays blank | `APP_BASE_URL` doesn't match the hostname; the dev server only serves its scripts to that hostname. Fix `.env` and run the `make up-…` command again |
+| Page loads, then stays blank | `APP_BASE_URL` doesn't match the hostname; it is built into the web app's image. Fix `.env` and run the `make up-…` command again |
 | Signs in, then back to sign-in | Opened by another address than `APP_BASE_URL` (e.g. `http://` in Safari); use `https://<hostname>` |
 
 ## Install the app

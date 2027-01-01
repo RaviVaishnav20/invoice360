@@ -1706,6 +1706,17 @@ each tab draws.
 - **Sessions and web:** secure cookies, a CSP header, and rate limits on login and uploads. A
   session ends after 7 days without use and 30 days after sign-in however it is used (S-36.7).
 - **Backups:** `pg_dump` + a tar of the storage volume, both encrypted.
+- **Containers (S-36.8):** the public app (`make up-tunnel`, `make up-phone`) runs built images
+  (`docker-compose.prod.yml`: no source mounts, no reload, `next build`). The app containers run as
+  a normal user (uid 10001). None reads `.env` whole: each gets `.env` without its secrets
+  (`infra/settings-env.sh`) and only the secrets its role needs (`app.config.ROLE_SECRETS`,
+  checked at start with `python -m app.config --role …`). Migrations and role setup run in a
+  one-shot `migrate` service, the only one with the superuser password apart from backups.
+  Emails are printed to PDF by a `renderer` service. It runs Chromium's sandbox (seccomp profile
+  `infra/chromium-seccomp.json`) with no secrets, no volumes, a read-only disk and an internal
+  network without internet. API docs and the OpenAPI schema are served only when
+  `APP_ENV=development`. The CSP has no `unsafe-eval` outside development. `cloudflared` is pinned
+  by tag and digest. Setup: `docs/setup/production.md`.
 
 ## 16. Data model
 

@@ -1,7 +1,9 @@
 """Rendering an email to a PDF with headless Chromium (S-32.1, `app.google.render`).
 
 These tests start the real browser (installed in the API image). They prove that nothing the
-email points at is fetched and its scripts don't run, while its own `cid:` images are shown.
+email points at is fetched and its scripts don't run, while its own `cid:` images are shown. They
+run as root in the test container, where Chromium's sandbox can't start; the renderer service runs
+it with the sandbox on and checks that at start (S-36.8, `app.render_service check`).
 """
 
 import datetime as dt
@@ -16,7 +18,7 @@ import pytest
 from PIL import Image
 
 from app.google import render
-from app.google.render import EmailContent, render_email
+from app.google.render import EmailContent
 
 
 class _Spy(BaseHTTPRequestHandler):
@@ -75,6 +77,10 @@ def green_images(pdf: bytes) -> int:
                     r, g, b = pix.pixel(pix.width // 2, pix.height // 2)[:3]
                     count += int(g > 100 and r < 50 and b < 50)
     return count
+
+
+def render_email(content: EmailContent) -> bytes:
+    return render.render_pdf(content, sandbox=False)
 
 
 def test_remote_content_is_blocked_and_scripts_dont_run(spy: str) -> None:

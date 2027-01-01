@@ -5,8 +5,13 @@ with `.get_secret_value()` only where it is used.
 
 `get_settings()` raises `SettingsError` naming every missing or invalid variable. Run
 `python -m app.config` to check the environment: it prints that message and exits 1.
+
+Each service gets only the secrets it needs (S-36.8, `ROLE_SECRETS`): the secret fields are
+optional here, `python -m app.config --role worker` checks that a service has all of its own, and
+`Settings.secret()` names the secret a service was not given instead of failing on `None`.
 """
 
+import argparse
 import datetime as dt
 import re
 import sys
@@ -14,7 +19,7 @@ from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from cryptography.fernet import Fernet
 from pydantic import (
@@ -39,6 +44,44 @@ APP_ADMIN_ROLE = "app_admin"  # reads only the admin_spending_* views (S-15.1)
 
 # An age X25519 secret key, as `age-keygen` prints it (Bech32: upper-case letters and digits).
 _AGE_SECRET_KEY = re.compile(r"AGE-SECRET-KEY-1[0-9A-Z]{58}")
+
+
+SecretName = Literal[
+    "database_url",
+    "database_owner_url",
+    "postgres_password",
+    "redis_url",
+    "app_encryption_key",
+    "backup_key",
+    "foundry_claude_api_key",
+    "foundry_gpt_api_key",
+    "google_client_secret",
+]
+SECRET_NAMES: tuple[SecretName, ...] = get_args(SecretName)
+
+Role = Literal["all", "migrate", "api", "worker", "maintenance", "beat"]
+_SERVING: frozenset[SecretName] = frozenset({"database_url", "redis_url", "app_encryption_key"})
+# The secrets each kind of service must have to start (S-36.8). docker-compose.yml gives each
+# service these and, where it uses them, the optional ones (AI keys, Google, the backup key).
+# `all` is the whole .env: `make check-config` and the one-off `cli` container.
+ROLE_SECRETS: dict[Role, frozenset[SecretName]] = {
+    "all": frozenset(
+        {
+            "database_url",
+            "database_owner_url",
+            "postgres_password",
+            "redis_url",
+            "app_encryption_key",
+        }
+    ),
+    # Sets up the database roles and applies migrations, then exits.
+    "migrate": frozenset({"database_url", "database_owner_url", "postgres_password"}),
+    "api": _SERVING,
+    "worker": _SERVING,
+    # Backups (pg_dump as the superuser) and the other scheduled jobs.
+    "maintenance": _SERVING | {"database_owner_url", "postgres_password"},
+    "beat": frozenset({"redis_url"}),
+}
 
 
 class SettingsError(RuntimeError):
@@ -83,12 +126,15 @@ class Settings(BaseSettings):
     # Empty values count as unset, so `DATABASE_URL=` is reported as missing.
     model_config = SettingsConfigDict(extra="ignore", env_ignore_empty=True)
 
-    # --- Core (required) ---
-    database_url: SecretStr  # connects as app_user
-    database_owner_url: SecretStr  # connects as app_owner; migrations only
-    redis_url: SecretStr
-    app_encryption_key: SecretStr
+    # --- Core. The secrets are required by the services that use them (ROLE_SECRETS) ---
+    database_url: SecretStr | None = None  # connects as app_user
+    database_owner_url: SecretStr | None = None  # connects as app_owner; migrations and backups
+    redis_url: SecretStr | None = None
+    app_encryption_key: SecretStr | None = None
     app_base_url: AnyHttpUrl
+    # development: API docs at /api/docs (S-36.8). The production stack (`make up-tunnel`) and the
+    # default leave them off.
+    app_env: Literal["development", "production"] = "production"
     # True only in the containers `make e2e` starts in their own Compose project (REVIEW H1): the
     # end-to-end test accounts can be seeded and sign in there, nowhere else. Never set it in .env.
     e2e_stack: bool = False
@@ -138,7 +184,7 @@ class Settings(BaseSettings):
 
     # --- Database superuser: creates the roles above (app.db_roles) and the test database ---
     postgres_user: str = "invoice360"
-    postgres_password: SecretStr
+    postgres_password: SecretStr | None = None
 
     # --- Sign-in (architecture §13) ---
     session_cookie_name: str = "i360_session"
@@ -345,6 +391,12 @@ class Settings(BaseSettings):
     backup_path: Path = Path("/backups")
     # The scheduled job makes a new backup when the last one is this many days old.
     backup_interval_days: int = Field(default=7, ge=1)
+    # Set by infra/settings-env.sh when .env has a BACKUP_KEY: the API shows whether backups are
+    # set up without holding the key (S-36.8).
+    backup_key_set: bool = False
+
+    # --- Email rendering (S-36.8): the sandboxed renderer service, with no secrets or internet ---
+    renderer_url: AnyHttpUrl = AnyHttpUrl("http://renderer:8080")
 
     @field_validator("backup_key")
     @classmethod
@@ -355,7 +407,9 @@ class Settings(BaseSettings):
 
     @field_validator("app_encryption_key")
     @classmethod
-    def _valid_fernet_key(cls, value: SecretStr) -> SecretStr:
+    def _valid_fernet_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return value
         try:
             Fernet(value.get_secret_value())
         except (ValueError, TypeError):
@@ -374,14 +428,16 @@ class Settings(BaseSettings):
 
     @field_validator("database_url")
     @classmethod
-    def _connects_as_app_user(cls, value: SecretStr) -> SecretStr:
-        _check_database_url(value, APP_USER_ROLE)
+    def _connects_as_app_user(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            _check_database_url(value, APP_USER_ROLE)
         return value
 
     @field_validator("database_owner_url")
     @classmethod
-    def _connects_as_app_owner(cls, value: SecretStr) -> SecretStr:
-        _check_database_url(value, APP_OWNER_ROLE)
+    def _connects_as_app_owner(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            _check_database_url(value, APP_OWNER_ROLE)
         return value
 
     @model_validator(mode="after")
@@ -401,6 +457,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _same_database(self) -> "Settings":
+        if self.database_url is None or self.database_owner_url is None:
+            return self
         user = parse_database_url(self.database_url)
         owner = parse_database_url(self.database_owner_url)
         if (user.host, user.port, user.database) != (owner.host, owner.port, owner.database):
@@ -408,6 +466,31 @@ class Settings(BaseSettings):
                 "DATABASE_URL and DATABASE_OWNER_URL must use the same host, port and database"
             )
         return self
+
+    def secret(self, name: SecretName) -> SecretStr:
+        """A secret this service needs. Raises `SettingsError` naming it when the service wasn't
+        given it (docker-compose.yml, ROLE_SECRETS) or .env leaves it empty."""
+        value: SecretStr | None = getattr(self, name)
+        if value is None:
+            raise SettingsError(
+                f"{name.upper()} is not set for this service (see .env.example and the service's "
+                "secrets in docker-compose.yml)."
+            )
+        return value
+
+    def missing_secrets(self, role: Role) -> list[str]:
+        """The secrets `role` needs that are not set, as environment variable names."""
+        return sorted(name.upper() for name in ROLE_SECRETS[role] if getattr(self, name) is None)
+
+    @property
+    def backups_configured(self) -> bool:
+        """A backup key is set, here or (for a service not given it) in .env."""
+        return self.backup_key is not None or self.backup_key_set
+
+    @property
+    def docs_enabled(self) -> bool:
+        """API docs and the OpenAPI schema are served only in development (L7)."""
+        return self.app_env == "development"
 
     @property
     def cookie_secure(self) -> bool:
@@ -519,9 +602,25 @@ def get_settings() -> Settings:
         raise SettingsError(_describe_source_error(exc)) from None
 
 
-def main() -> int:
+def check(role: Role = "all") -> Settings:
+    """Settings for a service of this kind; `SettingsError` names anything missing or invalid."""
+    settings = get_settings()
+    missing = settings.missing_secrets(role)
+    if missing:
+        raise SettingsError(
+            "Missing required environment variable(s): "
+            + ", ".join(missing)
+            + "\nSee .env.example."
+        )
+    return settings
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check the settings a service needs.")
+    parser.add_argument("--role", choices=get_args(Role), default="all")
+    role: Role = parser.parse_args(argv).role
     try:
-        get_settings()
+        check(role)
     except SettingsError as exc:
         print(f"Configuration error.\n{exc}", file=sys.stderr)
         return 1

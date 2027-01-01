@@ -59,7 +59,9 @@ dev = [
     "httpx2>=2.18.1",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
+    "pyyaml>=6.0.5",
     "ruff>=0.17.7",
     "types-jsonschema>=4.26.0.20261006",
     "types-openpyxl>=3.1.5.20261220",
+    "types-pyyaml>=6.0.12.20261230",
 ]

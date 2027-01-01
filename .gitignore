@@ -23,3 +23,6 @@ node_modules/
 
 # OS
 .DS_Store
+
+# Files made from .env before each start (S-36.8): settings without secrets, and the stack in use
+.run/

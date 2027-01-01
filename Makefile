@@ -1,11 +1,27 @@
 .DEFAULT_GOAL := help
-COMPOSE := docker compose
+# The development stack (`make up`: source mounted, live reload) and the production stack
+# (`make up-tunnel` and `make up-phone`: built images, S-36.8). The one started last is recorded in
+# .run/stack, and the other commands (logs, backup, shell-api, down, …) use the same files.
+COMPOSE_DEV := docker compose
+COMPOSE_PROD := docker compose -f docker-compose.yml -f docker-compose.prod.yml
+STACK := $(shell cat .run/stack 2>/dev/null)
+COMPOSE := $(if $(filter prod,$(STACK)),$(COMPOSE_PROD),$(COMPOSE_DEV))
 # Every profile, so down and reset also stop the phone and tunnel services (S-16.1).
 COMPOSE_ALL := $(COMPOSE) --profile phone --profile tunnel
-# One-off containers, rebuilt first so new dependencies are always present.
-API_RUN := $(COMPOSE) run --rm --build --quiet-build api
-API_RUN_NODEPS := $(COMPOSE) run --rm --build --quiet-build --no-deps api
-WEB_RUN := $(COMPOSE) run --rm --build --quiet-build --no-deps web
+# One-off containers (the `cli` service: every app secret), rebuilt first so new dependencies are
+# always present.
+API_RUN := $(COMPOSE) run --rm --build --quiet-build cli
+API_RUN_NODEPS := $(COMPOSE) run --rm --build --quiet-build --no-deps cli
+# Lint and tests always run on the checkout, whichever stack is up.
+DEV_RUN := $(COMPOSE_DEV) run --rm --build --quiet-build cli
+DEV_RUN_NODEPS := $(COMPOSE_DEV) run --rm --build --quiet-build --no-deps cli
+WEB_RUN := $(COMPOSE_DEV) run --rm --build --quiet-build --no-deps web
+
+# .run/settings.env: .env without its secrets, read by every app container (S-36.8). Written again
+# on every make command, so it always matches .env.
+ifneq ($(wildcard .env),)
+$(shell infra/settings-env.sh)
+endif
 # make smoke-llm: which provider (claude, openai or all) and, optionally, which model class.
 PROVIDER ?= all
 CLASS ?=
@@ -15,9 +31,9 @@ DEMO_PASSWORD ?= demo-local-password
 SET ?=
 STAGE ?= all
 # One-off api container with the eval samples mounted (read-write: reports and draft labels).
-EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" api
+EVAL_RUN := $(COMPOSE) run --rm --build --quiet-build -v "$(CURDIR)/evals:/evals" cli
 
-.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-statements eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips sync-flights name-merchants classify-transactions detect-loans match-transactions match-report leave-out-moved google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
+.PHONY: help up up-phone up-tunnel check-phone down reset check-migrations logs shell-api build-prod shell-db migrate check-config gen-key create-admin seed-types seed-demo clear-demo lint lint-api lint-web fmt test test-api test-web e2e e2e-install remove-e2e-users smoke-llm tune-quality eval eval-all eval-compare eval-statements eval-draft-labels fx-backfill fx-update recompute-fx match-products split-products detect-recurring group-trips sync-flights name-merchants classify-transactions detect-loans match-transactions match-report leave-out-moved google-check gmail-search gmail-next gmail-sync gen-backup-key backup restore audit audit-python audit-web audit-secrets
 
 help: ## List commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -25,20 +41,23 @@ help: ## List commands
 .env:
 	@echo "Missing .env. Run: cp .env.example .env" && exit 1
 
-up: check-config ## Build and start every service in the background
-	$(COMPOSE) up -d --build --renew-anon-volumes
+up: check-config ## Build and start the development stack in the background (source mounted, live reload)
+	@echo dev > .run/stack
+	$(COMPOSE_DEV) up -d --build --renew-anon-volumes
 	@echo "Web: http://localhost:3000   API: http://localhost:8000/health"
 
-up-phone: check-config check-phone ## Like up, plus Caddy: HTTPS hostname for phones (docs/setup/phone.md, option a)
+up-phone: check-config check-phone ## The production stack (built images, docs/setup/production.md) plus Caddy: HTTPS hostname for phones (docs/setup/phone.md, option a)
 	@grep -Eq '^CLOUDFLARE_API_TOKEN=.+' .env || \
 		{ echo 'Set CLOUDFLARE_API_TOKEN in .env (docs/setup/phone.md, option a)'; exit 1; }
-	$(COMPOSE) --profile phone up -d --build --renew-anon-volumes
+	@echo prod > .run/stack
+	$(COMPOSE_PROD) --profile phone up -d --build --renew-anon-volumes
 	@echo "Web: $$(sed -n 's/^APP_BASE_URL=//p' .env)   (Caddy logs: docker compose logs -f caddy)"
 
-up-tunnel: check-config check-phone ## Like up, plus a Cloudflare Tunnel to the hostname (docs/setup/phone.md, option b)
+up-tunnel: check-config check-phone ## The production stack (built images, docs/setup/production.md) plus a Cloudflare Tunnel to the hostname (docs/setup/phone.md, option b)
 	@grep -Eq '^CLOUDFLARE_TUNNEL_TOKEN=.+' .env || \
 		{ echo 'Set CLOUDFLARE_TUNNEL_TOKEN in .env (docs/setup/phone.md, option b)'; exit 1; }
-	$(COMPOSE) --profile tunnel up -d --build --renew-anon-volumes
+	@echo prod > .run/stack
+	$(COMPOSE_PROD) --profile tunnel up -d --build --renew-anon-volumes
 	@echo "Web: $$(sed -n 's/^APP_BASE_URL=//p' .env)   (tunnel logs: docker compose logs -f cloudflared)"
 
 check-phone: .env
@@ -60,6 +79,9 @@ logs: ## Follow logs from every service
 shell-api: ## Open a shell in the api container
 	$(COMPOSE) exec api bash
 
+build-prod: .env ## Build the production images (runs next build; CI runs this)
+	$(COMPOSE_PROD) build
+
 shell-db: ## Open psql in the db container
 	$(COMPOSE) exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
@@ -78,12 +100,12 @@ backup: .env ## Back up the database and files to BACKUP_DIR/invoice360-latest.b
 restore: .env ## Replace all data with a backup (asks first): make restore [FILE=path/to/file.backup] (default: the latest in BACKUP_DIR)
 	$(COMPOSE) stop api worker worker-llm worker-maintenance beat web
 	$(COMPOSE) run --rm --build --quiet-build $(if $(FILE),-v "$(abspath $(dir $(FILE))):/restore:ro") \
-		api python -m app.backup restore \
+		cli python -m app.backup restore \
 		$(if $(FILE),--file "/restore/$(notdir $(FILE))") $(if $(YES),--yes)
 	@echo "Start the app again: make up (or make up-tunnel)"
 
-migrate: .env ## Set up the database roles and apply migrations to the dev database
-	$(API_RUN) sh -c "python -m app.db_roles && alembic upgrade head"
+migrate: .env ## Set up the database roles and apply migrations to the database
+	$(COMPOSE) run --rm --build --quiet-build migrate
 
 create-admin: migrate ## Create an admin; prompts for the password: make create-admin EMAIL=you@example.com NAME=You
 	@test -n "$(EMAIL)" && test -n "$(NAME)" || \
@@ -157,13 +179,13 @@ gmail-sync: migrate ## Sync every connected Gmail account now, as the 5-minute j
 lint: lint-api lint-web ## Lint, format-check and type-check the API and web app
 
 lint-api: .env ## ruff, ruff format --check and mypy for the API
-	$(API_RUN_NODEPS) sh -c "ruff check . && ruff format --check . && mypy"
+	$(DEV_RUN_NODEPS) sh -c "ruff check . && ruff format --check . && mypy"
 
 lint-web: .env ## eslint, prettier --check and tsc --noEmit for the web app
 	$(WEB_RUN) pnpm check
 
 fmt: .env ## Format and auto-fix the API and web app
-	$(API_RUN_NODEPS) sh -c "ruff check --fix . && ruff format ."
+	$(DEV_RUN_NODEPS) sh -c "ruff check --fix . && ruff format ."
 	$(WEB_RUN) sh -c "pnpm exec eslint --fix . && pnpm format"
 
 audit: audit-python audit-web audit-secrets ## Security checks: known-vulnerable dependencies (high and critical) and a secret scan of the git history
@@ -173,7 +195,7 @@ audit: audit-python audit-web audit-secrets ## Security checks: known-vulnerable
 PIP_AUDIT_IGNORE := --ignore-vuln CVE-2026-137940
 
 audit-python: .env ## pip-audit on the API's locked dependencies
-	$(API_RUN_NODEPS) sh -c "uv export --frozen --no-hashes --no-emit-project --all-groups -o /tmp/requirements.txt && uvx pip-audit@2.10.1 --disable-pip --no-deps --strict -r /tmp/requirements.txt $(PIP_AUDIT_IGNORE)"
+	$(DEV_RUN_NODEPS) sh -c "uv export --frozen --no-hashes --no-emit-project --all-groups -o /tmp/requirements.txt && uvx pip-audit@2.10.1 --disable-pip --no-deps --strict -r /tmp/requirements.txt $(PIP_AUDIT_IGNORE)"
 
 audit-web: .env ## pnpm audit on the web app (fails on high or critical)
 	$(WEB_RUN) pnpm audit --audit-level high
@@ -184,7 +206,7 @@ audit-secrets: ## gitleaks on every commit (known false positives in .gitleaksig
 test: test-api test-web ## Run API and web tests
 
 test-api: .env ## API tests (pytest; uses the invoice360_test database, migrated automatically)
-	$(API_RUN) pytest
+	$(DEV_RUN) pytest
 
 test-web: .env ## Web unit tests (Vitest)
 	$(WEB_RUN) pnpm test
@@ -202,7 +224,7 @@ smoke-llm: .env ## Real AI call: send a sample receipt to Foundry: make smoke-ll
 	$(API_RUN) python -m app.llm.smoke --provider "$(PROVIDER)" $(if $(CLASS),--model-class "$(CLASS)")
 
 tune-quality: .env ## Grade evals/private samples with the quality checks; prints a confusion table
-	$(COMPOSE) run --rm --build --quiet-build --no-deps -v "$(CURDIR)/evals:/evals:ro" api \
+	$(COMPOSE) run --rm --build --quiet-build --no-deps -v "$(CURDIR)/evals:/evals:ro" cli \
 		python -m app.pipeline.quality_tune /evals/private
 
 eval: .env ## Real AI calls: score evals/private samples: make eval [SET=amazon_in] [STAGE=triage|extract|all] [PROVIDER=claude|gpt]

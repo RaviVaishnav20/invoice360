@@ -6,7 +6,8 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH="/opt/venv/bin:$PATH" \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
 
@@ -29,9 +30,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends postgresql-comm
     && apt-get install -y --no-install-recommends postgresql-client-16 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY . .
+# The services run as this normal user (S-36.8), never as root. Files it writes in the volumes
+# (uploads, backups) belong to it; the `volume-init` service hands it files older containers wrote.
+RUN useradd --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin app
 
+COPY . .
+# Versioned prompts and schemas (the repo's schemas/, a build context of its own in
+# docker-compose.yml). The development stack mounts the live folder over this copy.
+COPY --from=schemas . /schemas
+
+USER app
 EXPOSE 8000
-# Check settings (names any missing variable), set up the database roles, migrate the database as
-# app_owner, then start the API (which connects as app_user).
-CMD ["sh", "-c", "python -m app.config && python -m app.db_roles && alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+# The `migrate` service sets up the database roles and applies migrations before this starts.
+CMD ["sh", "-c", "python -m app.config --role api && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]

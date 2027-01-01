@@ -40,7 +40,9 @@ def get_engine() -> Engine:
     # A failed query's message leaves out its parameters: they are the user's data (§15). The
     # database's own detail (a duplicate key's value) can still be in it, so don't log it whole.
     return create_engine(
-        get_settings().database_url.get_secret_value(), pool_pre_ping=True, hide_parameters=True
+        get_settings().secret("database_url").get_secret_value(),
+        pool_pre_ping=True,
+        hide_parameters=True,
     )
 
 
