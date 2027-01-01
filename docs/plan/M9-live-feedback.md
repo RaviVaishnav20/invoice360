@@ -1471,7 +1471,7 @@ each top-up once per real charge.
 
 ### S-36.5 Transfers, instalments and refunds counted once
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §10 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §10 ·
 **Files:** `app.statements.transfers`, `app.statements.reclassify`, `app.statements.classify`,
 `app.matching.engine`
 
@@ -1479,12 +1479,12 @@ each top-up once per real charge.
 away twice.
 
 **Tasks**
-- [ ] A debit already typed as a purchase pairs with a card's "payment received" only with a signal
+- [x] A debit already typed as a purchase pairs with a card's "payment received" only with a signal
   on the debit side too; otherwise it's asked about [M4].
-- [ ] Merchant type rules leave instalments linked to a purchase alone [M5].
-- [ ] Rows left untyped after a failed AI call are typed again by a beat job, and the Overview shows
+- [x] Merchant type rules leave instalments linked to a purchase alone [M5].
+- [x] Rows left untyped after a failed AI call are typed again by a beat job, and the Overview shows
   how many are waiting [M7].
-- [ ] A reversed charge linked to its invoice in the same run takes off the refund once [#8].
+- [x] A reversed charge linked to its invoice in the same run takes off the refund once [#8].
 
 **Acceptance criteria:** pytest: AED 500 at Lulu plus a card's AED 500 payment received the next
 day keeps 500 in spend; a 3,600 purchase with a 300 instalment stays 3,600 after a "purchase" rule;

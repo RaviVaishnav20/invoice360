@@ -17,6 +17,12 @@
   classified later read it too (`app.statements.classify`).
 - `treat_payee_as`: the same for money sent to someone: creates or updates the payee the row was
   sent to (`payees`), with its kind and whether it counts as spend.
+- `answer_card_payment`: the user's answer to "Did this pay card ••4821?" (S-36.5,
+  `app.statements.transfers`): yes pairs the purchase with the card's payment, no keeps it a
+  purchase. Either way the pairs are worked out again at once.
+- `Waiting` (S-36.5): the rows the Overview says are waiting for something: a card payment
+  question to answer (`card_payment`), or a type (`type`: the AI couldn't type them yet, so they
+  don't count).
 
 Read and written in the user's row-level-security scope; never during an admin's "view as" (§13).
 Merchants, descriptions, VPAs and payee names are personal data: never log them.
@@ -36,11 +42,13 @@ from sqlalchemy.orm import Session, aliased
 from app.categorise.service import load_tree
 from app.models import (
     Account,
+    CardPaymentQuestion,
     Category,
     MerchantRule,
     Payee,
     PayeeKind,
     PaymentLink,
+    QuestionStatus,
     SpendStatus,
     Transaction,
     TransferPair,
@@ -70,6 +78,7 @@ from app.statements.payees import (
 
 USER = TxnTypeSource.USER.value
 SENT_TO_OTHERS = TxnType.SENT_TO_OTHERS.value
+INSTALMENT = TxnType.INSTALMENT.value
 
 NOT_FOUND = "Transaction not found."
 BAD_TYPE = "Pick what this transaction is."
@@ -79,6 +88,7 @@ NO_MERCHANT = "This transaction names no merchant to make a rule for."
 NOTHING = "Pick a type or a category for the rule."
 NOT_SENT = "Mark it as sent to others first."
 NO_PAYEE = "This transaction names nobody to make a payee for."
+NOTHING_ASKED = "There's no question about this transaction."
 
 
 class Match(enum.StrEnum):
@@ -86,6 +96,11 @@ class Match(enum.StrEnum):
     SUGGESTED = "suggested"
     STATEMENT_ONLY = "statement_only"
     EXCLUDED = "excluded"
+
+
+class Waiting(enum.StrEnum):
+    CARD_PAYMENT = "card_payment"  # an open card payment question (S-36.5)
+    TYPE = "type"  # not typed yet, so not counted (S-36.5)
 
 
 class ReclassifyError(Exception):
@@ -145,6 +160,21 @@ class Filters:
     q: str | None = None
     # Only these rows: the bank and card rows behind an Overview row (S-34.9).
     txn_ids: frozenset[uuid.UUID] | None = None
+    waiting: Waiting | None = None
+
+
+def asked_about() -> ColumnElement[bool]:
+    """The row is the purchase of an open card payment question."""
+    return exists().where(
+        CardPaymentQuestion.user_id == Transaction.user_id,
+        CardPaymentQuestion.debit_txn_id == Transaction.id,
+        CardPaymentQuestion.status == QuestionStatus.OPEN.value,
+    )
+
+
+def untyped() -> ColumnElement[bool]:
+    """Not typed yet, and so neither counted nor left out for a reason (`app.statements.spend`)."""
+    return Transaction.txn_type.is_(None) & Transaction.spend_status.is_(None)
 
 
 def _filtered(
@@ -166,6 +196,10 @@ def _filtered(
         query = query.where(Transaction.spend_status == filters.spend_status.value)
     if filters.match is not None:
         query = query.where(match == filters.match.value)
+    if filters.waiting == Waiting.CARD_PAYMENT:
+        query = query.where(asked_about())
+    elif filters.waiting == Waiting.TYPE:
+        query = query.where(untyped())
     text = (filters.q or "").strip()
     if text:
         found: list[ColumnElement[bool]] = [
@@ -298,6 +332,23 @@ def rule_of(db: Session, user_id: uuid.UUID, row: Transaction) -> MerchantRule |
     )
 
 
+def question_of(db: Session, row: Transaction) -> CardPaymentQuestion | None:
+    """The open card payment question the row is a side of (S-36.5)."""
+    return db.scalar(
+        select(CardPaymentQuestion)
+        .where(
+            CardPaymentQuestion.user_id == row.user_id,
+            CardPaymentQuestion.status == QuestionStatus.OPEN.value,
+            or_(
+                CardPaymentQuestion.debit_txn_id == row.id,
+                CardPaymentQuestion.credit_txn_id == row.id,
+            ),
+        )
+        .order_by(CardPaymentQuestion.created_at, CardPaymentQuestion.id)
+        .limit(1)
+    )
+
+
 def payee_for(db: Session, user_id: uuid.UUID, row: Transaction) -> Payee | None:
     return payee_of(row, list_payees(db, user_id))
 
@@ -349,7 +400,8 @@ def treat_merchant_as(
     category_id: uuid.UUID | None,
 ) -> tuple[MerchantRule, int]:
     """Create or update the user's rule for the row's merchant, and give it to all of their rows
-    of that merchant. Returns the rule and how many rows it now covers. Commits."""
+    of that merchant; an instalment keeps its type (only its category follows the rule). Returns
+    the rule and how many rows it now covers. Commits."""
     if txn_type is None and category_id is None:
         raise ReclassifyError(NOTHING)
     lock_transactions(db, user_id)
@@ -367,7 +419,8 @@ def treat_merchant_as(
 
     rows = _rows_of_merchant(db, user_id, pattern)
     for each in rows:
-        if txn_type is not None:
+        # An instalment stays one: its purchase already counts the whole amount (S-36.5, M5).
+        if txn_type is not None and each.txn_type != INSTALMENT:
             each.txn_type, each.txn_type_source = txn_type, USER
         if category_id is not None:
             # The rule gives it from now on: a category picked on one row gives way to it.
@@ -376,6 +429,22 @@ def treat_merchant_as(
     db.commit()
     db.refresh(rule)
     return rule, len(rows)
+
+
+def answer_card_payment(db: Session, user_id: uuid.UUID, row: Transaction, paid: bool) -> None:
+    """The user's answer to the row's card payment question: `paid` pairs the purchase with the
+    card's payment (both leave spend), otherwise it stays a purchase and isn't asked again. The
+    pairs, and so the ledger, are worked out again. Commits."""
+    from app.statements.transfers import refresh_pairs  # it imports the classifier this uses
+
+    lock_transactions(db, user_id)
+    question = question_of(db, row)
+    if question is None:
+        raise ReclassifyError(NOTHING_ASKED)
+    question.status = (QuestionStatus.YES if paid else QuestionStatus.NO).value
+    db.flush()
+    refresh_pairs(db, user_id)
+    db.commit()
 
 
 def _rows_of_merchant(db: Session, user_id: uuid.UUID, pattern: str) -> list[Transaction]:

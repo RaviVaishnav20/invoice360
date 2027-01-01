@@ -18,6 +18,9 @@ transactions; statement-only spend; unaccounted cash; and the cost of cross-curr
 - **Merchants**: an invoice's merchant, or the name a statement row gives. A statement name equal
   to one of the invoice merchants' names (case aside) joins that merchant.
 - **Recent** lists purchases: invoices (with a link to them) and statement rows.
+- **Waiting** (S-36.5): statement rows that may have paid a card, waiting for the user's answer
+  (`possible_card_payments`), and rows the AI couldn't type yet (`untyped`, not counted until a
+  beat job types them). The user's own only: 0 in "view as".
 - Display amounts (S-12.3) are worked out per spend day with `DisplayConverter`, the same rate an
   invoice on that day is shown with, then summed. They are None when a day has no display rate.
 
@@ -35,7 +38,19 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import CTE, String, and_, case, cast, distinct, exists, func, or_, select
+from sqlalchemy import (
+    CTE,
+    ColumnElement,
+    String,
+    and_,
+    case,
+    cast,
+    distinct,
+    exists,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.orm import Session, aliased
 
 from app import ledger
@@ -55,6 +70,7 @@ from app.overview.filters import (
     left_out_merchant_names,
     split_lines,
 )
+from app.statements.reclassify import asked_about, untyped
 
 INCLUDED = (DocumentStatus.PROCESSED.value, DocumentStatus.NEEDS_REVIEW.value)
 TREND_MONTHS = 12
@@ -139,6 +155,10 @@ class Overview:
     # Charges with a suggested invoice, both still counted (REVIEW.md H5). 0 in "view as": the
     # admin never sees transactions or links.
     possible_double_counts: int = 0
+    # Purchases that may have paid a card, waiting for the user's answer (S-36.5, REVIEW.md M4),
+    # and statement rows not typed yet, so not counted (S-36.5, REVIEW.md M7). 0 in "view as".
+    possible_card_payments: int = 0
+    untyped: int = 0
 
 
 class CategoryNotFound(LookupError):
@@ -503,6 +523,24 @@ class Aggregator:
         )
         return found or 0
 
+    def waiting(self) -> tuple[int, int]:
+        """Statement rows waiting for the user or the app: open card payment questions, and rows
+        not typed yet (`app.statements.reclassify.Waiting`)."""
+        if self.source.views:
+            return 0, 0
+
+        def count(condition: ColumnElement[bool]) -> int:
+            return (
+                self.db.scalar(
+                    select(func.count())
+                    .select_from(Transaction)
+                    .where(Transaction.user_id == self.user_id, condition, *self._txn_kept())
+                )
+                or 0
+            )
+
+        return count(asked_about()), count(untyped())
+
     def alerts(self) -> tuple[int, int, int]:
         if self.source.views:
             return self._alerts_from_views()
@@ -708,6 +746,7 @@ def overview(
     in_range, count = agg.total(days, start, end)
     parent, categories = agg.by_category(start, end, category_id)
     needs_review, duplicates, not_converted = agg.alerts()
+    card_payments, not_typed = agg.waiting()
     return Overview(
         date_from=start,
         date_to=end,
@@ -726,6 +765,8 @@ def overview(
         possible_duplicates=duplicates,
         not_converted=not_converted,
         possible_double_counts=agg.possible_double_counts(),
+        possible_card_payments=card_payments,
+        untyped=not_typed,
     )
 
 

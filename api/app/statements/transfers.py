@@ -14,6 +14,13 @@ such move as a pair of transactions and stores it in `transfer_pairs`:
   (`NAME`: two words of their display name, a card member or account holder name), or either side
   is worded as a transfer or a card payment (`WORDING`: the S-26.2 rules type it so, or it was
   typed so before).
+- **A purchase** (S-36.5, REVIEW.md M4). A debit already typed as a purchase needs a signal on its
+  own side too: it names the other account's last digits or the user, or it is worded as a
+  transfer. With the signal only on the credit ("PAYMENT RECEIVED" on a card the next day), the
+  debit stays a purchase and the user is asked whether it paid the card
+  (`card_payment_questions`, one per debit and credit at most): **Yes** pairs the two rows, **No**
+  keeps the purchase and never asks again. The answers are kept; open questions are worked out
+  again with the pairs.
 - **Which counterpart.** When a row has several, the candidate pairs are taken best first: the
   higher score (the sum of the signals' points) first; among equals, the earliest debit takes its
   closest free credit, so two transfers of the same amount a day apart both pair. A row is in one
@@ -82,6 +89,8 @@ from app.config import get_settings
 from app.fx.rates import NoRate, aed_value
 from app.models import (
     Account,
+    CardPaymentQuestion,
+    QuestionStatus,
     Statement,
     Transaction,
     TransferKind,
@@ -109,6 +118,7 @@ DEBIT, CREDIT = Direction.DEBIT.value, Direction.CREDIT.value
 PAIR = TxnTypeSource.PAIR.value
 USER = TxnTypeSource.USER.value
 MAX_DAYS = 1  # same or next day
+OPEN, YES, NO = (QuestionStatus.OPEN.value, QuestionStatus.YES.value, QuestionStatus.NO.value)
 
 # Signal points: the other account's digits are the strongest sign, the user's name next.
 LAST_DIGITS = 4
@@ -154,6 +164,7 @@ class Side:
     cash: bool = False  # a cash withdrawal
     house: bool = False  # names an exchange house
     remit: bool = False  # names an inward remittance or a remittance app
+    purchase: bool = False  # a debit typed as a purchase: needs a signal of its own (S-36.5)
 
     @property
     def currency(self) -> str | None:
@@ -169,6 +180,11 @@ class Candidate:
     gap: int  # days between the sides (working days across currencies)
     deviation: Decimal = Decimal(0)  # across currencies: how far the credit is from the expected
     cost: Decimal | None = None  # across currencies: what the move cost, in AED
+    ask: bool = False  # a purchase with no signal of its own: asked about, never paired (S-36.5)
+
+    @property
+    def key(self) -> tuple[uuid.UUID, uuid.UUID]:
+        return (self.debit.row.id, self.credit.row.id)
 
 
 @dataclass
@@ -178,6 +194,7 @@ class Result:
     removed: int = 0
     retyped: int = 0
     probable: int = 0  # debits that look like a transfer to an account not in the app (S-27.3)
+    questions: int = 0  # purchases that may have paid a card, waiting for the user (S-36.5)
 
 
 # --- signals -----------------------------------------------------------------------------------
@@ -288,6 +305,12 @@ def _gap(a: Side, b: Side) -> int:
     return min(abs((x - y).days) for x in a.dates for y in b.dates)
 
 
+def debit_signal(debit: Side, credit: Side) -> bool:
+    """The debit itself says it moved the user's money: it names the other account's last digits
+    or the user, or it is worded as a transfer or a card payment."""
+    return debit.wording or debit.named or shows_digits(debit.row.description_raw, credit.last4)
+
+
 def score(debit: Side, credit: Side) -> int:
     """The pair's signal points (0: no signal, never paired)."""
     points = 0
@@ -322,7 +345,8 @@ def _type_allows(kind: str | None, direction: str, allowed_debit: frozenset[str]
 
 
 def candidates(debits: Sequence[Side], credits: Sequence[Side]) -> list[Candidate]:
-    """Every possible pair with a signal, best first."""
+    """Every possible pair with a signal, best first. A purchase with no signal of its own is a
+    candidate to ask about (`ask`), never to pair unasked."""
     by_amount: dict[tuple[str | None, Decimal], list[Side]] = defaultdict(list)
     for credit in credits:
         if credit.same:
@@ -345,7 +369,8 @@ def candidates(debits: Sequence[Side], credits: Sequence[Side]) -> list[Candidat
                 if credit.account_type == CARD
                 else TransferKind.OWN_TRANSFER
             )
-            found.append(Candidate(debit, credit, kind, points, gap))
+            ask = debit.purchase and not debit_signal(debit, credit)
+            found.append(Candidate(debit, credit, kind, points, gap, ask=ask))
     found.sort(key=lambda c: (-c.score, c.debit.order, c.gap, c.credit.order))
     return found
 
@@ -500,12 +525,42 @@ def _sides(db: Session, user_id: uuid.UUID) -> tuple[list[Transaction], list[Sid
             cash=kind == CASH,
             house=house,
             remit=remit,
+            purchase=kind == PURCHASE and row.direction == DEBIT,
         )
         (debits if row.direction == DEBIT else credits).append(side)
     return rows, debits, credits
 
 
 # --- storing them ------------------------------------------------------------------------------
+
+
+def _store_questions(db: Session, user_id: uuid.UUID, asked: Sequence[Candidate]) -> int:
+    """Keep the open questions in step with `asked`; answered ones stay as they are. Returns how
+    many are open."""
+    wanted = {c.key: c.kind.value for c in asked}
+    for question in db.scalars(
+        select(CardPaymentQuestion).where(
+            CardPaymentQuestion.user_id == user_id, CardPaymentQuestion.status == OPEN
+        )
+    ):
+        key = (question.debit_txn_id, question.credit_txn_id)
+        if key in wanted:
+            question.kind = wanted.pop(key)
+        else:
+            db.delete(question)
+    db.flush()
+    for (debit_id, credit_id), kind in wanted.items():
+        db.add(
+            CardPaymentQuestion(
+                user_id=user_id,
+                debit_txn_id=debit_id,
+                credit_txn_id=credit_id,
+                kind=kind,
+                status=OPEN,
+            )
+        )
+    db.flush()
+    return len(asked)
 
 
 def _queue_after_commit(db: Session, user_id: uuid.UUID, statement_ids: set[uuid.UUID]) -> None:
@@ -528,8 +583,21 @@ def refresh_pairs(db: Session, user_id: uuid.UUID, *, use_ai: bool = False) -> R
     result = Result()
     settings = get_settings()
     rows, debits, credits = _sides(db, user_id)
-    chosen = choose(candidates(debits, credits))
-    taken = [row_id for c in chosen for row_id in (c.debit.row.id, c.credit.row.id)]
+    found = candidates(debits, credits)
+    answers = {
+        (q.debit_txn_id, q.credit_txn_id): q.status
+        for q in db.scalars(
+            select(CardPaymentQuestion).where(
+                CardPaymentQuestion.user_id == user_id, CardPaymentQuestion.status != OPEN
+            )
+        )
+    }
+    # A purchase the user said paid the card pairs first; one they said didn't never does.
+    chosen = choose(
+        [c for c in found if answers.get(c.key) == YES]
+        + [c for c in found if not c.ask and answers.get(c.key) != NO]
+    )
+    taken = [row_id for c in chosen for row_id in c.key]
     chosen += choose(
         cross_candidates(
             debits,
@@ -540,8 +608,11 @@ def refresh_pairs(db: Session, user_id: uuid.UUID, *, use_ai: bool = False) -> R
         ),
         taken,
     )
-    wanted = {(c.debit.row.id, c.credit.row.id): (c.kind.value, c.cost) for c in chosen}
+    wanted = {c.key: (c.kind.value, c.cost) for c in chosen}
     result.pairs = len(wanted)
+    paired = {row_id for key in wanted for row_id in key}
+    asked = choose([c for c in found if c.ask and c.key not in answers], paired)
+    result.questions = _store_questions(db, user_id, asked)
 
     existing = db.scalars(select(TransferPair).where(TransferPair.user_id == user_id)).all()
     kept: set[tuple[uuid.UUID, uuid.UUID]] = set()

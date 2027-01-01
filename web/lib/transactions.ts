@@ -38,6 +38,17 @@ export const MATCH_LABELS: Record<Match, string> = {
 /** The charges with a suggested invoice: the Overview's "may be counted twice" (REVIEW.md H5). */
 export const DOUBLE_COUNTS_HREF = `${TRANSACTIONS_HREF}?match=suggested`;
 
+/** Rows the Overview says are waiting (S-36.5): a purchase that may have paid a card, asked
+ * about, or a row the app couldn't type yet, so not counted. */
+export const WAITINGS = ["card_payment", "type"] as const;
+export type Waiting = (typeof WAITINGS)[number];
+export const WAITING_LABELS: Record<Waiting, string> = {
+  card_payment: "May be card payments",
+  type: "Not typed yet",
+};
+export const CARD_PAYMENTS_HREF = `${TRANSACTIONS_HREF}?waiting=card_payment`;
+export const UNTYPED_HREF = `${TRANSACTIONS_HREF}?waiting=type`;
+
 /** What the user may call a transaction: every type but an instalment, which only the app finds.
  * In the order the picker lists them. */
 export const USER_TYPES = [
@@ -109,6 +120,8 @@ export type TxnFilters = Exclusions & {
   categoryId: string;
   spendStatus: string;
   match: string;
+  /** What the rows wait for (`Waiting`, S-36.5); "" for any. */
+  waiting: string;
   q: string;
   /** The Overview row the list shows the bank and card rows behind (S-34.9); "" for none. Then
    * the dates and country are the Overview's, and its exclusions apply. */
@@ -141,6 +154,7 @@ export const DEFAULT_FILTERS: TxnFilters = {
   categoryId: "",
   spendStatus: "",
   match: "",
+  waiting: "",
   q: "",
   sort: null,
   page: 1,
@@ -155,6 +169,7 @@ const KEYS: [keyof Omit<TxnFilters, "page" | "sort" | keyof Exclusions>, string,
   ["categoryId", "category", "category_id"],
   ["spendStatus", "status", "spend_status"],
   ["match", "match", "match"],
+  ["waiting", "waiting", "waiting"],
   ["q", "q", "q"],
   ["behind", "behind", "behind"],
   ["country", "country", "country"],
@@ -179,6 +194,7 @@ export function filtersFromParams(params: URLSearchParams): TxnFilters {
     categoryId: value("category"),
     spendStatus: one("status", SPEND_STATUSES),
     match: one("match", MATCHES),
+    waiting: one("waiting", WAITINGS),
     q: params.get("q") ?? "",
     sort: sortFromParams(params, TXN_SORT_KEYS),
     page: Number.isFinite(page) && page > 1 ? page : 1,
@@ -366,6 +382,20 @@ export type TxnDetail = TxnRow & {
       direction: string;
     };
   } | null;
+  /** "Did this pay card ••4821?" (S-36.5): the purchase (`debit`) or the card's payment asked
+   * about, and the row on the other side. */
+  cardPaymentQuestion: {
+    kind: string;
+    debit: boolean;
+    other: {
+      id: string;
+      date: string | null;
+      account: string | null;
+      amount: string;
+      currency: string | null;
+      direction: string;
+    };
+  } | null;
   payee: { id: string; name: string; kind: PayeeKind; countsAsSpend: boolean } | null;
   rule: {
     id: string;
@@ -408,6 +438,9 @@ export function parseTxnDetail(body: unknown): TxnDetail | null {
   const payee = record(b.payee);
   const rule = record(b.rule);
   const otherId = text(other.id);
+  const question = record(b.card_payment_question);
+  const asked = record(question.other);
+  const askedId = text(asked.id);
   const payeeId = text(payee.id);
   const ruleId = text(rule.id);
   return {
@@ -439,6 +472,21 @@ export function parseTxnDetail(body: unknown): TxnDetail | null {
               amount: text(other.amount) ?? "0",
               currency: text(other.currency),
               direction: text(other.direction) ?? "debit",
+            },
+          }
+        : null,
+    cardPaymentQuestion:
+      text(question.kind) && askedId
+        ? {
+            kind: text(question.kind) ?? "",
+            debit: question.debit === true,
+            other: {
+              id: askedId,
+              date: text(asked.date),
+              account: text(asked.account),
+              amount: text(asked.amount) ?? "0",
+              currency: text(asked.currency),
+              direction: text(asked.direction) ?? "credit",
             },
           }
         : null,

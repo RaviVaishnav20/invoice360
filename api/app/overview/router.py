@@ -192,6 +192,8 @@ class Alerts(BaseModel):
     possible_duplicates: int
     not_converted: int  # invoices and statement rows left out: no AED rate yet
     possible_double_counts: int  # charges with a suggested invoice, both still counted
+    possible_card_payments: int  # purchases that may have paid a card: asked (S-36.5)
+    untyped: int  # statement rows not typed yet, so not counted (S-36.5)
 
 
 class OverviewOut(BaseModel):
@@ -320,6 +322,8 @@ def get_overview(
             possible_duplicates=result.possible_duplicates,
             not_converted=result.not_converted,
             possible_double_counts=result.possible_double_counts,
+            possible_card_payments=result.possible_card_payments,
+            untyped=result.untyped,
         ),
     )
 

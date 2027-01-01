@@ -339,10 +339,11 @@ def paying_ids(db: Session, user_id: uuid.UUID) -> set[uuid.UUID]:
     )
 
 
-def unreverse_paying(db: Session, user_id: uuid.UUID) -> None:
+def unreverse_paying(db: Session, user_id: uuid.UUID) -> bool:
     """After the payment links changed: a charge that now pays an invoice but is still paired with
     a reversal gets its account worked out again, so it counts through its invoice and the credit
-    becomes a refund. The caller commits."""
+    becomes a refund. Returns whether any did: the new refunds can then be matched (S-36.5). The
+    caller commits."""
     reversal = aliased(Transaction)
     accounts = set(
         db.scalars(
@@ -358,9 +359,11 @@ def unreverse_paying(db: Session, user_id: uuid.UUID) -> None:
             )
         )
     )
-    if accounts:
-        refresh_special(db, user_id, accounts)
-        spend.refresh(db, user_id, accounts)
+    if not accounts:
+        return False
+    refresh_special(db, user_id, accounts)
+    spend.refresh(db, user_id, accounts)
+    return True
 
 
 def refresh_special(

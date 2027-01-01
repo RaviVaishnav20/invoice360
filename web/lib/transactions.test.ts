@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CARD_PAYMENTS_HREF,
   DEFAULT_FILTERS,
   DOUBLE_COUNTS_HREF,
   TRANSACTIONS_HREF,
+  UNTYPED_HREF,
   backHref,
   detailHref,
   filtersFromParams,
@@ -245,5 +247,50 @@ describe("double counts", () => {
     const [path, query] = DOUBLE_COUNTS_HREF.split("?");
     expect(path).toBe(TRANSACTIONS_HREF);
     expect(filtersFromParams(new URLSearchParams(query)).match).toBe("suggested");
+  });
+});
+
+describe("waiting rows (S-36.5)", () => {
+  it("opens the list on the purchases asked about, or the rows not typed yet", () => {
+    const [path, query] = CARD_PAYMENTS_HREF.split("?");
+    expect(path).toBe(TRANSACTIONS_HREF);
+    const filters = filtersFromParams(new URLSearchParams(query));
+    expect(filters.waiting).toBe("card_payment");
+    expect(isFiltered(filters)).toBe(true);
+    expect(listPath(filters)).toContain("waiting=card_payment");
+    expect(filtersToParams(filters).get("waiting")).toBe("card_payment");
+    const untyped = filtersFromParams(new URLSearchParams(UNTYPED_HREF.split("?")[1]));
+    expect(untyped.waiting).toBe("type");
+    expect(filtersFromParams(new URLSearchParams("waiting=anything")).waiting).toBe("");
+  });
+
+  it("reads the card payment question", () => {
+    const detail = parseTxnDetail({
+      ...ROW,
+      card_payment_question: {
+        kind: "card_payment",
+        debit: true,
+        other: {
+          id: "t9",
+          account: "ENBD credit card ••4821",
+          amount: "500.00",
+          direction: "credit",
+        },
+      },
+    });
+    expect(detail?.cardPaymentQuestion).toEqual({
+      kind: "card_payment",
+      debit: true,
+      other: {
+        id: "t9",
+        date: null,
+        account: "ENBD credit card ••4821",
+        amount: "500.00",
+        currency: null,
+        direction: "credit",
+      },
+    });
+    expect(parseTxnDetail({ ...ROW, card_payment_question: {} })?.cardPaymentQuestion).toBeNull();
+    expect(parseTxnDetail(ROW)?.cardPaymentQuestion).toBeNull();
   });
 });

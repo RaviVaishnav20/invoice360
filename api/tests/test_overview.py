@@ -368,6 +368,8 @@ def test_alerts(client: TestClient, sample: dict[str, uuid.UUID], asha: User) ->
         "possible_duplicates": 1,
         "not_converted": 1,
         "possible_double_counts": 0,
+        "possible_card_payments": 0,
+        "untyped": 0,
     }
 
 
@@ -399,6 +401,8 @@ def test_isolation(db: Session, asha: User, sample: dict[str, uuid.UUID]) -> Non
         "possible_duplicates": 0,
         "not_converted": 0,
         "possible_double_counts": 0,
+        "possible_card_payments": 0,
+        "untyped": 0,
     }
 
 

@@ -54,7 +54,14 @@ const BODY = {
       grand_total_display: "113.00",
     },
   ],
-  alerts: { needs_review: 1, possible_duplicates: 2, not_converted: 3, possible_double_counts: 4 },
+  alerts: {
+    needs_review: 1,
+    possible_duplicates: 2,
+    not_converted: 3,
+    possible_double_counts: 4,
+    possible_card_payments: 5,
+    untyped: 6,
+  },
 };
 
 describe("overview filters", () => {
@@ -184,6 +191,8 @@ describe("parseOverview", () => {
       possibleDuplicates: 2,
       notConverted: 3,
       possibleDoubleCounts: 4,
+      possibleCardPayments: 5,
+      untyped: 6,
     });
   });
 

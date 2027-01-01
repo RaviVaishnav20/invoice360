@@ -59,6 +59,7 @@ from app.models.product import (
 )
 from app.models.reminder import ReminderSent
 from app.models.statement import (
+    CardPaymentQuestion,
     Channel,
     Direction,
     ExcludedReason,
@@ -67,6 +68,7 @@ from app.models.statement import (
     MerchantRule,
     MerchantSource,
     PromptStatus,
+    QuestionStatus,
     SpendStatus,
     Statement,
     StatementCorrection,
@@ -110,6 +112,7 @@ __all__ = [
     "AuditAction",
     "AuditLog",
     "Batch",
+    "CardPaymentQuestion",
     "Category",
     "CategorySource",
     "Channel",
@@ -171,6 +174,7 @@ __all__ = [
     "PromptStatus",
     "ProposalStatus",
     "PurchaseNature",
+    "QuestionStatus",
     "RecurringProduct",
     "ReminderSent",
     "ReviewStatus",
