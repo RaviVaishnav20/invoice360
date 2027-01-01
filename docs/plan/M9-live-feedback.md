@@ -1547,7 +1547,7 @@ from Gmail" for review.
 
 ### S-36.8 Production containers without root or spare secrets
 
-**Status:** Ready for test · **Size:** L · **Depends on:** none · **Architecture:** §15 ·
+**Status:** Done · **Size:** L · **Depends on:** none · **Architecture:** §15 ·
 **Files:** `api/Dockerfile`, `web/Dockerfile`, `docker-compose*.yml`, `app.google.render`,
 `Makefile`
 
