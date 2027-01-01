@@ -10,9 +10,10 @@
 - **Transactions:** debits with a date that count as spend (a purchase, a fee, a wallet top-up or
   money sent to others), or whose type isn't known yet. A charge left out only because a credit
   reversed it takes part too: once it pays an invoice it is no longer reversed, and the credit is
-  a refund (`app.statements.special.unreverse_paying`, REVIEW.md H6). Duplicates, reversal
-  credits, transfers, card bill payments and cash withdrawals never take part, and instalments
-  only as below.
+  a refund (`app.statements.special.unreverse_paying`, REVIEW.md H6); the links are then worked
+  out again, so a refund document is matched to that credit in the same run (S-36.5).
+  Duplicates, reversal credits, transfers, card bill payments and cash withdrawals never take
+  part, and instalments only as below.
 - **Refunds** (REVIEW.md H7): a refund document (stored negative) is matched the same way, at its
   size, against card and bank credits that count as a refund. Only a certain pair is linked
   (`auto`), never suggested: linking a refund by hand isn't offered. The spend ledger then counts
@@ -428,7 +429,11 @@ def refresh_links(db: Session, user_id: uuid.UUID) -> Result:
     db.flush()
     from app.statements.special import unreverse_paying  # it imports this module's callers
 
-    unreverse_paying(db, user_id)  # a reversed charge that now pays an invoice (REVIEW.md H6)
+    if unreverse_paying(db, user_id):  # a reversed charge that now pays an invoice (REVIEW.md H6)
+        # Its credit is now a refund, which a refund document may pay back: match again, once, so
+        # the refund counts once in this run (S-36.5, review #8). The second run finds no
+        # reversed charge that pays an invoice, so it ends there.
+        return refresh_links(db, user_id)
     refresh_payment_types(db, user_id)  # what the admin sees of how it was paid (S-28.3)
     from app.trips.grouping import group_trips  # it reads the pipeline's documents
 

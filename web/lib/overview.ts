@@ -79,6 +79,10 @@ export type Overview = {
     notConverted: number;
     /** Charges with a suggested invoice, both still counted (REVIEW.md H5). */
     possibleDoubleCounts: number;
+    /** Purchases that may have paid a card, waiting for the user's answer (S-36.5). */
+    possibleCardPayments: number;
+    /** Statement rows not typed yet, so not counted until the hourly job types them (S-36.5). */
+    untyped: number;
   };
 };
 
@@ -224,6 +228,8 @@ export function parseOverview(body: unknown): Overview {
       possibleDuplicates: num(alerts.possible_duplicates),
       notConverted: num(alerts.not_converted),
       possibleDoubleCounts: num(alerts.possible_double_counts),
+      possibleCardPayments: num(alerts.possible_card_payments),
+      untyped: num(alerts.untyped),
     },
   };
 }

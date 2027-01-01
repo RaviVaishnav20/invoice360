@@ -13,7 +13,8 @@ nightly recurring-purchase detection (S-19.2), the nightly trip grouping (S-22.3
 warranty and return reminders (S-20.3), the hourly Google token check (S-30.3), the Gmail sync
 every 5 minutes (S-32.3), the resume of documents paused by the AI budget every 10 minutes
 (S-33.2), the hourly check for a due weekly backup (S-33.3) and the requeue of documents stuck in
-the pipeline every 15 minutes (REVIEW H2). Messages are acknowledged after
+the pipeline every 15 minutes (REVIEW H2) and the hourly retyping of statement rows a failed AI
+call left untyped (S-36.5). Messages are acknowledged after
 the task finishes, so a worker that dies mid-task leaves the message to be delivered again; stages
 are idempotent.
 """
@@ -112,6 +113,11 @@ def create_celery() -> Celery:
                 "task": "backup.scheduled",
                 # Hourly check; backs up only when the last backup is BACKUP_INTERVAL_DAYS old.
                 "schedule": crontab(minute=52),
+                "options": {"queue": "maintenance"},
+            },
+            "type-untyped-rows": {
+                "task": "statements.type_untyped",
+                "schedule": crontab(minute=27),  # hourly, off the others
                 "options": {"queue": "maintenance"},
             },
             "requeue-stuck-documents": {

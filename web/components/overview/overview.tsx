@@ -51,7 +51,7 @@ import {
 } from "@/lib/overview";
 import { COUNTRIES } from "@/lib/profile";
 import { REVIEW_HREF } from "@/lib/review";
-import { DOUBLE_COUNTS_HREF } from "@/lib/transactions";
+import { CARD_PAYMENTS_HREF, DOUBLE_COUNTS_HREF, UNTYPED_HREF } from "@/lib/transactions";
 
 /**
  * The Overview tab (S-14.2): where the money goes. Filters (date range, country, and what to
@@ -387,6 +387,17 @@ function AlertChips({ alerts }: { alerts: OverviewData["alerts"] }) {
       {alerts.possibleDoubleCounts > 0 && (
         <AlertChip href={DOUBLE_COUNTS_HREF} testId="alert-double-counts">
           {alerts.possibleDoubleCounts} may be counted twice
+        </AlertChip>
+      )}
+      {alerts.possibleCardPayments > 0 && (
+        <AlertChip href={CARD_PAYMENTS_HREF} testId="alert-card-payments">
+          {alerts.possibleCardPayments} may be card payment
+          {alerts.possibleCardPayments === 1 ? "" : "s"}
+        </AlertChip>
+      )}
+      {alerts.untyped > 0 && (
+        <AlertChip href={UNTYPED_HREF} testId="alert-untyped">
+          {alerts.untyped} not counted: not typed yet
         </AlertChip>
       )}
       {alerts.notConverted > 0 && (

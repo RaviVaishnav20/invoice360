@@ -818,7 +818,9 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
   - a charge and its reversal cancel out: a credit with reversal wording, or the same
     description, pairs one to one with a debit of the same amount up to 30 days before it
     (`reversal_of_id`). Any other credit is a refund. A charge that pays an invoice is never
-    reversed: the invoice counts it, so its credit is a refund
+    reversed: the invoice counts it, so its credit is a refund. When matching links a reversed
+    charge, the links are worked out again in the same run, so a refund document for it is linked
+    to that credit and the refund counts once (S-36.5)
   - foreign-currency rows keep the original amount, currency, the bank's rate and the fee printed
     with them; a fee row printed right after the purchase is also noted as its `fx_fee`, and stays
     a transaction of its own
@@ -847,8 +849,8 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     loans paid into and out of a bank account);
     then one batched AI call (small model) for the rest. The model gets only the direction, the
     account type, the channel, the merchant name and the description's words without numbers. A
-    row whose call failed stays untyped and is asked about again later (`make
-    classify-transactions`)
+    row whose call failed stays untyped, so out of spend, and is asked about again by the hourly
+    `statements.type_untyped` job (S-36.5); the Overview shows how many wait ("not typed yet")
   - the category: fees and interest charged → "Bank and transfer fees", cash withdrawals →
     "Cash", sent to others → "Transfers to others"; a purchase, refund, wallet top-up or
     instalment → its merchant's category (the rules, then the global `merchant_categories` cache,
@@ -964,6 +966,10 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
   Amount and date alone are never enough: at least one signal must hold, worth points: the other
   account's last digits in a description (4), the user's name, two words of their display name, a
   card member or account holder name (2), and each side worded as a transfer or card payment (1).
+  A debit already typed as a purchase needs a signal on its own side too (S-36.5): with the signal
+  only on the credit (a card's "payment received"), it stays a purchase and the user is asked
+  "Did this pay your card?" (`card_payment_questions`). Yes pairs the two; no keeps the purchase
+  and never asks again. The Overview counts open questions ("may be card payments").
   Candidates are taken by score; among equals the earliest debit takes its closest free credit.
   Duplicates, reversals, instalments and rows typed as income, interest, fees, cash, investments
   or wallet top-ups never pair. Both sides get the pair's type (`txn_type_source` = `pair`) and
@@ -1404,7 +1410,9 @@ written to the audit log (`export.spending`).
   invoice), `suggested`, `statement_only` (spend or a refund no invoice explains); none for income
   or rows not typed yet.
 - **Detail:** the raw description and what was read from it, the invoices it pays or is suggested
-  for, its transfer pair, its payee and the merchant rule that covers it.
+  for, its transfer pair, its card payment question (S-36.5, answered with
+  `POST /transactions/{id}/card-payment`), its payee and the merchant rule that covers it. The
+  list's `waiting` filter shows the rows the Overview says are waiting: `card_payment` or `type`.
 - **Reclassify** (`PUT /transactions/{id}`): the user picks the type (every type but an
   instalment; the spend status follows §10.1) and, for a type that may add to spend, a category.
   Both become the user's (`txn_type_source` and `transactions.category_source` `user`): classifying
@@ -1413,7 +1421,8 @@ written to the audit log (`export.spending`).
   pair is typed again by the rules.
 - **"Always treat … as…"** (`POST /transactions/{id}/rule`): for a merchant, creates or updates
   the user's `merchant_rules` row (type and/or category, by the merchant's normalised name) and
-  gives it to all their rows of that merchant; `classify_rows` reads the user's rules before the
+  gives it to all their rows of that merchant (an instalment keeps its type, S-36.5: its purchase
+  already counts the whole amount); `classify_rows` reads the user's rules before the
   shared rules, cache and AI. For money sent to others, creates or updates the payee (kind,
   counts as spend).
 - **One change at a time:** classifying and pairing rewrite many of the user's rows, so they and
@@ -1718,6 +1727,7 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `transactions` | statement, account, txn_date, post_date, description_raw, merchant, amount, direction, currency, foreign amount/currency, bank_fx_rate, fx_fee, balance_after, reference, duplicate_of (S-25.5), instalment no/total, instalment_of, reversal_of (S-25.6), channel, merchant location/city/country/source, upi_vpa, channel_ref (S-26.1), txn_type, txn_type_source (rule / ai / pair / user), category, spend_status, excluded_reason (S-26.2), loan (S-34.19) |
 | `transfer_pairs` | debit_txn, credit_txn (each in one pair at most), kind (own_transfer / card_payment / cross_currency / exchange_house), cost_aed (S-27.2: what a cross-currency move cost) |
 | `loans` | lender, loan_last4, kind (personal / car / home / other), currency, start_date, amount, monthly_payment, rate, status (active / closed), closed_on, closed_reason (paid_off / final_row / user), active_confirmed_on, match_keys (what detection groups rows by), edited (fields the user set) (S-34.19) |
+| `card_payment_questions` | debit_txn (a purchase), credit_txn (a card's payment or a transfer in), kind (card_payment / own_transfer), status (open / yes / no) (S-36.5) |
 | `transfer_prompts` | txn (unique), bank and last4 as the description names them, account (the user's account with them), status (open / added) (S-27.3) |
 | `payment_links` | invoice, transaction (unique pair), allocated_amount (in the transaction's currency), score (0–1), status (auto / suggested / user / rejected) (S-28.1, S-28.2) |
 | `payees` | name, pattern (normalised words, or a UPI VPA; unique per user), kind (own/family/friend/merchant), counts_as_spend (S-27.3) |

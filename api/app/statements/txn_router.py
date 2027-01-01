@@ -1,9 +1,12 @@
 """Transactions: browse them and fix how they were understood (S-29.3, architecture §12).
 
     GET  /transactions              the user's statement transactions, newest first, filtered;
-                                    `behind` lists those behind an Overview row (S-34.9)
-    GET  /transactions/{id}         one: descriptions, links, its transfer pair, payee and rule
+                                    `behind` lists those behind an Overview row (S-34.9),
+                                    `waiting` those the Overview says wait for the user (S-36.5)
+    GET  /transactions/{id}         one: descriptions, links, its transfer pair, card payment
+                                    question, payee and rule
     PUT  /transactions/{id}         reclassify: what it is (its spend status follows) and category
+    POST /transactions/{id}/card-payment  the answer to "Did this pay card ••4821?" (S-36.5)
     POST /transactions/{id}/rule    "Always treat this merchant (or payee) as…"
 
 The user's own data only: none of these answers while an admin views as a user (§13). The work is
@@ -30,7 +33,7 @@ from app.overview.router import OverviewFilters, behind_row
 from app.sorting import OrderParam, SortParam, sort_choice
 from app.statements import reclassify as service
 from app.statements.classify import has_category
-from app.statements.reclassify import Filters, Match
+from app.statements.reclassify import Filters, Match, Waiting
 
 router = APIRouter(prefix="/transactions", tags=["transactions"], responses={401: {}})
 
@@ -80,6 +83,19 @@ class PairOut(BaseModel):
     other: PairSide
 
 
+class QuestionOut(BaseModel):
+    """An open card payment question (S-36.5): did the purchase pay the other side's card (or
+    move money to that account, `own_transfer`)? `other` is the row on the other side."""
+
+    kind: str  # card_payment or own_transfer: what the two rows become on "yes"
+    debit: bool  # this row is the purchase asked about
+    other: PairSide
+
+
+class AnswerIn(BaseModel):
+    paid: bool  # yes: it paid the card; no: it's a purchase
+
+
 class PayeeBrief(BaseModel):
     id: uuid.UUID
     name: str
@@ -113,6 +129,7 @@ class TxnDetail(TxnRow):
     has_merchant: bool
     payments: payment_views.TxnPayments
     pair: PairOut | None
+    card_payment_question: QuestionOut | None
     payee: PayeeBrief | None
     rule: RuleBrief | None
 
@@ -166,26 +183,34 @@ def _rows_out(db: Session, rows: list[tuple[Transaction, str | None]]) -> list[T
     ]
 
 
+def _side(db: Session, other: Transaction) -> PairSide:
+    account = service.accounts_of(db, [other]).get(other.account_id) if other.account_id else None
+    return PairSide(
+        id=other.id,
+        date=other.txn_date or other.post_date,
+        account=account_name(account),
+        amount=other.amount,
+        currency=other.currency,
+        direction=other.direction,
+    )
+
+
+def _question(db: Session, row: Transaction) -> QuestionOut | None:
+    question = service.question_of(db, row)
+    if question is None:
+        return None
+    debit = question.debit_txn_id == row.id
+    other = db.get_one(Transaction, question.credit_txn_id if debit else question.debit_txn_id)
+    return QuestionOut(kind=question.kind, debit=debit, other=_side(db, other))
+
+
 def _detail(db: Session, user_id: uuid.UUID, row: Transaction) -> TxnDetail:
     (base,) = _rows_out(db, [(row, service.match_of(db, row))])
     found = service.pair_of(db, row)
     pair = None
     if found is not None:
-        other = found.other
-        other_account = (
-            service.accounts_of(db, [other]).get(other.account_id) if other.account_id else None
-        )
         pair = PairOut(
-            kind=found.pair.kind,
-            cost_aed=found.pair.cost_aed,
-            other=PairSide(
-                id=other.id,
-                date=other.txn_date or other.post_date,
-                account=account_name(other_account),
-                amount=other.amount,
-                currency=other.currency,
-                direction=other.direction,
-            ),
+            kind=found.pair.kind, cost_aed=found.pair.cost_aed, other=_side(db, found.other)
         )
     payee = service.payee_for(db, user_id, row)
     rule = service.rule_of(db, user_id, row)
@@ -211,6 +236,7 @@ def _detail(db: Session, user_id: uuid.UUID, row: Transaction) -> TxnDetail:
         has_merchant=bool(service.pattern_for(db, row)),
         payments=payment_views.txn_payments(db, user_id, row.id),
         pair=pair,
+        card_payment_question=_question(db, row),
         payee=(
             PayeeBrief(
                 id=payee.id,
@@ -253,6 +279,7 @@ def list_transactions(
     category_id: uuid.UUID | None = None,
     spend_status: SpendStatus | None = None,
     match: Match | None = None,
+    waiting: Waiting | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     behind: Annotated[str | None, Query(max_length=300)] = None,
     country: Annotated[list[str] | None, Query()] = None,
@@ -290,6 +317,7 @@ def list_transactions(
         category_id=category_id,
         spend_status=spend_status,
         match=match,
+        waiting=waiting,
         q=q,
         txn_ids=frozenset(row.found.txn_ids) if row else None,
     )
@@ -322,6 +350,22 @@ def reclassify_transaction(
     except service.ReclassifyError as exc:
         db.rollback()
         raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    return _detail(db, user.id, row)
+
+
+@router.post("/{txn_id}/card-payment", response_model=TxnDetail, responses={400: {}, 404: {}})
+def answer_card_payment(
+    txn_id: uuid.UUID, body: AnswerIn, user: CurrentUser, db: UserDB
+) -> TxnDetail:
+    """The answer to the row's card payment question (S-36.5): `paid` pairs the purchase with
+    the card's payment, otherwise it stays a purchase and isn't asked again."""
+    row = _found(db, user.id, txn_id)
+    try:
+        service.answer_card_payment(db, user.id, row, body.paid)
+    except service.ReclassifyError as exc:
+        db.rollback()
+        raise HTTPException(http.HTTP_400_BAD_REQUEST, str(exc)) from None
+    db.refresh(row)
     return _detail(db, user.id, row)
 
 

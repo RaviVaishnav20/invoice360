@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { cn } from "cn";
 
 import { useRestoreOnReturn } from "@/components/shell/return-place";
@@ -37,6 +37,9 @@ import {
   withFilter,
   withSort,
   withoutBehind,
+  WAITINGS,
+  WAITING_LABELS,
+  type Waiting,
   type Match,
   type TxnFilters,
   type TxnPage,
@@ -255,6 +258,23 @@ export function TransactionList() {
           </div>
         )}
       </form>
+
+      {(WAITINGS as readonly string[]).includes(filters.waiting) && (
+        <span
+          className="inline-flex w-fit items-center gap-1 rounded-full bg-primary/10 py-1 pr-1 pl-2 label-text text-primary"
+          data-testid="waiting-chip"
+        >
+          {WAITING_LABELS[filters.waiting as Waiting]}
+          <button
+            type="button"
+            onClick={() => go(withFilter(filters, { waiting: "" }))}
+            className="flex size-5 items-center justify-center rounded-full hover:bg-primary/15"
+            aria-label={`Clear ${WAITING_LABELS[filters.waiting as Waiting]}`}
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </span>
+      )}
 
       {filters.behind && (
         <BehindChip

@@ -569,6 +569,55 @@ class TransferPrompt(Base):
     created_at: Mapped[dt.datetime] = _created_at()
 
 
+class QuestionStatus(enum.StrEnum):
+    """Where a card payment question stands (S-36.5)."""
+
+    OPEN = "open"  # waiting for the user: "Did this pay card ••4821?"
+    YES = "yes"  # it did: the two rows are a pair
+    NO = "no"  # it's a purchase: never paired, never asked again
+
+
+QUESTION_STATUSES_SQL = ", ".join(f"'{s.value}'" for s in QuestionStatus)
+
+
+class CardPaymentQuestion(Base):
+    """A debit typed as a purchase that may have paid a card or moved money to the user's other
+    account (S-36.5, REVIEW.md M4): a credit of the same amount the same or the next day is worded
+    so, but nothing on the debit says it. Worked out again by `app.statements.transfers` with the
+    pairs; the user's answer (`yes`, `no`) is kept. `kind` is the pair's kind if the answer is yes
+    (`card_payment` or `own_transfer`). Deleting either row deletes it."""
+
+    __tablename__ = "card_payment_questions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["debit_txn_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_card_payment_questions_debit_txn_id_transactions",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["credit_txn_id", "user_id"],
+            ["transactions.id", "transactions.user_id"],
+            name="fk_card_payment_questions_credit_txn_id_transactions",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "debit_txn_id", "credit_txn_id", name="uq_card_payment_questions_debit_txn_id"
+        ),
+        CheckConstraint(f"status IN ({QUESTION_STATUSES_SQL})", name="status"),
+        CheckConstraint(f"kind IN ({TRANSFER_KINDS_SQL})", name="kind"),
+        Index("ix_card_payment_questions_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    debit_txn_id: Mapped[uuid.UUID] = mapped_column()
+    credit_txn_id: Mapped[uuid.UUID] = mapped_column()
+    kind: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(8), default=QuestionStatus.OPEN.value)
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
 class StatementCorrection(Base):
     """A user's change to one value of a statement (S-25.3): a total (`closing_balance`) or a
     row's field (`rows.12.amount`). Values are document content: never log them."""

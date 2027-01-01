@@ -37,8 +37,8 @@ import {
 
 /**
  * One transaction (S-29.3): what was printed and what was read from it, the invoices it pays,
- * its transfer pair, and the user's fixes: what it is, its category, and "Always treat this
- * merchant (or payee) as…". Every change counts in the ledger and the dashboards at once.
+ * its transfer pair, a card payment question (S-36.5), and the user's fixes: what it is, its
+ * category, and "Always treat this merchant (or payee) as…". Every change counts in the ledger and the dashboards at once.
  */
 export function TransactionDetail() {
   const { id } = useParams<{ id: string }>();
@@ -116,6 +116,8 @@ function Loaded({
           <MatchChip match={txn.match} />
         </div>
       </div>
+
+      {txn.cardPaymentQuestion && <CardPaymentQuestion txn={txn} from={from} onChange={onChange} />}
 
       <Card>
         <CardHeader>
@@ -219,6 +221,101 @@ function Loaded({
         </Card>
       )}
     </>
+  );
+}
+
+/**
+ * "Did this pay your card?" (S-36.5): a purchase and a card's payment of the same amount a day
+ * apart, with nothing on the purchase to say it paid the card. It keeps counting until the user
+ * answers: yes pairs the two (neither counts), no keeps the purchase and stops asking.
+ */
+function CardPaymentQuestion({
+  txn,
+  from,
+  onChange,
+}: {
+  txn: TxnDetail;
+  from: string | null;
+  onChange: (txn: TxnDetail) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const question = txn.cardPaymentQuestion;
+  if (!question) return null;
+  const card = question.kind === "card_payment";
+  const other = question.other;
+
+  async function answer(paid: boolean) {
+    setSaving(true);
+    setError(null);
+    const result = await callApi<unknown>("POST", `/transactions/${txn.id}/card-payment`, {
+      paid,
+    });
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    const next = parseTxnDetail(result.data);
+    if (next) onChange(next);
+  }
+
+  const otherLink = (
+    <Link
+      href={detailHref(other.id, from ?? "")}
+      className="text-primary underline-offset-4 hover:underline"
+    >
+      {other.account ?? "another account"}
+    </Link>
+  );
+  return (
+    <Card data-testid="card-payment-question">
+      <CardHeader>
+        <CardTitle>
+          {question.debit
+            ? card
+              ? "Did this pay your card?"
+              : "Did this go to your own account?"
+            : card
+              ? "Did a purchase pay this?"
+              : "Did this come from your own account?"}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <p>
+          {question.debit ? (
+            <>
+              {formatMoney(other.amount, other.currency)} arrived in {otherLink} on{" "}
+              {formatInvoiceDate(other.date)}.
+            </>
+          ) : (
+            <>
+              A purchase of {formatMoney(other.amount, other.currency)} from {otherLink} on{" "}
+              {formatInvoiceDate(other.date)} may be this payment.
+            </>
+          )}{" "}
+          If so, neither counts as spending. Until you answer, the purchase counts.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={saving} onClick={() => void answer(true)}>
+            {card ? "Yes, it paid the card" : "Yes, it's my transfer"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={() => void answer(false)}
+          >
+            No, it&apos;s a purchase
+          </Button>
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
