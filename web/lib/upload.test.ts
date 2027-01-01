@@ -23,6 +23,8 @@ import {
   precheck,
   precheckCombined,
   readUploadReply,
+  REREAD_QUESTION,
+  rereadQuestion,
   resultLabel,
   runPool,
   sizeLabel,
@@ -364,5 +366,19 @@ describe("ZIP uploads (S-17.1)", () => {
   it("lets CSV and Excel statements through the Upload tab's picker (S-25.4)", () => {
     expect(UPLOAD_ACCEPT_ATTR).toContain(".csv");
     expect(UPLOAD_ACCEPT_ATTR).toContain(".xlsx");
+  });
+});
+
+describe("rereadQuestion", () => {
+  const docs = [{ id: "a", corrected: true }, { id: "b", corrected: false }, { id: "c" }];
+
+  it("asks before a corrected document is read again (S-36.6)", () => {
+    expect(rereadQuestion(docs, ["b", "a"])).toBe(REREAD_QUESTION);
+    expect(REREAD_QUESTION).toContain("corrections");
+  });
+
+  it("asks nothing when none of them was corrected", () => {
+    expect(rereadQuestion(docs, ["b", "c"])).toBeNull();
+    expect(rereadQuestion(docs, [])).toBeNull();
   });
 });

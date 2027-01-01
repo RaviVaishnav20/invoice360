@@ -382,6 +382,61 @@ def test_the_users_changes_survive_a_sync(
     assert [f["id"] for f in client.get("/flights").json()["flights"]] == [str(outbound.id)]
 
 
+def edit_form(flight: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    """The whole edit form, as the travel page sends it (`flightBody`), with `changes`."""
+    body = {
+        name: flight[name]
+        for name in (
+            "mode",
+            "city",
+            "flight_date",
+            "departure_time",
+            "origin",
+            "destination",
+            "airline",
+            "flight_number",
+            "booking_reference",
+            "cabin",
+            "passengers",
+            "amount",
+            "currency",
+        )
+    }
+    return {**body, **changes}
+
+
+def test_editing_a_journey_keeps_its_aed_amount_and_invoice_unless_the_price_changes(
+    monkeypatch: pytest.MonkeyPatch, asha: User, client: TestClient
+) -> None:
+    upload_ticket(monkeypatch, client, FAMILY_TICKET)
+    outbound, _ = flights_of(asha.id)
+    with user_session(asha.id) as db:  # its share of the invoice, at the invoice date's rate
+        row = db.get(Flight, outbound.id)
+        assert row is not None
+        row.amount_aed = D("3160.00")
+        db.commit()
+    shown = next(f for f in client.get("/flights").json()["flights"] if f["id"] == str(outbound.id))
+
+    seat = client.patch(f"/flights/{outbound.id}", json=edit_form(shown, cabin="Business"))
+    assert seat.status_code == 200, seat.text
+    [after, _] = flights_of(asha.id)
+    assert (after.cabin, after.amount_aed, after.fx_rate) == (
+        "Business",
+        D("3160.00"),
+        outbound.fx_rate,
+    )
+    assert after.invoice_id == outbound.invoice_id is not None
+
+    price = client.patch(f"/flights/{outbound.id}", json=edit_form(shown, amount="3000.00"))
+    assert price.status_code == 200, price.text
+    [repriced, _] = flights_of(asha.id)
+    assert (repriced.amount, repriced.amount_aed, repriced.invoice_id) == (
+        D("3000.00"),
+        D("3000.00"),
+        None,
+    )
+
+
 def test_a_bad_flight_is_refused(asha: User, client: TestClient) -> None:
     for body, message in (
         ({"origin": "DXB", "destination": "BOM"}, "Enter the date of the flight."),

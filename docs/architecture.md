@@ -224,6 +224,11 @@ and moves the document to `processed` without changing a value; the failing chec
 `invoices.validation`. For admins, **Reprocess with…** runs extraction again on the provider they
 pick (Claude or GPT): the document goes back to `triage`, the pick is kept in
 `documents.llm_override` for that one run, the fallback is off, and the same invoice is updated.
+
+Any new reading of an invoice the user reviewed or corrected (a merge, a split, "Read again as…",
+a reprocess) replaces its values, the corrections too (they stay on record in `corrections`). So
+it goes back to `unreviewed` and its document to `needs_review`, whatever the checks say
+(S-36.6). The web asks before a merge, a split or "Read again as…" of a corrected invoice.
 **Delete invoice** asks the detail page's question and deletes it the same way (for example a card
 bill payment, or a bill imported twice); the queue then shows the next one.
 

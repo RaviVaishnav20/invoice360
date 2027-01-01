@@ -125,6 +125,7 @@ export function parseBatchDetail(body: unknown): BatchDetail | null {
         mergedInto: text(d.merged_into),
         ...parseSplitFields(d),
         docKind: text(d.doc_kind),
+        corrected: d.corrected === true,
         ...parseDocumentSource(d),
       },
     ];

@@ -397,11 +397,18 @@ def create(db: Session, user_id: uuid.UUID, values: dict[str, Any]) -> Flight:
     return flight
 
 
-PRICE_FIELDS = frozenset({"amount", "currency", "flight_date"})
+def _price_changed(flight: Flight, changes: dict[str, Any]) -> bool:
+    """The user typed another price or currency. The edit form sends every field, so a field
+    being sent says nothing: only a different value does (S-36.6)."""
+    amount = changes.get("amount", flight.amount)
+    typed = (None if amount is None else Decimal(amount), changes.get("currency", flight.currency))
+    return typed != (flight.amount, flight.currency)
 
 
 def update(db: Session, flight: Flight, changes: dict[str, Any]) -> Flight:
-    """Apply the user's changes; sync keeps them from now on."""
+    """Apply the user's changes; sync keeps them from now on. A new price or currency is
+    converted to AED on the flight's day and becomes the user's own, unlinked from its invoice;
+    any other edit (the seat, the date) keeps the AED amount and the invoice link."""
     current = {
         name: getattr(flight, name)
         for name in (
@@ -421,10 +428,9 @@ def update(db: Session, flight: Flight, changes: dict[str, Any]) -> Flight:
         )
     }
     values = {**current, **changes}
-    if PRICE_FIELDS & changes.keys():
+    if _price_changed(flight, changes):
         values = _priced(db, values)
-        if "amount" in changes or "currency" in changes:
-            flight.invoice_id = None  # the user's own price now
+        flight.invoice_id = None  # the user's own price now
     values = _filled(values)
     for name, value in values.items():
         setattr(flight, name, value)

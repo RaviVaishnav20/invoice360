@@ -51,6 +51,7 @@ const doc = (over: Partial<ViewerDocument> = {}): ViewerDocument => ({
   userKind: null,
   looksLike: null,
   unreadPages: [],
+  corrected: false,
   sourceEmail: null,
   gmailAccount: null,
   ...over,
@@ -95,6 +96,7 @@ describe("parseDocumentDetail", () => {
       userKind: null,
       looksLike: null,
       unreadPages: [],
+      corrected: false,
       sourceEmail: null,
       gmailAccount: null,
     });
@@ -474,6 +476,8 @@ describe("statement pages the AI model couldn't read (S-34.31)", () => {
     const parsed = parseDocumentDetail({ id: "d1", unread_pages: [16, "x", 0, 2.5, 3] });
     expect(parsed?.unreadPages).toEqual([16, 3]);
     expect(parseDocumentDetail({ id: "d1" })?.unreadPages).toEqual([]);
+    expect(parseDocumentDetail({ id: "d1", corrected: true })?.corrected).toBe(true);
+    expect(parseDocumentDetail({ id: "d1", corrected: "yes" })?.corrected).toBe(false);
   });
 
   it("offers retry and continue only while the statement is in review", () => {

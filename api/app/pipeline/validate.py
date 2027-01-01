@@ -3,6 +3,10 @@
 The results are stored in `invoices.validation`. Any failure moves the document to `needs_review`,
 with the failing field paths (never their values) in the event; otherwise the pipeline moves it on
 to `processed`. Running the stage again overwrites the same column.
+
+A reading that replaced a reviewed or corrected invoice (`review_reset`, S-36.6,
+`app.pipeline.save`) goes to `needs_review` even when every check passes: the user's corrections
+are gone, so it needs their look again.
 """
 
 import logging
@@ -13,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.documents.states import transition
 from app.models import Document, DocumentStatus, Invoice, LineItem
+from app.pipeline.save import REVIEW_RESET
 from app.validation.rules import Context, validate_invoice
 
 log = logging.getLogger(__name__)
@@ -44,7 +49,9 @@ def validate_document(db: Session, document: Document) -> None:
         "passed" if result["passed"] else f"needs review on {failed}",
         result["checks"],
     )
-    if not result["passed"]:
-        transition(
-            db, document, DocumentStatus.NEEDS_REVIEW, {"stage": "validate", "fields": failed}
-        )
+    reset = bool((document.extraction or {}).get(REVIEW_RESET))
+    if not result["passed"] or reset:
+        details: dict[str, Any] = {"stage": "validate", "fields": failed}
+        if reset:
+            details["reason"] = REVIEW_RESET
+        transition(db, document, DocumentStatus.NEEDS_REVIEW, details)

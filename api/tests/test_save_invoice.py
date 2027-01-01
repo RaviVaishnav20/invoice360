@@ -266,6 +266,43 @@ def test_corrections_survive_reprocessing(asha: User) -> None:
         assert db.scalar(select(func.count()).select_from(Correction)) == 1
 
 
+def test_a_new_reading_of_a_checked_invoice_needs_a_new_look(
+    asha: User, asha_client: TestClient
+) -> None:
+    """Reviewed or corrected, then read again (merge, split, read again as): the values are the
+    new reading's, so it is unreviewed and marked for review (S-36.6)."""
+    document_id = extracted(asha.id)
+    invoice_id = save(asha.id, document_id)
+    assert asha_client.get(f"/documents/{document_id}").json()["corrected"] is False
+    save(asha.id, document_id)
+    with user_session(asha.id) as db:
+        document = db.get(Document, document_id)
+        assert document is not None and "review_reset" not in (document.extraction or {})
+        invoice = db.get(Invoice, invoice_id)
+        assert invoice is not None
+        invoice.review_status = "reviewed"  # approved as is, no correction
+        db.commit()
+
+    save(asha.id, document_id)
+    with user_session(asha.id) as db:
+        invoice = db.get(Invoice, invoice_id)
+        document = db.get(Document, document_id)
+        assert invoice is not None and document is not None
+        assert (invoice.review_status, invoice.reviewed_at) == ("unreviewed", None)
+        assert (document.extraction or {})["review_reset"] is True
+        db.add(
+            Correction(
+                user_id=asha.id,
+                invoice_id=invoice_id,
+                field_path="grand_total",
+                old_value="21.00",
+                new_value="22.00",
+            )
+        )
+        db.commit()
+    assert asha_client.get(f"/documents/{document_id}").json()["corrected"] is True
+
+
 def test_deleting_the_document_deletes_its_invoice_and_lines(asha: User) -> None:
     document_id = extracted(asha.id)
     invoice_id = save(asha.id, document_id)

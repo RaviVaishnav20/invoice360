@@ -23,7 +23,7 @@ import { ReceiptMarker } from "@/components/viewer/receipt-marker";
 import { callApi, type ApiResult } from "@/lib/api";
 import { partOfLabel, splitIntoLabel } from "@/lib/splits";
 import { statementHref } from "@/lib/statements";
-import { ACCEPT_ATTR, TABLE_ACCEPT_ATTR } from "@/lib/upload";
+import { ACCEPT_ATTR, REREAD_QUESTION, TABLE_ACCEPT_ATTR } from "@/lib/upload";
 import { KIND_CHOICES, kindLabel, type KindChoice, type UserKind } from "@/lib/upload-kind";
 import {
   canReadAgain,
@@ -347,6 +347,7 @@ function KindBar({
   if (!again && !doc.userKind) return null;
 
   const read = async (choice: KindChoice) => {
+    if (doc.corrected && !window.confirm(REREAD_QUESTION)) return;
     setBusy(true);
     setError(null);
     const result = await readAgainAs(doc.id, choice);

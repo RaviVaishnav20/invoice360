@@ -8,6 +8,12 @@ its corrections) when the document is processed again, and its line items are re
 added to. What the user said about an item (their warranty, sold or disposed, photos) moves to the
 new line with the same number (`app.assets.carry`, S-20.2).
 
+A new reading replaces every value, the user's corrections too (they stay on record in
+`corrections`). So when the invoice was reviewed or corrected, it goes back to `unreviewed` and the
+reading is marked `review_reset` in `documents.extraction`: the validate stage then sends it to
+`needs_review` whatever its checks say (S-36.6). The web warns before a re-read of a corrected
+invoice (`corrected_documents`).
+
 The total is converted to AED at the rate for the invoice date (`app.fx.convert`, S-12.2).
 
 A refund (`doc_kind = refund`: a travel refund or a shop's credit note, S-22.2) is money back, so
@@ -26,9 +32,10 @@ import logging
 import re
 import unicodedata
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -39,10 +46,13 @@ from app.documents.refs import normalise_ref
 from app.extraction.models import InvoiceExtraction
 from app.extraction.models import LineItem as ExtractedLine
 from app.fx.convert import conversion_date, to_aed
-from app.models import Document, DocumentPage, Invoice, LineItem, Merchant
-from app.models.invoice import REFUND
+from app.models import Correction, Document, DocumentPage, Invoice, LineItem, Merchant
+from app.models.invoice import REFUND, REVIEW_REVIEWED, REVIEW_UNREVIEWED
 
 log = logging.getLogger(__name__)
+
+# In `documents.extraction`: this reading replaced a reviewed or corrected invoice (S-36.6).
+REVIEW_RESET = "review_reset"
 
 # When the country isn't printed, the currency usually tells it (as in extraction, §6).
 CURRENCY_COUNTRIES = {"AED": "AE", "INR": "IN"}
@@ -225,6 +235,37 @@ def _uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
+def _corrected(invoice_id: Any) -> Any:
+    return exists().where(Correction.invoice_id == invoice_id)
+
+
+def corrected_documents(db: Session, document_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of `document_ids` whose invoice has the user's corrections: reading one again
+    replaces them, so the web asks first (S-36.6)."""
+    ids = list(document_ids)
+    if not ids:
+        return set()
+    return set(
+        db.scalars(
+            select(Invoice.document_id).where(Invoice.document_id.in_(ids), _corrected(Invoice.id))
+        )
+    )
+
+
+def _checked_by_user(db: Session, document_id: uuid.UUID) -> bool:
+    """The document's invoice was reviewed or corrected: a new reading needs a new look."""
+    return bool(
+        db.scalar(
+            select(
+                exists().where(
+                    Invoice.document_id == document_id,
+                    (Invoice.review_status == REVIEW_REVIEWED) | _corrected(Invoice.id),
+                )
+            )
+        )
+    )
+
+
 def save_invoice(db: Session, document: Document) -> uuid.UUID:
     """Store the document's extraction as its invoice and line items; returns the invoice id.
     Running it again updates the same invoice and replaces its line items."""
@@ -243,6 +284,7 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
     if document.doc_kind == REFUND:
         invoice = as_refund(invoice)
     triage = document.triage or {}
+    checked = _checked_by_user(db, document.id)
 
     country = country_of(triage, invoice.currency)
     merchant_name = invoice.merchant or triage.get("merchant_name")
@@ -285,6 +327,9 @@ def save_invoice(db: Session, document: Document) -> uuid.UUID:
         "provisional": bool(extraction.get("provisional", True)),
         "type_version_id": _uuid(extraction.get("type_version_id")),
     }
+    if checked:
+        values |= {"review_status": REVIEW_UNREVIEWED, "reviewed_at": None}
+        document.extraction = {**extraction, REVIEW_RESET: True}
     statement = insert(Invoice).values(user_id=document.user_id, document_id=document.id, **values)
     invoice_id: uuid.UUID = db.scalars(
         statement.on_conflict_do_update(

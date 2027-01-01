@@ -1495,18 +1495,18 @@ a card payment don't change.
 
 ### S-36.6 Corrections that stay
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §7, §8 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §7, §8 ·
 **Files:** `app.pipeline.save`, `app.documents.merging`, `app.pipeline.triage`,
 `app.flights.service`
 
 **Story:** As a user, I want my corrections kept, or to be told before they're lost.
 
 **Tasks**
-- [ ] Re-reading a document (merge, split, try again) sets it back to "needs review", and the app
+- [x] Re-reading a document (merge, split, try again) sets it back to "needs review", and the app
   warns first when it has corrections [M1].
-- [ ] The "not what you said it was" choice is always kept, so a document in review has its
+- [x] The "not what you said it was" choice is always kept, so a document in review has its
   buttons [#6].
-- [ ] Editing a journey changes its AED amount only when the price or currency changed, and keeps
+- [x] Editing a journey changes its AED amount only when the price or currency changed, and keeps
   its invoice link [#10].
 
 **Acceptance criteria:** pytest: a corrected total, then a merge, leaves the document "needs

@@ -99,6 +99,7 @@ describe("parseBatchDetail", () => {
         rejection_reason: null,
         failed_stage: "extract",
         created_at: "2026-12-20T10:00:00Z",
+        corrected: true,
       },
       {
         id: "d2",
@@ -121,6 +122,7 @@ describe("parseBatchDetail", () => {
       ["d2", "not_a_bill", "A photo of a cat"],
     ]);
     expect(detail?.documents[0]).toMatchObject({ hasFile: true, version: "abcdef012345" });
+    expect(detail?.documents.map((d) => d.corrected)).toEqual([true, false]);
   });
 
   it("says why a paused document waits, whatever reason it had before (S-33.2)", () => {
