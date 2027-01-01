@@ -24,7 +24,7 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.budget import service as budget
-from app.config import APP_ADMIN_ROLE, APP_USER_ROLE
+from app.config import APP_ADMIN_ROLE, APP_USER_ROLE, ModelPrice, get_settings
 from app.db import get_engine, user_session
 from app.google import importing
 from app.google import tasks as google_tasks
@@ -68,6 +68,7 @@ from tests.test_mail_sync import (  # noqa: F401 - fixtures used by name
 NOW = dt.datetime(2026, 12, 24, 8, 0, tzinfo=dt.UTC)
 TRIAGE_COST = Decimal("0.600000")
 MODEL = "gpt-6.1-terra"
+UNPRICED_MODELS = budget.unpriced_models  # the real check; `priced` replaces it
 S = DocumentStatus
 # Where a document read in full ends. Every upload reads as the same fake invoice, so neighbours
 # in a batch are merged (S-17.3).
@@ -79,6 +80,13 @@ def fixed_now(monkeypatch: pytest.MonkeyPatch) -> None:
     """The budget month is December 2026; calls logged now count in the month of the real clock,
     so tests that log calls without a time pin them to `NOW` (`log_call`)."""
     monkeypatch.setattr(budget, "now", lambda: NOW)
+
+
+@pytest.fixture(autouse=True)
+def priced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every configured model has a price (S-36.7), whatever the local `.env` says; only the
+    budget check reads this, the calls' costs come from the fakes."""
+    monkeypatch.setattr(budget, "unpriced_models", lambda: [])
 
 
 @pytest.fixture
@@ -410,6 +418,36 @@ def test_an_admin_sets_changes_and_removes_a_budget(
         (root.id, asha.id, {"from": None, "to": "25.50"}),
         (root.id, asha.id, {"from": "25.50", "to": None}),
     ]
+
+
+def test_a_budget_is_refused_while_a_model_has_no_price(
+    db: Session, root_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S-36.7 (REVIEW M15): a call to a model without a price costs nothing, so a budget would
+    never be reached. Removing a budget is still allowed."""
+    monkeypatch.setattr(budget, "unpriced_models", UNPRICED_MODELS)
+    asha = make_user(db, email="asha@example.com", name="Asha")
+    settings = get_settings()
+    configured = settings.configured_deployments()
+    missing = sorted(configured)[0]
+    prices = {d: ModelPrice(input=Decimal(1), output=Decimal(2)) for d in configured - {missing}}
+    monkeypatch.setattr(settings, "llm_prices", prices)
+    assert budget.unpriced_models() == [missing]
+
+    response = root_client.put(f"/admin/users/{asha.id}/ai-budget", json={"budget_aed": "10"})
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        f"Add a price to LLM_PRICES for {missing} before setting a budget."
+    )
+    db.expire_all()
+    assert db.get(User, asha.id).ai_budget_aed is None  # type: ignore[union-attr]
+    removed = root_client.put(f"/admin/users/{asha.id}/ai-budget", json={"budget_aed": None})
+    assert removed.status_code == 200
+
+    prices[missing] = ModelPrice(input=Decimal(1), output=Decimal(2))
+    assert budget.unpriced_models() == []
+    response = root_client.put(f"/admin/users/{asha.id}/ai-budget", json={"budget_aed": "10"})
+    assert response.status_code == 200, response.text
 
 
 @pytest.mark.parametrize("value", ["0", "-5", "abc", "1.234", "12345678901.00"])

@@ -19,6 +19,10 @@ adds the document to it. Samples are counted across all users; once a proposal h
 - **Generation** (S-11.2): `claim_for_generation` moves a `collecting` proposal with enough samples
   to `generating` in one conditional update, so only one caller queues the type generator.
 - **Status:** a new proposal is `collecting`. Samples are still added in any later status.
+- **Switch-on** (S-36.7, `enough_owners`): a draft that passes its background test switches on by
+  itself only if its samples come from `MIN_OWNERS` (2) different users. Otherwise the proposal
+  waits in `approval` until an admin switches the version on from the type's page; switching it
+  on (`app.registry.admin.activate`) makes the proposal `active`.
 - **Failures** (S-11.3, `count_failure`): a draft that fails its checks (S-11.2) or its background
   test (`app.registry.shadow`) counts one attempt and sends the proposal back to `collecting`, so
   the next sample retries (§5.4 step 5). After `TYPE_MAX_ATTEMPTS` (default 3) the proposal is
@@ -39,6 +43,7 @@ Only document ids are stored, never content.
 import logging
 import re
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -172,6 +177,17 @@ def add_sample(db: Session, intended: IntendedType, document_id: uuid.UUID) -> T
             proposal.status,
         )
     return proposal
+
+
+# S-36.7 (REVIEW M12): a generated version changes how every user's documents are read, so it
+# switches on by itself only when its examples come from this many different users. Otherwise it
+# waits for an admin to switch it on from the type's page.
+MIN_OWNERS = 2
+
+
+def enough_owners(owner_ids: Iterable[uuid.UUID]) -> bool:
+    """Whether the examples behind a version come from `MIN_OWNERS` different users."""
+    return len(set(owner_ids)) >= MIN_OWNERS
 
 
 def ready_for_generation(proposal: TypeProposal) -> bool:

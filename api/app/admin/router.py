@@ -433,11 +433,18 @@ def get_ai_costs(
     )
 
 
-@router.put("/users/{user_id}/ai-budget", response_model=BudgetOut, responses={404: {}})
+@router.put("/users/{user_id}/ai-budget", response_model=BudgetOut, responses={404: {}, 409: {}})
 def set_ai_budget(user_id: uuid.UUID, body: BudgetRequest, admin: AdminUser, db: DB) -> BudgetOut:
     """Set, change or remove (null) a user's monthly AI budget. Their paused documents are
-    checked at once: they go on if the user is under the new budget."""
+    checked at once: they go on if the user is under the new budget. A budget is refused while a
+    configured model has no price (S-36.7): its calls would cost nothing and never reach it."""
     user = _get_user(db, user_id)
+    unpriced = budget.unpriced_models() if body.budget_aed is not None else []
+    if unpriced:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Add a price to LLM_PRICES for {', '.join(unpriced)} before setting a budget.",
+        )
     old = user.ai_budget_aed
     user.ai_budget_aed = body.budget_aed
     if old != body.budget_aed:

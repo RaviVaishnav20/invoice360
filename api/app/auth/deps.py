@@ -29,7 +29,8 @@ VIEWED_USER_GONE = "The user you were viewing no longer exists."
 
 
 def get_session_store(client: Annotated[redis.Redis, Depends(get_redis)]) -> SessionStore:
-    return SessionStore(client, get_settings().session_ttl_seconds)
+    settings = get_settings()
+    return SessionStore(client, settings.session_ttl_seconds, settings.session_max_age_seconds)
 
 
 def get_view_as_store(client: Annotated[redis.Redis, Depends(get_redis)]) -> ViewAsStore:

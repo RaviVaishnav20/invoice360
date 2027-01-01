@@ -24,7 +24,8 @@ The task:
    `MAX_EVAL`): each document is read with both (`shadow.trial_read`: nothing is saved) and every
    base field, plus the line count and sum of line totals, is compared with the corrected invoice.
 5. **Switches it on only if it is better** (`is_better`): more fields right than the current
-   version, and validators passing on at least as many documents. It is switched on as `auto`, so
+   version, and validators passing on at least as many documents, and only if its corrected
+   documents come from two or more users (`enough_owners`, S-36.7). It is switched on as `auto`, so
    the watchdog (S-11.4) guards it. Otherwise it stays a draft the admin can still switch on. The
    scores go in `eval_scores`: counts and field names only, never values.
 6. **Notifies the admins** either way, and when the draft couldn't be made.
@@ -71,7 +72,7 @@ from app.notifications.service import notify_admins
 from app.registry import generator, shadow
 from app.registry.admin import activate, system_session
 from app.registry.generator import add_version, draft_version, fill, read_samples
-from app.registry.proposals import type_label
+from app.registry.proposals import enough_owners, type_label
 from app.registry.resolve import Resolution, resolution_of
 from app.registry.shadow import LINES, TrialRead, type_link
 from app.storage import Storage, get_storage
@@ -362,6 +363,12 @@ class Outcome:
     draft: Score
     better: bool
     documents: list[dict[str, Any]] = field(default_factory=list)
+    # S-36.7: the corrected documents came from two or more users.
+    many_owners: bool = True
+
+    @property
+    def switch_on(self) -> bool:
+        return self.better and self.many_owners
 
 
 def improve(
@@ -425,13 +432,14 @@ def improve(
         draft=draft_score,
         better=is_better(draft_score, current_score),
         documents=documents,
+        many_owners=enough_owners(user_id for _, user_id in owners),
     )
     save_outcome(type_id, draft.version_id, outcome)
     log.info(
         "improve: %s v%d %s (%d/%d fields right, v%d %d/%d)",
         target.key,
         draft.version,
-        "switched on" if outcome.better else "kept as a draft",
+        "switched on" if outcome.switch_on else "kept as a draft",
         draft_score.matched,
         draft_score.fields,
         current.version,
@@ -448,9 +456,7 @@ def save_version(type_id: uuid.UUID, built: generator.Built) -> Resolution:
         type_ = db.scalars(
             select(InvoiceType).where(InvoiceType.id == type_id).with_for_update()
         ).one()
-        version = add_version(
-            db, type_, built.prompt, built.schema_ext, built.hints, built.few_shots
-        )
+        version = add_version(db, type_, built.prompt, built.schema_ext, built.hints)
         resolution = resolution_of(type_, version)
         db.commit()
     return resolution
@@ -504,7 +510,7 @@ def save_outcome(type_id: uuid.UUID, version_id: uuid.UUID, outcome: Outcome) ->
             "draft": outcome.draft.to_json(),
             "documents": outcome.documents,
         }
-        if outcome.better:
+        if outcome.switch_on:
             switch = activate(db, type_.key, version.version, Activation.AUTO)
             record(
                 db,
@@ -527,7 +533,15 @@ def _pct(s: Score) -> str:
 
 def notify(o: Outcome) -> None:
     """Tell the admins how the improvement went. Best effort: the outcome is already saved."""
-    if o.better:
+    if o.better and not o.many_owners:
+        title = f"Invoice type improvement waiting for approval: {o.name} (v{o.draft_version})"
+        body = (
+            f"It read {o.draft.documents} corrected documents better than v{o.current_version} "
+            f"({_pct(o.draft)} of fields right, against {_pct(o.current)}), but all of them came "
+            f"from one user. Check it and switch it on from its page."
+        )
+        kind = "info"
+    elif o.better:
         title = f"Invoice type improved: {o.name} (v{o.draft_version})"
         body = (
             f"It read {o.draft.documents} corrected documents better than v{o.current_version} "

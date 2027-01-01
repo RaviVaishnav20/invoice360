@@ -209,6 +209,11 @@ class MailMessage(Base):
     body_text: Mapped[str | None] = mapped_column(Text)
     ai_label: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     ticked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # S-36.7: Gmail's own Authentication-Results showed DMARC pass for the From domain. Only
+    # then does an always-process rule apply.
+    sender_verified: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     group_key: Mapped[str | None] = mapped_column(String(128))
     markers: Mapped[list[str]] = mapped_column(
         ARRAY(String(32)), default=list, server_default=text("'{}'")

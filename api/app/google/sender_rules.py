@@ -16,6 +16,11 @@ import is queued with no click, so a bank's monthly e-statement imports by itsel
 rule only ticks emails already listed; it doesn't process them. Emails that ongoing sync found
 (S-32.3) skip review whatever their kind: `auto_process(..., any_kind=True)`.
 
+An always-process rule applies only to an email whose sender Gmail verified (S-36.7,
+`sender_verified`: DMARC pass in Gmail's own `Authentication-Results`). Anyone can write any From
+address, so an unverified email from that sender is neither ticked nor processed: it waits for the
+user's review like any other. An always-skip rule needs no check: a faked email is only hidden.
+
 Removing an always-skip rule brings back the emails it skipped (`remove_rule`), not those the user
 skipped by hand.
 """
@@ -82,9 +87,15 @@ def _leads(db: Session, rows: Sequence[MailMessage]) -> dict[uuid.UUID, uuid.UUI
     return out
 
 
+def _always_processed(found: dict[str, str], row: MailMessage) -> bool:
+    """An always-process sender's email that Gmail verified came from them."""
+    return found.get(_sender(row)) == SenderRuleKind.ALWAYS_PROCESS and row.sender_verified
+
+
 def _tickable(row: MailMessage, leads: dict[uuid.UUID, uuid.UUID]) -> bool:
     return (
         row.decision is None
+        and row.sender_verified
         and leads.get(row.id, row.id) == row.id
         and not grouping.KNOWN.intersection(row.markers or [])
     )
@@ -103,7 +114,7 @@ def apply_to_page(
         rule = found.get(_sender(row))
         if rule == SenderRuleKind.ALWAYS_SKIP:
             skip(row, now, DecidedBy.SENDER_RULE)
-        elif rule == SenderRuleKind.ALWAYS_PROCESS:
+        elif rule == SenderRuleKind.ALWAYS_PROCESS and row.sender_verified:
             row.ticked = True  # the quick read can't group yet; `tick_always_processed` follows
 
 
@@ -116,7 +127,7 @@ def tick_always_processed(
     """After the default ticks: tick the undecided emails of always-process senders."""
     found = rules(db, user_id)
     for row in rows:
-        if found.get(_sender(row)) == SenderRuleKind.ALWAYS_PROCESS and _tickable(row, leads):
+        if _always_processed(found, row) and _tickable(row, leads):
             row.ticked = True
 
 
@@ -135,7 +146,7 @@ def auto_process(
     found = rules(db, user_id)
     decided: list[MailMessage] = []
     for row in rows:
-        if found.get(_sender(row)) != SenderRuleKind.ALWAYS_PROCESS or not _tickable(row, leads):
+        if not _always_processed(found, row) or not _tickable(row, leads):
             continue
         if not any_kind and (row.ai_label or {}).get("kind") != STATEMENT:
             continue

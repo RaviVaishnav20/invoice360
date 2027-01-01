@@ -264,6 +264,8 @@ class Message:
     body_plain: str | None = field(default=None, repr=False)
     # Images the HTML shows by Content-ID (`cid:`), such as a logo; some are also attachments.
     body_images: list[Attachment] = field(default_factory=list, repr=False)
+    # Gmail's own check found DMARC pass for the From domain (S-36.7, `dmarc_pass`).
+    sender_verified: bool = False
 
 
 def _no_nul(text: str) -> str:
@@ -277,6 +279,30 @@ def _header(headers: list[dict[str, Any]], name: str) -> str | None:
             value = item.get("value")
             return _no_nul(value) if isinstance(value, str) else None
     return None
+
+
+GMAIL_AUTHSERV = "mx.google.com"
+_DMARC = re.compile(r"(?:^|;)\s*dmarc\s*=\s*([a-z]+)\b([^;]*)", re.IGNORECASE)
+_HEADER_FROM = re.compile(r"\bheader\.from\s*=\s*([^\s;()]+)", re.IGNORECASE)
+
+
+def dmarc_pass(headers: list[dict[str, Any]], from_email: str | None) -> bool:
+    """Whether Gmail's own `Authentication-Results` header shows DMARC pass for the From
+    domain (S-36.7). Gmail adds its header above every header the sender wrote, so only the first
+    one is read, and only if Gmail (`mx.google.com`) wrote it: a sender can put a header of its
+    own, with any result, further down."""
+    domain = (from_email or "").rpartition("@")[2].strip().lower()
+    value = _header(headers, "authentication-results")
+    if not domain or value is None:
+        return False
+    authserv, _, results = value.partition(";")
+    if authserv.strip().lower() != GMAIL_AUTHSERV:
+        return False
+    dmarc = _DMARC.search(";" + results)
+    if dmarc is None or dmarc.group(1).lower() != "pass":
+        return False
+    header_from = _HEADER_FROM.search(dmarc.group(2))
+    return header_from is not None and header_from.group(1).strip().lower() == domain
 
 
 def _decoded(value: str | None) -> str | None:
@@ -422,4 +448,5 @@ def parse_message(raw: dict[str, Any]) -> Message:
         body_html="\n".join(markup) or None,
         body_plain="\n".join(plain) or None,
         body_images=body_images,
+        sender_verified=dmarc_pass(headers, address.lower() or None),
     )

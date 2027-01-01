@@ -305,6 +305,37 @@ def test_customer_keys_are_dropped_at_any_depth() -> None:
     assert result["merchant"] == "Spinneys"
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("card 4111 1111 1111 1111", "card ****1111"),
+        ("card 4111-1111-1111-1111 paid", "card ****1111 paid"),
+        ("amex 3782 822463 10005", "amex ****0005"),
+        ("acct ACC-123456789012", "acct ACC-****9012"),
+        ("EID 784-1990-1234567-1", "EID [emirates id]"),
+        ("EID 784 1990 1234567 1", "EID [emirates id]"),
+        ("EID 784199012345671", "EID [emirates id]"),
+        ("PAN ABCPE1234F", "PAN [pan]"),
+        ("PAN: AAACR5055K.", "PAN: [pan]."),
+        # Left alone: dates, short numbers, lower-case words, references in the text.
+        ("from 2026-12-01 to 2026-12-31", "from 2026-12-01 to 2026-12-31"),
+        ("qty 12 34 56 78 90 12", "qty 12 34 56 78 90 12"),
+        ("order INV-2026-0042", "order INV-2026-0042"),
+        ("abcpe1234f", "abcpe1234f"),
+    ],
+)
+def test_spaced_cards_emirates_ids_and_pans_are_masked(text: str, expected: str) -> None:
+    """S-36.7 (REVIEW M13)."""
+    assert redact({"note": text})["note"] == expected
+
+
+def test_a_reference_keeps_its_groups() -> None:
+    """In `invoice_no` and `order_no` grouped digits are the reference: only a run of 12 in a
+    row is masked there."""
+    data = {"invoice_no": "INV-2026-000123456", "order_no": "123456789012"}
+    assert redact(data) == {"invoice_no": "INV-2026-000123456", "order_no": "****9012"}
+
+
 def test_emails_and_phones_in_text_are_scrubbed() -> None:
     result = redact(
         {"line_items": [{"description": "Delivery to asha@example.com, call +971 50 123 4567"}]}
@@ -369,12 +400,11 @@ def test_two_samples_from_two_users_make_a_switched_off_draft(
     assert hints["tax_ids"] == ["TRN"]
     assert hints["field_mapping"][0]["field"] == "invoice_no"
 
-    assert len(version.few_shots) == 2
-    stored = json.dumps(version.few_shots)
+    # S-36.7: no examples are stored, and nothing saved holds a customer's details.
+    assert not hasattr(version, "few_shots")
+    stored = json.dumps([version.prompt, version.schema_ext, version.detection_hints])
     for value in (*PII, CARD):
         assert value not in stored
-    assert "****1111" in stored
-    assert version.few_shots[0]["extraction"]["grand_total"] == "21.00"
     assert queued_tests == [(proposal.id, version.id)]  # S-11.3: tested in the background
 
 

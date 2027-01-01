@@ -19,7 +19,8 @@ Each transaction's printed description is read in two steps.
    these that knows it wins:
    1. the brand list (`schemas/merchants/v<n>/rules.json`), with its mall and area abbreviations
       ("MOE" is Mall of the Emirates);
-   2. the global cache (`merchant_aliases`), filled from earlier AI answers for any user;
+   2. the user's cache (`merchant_aliases`), filled from their earlier AI answers. Per user
+      (S-36.7): a transfer's text is the name of someone the user paid;
    3. one batched `merchant` AI call (up to `BATCH_SIZE` texts a call), whose answers are written
       to the cache, so each text is asked about once. Only the merchant text (and the city,
       country and channel) is sent, never the whole description, its numbers or the amount;
@@ -51,7 +52,6 @@ from app.config import Stage, get_settings
 from app.llm.base import JsonSchema, LLMConfigError, LLMError
 from app.llm.router import CallContext, get_provider
 from app.models import Channel, MerchantAlias, MerchantSource, Statement, Transaction
-from app.registry.admin import system_session
 
 log = logging.getLogger(__name__)
 
@@ -520,13 +520,14 @@ def ask_model(
     return out
 
 
-def remember(answers: dict[str, Found]) -> None:
-    """Write AI answers to the global cache, in a system session of its own (only an unscoped
-    session may write it). A pattern already cached keeps its first answer."""
+def remember(db: Session, user_id: uuid.UUID, answers: dict[str, Found]) -> None:
+    """Write AI answers to the user's cache, in `db` (scoped to the user). A pattern already
+    cached keeps its first answer."""
     if not answers:
         return
     rows = [
         {
+            "user_id": user_id,
             "pattern": pattern,
             "merchant": found.merchant,
             "location": found.location,
@@ -534,9 +535,7 @@ def remember(answers: dict[str, Found]) -> None:
         }
         for pattern, found in answers.items()
     ]
-    with system_session() as db:
-        db.execute(insert(MerchantAlias).values(rows).on_conflict_do_nothing())
-        db.commit()
+    db.execute(insert(MerchantAlias).values(rows).on_conflict_do_nothing())
 
 
 # --- rows --------------------------------------------------------------------------------------
@@ -588,14 +587,17 @@ def name_rows(
     known: dict[str, Found] = {}
     wanted = set(patterns.values())
     if wanted:
-        for alias in db.scalars(select(MerchantAlias).where(MerchantAlias.pattern.in_(wanted))):
+        aliases = select(MerchantAlias).where(
+            MerchantAlias.user_id == user_id, MerchantAlias.pattern.in_(wanted)
+        )
+        for alias in db.scalars(aliases):
             source = MerchantSource.ALIAS if alias.merchant else MerchantSource.NONE
             known[alias.pattern] = Found(alias.merchant, alias.location, source)
     asks = {pattern: parsed[row_id] for row_id, pattern in patterns.items() if pattern not in known}
     if asks and use_ai:
         result.asked = len(asks)
         answers = ask_model(asks, user_id=user_id, document_id=document_id)
-        remember(answers)
+        remember(db, user_id, answers)
         known.update(answers)
 
     for row in rows:

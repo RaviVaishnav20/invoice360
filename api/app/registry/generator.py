@@ -20,8 +20,8 @@ queue. The task:
    accept; no field name that is a base or category field, or names a customer detail; the base
    and category fields unchanged once the layers are merged; the prompt keeps its placeholders.
 5. **Saves it**, in one transaction: the `invoice_types` row (`origin = generated`) if it doesn't
-   exist, the type's next version, switched **off**, with the redacted extractions as few-shot
-   examples (never images), and the proposal moves to `testing`; the background test is queued
+   exist, the type's next version, switched **off** (no examples are stored with it, S-36.7), and
+   the proposal moves to `testing`; the background test is queued
    (S-11.3, `app.registry.shadow`).
 
 A failure (the model, a check, no readable sample) counts an attempt (`count_failure`): back to
@@ -524,9 +524,7 @@ def generate(
 
     samples = load_samples(proposal_id, storage or get_storage())
     built = draft_version(proposal, samples, router or get_provider(Stage.GENERATE_TYPE))
-    return save_draft(
-        proposal_id, built.category, built.prompt, built.schema_ext, built.hints, built.few_shots
-    )
+    return save_draft(proposal_id, built.category, built.prompt, built.schema_ext, built.hints)
 
 
 def generator_router() -> StageRouter:
@@ -542,7 +540,6 @@ class Built:
     prompt: str
     schema_ext: JsonSchema | None
     hints: dict[str, Any]
-    few_shots: list[dict[str, Any]]
 
 
 def draft_version(
@@ -582,7 +579,6 @@ def draft_version(
         prompt=build_prompt(prompt, draft["display_name"], draft["merchant_rules"]),
         schema_ext=schema_ext,
         hints=build_hints(draft, subject, category),
-        few_shots=[{"category": s.category, "extraction": s.extraction} for s in samples],
     )
 
 
@@ -592,7 +588,6 @@ def save_draft(
     prompt: str,
     schema_ext: JsonSchema | None,
     hints: dict[str, Any],
-    few_shots: list[dict[str, Any]],
 ) -> InvoiceTypeVersion | None:
     """Save the type (if new) and its next version, switched off, and move the proposal to
     `testing`, in one transaction. None if the proposal stopped `generating` meanwhile."""
@@ -619,7 +614,7 @@ def save_draft(
             )
             db.add(type_)
             db.flush()
-        version = add_version(db, type_, prompt, schema_ext, hints, few_shots)
+        version = add_version(db, type_, prompt, schema_ext, hints)
         number = version.version
         proposal.status = ProposalStatus.TESTING.value
         db.commit()
@@ -635,7 +630,6 @@ def add_version(
     prompt: str,
     schema_ext: JsonSchema | None,
     hints: dict[str, Any],
-    few_shots: list[dict[str, Any]],
 ) -> InvoiceTypeVersion:
     """Add the type's next version, switched off. The caller holds the type's row lock and
     commits."""
@@ -653,7 +647,6 @@ def add_version(
         prompt=prompt,
         schema_ext=schema_ext,
         detection_hints=hints,
-        few_shots=few_shots,
         source=None,
     )
     db.add(version)

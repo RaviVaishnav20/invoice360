@@ -1,5 +1,7 @@
 """Sign-in API: login, logout, /auth/me, lockout and disabled users (S-2.1)."""
 
+import time
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -8,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.passwords import hash_password
 from app.auth.router import BAD_CREDENTIALS, LOCKED
+from app.auth.sessions import SessionStore
 from app.config import get_settings
 from app.main import app
 from app.models import User, UserRole, UserStatus
@@ -247,3 +250,71 @@ def test_email_is_stored_lower_case_only(db: Session) -> None:
 
     with pytest.raises(IntegrityError):
         make_user(db, email="Mixed@Example.com")
+
+
+# --- The absolute session limit (S-36.7, REVIEW L1) ---
+
+
+def stored_session(key: bytes | str) -> str:
+    value = get_redis().get(key)
+    assert value is not None
+    return value.decode() if isinstance(value, bytes) else value
+
+
+def test_a_session_past_the_limit_is_refused(client: TestClient, db: Session) -> None:
+    """However often it is used, a session ends `SESSION_MAX_AGE_SECONDS` after sign-in."""
+    make_user(db)
+    login(client, "asha@example.com")
+    assert client.get("/auth/me").status_code == 200
+    [key] = get_redis().keys("session:*")
+    user_id, _, started = stored_session(key).partition(":")
+    assert int(started) <= time.time()
+
+    # Signed in a moment longer ago than the limit (what the clock would show by then).
+    old = int(time.time()) - get_settings().session_max_age_seconds - 1
+    get_redis().set(key, f"{user_id}:{old}", keepttl=True)
+    assert client.get("/auth/me").status_code == 401
+    assert get_redis().keys("session:*") == []
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1_800_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+DAY = 24 * 60 * 60
+
+
+def test_use_renews_a_session_but_never_past_its_limit(clean_state: None) -> None:
+    clock = Clock()
+    store = SessionStore(get_redis(), 7 * DAY, 30 * DAY, clock)
+    user_id = uuid.uuid4()
+    token = store.create(user_id)
+    [key] = get_redis().keys("session:*")
+    assert 7 * DAY - 5 <= get_redis().ttl(key) <= 7 * DAY
+
+    for _ in range(4):  # used every 6 days: the idle limit never ends it
+        clock.now += 6 * DAY
+        assert store.get(token) == user_id
+    # Day 24: 6 days left, so the key expires then, not 7 days from now.
+    assert 6 * DAY - 5 <= get_redis().ttl(key) <= 6 * DAY
+    clock.now += 6 * DAY
+    assert store.peek(token) is None and store.get(token) is None
+    assert get_redis().keys("session:*") == []
+
+
+def test_a_session_saved_before_the_limit_gets_one(clean_state: None) -> None:
+    clock = Clock()
+    store = SessionStore(get_redis(), 7 * DAY, 30 * DAY, clock)
+    user_id = uuid.uuid4()
+    token = store.create(user_id)
+    [key] = get_redis().keys("session:*")
+    get_redis().set(key, str(user_id), keepttl=True)  # as stored before S-36.7
+
+    assert store.get(token) == user_id
+    assert stored_session(key) == f"{user_id}:{int(clock.now)}"
+    clock.now += 30 * DAY
+    assert store.get(token) is None

@@ -24,9 +24,9 @@ User-owned tables with row-level security. The admin never sees them: there is n
   `excluded_reason` when it is left out of spend. `category_source` is `user` when the user
   picked the category (S-29.3): classifying again keeps it. A loan received or paid links to its
   loan (`loan_id`, S-34.19, `app.loans.detect`).
-- `merchant_aliases` (global, no `user_id`): a normalised merchant text from a description → the
-  merchant's name and location, from earlier AI answers for any user (S-26.1). Every session
-  reads it; only an unscoped (system) session writes it.
+- `merchant_aliases` (per user): a normalised merchant text from a description → the merchant's
+  name and location, from the user's earlier AI answers (S-26.1). Per user since S-36.7: the texts
+  include the names of people paid by transfer.
 - `merchant_categories` (global, no `user_id`): a normalised merchant name → its spending
   category, from earlier AI answers for any user (S-26.2). Every session reads it; only an
   unscoped (system) session writes it.
@@ -435,14 +435,19 @@ class MerchantRule(Base):
 
 
 class MerchantAlias(Base):
-    """Global: a normalised merchant text ("carrefour moe") → the merchant's name and location,
-    from an AI answer (S-26.1). A null name means the text names no merchant. Read by every
-    session, written only by an unscoped one (the worker's system session)."""
+    """Per user: a normalised merchant text ("carrefour moe") → the merchant's name and location,
+    from an AI answer for this user (S-26.1). A null name means the text names no merchant. Per
+    user (S-36.7): transfer descriptions name the people the user pays."""
 
     __tablename__ = "merchant_aliases"
-    __table_args__ = (CheckConstraint("pattern <> ''", name="pattern"),)
+    __table_args__ = (
+        CheckConstraint("pattern <> ''", name="pattern"),
+        UniqueConstraint("user_id", "pattern", name="uq_merchant_aliases_user_id_pattern"),
+    )
 
-    pattern: Mapped[str] = mapped_column(String(255), primary_key=True)
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _user_fk()
+    pattern: Mapped[str] = mapped_column(String(255))
     merchant: Mapped[str | None] = mapped_column(String(255))
     location: Mapped[str | None] = mapped_column(String(255))
     prompt_version: Mapped[str | None] = mapped_column(String(64))

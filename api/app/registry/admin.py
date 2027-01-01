@@ -28,7 +28,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -36,7 +36,14 @@ from app.db import get_sessionmaker, scoped_user_id
 from app.extraction.schema import CATEGORIES, compose_schema, load_base, load_category
 from app.llm.base import LLMConfigError
 from app.llm.schema_adapter import to_strict
-from app.models import Activation, InvoiceType, InvoiceTypeAlias, InvoiceTypeVersion
+from app.models import (
+    Activation,
+    InvoiceType,
+    InvoiceTypeAlias,
+    InvoiceTypeVersion,
+    ProposalStatus,
+    TypeProposal,
+)
 from app.pipeline.save import normalise_merchant_name
 from app.registry.seed import GENERIC_MERCHANT
 
@@ -168,7 +175,6 @@ def create_version(
         prompt=text,
         schema_ext=extension,
         detection_hints=dict(source.detection_hints or {}),
-        few_shots=list(source.few_shots or []),
         column_mapping=source.column_mapping,
         model_pref=source.model_pref,
         source=None,
@@ -214,6 +220,12 @@ def activate(
     target.activation = activation.value
     target.activated_at = now
     target.rolled_back_at = None
+    # A draft waiting for approval (S-36.7) is approved by switching it on.
+    db.execute(
+        update(TypeProposal)
+        .where(TypeProposal.key == key, TypeProposal.status == ProposalStatus.APPROVAL.value)
+        .values(status=ProposalStatus.ACTIVE.value, updated_at=now)
+    )
     db.flush()
     return Switch(previous=active.version if active else None, current=number)
 

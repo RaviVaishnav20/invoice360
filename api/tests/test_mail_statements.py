@@ -42,6 +42,7 @@ from tests.test_mail_review import (  # noqa: F401 - fixtures used by name
     clock,
     connect,
     gmail,
+    gmail_auth,
     search,
 )
 from tests.test_preprocess_pdf import AES_256
@@ -78,6 +79,7 @@ def _message(index: int, sender: str, subject: str, parts: list[dict[str, Any]])
             "headers": [
                 {"name": "From", "value": sender},
                 {"name": "Subject", "value": subject},
+                gmail_auth(sender),
             ],
             "parts": parts,
         },

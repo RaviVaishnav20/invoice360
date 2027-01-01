@@ -295,8 +295,7 @@ fare, or a taxi or ride app receipt, is an ordinary bill read under the travel c
   `flipkart.in.tax_invoice`, `myntra.in.tax_invoice`, plus the generic fallbacks.
 - **Global, not per user:** types are shared across users, and only the admin and the system
   change them.
-- **What a version stores:** prompt, extension schema, detection hints, few-shot examples (PII
-  removed), model preference, eval scores, background-test results, activation mode, activated and
+- **What a version stores:** prompt, extension schema, detection hints, model preference, eval scores, background-test results, activation mode, activated and
   rolled-back times.
 - **Regression gate (S-33.1):** the admin's Activate first reads the type's reviewed or
   corrected invoices (up to 10) with the version and with the active one. If field accuracy, line
@@ -323,12 +322,16 @@ Triage gives merchant, platform, country and kind. Resolution then tries, in ord
    `type_proposal` is created or updated for its key.
 2. **Generate:** once the proposal has **N samples** (setting, default 2, counted across all
    users), the generator model drafts a prompt, extension schema, detection hints and field
-   mapping. Stored examples are PII-redacted extracted JSON, never raw images.
+   mapping. It sees the samples' PII-redacted extracted JSON, never raw images; no example is
+   stored with the version (S-36.7).
 3. **Test in the background:** the draft runs on every sample. To pass, it needs:
    - a valid schema that contains every required base field
    - all validators passing on every sample
    - base fields that match or beat the generic extraction
-4. **Pass → switch on:**
+4. **Pass → switch on**, if the samples come from two or more users (S-36.7). A version changes
+   how every user's documents are read, so one user's documents can't switch one on: the
+   proposal waits in `approval`, the admin is asked to check it, and their Activate (with its
+   regression gate) switches it on.
    - the version becomes active immediately
    - provisional documents are re-extracted
    - the admin gets a notification with Rollback
@@ -338,7 +341,8 @@ Triage gives merchant, platform, country and kind. Resolution then tries, in ord
    or need review, it rolls back to the previous version (or generic) and alerts the admin.
    It watches versions that switched on automatically; versions a person chose are left alone.
 7. **Improvements:** after K user corrections (default 5), version n+1 is generated. It switches on
-   only if it beats the current version on that type's corrected documents.
+   only if it beats the current version on that type's corrected documents, and those come from
+   two or more users (S-36.7); otherwise it waits as a draft for the admin.
    - **Counted:** documents of a *generated* type (any of its versions) corrected since the last
      attempt. Seeded types are kept by hand, and generic fallbacks are never improved. The check
      runs after each invoice edit that writes corrections; the corrections counted are used once,
@@ -557,6 +561,10 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
    `sender_rules` hold one rule per sender address (lower case): an always-skip sender's undecided
    emails are skipped (`decided_by = sender_rule`) right away and as each later page is saved; an
    always-process sender's are ticked, but not a group member or an email the user already has.
+   An always-process rule applies only when Gmail's own `Authentication-Results` header (the first
+   one, written by `mx.google.com`) shows `dmarc=pass` for the From domain
+   (`mail_messages.sender_verified`, S-36.7): anyone can write a From address, so any other email
+   from that sender waits for review like the rest.
    Removing an always-skip rule brings back only the emails it skipped. Rules match an address, not
    a domain. The session keeps `current_page`, the page in view: once it is the newest page and its
    quick read is finished, the next page is loaded and read in the background (`keep_ahead`, after
@@ -838,8 +846,9 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     dates, bank names, payment notes), then a country code and a city off the end of a card
     payment. They also keep a UPI payee's VPA and the payment's reference (`channel_ref`)
   - the text is named from a versioned brand list with mall and area abbreviations
-    (`schemas/merchants/v1/rules.json`), then the global `merchant_aliases` cache, then one
-    batched AI call (small model, only the merchant texts) whose answers are cached. When the
+    (`schemas/merchants/v1/rules.json`), then the user's `merchant_aliases` cache, then one
+    batched AI call (small model, only the merchant texts) whose answers are cached for that user.
+    The cache is per user (S-36.7): a transfer's text is the name of someone the user paid. When the
     call fails the tidied text is kept and asked about again later (`make name-merchants`)
   - it runs after a statement is saved, and again (rules and cache, AI in the background) when a
     row's description is edited. Merchant names stay on the transaction: `merchants` (G) is for
@@ -1662,10 +1671,13 @@ each tab draws.
   code (never its message, S-34.23), with the average cost per document (the cost of calls made
   for a document, over the documents that had calls). Every figure is a sum of `llm_calls.cost_aed`;
   calls of a deployment with no price are counted with no cost. An admin may give a user a monthly
-  budget in AED (`users.ai_budget_aed`, `app.budget`). Once the month's cost reaches it:
+  budget in AED (`users.ai_budget_aed`, `app.budget`); it is refused while a configured deployment
+  has no price in `LLM_PRICES` (S-36.7), as its calls would never add up. Once the month's cost
+  reaches it:
   - a bulk upload (one upload that stored two or more documents) or Gmail import document waits
     as `paused` before its next AI stage (§4.2), and Gmail sync reads no new emails, so no quick
-    read is made; it carries on from where it stopped later
+    read is made; it carries on from where it stopped later. A search the user starts lists its
+    pages without the quick read (S-36.7)
   - single uploads (one file, a scan, a share or a Shortcut) carry on
   - the user and every admin are notified, once a month (`users.ai_budget_notified_month`)
 
@@ -1684,13 +1696,15 @@ each tab draws.
   duplicate key's value. Account and card numbers are masked to
   the last 4 digits everywhere. Accounts take only the last 4 digits; a full number is refused,
   and no validation error (422) repeats the values it rejected (S-24.1).
-- **Never sent to the AI:** passwords or tokens. Stored few-shot examples have personal details
-  removed.
+- **Never sent to the AI:** passwords or tokens. The samples the type generator sees have personal
+  details removed (`app.registry.redact`: customer fields, emails, phones, Emirates IDs, PANs, and
+  card and account numbers, spaced or not, to their last 4 digits).
 - **Email:** bodies are not stored beyond processing. Skipped emails keep only their ID and the
   decision.
 - **Uploads:** type and size limits, ZIP slip protection, and pixel limits against decompression
   bombs.
-- **Sessions and web:** secure cookies, a CSP header, and rate limits on login and uploads.
+- **Sessions and web:** secure cookies, a CSP header, and rate limits on login and uploads. A
+  session ends after 7 days without use and 30 days after sign-in however it is used (S-36.7).
 - **Backups:** `pg_dump` + a tar of the storage volume, both encrypted.
 
 ## 16. Data model
@@ -1714,8 +1728,8 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `corrections` | invoice, field_path, old_value, new_value |
 | `invoice_types` (G) | key, family (invoice/statement), display_name, merchant_or_bank, country, category_or_account_type, doc_kind, status, origin |
 | `invoice_type_aliases` (G) | type, alias |
-| `invoice_type_versions` (G) | type, version, prompt, schema_ext, detection_hints, few_shots, column_mapping (statement types: learned spreadsheet layouts, the one column that changes after saving), model_pref, eval_scores, shadow_results, activation, is_active, activated_at, rolled_back_at |
-| `type_proposals` (G) | key, merchant, country, doc_kind, sample_documents, status, attempts |
+| `invoice_type_versions` (G) | type, version, prompt, schema_ext, detection_hints, column_mapping (statement types: learned spreadsheet layouts, the one column that changes after saving), model_pref, eval_scores, shadow_results, activation, is_active, activated_at, rolled_back_at |
+| `type_proposals` (G) | key, merchant, country, doc_kind, sample_documents, status (collecting / generating / testing / approval / active / failed), attempts |
 | `fx_rates` (G) | date, base, quote, rate, source |
 | `categories` (G) | parent, name, default_purchase_nature |
 | `item_category_cache` (G) + `user_category_overrides` | normalised description → category |
@@ -1737,11 +1751,11 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 | `payment_links` | invoice, transaction (unique pair), allocated_amount (in the transaction's currency), score (0–1), status (auto / suggested / user / rejected) (S-28.1, S-28.2) |
 | `payees` | name, pattern (normalised words, or a UPI VPA; unique per user), kind (own/family/friend/merchant), counts_as_spend (S-27.3) |
 | `merchant_rules` | the user's "Always treat this merchant as…": pattern (normalised merchant name; unique per user), name, txn_type and/or category (S-29.3) |
-| `merchant_aliases` (G) | normalised merchant text → merchant name and location (from AI answers, S-26.1) |
+| `merchant_aliases` | normalised merchant text → merchant name and location (from the user's AI answers, S-26.1; per user since S-36.7) |
 | `merchant_categories` (G) | normalised merchant name → spending category (from AI answers, S-26.2) |
 | `connected_accounts` | provider, email, encrypted_refresh_token, status, history_id, last_sync_at, sync_status (ok / failed), sync_error (S-32.3) |
 | `mail_review_sessions` | account, preset, query, date range, next_page_token, page_no (pages loaded), estimate, status (loading / ready / failed), error (S-31.1), current_page, failed_label_pages (S-31.5), kind (search / sync, S-32.3) |
-| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), import_attempts (REVIEW H3), documents |
+| `mail_messages` | account, gmail_message_id (unique per account), session, page_no, page_position, thread_id, from, subject, date, snippet, attachments meta (name, type, size, encrypted), body_text (until decided), ai_label (JSONB), ticked, sender_verified (S-36.7), group_key (S-31.3), markers (S-31.3), decision (processed / skipped), decided_at, decided_by (user / sender_rule) (S-31.5), import_status (queued / done / failed), imported_at, import_error (S-32.1), import_attempts (REVIEW H3), documents |
 | `sender_rules` | sender address (lower case, unique per user), rule (always_process / always_skip) (S-31.5) |
 | `upload_tokens` | token hash, label, last_used_at (iOS Shortcut) |
 | `contracts` | document (unique), merchant, provider, service, plan, fee, currency, fee_period, fx_rate, fee_aed, start_date, min_term_months, end_date (+ estimated), notice_days, auto_renews, early_termination_fee, account_last4 (S-21.4) |

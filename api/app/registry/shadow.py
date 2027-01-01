@@ -18,7 +18,8 @@ and queues `run_background_test` on the `llm` queue. The task:
      corrections, and its stored validation.
 3. **Stores the results** in `invoice_type_versions.shadow_results`: per sample, the field names
    and paths that failed or differed, never their values.
-4. **Pass:** in one transaction, the version becomes active (`activation = auto`), the proposal
+4. **Pass, with samples from two or more users** (`enough_owners`, S-36.7): in one transaction,
+   the version becomes active (`activation = auto`), the proposal
    `active`, and a system audit entry is written; then the admins are notified ("New invoice type
    active: Spinneys · UAE (v1)", linking to the type's page with its Rollback button, S-11.4).
    Then the provisional samples are read again with it (`reextract`): each goes back to `triage`
@@ -27,6 +28,9 @@ and queues `run_background_test` on the `llm` queue. The task:
    the one whose extraction queued the generator, or one that arrived during the test) is caught
    when it finishes: the pipeline calls `catch_up`, which re-extracts a provisional document once
    a type of its own resolves.
+   **Pass, with every sample from one user:** the version stays a draft, the proposal waits in
+   `approval` and the admins are asked to check it ("Invoice type waiting for approval"). An admin
+   who switches it on from the type's page runs the usual regression test first (S-10.2).
 5. **Fail:** one attempt is counted (`count_failure`): back to `collecting`, so a new sample
    generates a new draft, or `failed` after `TYPE_MAX_ATTEMPTS`, which notifies the admins.
 
@@ -72,7 +76,7 @@ from app.pipeline.save import save_invoice
 from app.pipeline.validate import revalidate
 from app.registry.admin import activate, system_session
 from app.registry.generator import sample_owners
-from app.registry.proposals import count_failure, type_label
+from app.registry.proposals import count_failure, enough_owners, type_label
 from app.registry.resolve import Resolution, resolution_of, resolve_type
 from app.storage import Storage, get_storage
 from app.worker import celery_app
@@ -341,7 +345,8 @@ def run(
         if (result := run_sample(owner_id, document_id, resolution, storage)) is not None
     ]
     outcome = evaluate_gates(results)
-    if not save_outcome(proposal_id, version_id, outcome, results):
+    saved = save_outcome(proposal_id, version_id, outcome, results, [o for _, o in owners])
+    if saved is None:
         return None
     log.info(
         "shadow: %s v%d %s on %d sample(s)%s",
@@ -351,9 +356,9 @@ def run(
         len(results),
         "" if outcome.passed else f" ({', '.join(outcome.reasons)})",
     )
-    if outcome.passed:
+    if saved == ProposalStatus.ACTIVE:
         reextract(owners)
-    else:
+    elif not outcome.passed:
         count_failure(proposal_id, ProposalStatus.TESTING)
     return outcome
 
@@ -363,15 +368,18 @@ def save_outcome(
     version_id: uuid.UUID,
     outcome: GateOutcome,
     results: list[SampleResult],
-) -> bool:
+    owner_ids: Iterable[uuid.UUID],
+) -> ProposalStatus | None:
     """Store the results on the version and, on a pass, switch it on and make the proposal
-    `active`, in one transaction. False when the proposal stopped `testing` meanwhile."""
+    `active` if the samples' owners (`owner_ids`) are enough, else make it wait in `approval`; in
+    one transaction. Returns the proposal's new status (`testing` when the test failed: the caller
+    counts the failure), or None when the proposal stopped `testing` meanwhile."""
     with system_session() as db:
         proposal = db.scalars(
             select(TypeProposal).where(TypeProposal.id == proposal_id).with_for_update()
         ).one_or_none()
         if proposal is None or proposal.status != ProposalStatus.TESTING.value:
-            return False
+            return None
         version = db.get_one(InvoiceTypeVersion, version_id)
         version.shadow_results = {
             "version": RESULTS_VERSION,
@@ -380,8 +388,15 @@ def save_outcome(
             "tested_at": dt.datetime.now(dt.UTC).isoformat(),
             "samples": [r.to_json() for r in results],
         }
-        if outcome.passed:
-            type_ = db.get_one(InvoiceType, version.type_id)
+        status = ProposalStatus.TESTING
+        type_ = db.get_one(InvoiceType, version.type_id)
+        key, number = type_.key, version.version
+        name = type_label(proposal.merchant or type_.display_name, type_.country)
+        if outcome.passed and not enough_owners(owner_ids):
+            status = ProposalStatus.APPROVAL
+            proposal.status = status.value
+        elif outcome.passed:
+            status = ProposalStatus.ACTIVE
             switch = activate(db, type_.key, version.version, Activation.AUTO)
             proposal.status = ProposalStatus.ACTIVE.value
             record(
@@ -394,12 +409,12 @@ def save_outcome(
                     "to_version": switch.current,
                 },
             )
-            name = type_label(proposal.merchant or type_.display_name, type_.country)
-            key, number = type_.key, version.version
         db.commit()
-    if outcome.passed:
+    if status == ProposalStatus.ACTIVE:
         notify_switch_on(key, name, number)
-    return True
+    elif status == ProposalStatus.APPROVAL:
+        notify_approval(key, name, number)
+    return status
 
 
 def notify_switch_on(key: str, name: str, number: int) -> None:
@@ -413,6 +428,23 @@ def notify_switch_on(key: str, name: str, number: int) -> None:
             type="info",
         )
     except Exception as exc:  # noqa: BLE001 - the version is active; the notice is best effort
+        log.error("shadow: could not notify admins about %s (%s)", key, type(exc).__name__)
+
+
+def notify_approval(key: str, name: str, number: int) -> None:
+    """Ask the admins to check a draft that passed but whose samples all came from one user.
+    Best effort: the outcome is already saved."""
+    try:
+        notify_admins(
+            f"Invoice type waiting for approval: {name} (v{number})"[:200],
+            body=(
+                "It passed its background test, but all its samples came from one user. "
+                "Check it and switch it on from its page."
+            ),
+            link=type_link(key),
+            type="info",
+        )
+    except Exception as exc:  # noqa: BLE001 - the outcome is saved; the notice is best effort
         log.error("shadow: could not notify admins about %s (%s)", key, type(exc).__name__)
 
 
