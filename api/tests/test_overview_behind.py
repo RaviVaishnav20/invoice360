@@ -34,7 +34,7 @@ UPLOADED = dt.datetime(2026, 12, 10, 9, 0, tzinfo=dt.UTC)
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview_service, "today", lambda: TODAY)
+    monkeypatch.setattr(overview_service, "today", lambda *_: TODAY)
 
 
 @pytest.fixture

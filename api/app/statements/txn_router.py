@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.admin.views import USER_TABLES
 from app.auth.deps import CurrentUser, UserDB
 from app.categorise.service import category_labels
+from app.clock import UserTimeZone
 from app.matching import views as payment_views
 from app.matching.paid_with import account_name
 from app.models import PayeeKind, SpendStatus, Transaction
@@ -273,6 +274,7 @@ def list_transactions(
     user: CurrentUser,
     db: UserDB,
     filters: OverviewFilters,
+    tz: UserTimeZone,
     account_id: uuid.UUID | None = None,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
@@ -309,6 +311,7 @@ def list_transactions(
             date_from,
             date_to,
             [c.upper() for c in country or ()],
+            tz,
         )
     found = Filters(
         account_id=account_id,

@@ -45,7 +45,7 @@ RANGE = {"date_from": "2026-11-01", "date_to": "2026-11-30"}
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview_service, "today", lambda: dt.date(2026, 12, 15))
+    monkeypatch.setattr(overview_service, "today", lambda *_: dt.date(2026, 12, 15))
 
 
 @pytest.fixture

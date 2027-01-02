@@ -49,7 +49,7 @@ LAPTOP = "Sharaf DG"
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service, "today", lambda: TODAY)
+    monkeypatch.setattr(service, "today", lambda *_: TODAY)
 
 
 @pytest.fixture

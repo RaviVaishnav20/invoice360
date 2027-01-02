@@ -47,7 +47,7 @@ GSTIN = "29ABCDE1234F1Z5"
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview, "today", lambda: TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: TODAY)
 
 
 @pytest.fixture
@@ -396,7 +396,7 @@ def test_demo_totals_equal_the_invoices_tax_fields(
     owner_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(overview, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
     window = {"start": dt.date(2026, 1, 1), "end": DEMO_TODAY}
 

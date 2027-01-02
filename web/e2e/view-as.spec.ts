@@ -63,3 +63,26 @@ test("an admin views a user's spending read-only, and the audit log shows it", a
   await expect(audit).toContainText(`started viewing as ${VIEWED} (read-only)`);
   await expect(audit).toContainText(`stopped viewing as ${VIEWED}`);
 });
+
+test("starting or leaving view as reloads the admin's other open tabs (S-36.10)", async ({
+  page,
+  context,
+}) => {
+  await signIn(page);
+  // A second tab of the same session, left on the admin's own invoices.
+  const other = await context.newPage();
+  await other.goto("/invoices");
+  await other.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  await expect(other.getByTestId("view-as-banner")).toHaveCount(0);
+
+  await page.goto("/admin");
+  await page.getByRole("button", { name: `View as ${VIEWED}`, exact: true }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  // The other tab reloads by itself: it shows the viewed user's data, and says so.
+  await expect(other.getByTestId("view-as-banner")).toContainText(`Viewing as ${VIEWED}`);
+
+  await page.getByTestId("view-as-banner").getByRole("button", { name: "Exit" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(other.getByTestId("view-as-banner")).toHaveCount(0);
+  await other.close();
+});

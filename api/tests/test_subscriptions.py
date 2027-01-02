@@ -40,7 +40,7 @@ DEMO_PASSWORD = "demo password for tests"  # noqa: S105 - test value
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview, "today", lambda: TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: TODAY)
 
 
 @pytest.fixture
@@ -556,7 +556,7 @@ def test_view_as_shows_the_same_subscriptions_from_the_views(
 def test_demo_netflix_and_icloud_show_with_their_next_renewal(
     db: Session, categories: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(overview, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
     for spec in demo.DEMO_USERS:
         with signed_in(spec.email, DEMO_PASSWORD) as c:

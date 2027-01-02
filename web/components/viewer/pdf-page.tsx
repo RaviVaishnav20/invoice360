@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
+import { pdfAssetOptions } from "@/lib/viewer";
+
 /** Draw at this many times the fitted size, so zooming in stays sharp. */
 const OVERSAMPLE = 2;
 /** Browsers refuse very large canvases; stay well under their limits. */
@@ -40,12 +42,19 @@ export function PdfPage({
   onLoaded,
   onFailed,
   fallback,
+  strict = false,
 }: {
   url: string;
   page: number;
   onLoaded: (pageCount: number) => void;
+  /** It couldn't be opened, or a page couldn't be drawn (the caller can show page images). */
   onFailed?: (reason: PdfFailure) => void;
   fallback: (message: string) => ReactNode;
+  /**
+   * Fail on any part pdf.js can't decode (an image in a format it can't read), instead of drawing
+   * the page without it: for when the pipeline's page images can be shown instead.
+   */
+  strict?: boolean;
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +69,11 @@ export function PdfPage({
     void loadPdfJs()
       .then((pdfjs) => {
         if (!live) return null;
-        const task = pdfjs.getDocument({ url });
+        const task = pdfjs.getDocument({
+          url,
+          ...pdfAssetOptions(pdfjs.version),
+          stopAtErrors: strict,
+        });
         destroy = () => void task.destroy();
         return task.promise;
       })
@@ -85,7 +98,7 @@ export function PdfPage({
       destroy?.();
       setPdf(null);
     };
-  }, [url, onLoaded, onFailed]);
+  }, [url, onLoaded, onFailed, strict]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -123,13 +136,14 @@ export function PdfPage({
         const name = (err as { name?: unknown } | null)?.name;
         if (live && !closed.has(pdf) && name !== "RenderingCancelledException") {
           setError(PDF_FAILED);
+          onFailed?.("failed");
         }
       });
     return () => {
       live = false;
       task?.cancel();
     };
-  }, [pdf, page]);
+  }, [pdf, page, onFailed]);
 
   if (error) return <>{fallback(error)}</>;
   return (

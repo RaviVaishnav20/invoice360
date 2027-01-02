@@ -53,7 +53,7 @@ Line = (
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview, "today", lambda: TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: TODAY)
     monkeypatch.setattr(recurring, "utc_today", lambda: TODAY)
 
 
@@ -417,7 +417,7 @@ def test_demo_bought_often_matches_the_line_items(
     categories: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(overview, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: DEMO_TODAY)
     monkeypatch.setattr(recurring, "utc_today", lambda: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
     for spec in demo.DEMO_USERS:

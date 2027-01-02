@@ -1334,6 +1334,19 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 | Admin | Users, stats, view as user, audit log, AI cost | Admin only |
 | Settings | Profile, display currency, accounts and cards, passwords, payees, warranty defaults, notifications, export | Own only |
 
+**The user's today (S-36.10, `app.clock`):** "This month", the default 12-month range and a card's
+"Due in N days" count from the calendar day where the user is, not UTC's. The web app sends the
+browser's IANA time zone in `X-Time-Zone` on every API call; a missing or unknown zone means
+`Asia/Dubai`. So at 01:00 in Dubai on the 1st, "This month" is already the new month.
+
+**Staying live (S-36.10):** the live status stream (`GET /events`) reopens after any error, waiting
+1 s, 2 s, 4 s… up to 30 s (at once when the device comes back online), and the page reloads what it
+missed. An upload answered 429 is sent again after the server's `Retry-After`. Starting or ending
+"view as" reloads the app's other open tabs (a `BroadcastChannel`). pdf.js loads its WebAssembly
+decoders, character maps, standard fonts and colour profiles from `/pdfjs/<version>/` (copied from
+`pdfjs-dist` by `web/scripts/copy-pdfjs-assets.mjs`); when it can't decode part of a page, the
+viewer shows the page image the pipeline rendered instead.
+
 **Overview filters (S-34.4, `app.overview.filters`):** besides the date range and country, the
 Overview can leave out:
 

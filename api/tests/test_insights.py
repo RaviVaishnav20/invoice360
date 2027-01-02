@@ -44,7 +44,7 @@ DINING = "dining"
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview, "today", lambda: TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: TODAY)
 
 
 @pytest.fixture
@@ -512,7 +512,7 @@ def test_demo_numbers_match_sql(
     owner_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(overview, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
 
     def sql(query: str, **params: Any) -> list[Any]:

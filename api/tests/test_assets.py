@@ -48,7 +48,7 @@ FX_FIXTURES = Path(__file__).parent / "fixtures" / "fx"
 
 @pytest.fixture(autouse=True)
 def fixed_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service, "today", lambda: TODAY)
+    monkeypatch.setattr(service, "today", lambda *_: TODAY)
 
 
 @pytest.fixture
@@ -463,7 +463,7 @@ def test_asset_photos_are_isolated(clean_state: None) -> None:
 def test_demo_durables_appear_with_status_chips_and_their_invoice_downloads(
     db: Session, categories: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(service, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(service, "today", lambda *_: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
     with signed_in(demo.DEMO_USERS[0].email, DEMO_PASSWORD) as client:
         items = client.get("/assets").json()["items"]

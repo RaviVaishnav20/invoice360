@@ -63,6 +63,7 @@ from app.auth.deps import AdminUser, CurrentUser, Spending, UserDB
 from app.categorise.nature import refresh_invoice_natures
 from app.categorise.service import category_labels, set_line_category
 from app.categorise.tasks import queue_categorise
+from app.clock import UserTimeZone
 from app.config import Provider
 from app.documents.duplicates import (
     FINISHED,
@@ -493,6 +494,7 @@ def list_invoices(
     scope: Spending,
     db: UserDB,
     filters: OverviewFilters,
+    tz: UserTimeZone,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
     merchant_id: Annotated[list[str] | None, Query()] = None,
@@ -568,6 +570,7 @@ def list_invoices(
                 date_from,
                 date_to,
                 [x.upper() for x in country or ()],
+                tz,
             )
             query = query.where(c.id.in_(row.found.invoice_ids))
         total = db.scalar(select(func.count()).select_from(query.subquery())) or 0

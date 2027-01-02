@@ -45,7 +45,7 @@ TRAVEL = "travel"
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview, "today", lambda: TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: TODAY)
 
 
 @pytest.fixture
@@ -674,7 +674,7 @@ def test_view_as_shows_the_same_trips_from_the_views(
 def test_demo_has_mumbai_14_to_17_jan_with_flight_hotel_and_local_spend(
     db: Session, categories: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(overview, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
     ae, india = demo.DEMO_USERS
     with signed_in(ae.email, DEMO_PASSWORD) as c:

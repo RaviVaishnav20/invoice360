@@ -27,6 +27,7 @@ import {
   zoomOut,
   parseStatementParts,
   partLabel,
+  pdfAssetOptions,
   type ViewerDocument,
 } from "@/lib/viewer";
 
@@ -497,5 +498,17 @@ describe("statement pages the AI model couldn't read (S-34.31)", () => {
     expect(pagesLabel([1, 3, 16])).toBe("pages 1, 3 and 16");
     expect(retryPagesUrl("d 1")).toBe("/documents/d%201/retry-pages");
     expect(skipPagesUrl("d 1")).toBe("/documents/d%201/skip-pages");
+  });
+});
+
+describe("pdfAssetOptions (S-36.10)", () => {
+  it("points pdf.js at its run-time data, by version", () => {
+    expect(pdfAssetOptions("6.5.438")).toEqual({
+      wasmUrl: "/pdfjs/6.5.438/wasm/",
+      cMapUrl: "/pdfjs/6.5.438/cmaps/",
+      cMapPacked: true,
+      standardFontDataUrl: "/pdfjs/6.5.438/standard_fonts/",
+      iccUrl: "/pdfjs/6.5.438/iccs/",
+    });
   });
 });

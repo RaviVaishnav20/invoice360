@@ -38,7 +38,7 @@ TODAY = dt.date(2026, 12, 15)
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(overview, "today", lambda: TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: TODAY)
 
 
 @pytest.fixture
@@ -368,7 +368,7 @@ DEMO_PASSWORD = "demo password for tests"  # noqa: S105 - test value
 def test_demo_milk_has_a_price_line_and_a_store_ranking(
     db: Session, categories: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(overview, "today", lambda: DEMO_TODAY)
+    monkeypatch.setattr(overview, "today", lambda *_: DEMO_TODAY)
     demo.seed_demo(db, DEMO_PASSWORD, DEMO_TODAY)
     expected_order = {
         "AE": ["Lulu Hypermarket", "Carrefour Hypermarket", "Spinneys"],

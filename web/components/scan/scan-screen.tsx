@@ -12,6 +12,7 @@ import { KindPicker, useKindChoice } from "@/components/upload/kind-picker";
 import { UploadRow, type Row } from "@/components/upload/upload-row";
 import {
   addPage,
+  afterSent,
   canBePage,
   movePage,
   parseScanLink,
@@ -207,6 +208,8 @@ export function ScanScreen() {
     }
     setTrayError(null);
     setSending(true);
+    // The pages going up now; any added while they go stay in the strip for the next Done.
+    const sent = pages;
     const size = plan.files.reduce((sum, f) => sum + f.size, 0);
     const key = addRow(plan.name, size, "uploading");
     update([key], { originalSize: plan.originalSize });
@@ -219,9 +222,9 @@ export function ScanScreen() {
       );
       settle(key, attempt);
       if (attempt.ok) {
-        pages.forEach((p) => URL.revokeObjectURL(p.url));
-        setPages([]);
-        setSelectedId(null);
+        sent.forEach((p) => URL.revokeObjectURL(p.url));
+        setPages((current) => afterSent(current, sent));
+        setSelectedId((current) => (sent.some((p) => p.id === current) ? null : current));
       } else {
         // Keep the pages, so Done can be tried again.
         setTrayError(attempt.message);

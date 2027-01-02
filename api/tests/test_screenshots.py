@@ -300,7 +300,7 @@ def test_view_as_leaves_a_replaced_screenshot_out_too(
         )
         viewing.delete("/admin/view-as")
         # The users page sums this month: the order was placed on 2025-04-03.
-        monkeypatch.setattr(service, "today", lambda: dt.date(2025, 4, 20))
+        monkeypatch.setattr(service, "today", lambda *_: dt.date(2025, 4, 20))
         rows = {r["id"]: r for r in viewing.get("/admin/users/overview").json()}
     assert (rows[str(asha.id)]["invoice_count"], rows[str(asha.id)]["spend_this_month_aed"]) == (
         1,

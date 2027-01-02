@@ -54,6 +54,18 @@ export function movePage(
 }
 
 /** The page Retake replaces: the one picked, or else the last one taken. */
+/**
+ * The strip once `sent` has gone up as one document: only the pages added while it was sending
+ * stay, in their order, ready to be sent next (S-36.10).
+ */
+export function afterSent(
+  pages: readonly CapturedPage[],
+  sent: readonly CapturedPage[],
+): CapturedPage[] {
+  const gone = new Set(sent.map((p) => p.id));
+  return pages.filter((p) => !gone.has(p.id));
+}
+
 export function retakeTarget(pages: readonly CapturedPage[], selectedId: string | null) {
   return pages.find((p) => p.id === selectedId) ?? pages.at(-1) ?? null;
 }

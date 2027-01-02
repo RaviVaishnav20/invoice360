@@ -49,7 +49,21 @@ export type FileResult = {
 export type UploadResponse = { batchId: string | null; results: FileResult[] };
 
 export type UploadAttempt =
-  { ok: true; data: UploadResponse } | { ok: false; status: number; message: string };
+  | { ok: true; data: UploadResponse }
+  | {
+      ok: false;
+      status: number;
+      message: string;
+      /** On a 429: the seconds the server asked to wait (`Retry-After`), when it said. */
+      retryAfter?: number;
+    };
+
+/** How many times one upload is sent when the server keeps answering 429. */
+export const MAX_UPLOAD_TRIES = 6;
+/** The wait after a 429 that gave no usable `Retry-After`. */
+export const DEFAULT_RETRY_SECONDS = 5;
+/** The longest wait honoured; the upload limit is per minute, so a minute always clears it. */
+export const MAX_RETRY_SECONDS = 60;
 
 const text = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
@@ -123,9 +137,65 @@ export function archiveSummary(results: readonly Pick<FileResult, "status">[]): 
 
 /**
  * Send `files` in one `POST /documents`, with what the user says they are (`kind`). `onProgress` gets 0–1 as the body goes up. A 422 that
- * carries per-file results (nothing was stored) is still a result, not an error.
+ * carries per-file results (nothing was stored) is still a result, not an error. A 429 (too many
+ * uploads this minute, e.g. a folder of 80 photos) is sent again after the time the server gives.
  */
 export function uploadFiles(
+  files: readonly File[],
+  options: { batchId?: string | null; combine?: boolean; kind?: UserKind | null },
+  onProgress: (fraction: number) => void,
+): Promise<UploadAttempt> {
+  return retryOnTooMany(() => sendUpload(files, options, onProgress), {
+    onRetry: () => onProgress(0),
+  });
+}
+
+/**
+ * Run `attempt` until it isn't a 429, waiting `Retry-After` seconds (within bounds) between tries,
+ * at most `MAX_UPLOAD_TRIES` times. The last 429 is returned as it is.
+ */
+export async function retryOnTooMany(
+  attempt: () => Promise<UploadAttempt>,
+  options: {
+    onRetry?: (seconds: number) => void;
+    sleep?: (ms: number) => Promise<void>;
+    tries?: number;
+  } = {},
+): Promise<UploadAttempt> {
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const tries = options.tries ?? MAX_UPLOAD_TRIES;
+  for (let n = 1; ; n++) {
+    const result = await attempt();
+    if (result.ok || result.status !== 429 || n >= tries) return result;
+    const seconds = retryDelaySeconds(result.retryAfter);
+    options.onRetry?.(seconds);
+    await sleep(seconds * 1000);
+  }
+}
+
+/** The seconds to wait after a 429 whose `Retry-After` was `retryAfter`. */
+export function retryDelaySeconds(retryAfter: number | undefined): number {
+  if (retryAfter === undefined || !Number.isFinite(retryAfter) || retryAfter < 0) {
+    return DEFAULT_RETRY_SECONDS;
+  }
+  return Math.min(Math.max(retryAfter, 1), MAX_RETRY_SECONDS);
+}
+
+/** `Retry-After` in seconds: a number of seconds or an HTTP date; undefined when neither. */
+export function parseRetryAfter(
+  header: string | null,
+  now: number = Date.now(),
+): number | undefined {
+  if (!header) return undefined;
+  const value = header.trim();
+  if (/^\d+$/.test(value)) return Number(value);
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) return undefined;
+  return Math.max(0, Math.ceil((at - now) / 1000));
+}
+
+/** One `POST /documents` through XHR (for upload progress). */
+function sendUpload(
   files: readonly File[],
   options: { batchId?: string | null; combine?: boolean; kind?: UserKind | null },
   onProgress: (fraction: number) => void,
@@ -153,14 +223,18 @@ export function uploadFiles(
       } catch {
         body = null;
       }
-      resolve(readUploadReply(xhr.status, body));
+      resolve(readUploadReply(xhr.status, body, xhr.getResponseHeader("Retry-After")));
     };
     xhr.send(form);
   });
 }
 
 /** Turn the API's reply to an upload into an UploadAttempt. */
-export function readUploadReply(status: number, body: unknown): UploadAttempt {
+export function readUploadReply(
+  status: number,
+  body: unknown,
+  retryAfter: string | null = null,
+): UploadAttempt {
   if (status === 401) {
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/sign-in");
@@ -174,6 +248,14 @@ export function readUploadReply(status: number, body: unknown): UploadAttempt {
     if (status === 422 && detail) return { ok: false, status, message: detail };
   }
   if (status === 413) return { ok: false, status, message: TOO_LARGE };
+  if (status === 429) {
+    return {
+      ok: false,
+      status,
+      message: apiErrorMessage(status, body),
+      retryAfter: parseRetryAfter(retryAfter),
+    };
+  }
   return { ok: false, status, message: apiErrorMessage(status, body) };
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { apiErrorMessage, callApi } from "./api";
+import { TIME_ZONE_HEADER, apiErrorMessage, apiHeaders, callApi } from "./api";
 
 describe("apiErrorMessage", () => {
   it("shows the API's message for expected errors", () => {
@@ -58,5 +58,25 @@ describe("callApi", () => {
     });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
     expect(await callApi("GET", "/admin/users")).toMatchObject({ ok: false, status: 0 });
+  });
+});
+
+describe("apiHeaders (S-36.10)", () => {
+  it("sends the device's time zone, and the content type with a body", () => {
+    expect(apiHeaders(false, "Asia/Kolkata")).toEqual({ [TIME_ZONE_HEADER]: "Asia/Kolkata" });
+    expect(apiHeaders(true, "Asia/Dubai")).toEqual({
+      [TIME_ZONE_HEADER]: "Asia/Dubai",
+      "content-type": "application/json",
+    });
+  });
+
+  it("leaves the time zone out when the browser doesn't give one", () => {
+    expect(apiHeaders(true, null)).toEqual({ "content-type": "application/json" });
+  });
+
+  it("reads the device's time zone by default", () => {
+    expect(apiHeaders(false)[TIME_ZONE_HEADER]).toBe(
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+    );
   });
 });

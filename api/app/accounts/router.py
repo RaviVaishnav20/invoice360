@@ -16,7 +16,7 @@ admin has no other way to read accounts.
 """
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
 
@@ -35,6 +35,7 @@ from app.accounts.service import (
     update_account,
 )
 from app.auth.deps import CurrentUser, UserDB
+from app.clock import DEFAULT_TZ, UserTimeZone
 from app.fx.convert import FILS
 from app.models import Account, AccountStatus, AccountType
 from app.overview import service as overview_service
@@ -242,9 +243,11 @@ def merge_account(
 BAD_RANGE = "The start date must be on or before the end date."
 
 
-def _range(date_from: date | None, date_to: date | None) -> tuple[date, date]:
+def _range(
+    date_from: date | None, date_to: date | None, tz: tzinfo = DEFAULT_TZ
+) -> tuple[date, date]:
     """The range asked for; by default the last 12 calendar months, as the Overview."""
-    default_from, default_to = overview_service.default_range(overview_service.today())
+    default_from, default_to = overview_service.default_range(overview_service.today(tz))
     start, end = date_from or default_from, date_to or default_to
     if start > end:
         raise HTTPException(http.HTTP_400_BAD_REQUEST, BAD_RANGE)
@@ -378,12 +381,14 @@ def _fils_or_none(amount: Decimal | None) -> Decimal | None:
 def get_summary(
     user: CurrentUser,
     db: UserDB,
+    tz: UserTimeZone,
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> AccountSummariesOut:
-    """Each active account's figures in the range (S-29.2)."""
-    start, end = _range(date_from, date_to)
-    found = summary.account_summaries(db, user.id, start, end, overview_service.today())
+    """Each active account's figures in the range (S-29.2); "due in N days" counts from the
+    user's today (S-36.10)."""
+    start, end = _range(date_from, date_to, tz)
+    found = summary.account_summaries(db, user.id, start, end, overview_service.today(tz))
     out = []
     for s in found:
         due = s.card_due

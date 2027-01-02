@@ -44,3 +44,6 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 /blob-report/
+
+# pdf.js run-time data, copied from pdfjs-dist by scripts/copy-pdfjs-assets.mjs
+/public/pdfjs/

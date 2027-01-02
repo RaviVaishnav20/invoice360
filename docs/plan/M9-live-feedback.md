@@ -1592,7 +1592,7 @@ unchanged; a good restore swaps; old backups are pruned to the setting.
 
 ### S-36.10 A web app that recovers from interruptions
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §12 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §12 ·
 **Files:** `web/lib/use-document-events.ts`, `web/lib/upload.ts`,
 `web/components/scan/scan-screen.tsx`, `web/components/shell/`,
 `web/components/viewer/pdf-page.tsx`, `app.overview.service`
@@ -1601,14 +1601,14 @@ unchanged; a good restore swaps; old backups are pruned to the setting.
 slow scan, and dates to follow my time zone.
 
 **Tasks**
-- [ ] Live status reopens with backoff after any error [M18].
-- [ ] Uploads retry on 429 after the time the server gives [M18].
-- [ ] Photos added while a scan is sending stay and are sent next [M18].
-- [ ] Starting or leaving "view as" reloads the other tabs [M18].
-- [ ] Sign-out shows an error when it fails instead of leaving the session open [L5].
-- [ ] pdf.js gets its `wasm`, `cmaps` and `standard_fonts` folders, and a failed decode falls back
+- [x] Live status reopens with backoff after any error [M18].
+- [x] Uploads retry on 429 after the time the server gives [M18].
+- [x] Photos added while a scan is sending stay and are sent next [M18].
+- [x] Starting or leaving "view as" reloads the other tabs [M18].
+- [x] Sign-out shows an error when it fails instead of leaving the session open [L5].
+- [x] pdf.js gets its `wasm`, `cmaps` and `standard_fonts` folders, and a failed decode falls back
   to the page image [M17].
-- [ ] "This month" and card due labels use the user's time zone, not UTC [L3].
+- [x] "This month" and card due labels use the user's time zone, not UTC [L3].
 
 **Acceptance criteria:** Vitest for each item in `web/lib`; component tests for the scan screen
 and the user menu [L8]; Playwright: a folder of 80 small files all upload; a CCITT scan shows its

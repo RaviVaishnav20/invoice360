@@ -130,6 +130,22 @@ export const pageUrl = (id: string, pageNo: number) =>
   `/api/documents/${encodeURIComponent(id)}/pages/${pageNo}`;
 
 /**
+ * Where pdf.js finds its run-time data (S-36.10): the WebAssembly decoders for JBIG2 and JPEG 2000
+ * scans, character maps, the standard fonts and colour profiles. `scripts/copy-pdfjs-assets.mjs`
+ * puts them in public/pdfjs/<version>/.
+ */
+export function pdfAssetOptions(version: string) {
+  const base = `/pdfjs/${version}`;
+  return {
+    wasmUrl: `${base}/wasm/`,
+    cMapUrl: `${base}/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${base}/standard_fonts/`,
+    iccUrl: `${base}/iccs/`,
+  };
+}
+
+/**
  * A PDF is read from its file with pdf.js. An image document shows its pages once the browser can
  * show every one of them (after preprocessing they are upright JPEGs or PNGs, even for a HEIC);
  * until then, its file. A combined document (no single file) is its pages, each a photo. Anything
