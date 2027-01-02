@@ -242,6 +242,16 @@ def test_reply_without_tool_call_raises_schema_validation_error(settings: Settin
         _call(_provider(settings, Recorder(text_only)))
 
 
+def test_a_reply_cut_off_at_the_token_limit_raises(settings: Settings) -> None:
+    """Even when the cut-off tool call still parses, rows may be missing: it isn't accepted."""
+    cut = _message(
+        [{"type": "tool_use", "id": "toolu_1", "name": "receipt", "input": GOOD}],
+        stop_reason="max_tokens",
+    )
+    with pytest.raises(SchemaValidationError, match="cut off at the token limit"):
+        _call(_provider(settings, Recorder(cut)))
+
+
 def test_refusal_raises_refusal_error(settings: Settings) -> None:
     refusal = _message([], stop_reason="refusal")
     with pytest.raises(LLMRefusalError):

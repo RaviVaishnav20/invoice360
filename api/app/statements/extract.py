@@ -22,7 +22,8 @@ Text first (S-34.24, `STATEMENT_TEXT_FIRST`): a digital PDF page with markdown
 (`app.statements.checks.check_page_read`). A page that doesn't add up, or gave nothing, is read
 again as above, with its image; so is one whose text call was refused or still failed the schema
 after its repair. Both calls are logged. Each page records how it was read (`read_from`: `text`,
-`image` or `text_then_image`). Scanned pages, photos and screenshots are read as above.
+`image` or `text_then_image`). Scanned pages, photos and screenshots are read as above, and so is
+a digital page whose markdown is over `PAGE_TEXT_LIMIT`: its text is never cut (S-36.12).
 
 The answer must load into `StatementPage` (real dates, amounts that fit NUMERIC(14,2), a debit or a
 credit per row). If it doesn't, one repair call is made with the failing paths and rule names
@@ -56,6 +57,7 @@ stage's database session; each call writes its own `llm_calls` row.
 import hashlib
 import json
 import logging
+import re
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
@@ -98,7 +100,8 @@ TEXT_PROMPT_DIR = Path("statements") / "extract" / "text" / "v1"
 SCHEMA_NAME = "statement_page"
 # Added to `llm_calls.prompt_version` for a page read from its text.
 TEXT_SUFFIX = "+text"
-_TEXT_END = "</page_text>"
+# Any closing tag of the data block, in any case or spacing (S-36.12).
+_TEXT_END = re.compile(r"<(\s*/\s*page_text\b)", re.IGNORECASE)
 
 # How a page was read (`statement_page_reads.read_from`, `statements.pages[].read_from`).
 FROM_TEXT = "text"
@@ -112,7 +115,8 @@ UNREAD = "unread"
 # are left out instead of putting the stage back on the queue.
 LAST_TRY: ContextVar[bool] = ContextVar("statement_pages_last_try", default=False)
 
-# Text-layer caps for one page: a full page of rows, with room to spare.
+# Text-layer caps for one page: a full page of rows, with room to spare. A page whose markdown is
+# longer is read from its image: cutting the text would drop rows (S-36.12).
 PAGE_TEXT_LIMIT = 16_000
 
 
@@ -237,9 +241,10 @@ def plan_for(
 
 
 def text_message(text_prompt: TextPrompt, markdown: str, number: int, count: int) -> ChatMessage:
-    """The text-first user message: the instructions, then the page's markdown as data. The
-    closing tag can't appear inside, so the text can't end the data block early."""
-    body = markdown.replace(_TEXT_END, "")[:PAGE_TEXT_LIMIT].strip()
+    """The text-first user message: the instructions, then the page's markdown as data. A closing
+    tag in the text is escaped, so the text can't end the data block early. The caller sends only
+    markdown within `PAGE_TEXT_LIMIT`; nothing is cut here."""
+    body = _TEXT_END.sub(r"&lt;\1", markdown).strip()
     content = text_prompt.user.replace("{number}", str(number)).replace("{count}", str(count))
     wrapped = text_prompt.page_text.replace("{text}", body)
     return {"role": "user", "content": f"{content}\n\n{wrapped}"}
@@ -268,7 +273,12 @@ def build_requests(
         if text is not None:
             content = f"{content}\n\n{text}"
         request = PageRequest(number, [{"role": "user", "content": content}], images)
-        if text_prompt is not None and page.pdf_kind == DIGITAL and page.markdown:
+        if (
+            text_prompt is not None
+            and page.pdf_kind == DIGITAL
+            and page.markdown
+            and len(page.markdown) <= PAGE_TEXT_LIMIT
+        ):
             message = text_message(text_prompt, page.markdown, number, len(pages))
             request = PageRequest(number, [message], [], fallback=request)
         requests.append(request)

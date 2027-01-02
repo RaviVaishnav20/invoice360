@@ -160,7 +160,8 @@ service reads the whole file. Settings are typed in `api/app/config.py`:
 - **Statements read from their text (S-34.24):** with `STATEMENT_TEXT_FIRST=true` (default
   false), a bank-made (digital) PDF page is sent as markdown made from its text, with no image.
   The page's balance checks run on the answer; a page that doesn't add up (or gives nothing) is
-  read again from its image. Scanned pages are always read from their image. The statement's
+  read again from its image. Scanned pages, and pages with more than 16,000 characters of text,
+  are always read from their image, so no row is cut off. The statement's
   review screen says which pages were read which way. Turn it on once `make eval-statements`
   shows it is as accurate on your banks' statements.
 - **Merchant names (S-26.1):** each transaction's description is parsed for POS, UPI, NEFT, IMPS,

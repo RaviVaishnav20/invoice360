@@ -765,7 +765,10 @@ Results are stored in `invoices.validation` per field path (`grand_total`,
     call is refused or still fails the schema, is read again with its image, as above. Both calls
     are logged; `+text` ends the text call's prompt version. Each page records how it was read
     (`statements.pages[].read_from`: text, image or text_then_image), and the review screen says
-    so. Scanned pages, photos and screenshots are always read from their image. `make
+    so. Scanned pages, photos and screenshots are always read from their image, and so is a page
+    whose markdown is over 16,000 characters: its text is never cut (S-36.12). A closing tag in
+    the text is escaped so it can't end the data block, and a reply cut off at the output limit
+    fails the schema (both providers). `make
     eval-statements` compares the two ways on the samples
 - **CSV/XLSX (S-25.4):**
   - uploaded like any file, told by content: an Excel workbook, or text whose first lines split
