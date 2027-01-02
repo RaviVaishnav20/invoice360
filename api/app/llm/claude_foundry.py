@@ -198,6 +198,9 @@ def _to_api_messages(
 def _read_tool_input(response: Message, schema: JsonSchema, schema_name: str) -> dict[str, Any]:
     if response.stop_reason == "refusal":
         raise LLMRefusalError(f"Claude declined to answer ({schema_name})")
+    if response.stop_reason == "max_tokens":
+        # A tool call cut off here may still parse, with rows missing (S-36.12).
+        raise SchemaValidationError(f"{schema_name}: output cut off at the token limit")
     calls = [b for b in response.content if b.type == "tool_use" and b.name == schema_name]
     if not calls:
         raise SchemaValidationError(

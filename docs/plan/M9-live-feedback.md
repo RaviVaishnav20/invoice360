@@ -1638,16 +1638,16 @@ keys set.
 
 ### S-36.12 Text-first statements read every row
 
-**Status:** To do · **Size:** S · **Depends on:** none · **Architecture:** §9 ·
+**Status:** Ready for test · **Size:** S · **Depends on:** none · **Architecture:** §9 ·
 **Files:** `app.statements.extract`, `app.llm.claude_foundry`
 
 **Story:** As a user, I want text-first statement reading (`STATEMENT_TEXT_FIRST`) never to drop
 rows, before it's turned on.
 
 **Tasks**
-- [ ] A page whose text is over the limit is read from the image instead of being cut [#11].
-- [ ] Statement text is escaped so it can't close the data block and add instructions [#12].
-- [ ] Claude replies cut off at the token limit are detected and retried or failed, as the GPT
+- [x] A page whose text is over the limit is read from the image instead of being cut [#11].
+- [x] Statement text is escaped so it can't close the data block and add instructions [#12].
+- [x] Claude replies cut off at the token limit are detected and retried or failed, as the GPT
   provider does [L6].
 
 **Acceptance criteria:** pytest: a page of 20,000 characters goes to the image path; text holding

@@ -281,4 +281,4 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-36.9 | [Restore that can't lose the database](M9-live-feedback.md) | E36 | none | M | Done |
 | S-36.10 | [A web app that recovers from interruptions](M9-live-feedback.md) | E36 | none | M | Done |
 | S-36.11 | [Checks before every merge](M9-live-feedback.md) | E36 | none | M | Done |
-| S-36.12 | [Text-first statements read every row](M9-live-feedback.md) | E36 | none | S | To do |
+| S-36.12 | [Text-first statements read every row](M9-live-feedback.md) | E36 | none | S | Ready for test |
