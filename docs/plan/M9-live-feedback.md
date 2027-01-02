@@ -1318,7 +1318,7 @@ figures changed.
 
 ### S-35.7 Invoice page to read first, and invoice cards on phones
 
-**Status:** Ready for test · **Size:** L · **Depends on:** S-35.6 · **Architecture:** §12
+**Status:** Done · **Size:** L · **Depends on:** S-35.6 · **Architecture:** §12
 
 **Story:** As a user, I want to see what a bill is before I'm asked to edit it, and to see amounts
 in the list on my phone.
