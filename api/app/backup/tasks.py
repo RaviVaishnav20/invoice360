@@ -1,16 +1,16 @@
-"""The scheduled backup (S-33.3).
+"""The scheduled backup (S-33.3, S-36.9).
 
 `scheduled_backup` (Celery task `backup.scheduled`, `maintenance` queue) runs every hour from beat
-(`app.worker`). It makes a backup only when the file in BACKUP_DIR is missing or at least
-BACKUP_INTERVAL_DAYS old (7 by default), so a laptop that was asleep or off at any fixed time still
-gets its weekly backup the next hour it is up. It replaces the same file each time. Without
-BACKUP_KEY it does nothing.
+(`app.worker`). It makes a backup only when BACKUP_DIR has none or the newest is at least
+BACKUP_INTERVAL_DAYS old (1 by default), so a laptop that was asleep or off at any fixed time still
+gets its backup the next hour it is up. Each backup is a new file; the old ones are then pruned to
+BACKUP_KEEP_DAILY and BACKUP_KEEP_WEEKLY. Without BACKUP_KEY it does nothing.
 """
 
 import datetime as dt
 import logging
 
-from app.backup import LATEST_NAME, BackupError, backup_lock, create_backup, is_due
+from app.backup import BackupError, backup_lock, is_due, latest_backup, make_backup
 from app.config import get_settings
 from app.worker import celery_app
 
@@ -26,12 +26,12 @@ def run_scheduled(now: dt.datetime | None = None) -> bool:
         # A warning (REVIEW C1): without a key the only copy of the data is the Docker volume.
         log.warning("scheduled backup skipped: BACKUP_KEY is not set (docs/setup/backup.md)")
         return False
-    dest = settings.backup_path / LATEST_NAME
-    if not is_due(dest, dt.timedelta(days=settings.backup_interval_days), now):
+    last = latest_backup(settings.backup_path)
+    if not is_due(last, dt.timedelta(days=settings.backup_interval_days), now):
         return False
     try:
         with backup_lock():
-            create_backup(dest, settings)
+            make_backup(settings, now)
     except BackupError as exc:
         log.error("scheduled backup failed: %s", exc)
         return False

@@ -66,7 +66,10 @@ def _report(user_id: uuid.UUID, session_id: uuid.UUID) -> bool:
             f"Gmail's estimate: {session.estimate}. More pages: {session.has_more}."
         )
         kinds = Counter(str(row.ai_label["kind"]) for row in rows if row.ai_label)
-        listed = ", ".join(f"{kind} {count}" for kind, count in kinds.most_common())
+        # Most first, ties by name: the rows' order isn't fixed, so the line is stable.
+        listed = ", ".join(
+            f"{kind} {count}" for kind, count in sorted(kinds.items(), key=lambda k: (-k[1], k[0]))
+        )
         print(
             f"Quick read {session.label_status}: {sum(kinds.values())} labelled "
             f"({listed or 'none'}), {sum(1 for row in rows if row.ticked)} ticked."

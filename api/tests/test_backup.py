@@ -1,4 +1,5 @@
-"""Backups and restore (S-33.3): round trip, refusals, the weekly schedule and the CLI.
+"""Backups and restore (S-33.3, S-36.9): round trip, refusals, a restore that fails partway,
+keeping several backups, the schedule and the CLI.
 
 Real pg_dump, pg_restore and age run against the test server. Restores go to a separate database
 (`invoice360_restore_test`) and a temp storage folder, never the session's test database.
@@ -10,7 +11,7 @@ import os
 import subprocess
 import tarfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -24,11 +25,17 @@ from sqlalchemy.pool import NullPool
 
 from app import backup
 from app.backup import (
-    LATEST_NAME,
+    LEGACY_NAME,
     BackupError,
+    Manifest,
+    backup_name,
     create_backup,
+    dated_backups,
     is_due,
     key_fingerprint,
+    latest_backup,
+    make_backup,
+    prune_backups,
     restore_backup,
     tasks,
 )
@@ -68,11 +75,23 @@ def restore_root(tmp_path: Path) -> Path:
     return root
 
 
+def _databases_like(prefix: str) -> list[str]:
+    """Databases named `prefix` or starting with `prefix_` (a restore's new or previous one)."""
+    with connect(superuser_url(get_settings(), "postgres")) as conn:
+        rows = conn.execute(
+            "SELECT datname FROM pg_database WHERE datname = %s OR starts_with(datname, %s) "
+            "ORDER BY datname",
+            (prefix, f"{prefix}_"),
+        ).fetchall()
+    return [str(row[0]) for row in rows]
+
+
 @pytest.fixture
 def restore_db() -> Iterator[str]:
     yield RESTORE_DB
     with connect(superuser_url(get_settings(), "postgres")) as conn:
-        conn.execute(f'DROP DATABASE IF EXISTS "{RESTORE_DB}" WITH (FORCE)')
+        for name in _databases_like(RESTORE_DB):
+            conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
 @pytest.fixture(autouse=True)
@@ -122,8 +141,7 @@ def _restore_engine_scalar(query: str) -> object:
 def test_backup_then_restore_brings_back_users_documents_and_files(
     settings: Settings, restore_db: str, restore_root: Path
 ) -> None:
-    dest = settings.backup_path / LATEST_NAME
-    manifest = create_backup(dest, settings)
+    dest, manifest = make_backup(settings)
 
     assert dest.is_file()
     assert manifest.tables["users"] == 2
@@ -156,21 +174,27 @@ def test_backup_then_restore_brings_back_users_documents_and_files(
         "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()"
     )
     assert owner == "app_owner"
+    assert _databases_like(restore_db) == [restore_db]  # no new or previous database left
 
 
 @pytest.mark.usefixtures("clean_state")
-def test_backup_replaces_the_same_file_and_skips_hidden_files(settings: Settings) -> None:
+def test_each_backup_is_a_new_dated_file_and_skips_hidden_files(settings: Settings) -> None:
     (TEST_STORAGE_PATH / "u1").mkdir()
     (TEST_STORAGE_PATH / "u1" / "a.pdf").write_bytes(b"a")
     (TEST_STORAGE_PATH / "u1" / ".upload-tmp").write_bytes(b"partial")
-    dest = settings.backup_path / LATEST_NAME
+    monday = dt.datetime(2027, 1, 4, 10, 30, tzinfo=dt.UTC)
 
-    first = create_backup(dest, settings)
+    first_path, first = make_backup(settings, monday)
     (TEST_STORAGE_PATH / "u1" / "b.pdf").write_bytes(b"b")
-    second = create_backup(dest, settings)
+    second_path, second = make_backup(settings, monday + dt.timedelta(days=1))
 
     assert (first.files, second.files) == (1, 2)
-    assert sorted(p.name for p in settings.backup_path.iterdir()) == [LATEST_NAME]
+    assert first_path.name == "invoice360-20270104T103000Z.backup"
+    assert sorted(p.name for p in settings.backup_path.iterdir()) == [
+        "invoice360-20270104T103000Z.backup",
+        "invoice360-20270105T103000Z.backup",
+    ]
+    assert latest_backup(settings.backup_path) == second_path
 
 
 # --- Refusals: nothing is changed ---
@@ -179,18 +203,13 @@ def test_backup_replaces_the_same_file_and_skips_hidden_files(settings: Settings
 @pytest.fixture
 def made_backup(settings: Settings, clean_state: None) -> Path:
     (TEST_STORAGE_PATH / "doc.pdf").write_bytes(b"%PDF-1.7 backed up")
-    dest = settings.backup_path / LATEST_NAME
-    create_backup(dest, settings)
+    dest, _ = make_backup(settings)
     return dest
 
 
 def _assert_untouched(restore_root: Path) -> None:
     assert [p.name for p in restore_root.iterdir()] == ["keep.pdf"]
-    with connect(superuser_url(get_settings(), "postgres")) as conn:
-        found = conn.execute(
-            "SELECT 1 FROM pg_database WHERE datname = %s", (RESTORE_DB,)
-        ).fetchone()
-    assert found is None
+    assert _databases_like(RESTORE_DB) == []
 
 
 @pytest.fixture
@@ -265,13 +284,179 @@ def test_missing_key_or_file_is_refused(settings: Settings, tmp_path: Path) -> N
         restore_backup(tmp_path / "missing.backup", settings)
 
 
-# --- Weekly schedule ---
+# --- A restore over live data (S-36.9, REVIEW M16) ---
+
+
+@pytest.fixture
+def live_then_newer_backup(
+    db: Session, settings: Settings, restore_db: str, restore_root: Path
+) -> tuple[Path, Manifest]:
+    """`restore_db` and `restore_root` hold backup A, as a running app would. Returns backup B,
+    made after one more user and file were added."""
+    make_user(db, email="asha@example.com", name="Asha")
+    (TEST_STORAGE_PATH / "a.pdf").write_bytes(b"%PDF-1.7 a")
+    first = settings.backup_path / "a.backup"
+    create_backup(first, settings)
+    restore_backup(first, settings, database=restore_db, storage_root=restore_root)
+
+    make_user(db, email="ben@example.com", name="Ben")
+    (TEST_STORAGE_PATH / "b.pdf").write_bytes(b"%PDF-1.7 b")
+    second = settings.backup_path / "b.backup"
+    return second, create_backup(second, settings)
+
+
+def _fail_on_call(monkeypatch: pytest.MonkeyPatch, name: str, call: int) -> None:
+    """Make `backup.<name>` raise on its `call`-th call; the calls before it run as usual."""
+    real = getattr(backup, name)
+    calls = 0
+
+    def failing(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == call:
+            raise BackupError(f"{name} failed (test)")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(backup, name, failing)
+
+
+def _fail_pg_restore(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = backup._run
+
+    def run(args: list[str], env: dict[str, str], what: str) -> None:
+        if args[0] == "pg_restore":
+            # Load part of it for real, as a restore that stops on a full disk would.
+            real([*args[:-1], "--section=pre-data", args[-1]], env, what)
+            raise BackupError("pg_restore failed (test)")
+        real(args, env, what)
+
+    monkeypatch.setattr(backup, "_run", run)
+
+
+FAILURES: dict[str, Callable[[pytest.MonkeyPatch], None]] = {
+    "pg_restore": _fail_pg_restore,
+    "migration": lambda mp: _fail_on_call(mp, "_migrate", 1),
+    "revision": lambda mp: mp.setattr(backup, "_head_revision", lambda: "not-the-head"),
+    "database rename": lambda mp: _fail_on_call(mp, "_rename", 2),  # the new one into place
+    "file swap": lambda mp: _fail_on_call(mp, "_move", 2),  # the first staged file
+}
+
+
+@pytest.mark.parametrize("stage", FAILURES)
+def test_a_restore_that_fails_partway_leaves_the_live_data_as_it_was(
+    stage: str,
+    live_then_newer_backup: tuple[Path, Manifest],
+    settings: Settings,
+    restore_db: str,
+    restore_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, _ = live_then_newer_backup
+    rows_before = _counts(restore_db)
+    files_before = _files(restore_root)
+    assert rows_before["users"] == 1 and list(files_before) == ["a.pdf"]
+
+    FAILURES[stage](monkeypatch)
+    with pytest.raises(BackupError, match=r"failed|revision"):
+        restore_backup(source, settings, database=restore_db, storage_root=restore_root)
+
+    assert _counts(restore_db) == rows_before  # and it still accepts connections
+    assert _files(restore_root) == files_before
+    assert _databases_like(restore_db) == [restore_db]
+    assert not [p for p in restore_root.iterdir() if p.name.startswith(".")]
+
+
+def test_a_good_restore_swaps_in_the_new_data(
+    live_then_newer_backup: tuple[Path, Manifest],
+    settings: Settings,
+    restore_db: str,
+    restore_root: Path,
+) -> None:
+    source, manifest = live_then_newer_backup
+
+    restore_backup(source, settings, database=restore_db, storage_root=restore_root)
+
+    assert _counts(restore_db) == manifest.tables
+    assert manifest.tables["users"] == 2
+    assert _files(restore_root) == {"a.pdf": b"%PDF-1.7 a", "b.pdf": b"%PDF-1.7 b"}
+    assert _databases_like(restore_db) == [restore_db]
+    assert not [p for p in restore_root.iterdir() if p.name.startswith(".")]
+
+
+# --- Keeping several backups (S-36.9) ---
+
+
+def _touch_backups(folder: Path, times: list[dt.datetime]) -> None:
+    folder.mkdir(exist_ok=True)
+    for when in times:
+        (folder / backup_name(when)).write_bytes(b"x")
+
+
+def test_pruning_keeps_the_newest_of_each_day_and_week(tmp_path: Path) -> None:
+    start = dt.datetime(2026, 11, 2, 3, tzinfo=dt.UTC)  # a Monday
+    # Daily for 60 days, and a second backup on the newest day.
+    times = [start + dt.timedelta(days=n) for n in range(60)]
+    times.append(times[-1] + dt.timedelta(hours=5))
+    (tmp_path / LEGACY_NAME).write_bytes(b"old single file")
+    (tmp_path / "notes.txt").write_bytes(b"not a backup")
+    _touch_backups(tmp_path, times)
+
+    deleted = prune_backups(tmp_path, keep_daily=7, keep_weekly=4)
+
+    kept = [when for when, _ in dated_backups(tmp_path)]
+    newest = times[-1]
+    last_7_days = [newest] + [start + dt.timedelta(days=n) for n in range(58, 52, -1)]
+    # The newest of each of the 4 newest ISO weeks: the Sundays, and the newest backup itself.
+    sundays = [start + dt.timedelta(days=n) for n in (55, 48, 41)]
+    assert kept == sorted(set(last_7_days) | set(sundays), reverse=True)
+    assert len(deleted) == len(times) - len(kept)
+    assert (tmp_path / LEGACY_NAME).is_file() and (tmp_path / "notes.txt").is_file()
+
+
+@pytest.mark.parametrize(("daily", "weekly", "count"), [(1, 0, 1), (3, 0, 3), (2, 2, 3)])
+def test_pruning_follows_the_settings(tmp_path: Path, daily: int, weekly: int, count: int) -> None:
+    start = dt.datetime(2026, 12, 1, 3, tzinfo=dt.UTC)  # Tuesday; a week ends on day 5
+    _touch_backups(tmp_path, [start + dt.timedelta(days=n) for n in range(10)])
+
+    prune_backups(tmp_path, keep_daily=daily, keep_weekly=weekly)
+
+    kept = dated_backups(tmp_path)
+    assert len(kept) == count
+    assert kept[0][0] == start + dt.timedelta(days=9)  # the newest is always kept
+
+
+@pytest.mark.usefixtures("clean_state")
+def test_make_backup_prunes_to_the_settings(settings: Settings) -> None:
+    few = settings.model_copy(update={"backup_keep_daily": 2, "backup_keep_weekly": 0})
+    start = dt.datetime(2027, 1, 4, 3, tzinfo=dt.UTC)
+    for day in range(4):
+        make_backup(few, start + dt.timedelta(days=day))
+
+    assert [p.name for _, p in dated_backups(few.backup_path)] == [
+        backup_name(start + dt.timedelta(days=3)),
+        backup_name(start + dt.timedelta(days=2)),
+    ]
+
+
+def test_latest_backup_includes_the_old_single_file(tmp_path: Path) -> None:
+    assert latest_backup(tmp_path) is None
+    legacy = tmp_path / LEGACY_NAME
+    legacy.write_bytes(b"x")
+    assert latest_backup(tmp_path) == legacy
+    _touch_backups(tmp_path, [dt.datetime(2027, 1, 1, tzinfo=dt.UTC)])
+    old = (dt.datetime.now(dt.UTC) - dt.timedelta(days=30)).timestamp()
+    os.utime(legacy, (old, old))
+    assert latest_backup(tmp_path) == tmp_path / backup_name(dt.datetime(2027, 1, 1, tzinfo=dt.UTC))
+
+
+# --- Schedule ---
 
 
 def test_is_due(tmp_path: Path) -> None:
-    path = tmp_path / LATEST_NAME
+    path = tmp_path / backup_name(dt.datetime(2026, 12, 24, tzinfo=dt.UTC))
     week = dt.timedelta(days=7)
     now = dt.datetime(2026, 12, 24, 12, tzinfo=dt.UTC)
+    assert is_due(None, week, now)
     assert is_due(path, week, now)
     path.write_bytes(b"x")
     for age_days, due in ((0, False), (6.9, False), (7, True), (30, True)):
@@ -293,15 +478,16 @@ def env_settings(
 
 
 @pytest.mark.usefixtures("clean_state")
-def test_scheduled_backup_runs_only_when_due(env_settings: Settings) -> None:
-    dest = env_settings.backup_path / LATEST_NAME
+def test_scheduled_backup_runs_daily_by_default(env_settings: Settings) -> None:
+    assert env_settings.backup_interval_days == 1
     assert tasks.run_scheduled() is True
-    assert dest.is_file()
+    assert len(dated_backups(env_settings.backup_path)) == 1
     assert tasks.run_scheduled() is False  # made just now
-    week_ago = (dt.datetime.now(dt.UTC) - dt.timedelta(days=7, minutes=1)).timestamp()
-    os.utime(dest, (week_ago, week_ago))
-    assert tasks.run_scheduled() is True
-    assert dest.stat().st_mtime > week_ago
+    tomorrow = dt.datetime.now(dt.UTC) + dt.timedelta(days=1, minutes=1)
+    assert tasks.run_scheduled(tomorrow) is True
+    newest, _ = dated_backups(env_settings.backup_path)[0]
+    assert newest.date() == tomorrow.date()
+    assert len(dated_backups(env_settings.backup_path)) == 2
 
 
 def test_scheduled_backup_without_key_does_nothing(
@@ -334,9 +520,12 @@ def test_beat_schedules_the_backup_hourly() -> None:
 def test_cli_create_and_unconfirmed_restore(
     env_settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    assert cli.main(["restore", "--yes"]) == 1
+    assert "no backup in BACKUP_DIR" in capsys.readouterr().err
+
     assert cli.main(["create"]) == 0
-    assert (env_settings.backup_path / LATEST_NAME).is_file()
-    assert "Backup written" in capsys.readouterr().out
+    [(_, made)] = dated_backups(env_settings.backup_path)
+    assert f"Backup written to BACKUP_DIR/{made.name}" in capsys.readouterr().out
 
     monkeypatch.setattr("builtins.input", lambda _prompt: "no")
     assert cli.main(["restore"]) == 2

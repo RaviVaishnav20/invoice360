@@ -1574,16 +1574,16 @@ the production stack.
 
 ### S-36.9 Restore that can't lose the database
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §14 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §14 ·
 **Files:** `app.backup`
 
 **Story:** As the owner, I want a failed restore to leave the live data as it was, and more than
 one backup to choose from.
 
 **Tasks**
-- [ ] Restore loads into a new database, checks it (migration version, row counts), and only then
+- [x] Restore loads into a new database, checks it (migration version, row counts), and only then
   swaps it with the live one; a failure leaves the live one untouched [M16].
-- [ ] Keep several backups (e.g. 7 daily and 4 weekly), with a setting for how many.
+- [x] Keep several backups (e.g. 7 daily and 4 weekly), with a setting for how many.
 
 **Acceptance criteria:** pytest: a restore that fails halfway leaves the live database
 unchanged; a good restore swaps; old backups are pruned to the setting.

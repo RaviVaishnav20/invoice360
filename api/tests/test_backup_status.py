@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.backup import LATEST_NAME
+from app.backup import LEGACY_NAME, backup_name
 from app.backup.tasks import run_scheduled
 from app.config import get_settings
 from app.models import User, UserRole
@@ -54,9 +54,9 @@ def with_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def backup_made(folder: Path, days_ago: float) -> dt.datetime:
-    path = folder / LATEST_NAME
-    path.write_bytes(b"backup")
     when = dt.datetime.now(dt.UTC) - dt.timedelta(days=days_ago)
+    path = folder / backup_name(when)
+    path.write_bytes(b"backup")
     os.utime(path, (when.timestamp(), when.timestamp()))
     return when
 
@@ -87,7 +87,8 @@ def test_a_key_without_a_backup_yet_is_overdue(
     }
 
 
-@pytest.mark.parametrize(("days_ago", "overdue"), [(1, False), (7.5, False), (8.5, True)])
+# Daily backups (S-36.9): overdue after the interval and a day.
+@pytest.mark.parametrize(("days_ago", "overdue"), [(0.5, False), (1.5, False), (2.5, True)])
 def test_the_last_backup_and_whether_it_is_overdue(
     admin_client: TestClient,
     backups: Path,
@@ -103,6 +104,22 @@ def test_the_last_backup_and_whether_it_is_overdue(
     assert body["configured"] is True
     assert body["overdue"] is overdue
     assert abs(dt.datetime.fromisoformat(body["last_backup_at"]) - when) < dt.timedelta(seconds=2)
+
+
+def test_the_newest_of_several_backups_counts(
+    admin_client: TestClient, backups: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_key(monkeypatch)
+    backup_made(backups, 10)
+    newest = backup_made(backups, 0.5)
+    (backups / LEGACY_NAME).write_bytes(b"old")
+    old = (dt.datetime.now(dt.UTC) - dt.timedelta(days=30)).timestamp()
+    os.utime(backups / LEGACY_NAME, (old, old))
+
+    body = admin_client.get("/admin/backup").json()
+
+    assert body["overdue"] is False
+    assert abs(dt.datetime.fromisoformat(body["last_backup_at"]) - newest) < dt.timedelta(seconds=2)
 
 
 def test_only_admins_see_it(db: Session, backups: Path) -> None:

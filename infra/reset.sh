@@ -11,7 +11,6 @@ set -eu
 
 cd "$(dirname "$0")/.."
 PROJECT="${COMPOSE_PROJECT_NAME:-invoice360}"
-LATEST=invoice360-latest.backup
 
 if [ ! -t 0 ]; then
   echo "make reset deletes every user, document and statement of \"$PROJECT\". It asks you to" >&2
@@ -23,13 +22,15 @@ if [ "${NO_BACKUP:-}" != 1 ]; then
   # Where docker compose puts it: BACKUP_DIR from the environment, else from .env.
   dir="${BACKUP_DIR:-$(sed -n 's/^BACKUP_DIR=//p' .env 2>/dev/null | tail -n 1 | tr -d '"'"'")}"
   dir="${dir:-./backups}"
-  if [ -z "$(find "$dir/$LATEST" -mmin -60 2>/dev/null)" ]; then
+  # Any backup made in the last hour: dated files (S-36.9) or the old single file.
+  recent="$(find "$dir" -maxdepth 1 -type f -name 'invoice360-*.backup' -mmin -60 2>/dev/null | sort | tail -n 1)"
+  if [ -z "$recent" ]; then
     echo "There is no backup from the last hour in $dir. Make one first: make backup" >&2
     echo "(needs BACKUP_KEY, docs/setup/backup.md). To delete everything without one:" >&2
     echo "make reset NO_BACKUP=1. Nothing deleted." >&2
     exit 1
   fi
-  echo "Backup: $dir/$LATEST"
+  echo "Backup: $recent"
 fi
 
 echo "This deletes the database, uploaded files, Redis and certificates of \"$PROJECT\":"
