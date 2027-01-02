@@ -83,7 +83,7 @@ test("an edit in review is asked about before it's lost, and saved before approv
   ).toBeVisible();
 
   await page.goto(`/invoices?q=${mine}`);
-  const row = page.getByTestId("invoice-row");
+  const row = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(row).toHaveCount(1);
   await expect(row).toContainText(renamed);
   await expect(row).not.toContainText("Needs review");

@@ -241,6 +241,45 @@ export function categorySourceLabel(source: CategorySource | null): string | nul
   }
 }
 
+// --- Reading (S-35.7): the invoice as saved, before "Edit" ---
+
+/** Header fields shown while reading, below the merchant and total; empty ones are left out. */
+const READ_FIELDS = [
+  "invoice_no",
+  "order_no",
+  "country",
+  "currency",
+  "subtotal",
+  "tax_total",
+  "discount",
+  "shipping",
+  "payment_method",
+] as const satisfies readonly HeaderField[];
+
+/** The details listed while reading, in order, with a value; the date is shown in the heading. */
+export function readRows(
+  header: Record<HeaderField, string | null>,
+): { field: HeaderField; label: string; value: string }[] {
+  return READ_FIELDS.flatMap((field) => {
+    const value = header[field]?.trim();
+    return value ? [{ field, label: FIELD_LABELS[field], value }] : [];
+  });
+}
+
+/** The small line under an item's description while reading: "2 kg × 10.50 · Tax 5% 1.05 · HSN
+ * 1006". Parts with no value are left out; "" when none has one. */
+export function lineDetails(line: Pick<DetailLine, LineField>): string {
+  const qty = line.qty ? trimDecimals(line.qty) : null;
+  const price = line.unit_price ? trimDecimals(line.unit_price) : null;
+  const amount = [qty, line.unit].filter(Boolean).join(" ");
+  const each = amount && price ? `${amount} × ${price}` : amount || (price ? `${price} each` : "");
+  const rate = line.tax_rate ? `${trimDecimals(line.tax_rate)}%` : null;
+  const tax =
+    rate || line.tax_amount ? ["Tax", rate, line.tax_amount].filter(Boolean).join(" ") : "";
+  const hsn = line.hsn_code ? `HSN ${line.hsn_code}` : "";
+  return [each, tax, hsn].filter(Boolean).join(" · ");
+}
+
 // --- The form: every value as the text in its input ---
 
 /** "100.0000" → "100.00", "1.2500" → "1.25": quantities and unit prices are stored with 4

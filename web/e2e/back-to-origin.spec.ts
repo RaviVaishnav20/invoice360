@@ -119,7 +119,7 @@ test("Invoices filtered and scrolled → invoice → Back keeps both", async ({ 
   // Short, so the three invoices of the list are enough to scroll.
   await page.setViewportSize({ width: page.viewportSize()?.width ?? 1280, height: 420 });
   await page.goto("/invoices?q=corner+shop&category=grocery");
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(2);
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -143,7 +143,7 @@ test("Next to fix opens the next invoice to review", async ({ page }, testInfo) 
   const mine = `E2E-NEXT-${testInfo.project.name.toUpperCase()}`;
   await signIn(page);
   await page.goto(`/invoices?q=${mine}&status=needs_review`);
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText(`${mine}-1`);
   const list = page.url();

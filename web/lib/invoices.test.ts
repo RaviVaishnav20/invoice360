@@ -33,7 +33,10 @@ import {
   toggled,
   sourceLabel,
   withFilter,
+  withSortChoice,
   withoutBehind,
+  sortChoice,
+  SORT_CHOICES,
 } from "./invoices";
 
 describe("filters in the URL", () => {
@@ -169,6 +172,22 @@ describe("filter changes", () => {
       "sort=date&order=asc",
     );
     expect(filtersToParams(DEFAULT_FILTERS).toString()).toBe("");
+  });
+
+  it("sort from the phone's sort choices (S-35.7)", () => {
+    expect(sortChoice(DEFAULT_FILTERS)).toBe("date:desc");
+    const highest = withSortChoice({ ...DEFAULT_FILTERS, page: 3 }, "total:desc");
+    expect(highest).toMatchObject({ sort: "total", order: "desc", page: 1 });
+    expect(sortChoice(highest)).toBe("total:desc");
+    expect(filtersToParams(highest).toString()).toBe("sort=total&order=desc");
+    // Back to newest first leaves no trace in the URL.
+    expect(filtersToParams(withSortChoice(highest, "date:desc")).toString()).toBe("");
+    // A header sort the phone doesn't offer shows no choice; an unknown choice changes nothing.
+    expect(sortChoice({ sort: "country", order: "asc" })).toBe("");
+    expect(withSortChoice(highest, "country:asc")).toBe(highest);
+    for (const choice of SORT_CHOICES) {
+      expect(sortChoice(withSortChoice(DEFAULT_FILTERS, choice.value))).toBe(choice.value);
+    }
   });
 
   it("know when the list is narrowed", () => {

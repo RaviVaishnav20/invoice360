@@ -41,7 +41,7 @@ test("Unknown merchant opens only those invoices, and fixing one moves its amoun
   await unknown.click();
   await expect(page).toHaveURL(/\/invoices\?behind=merchant%3Aunknown/);
   await expect(page.getByTestId("behind-chip")).toContainText("Merchant: Unknown");
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(2);
   await expect(rows.filter({ hasText: `E2E-U-${project.toUpperCase()}-1` })).toHaveCount(1);
   await expect(rows.filter({ hasText: `E2E-U-${project.toUpperCase()}-2` })).toHaveCount(1);
@@ -52,6 +52,8 @@ test("Unknown merchant opens only those invoices, and fixing one moves its amoun
     .getByTestId("invoice-link")
     .click();
   await expect(page).toHaveURL(/\/invoices\/[0-9a-f-]+\?from=/);
+  // A processed invoice opens to read (S-35.7): Edit opens the form.
+  await page.getByTestId("invoice-edit").click();
   const form = page.getByTestId("invoice-form");
   await form.getByRole("textbox", { name: "Merchant", exact: true }).fill(shop);
   await page.getByTestId("invoice-save").click();

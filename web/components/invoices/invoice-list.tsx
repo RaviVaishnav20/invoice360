@@ -47,15 +47,19 @@ import {
   parseInvoicePage,
   rowTitle,
   selectedRows,
+  SORT_CHOICES,
+  sortChoice,
   sourceLabel,
   statusChoices,
   toggled,
   UNKNOWN,
   withFilter,
+  withSortChoice,
   withoutBehind,
   type InvoiceFacets,
   type InvoiceFilters,
   type InvoicePage,
+  type InvoiceRow,
   type SortKey,
 } from "@/lib/invoices";
 
@@ -160,7 +164,6 @@ export function InvoiceList() {
   const ticked = ticks.path === listPath ? ticks.ids : new Set<string>();
   const chosen = selectedRows(rows, ticked);
   const toApprove = approvable(chosen);
-  const columnCount = COLUMNS.length + (canAct ? 1 : 0);
 
   function tick(next: Set<string>) {
     setTicks({ path: listPath, ids: next });
@@ -323,6 +326,22 @@ export function InvoiceList() {
           onChange={(status) => go(withFilter(filters, { status }))}
           options={statusChoices(!!viewAs).map((s) => ({ value: s, label: invoiceStatusLabel(s) }))}
         />
+        {/* Phones have no column headers to click, so they sort from here (S-35.7). */}
+        <div className="flex flex-col gap-field sm:hidden">
+          <Label htmlFor="invoice-sort">Sort</Label>
+          <NativeSelect
+            id="invoice-sort"
+            value={sortChoice(filters)}
+            onChange={(e) => go(withSortChoice(filters, e.target.value))}
+          >
+            {sortChoice(filters) === "" && <option value="">Custom</option>}
+            {SORT_CHOICES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
         {isFiltered(filters) && (
           <div className="flex items-end">
             <Button
@@ -397,7 +416,93 @@ export function InvoiceList() {
         </p>
       )}
 
-      <div className="overflow-x-auto rounded-xl border surface-card">
+      {rows.length === 0 && (page || !error) && (
+        // Once, for phones and the table alike.
+        <p
+          className="rounded-xl border px-4 py-10 text-center text-sm text-muted-foreground surface-card"
+          aria-busy={loading}
+        >
+          {!page
+            ? "Loading…"
+            : isFiltered(filters)
+              ? "No invoices match these filters."
+              : "No invoices yet. Upload a bill to get started."}
+        </p>
+      )}
+
+      {/* Phones: one card per invoice, so the amount and status are never off screen (S-35.7). */}
+      <ul
+        className={cn(
+          "flex flex-col divide-y rounded-xl border surface-card sm:hidden",
+          rows.length === 0 && "hidden",
+        )}
+        aria-busy={loading}
+        data-testid="invoice-cards"
+      >
+        {rows.map((row) => (
+          <li
+            key={row.id}
+            data-testid="invoice-row"
+            data-kind={row.kind}
+            className={cn("flex items-start gap-4 p-4", ticked.has(row.id) && "bg-muted/40")}
+          >
+            {canAct && (
+              <input
+                type="checkbox"
+                className="mt-1 size-4 shrink-0 accent-primary"
+                checked={ticked.has(row.id)}
+                disabled={busy}
+                onChange={(e) => tick(toggled(ticked, row.id, e.target.checked))}
+                aria-label={`Select ${rowTitle(row)}`}
+                data-testid="row-select"
+              />
+            )}
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <RowTitle
+                  row={row}
+                  className="min-w-0 truncate"
+                  onOpenDocument={setOpenDocument}
+                  onOpenInvoice={() =>
+                    rememberList(
+                      window.sessionStorage,
+                      origin,
+                      rows.map((r) => r.id),
+                    )
+                  }
+                  href={withFrom(detailHref(row.id, ""), origin)}
+                />
+                <span className="shrink-0 text-sm font-semibold whitespace-nowrap tabular-nums">
+                  {formatTotal(row.grandTotal, row.currency, row.grandTotalAed, {
+                    currency: page?.displayCurrency ?? "AED",
+                    amount: row.grandTotalDisplay,
+                  })}
+                </span>
+              </div>
+              <div className="truncate text-xs text-muted-foreground">
+                {[formatInvoiceDate(row.date), row.invoiceNo ?? row.labelNote]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <StatusChip status={row.status} />
+                {linkNote(row) && (
+                  <span className="text-muted-foreground" data-testid="link-note">
+                    {linkNote(row)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <div
+        className={cn(
+          "hidden overflow-x-auto rounded-xl border surface-card",
+          rows.length > 0 && "sm:block",
+        )}
+      >
         <table className="w-full text-sm" aria-busy={loading}>
           <thead className="table-head bg-muted/50">
             <tr>
@@ -454,31 +559,18 @@ export function InvoiceList() {
                   {formatInvoiceDate(row.date)}
                 </td>
                 <td className="min-w-40 px-4 py-2 [overflow-wrap:anywhere]">
-                  {row.kind === "document" ? (
-                    <button
-                      type="button"
-                      onClick={() => setOpenDocument(row.documentId)}
-                      className="text-left font-semibold hover:underline"
-                      data-testid="document-link"
-                    >
-                      {rowTitle(row)}
-                    </button>
-                  ) : (
-                    <Link
-                      href={withFrom(detailHref(row.id, ""), origin)}
-                      onClick={() =>
-                        rememberList(
-                          window.sessionStorage,
-                          origin,
-                          rows.map((r) => r.id),
-                        )
-                      }
-                      className="font-semibold hover:underline"
-                      data-testid="invoice-link"
-                    >
-                      {rowTitle(row)}
-                    </Link>
-                  )}
+                  <RowTitle
+                    row={row}
+                    onOpenDocument={setOpenDocument}
+                    onOpenInvoice={() =>
+                      rememberList(
+                        window.sessionStorage,
+                        origin,
+                        rows.map((r) => r.id),
+                      )
+                    }
+                    href={withFrom(detailHref(row.id, ""), origin)}
+                  />
                   {(row.invoiceNo ?? row.labelNote) && (
                     <div className="text-xs text-muted-foreground">
                       {row.invoiceNo ?? row.labelNote}
@@ -504,22 +596,6 @@ export function InvoiceList() {
                 <td className="px-4 py-2 text-muted-foreground">{sourceLabel(row.source)}</td>
               </tr>
             ))}
-            {page && page.items.length === 0 && (
-              <tr>
-                <td colSpan={columnCount} className="px-4 py-10 text-center text-muted-foreground">
-                  {isFiltered(filters)
-                    ? "No invoices match these filters."
-                    : "No invoices yet. Upload a bill to get started."}
-                </td>
-              </tr>
-            )}
-            {!page && !error && (
-              <tr>
-                <td colSpan={columnCount} className="px-4 py-10 text-center text-muted-foreground">
-                  Loading…
-                </td>
-              </tr>
-            )}
           </tbody>
         </table>
       </div>
@@ -588,6 +664,44 @@ export function InvoiceList() {
         onOpenDocument={setOpenDocument}
       />
     </div>
+  );
+}
+
+/** A row's name: opens the invoice, or the document panel for a stopped document (S-34.6). */
+function RowTitle({
+  row,
+  href,
+  className,
+  onOpenDocument,
+  onOpenInvoice,
+}: {
+  row: InvoiceRow;
+  href: string;
+  className?: string;
+  onOpenDocument: (documentId: string) => void;
+  onOpenInvoice: () => void;
+}) {
+  if (row.kind === "document") {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenDocument(row.documentId)}
+        className={cn("text-left font-semibold hover:underline", className)}
+        data-testid="document-link"
+      >
+        {rowTitle(row)}
+      </button>
+    );
+  }
+  return (
+    <Link
+      href={href}
+      onClick={onOpenInvoice}
+      className={cn("font-semibold hover:underline", className)}
+      data-testid="invoice-link"
+    >
+      {rowTitle(row)}
+    </Link>
   );
 }
 

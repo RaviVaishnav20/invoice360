@@ -280,6 +280,30 @@ export function nextSort(filters: InvoiceFilters, key: SortKey): InvoiceFilters 
   };
 }
 
+/** The sorts offered on a phone (S-35.7), where there are no column headers to click. */
+export const SORT_CHOICES = [
+  { value: "date:desc", label: "Newest first" },
+  { value: "date:asc", label: "Oldest first" },
+  { value: "total:desc", label: "Highest total" },
+  { value: "total:asc", label: "Lowest total" },
+  { value: "merchant:asc", label: "Merchant A to Z" },
+  { value: "status:asc", label: "Status" },
+] as const;
+
+/** The phone sort choice for the list's sort; "" when a header sorted by something not offered. */
+export function sortChoice(filters: Pick<InvoiceFilters, "sort" | "order">): string {
+  const value = `${filters.sort}:${filters.order}`;
+  return SORT_CHOICES.some((c) => c.value === value) ? value : "";
+}
+
+/** The list sorted by a phone sort choice, from page 1. An unknown choice keeps the list as is. */
+export function withSortChoice(filters: InvoiceFilters, value: string): InvoiceFilters {
+  const choice = SORT_CHOICES.find((c) => c.value === value);
+  if (!choice) return filters;
+  const [sort, order] = choice.value.split(":") as [SortKey, SortOrder];
+  return { ...filters, sort, order, page: 1 };
+}
+
 export function pageCount(total: number): number {
   return Math.max(1, Math.ceil(total / PAGE_SIZE));
 }

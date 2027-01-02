@@ -36,7 +36,7 @@ test("an admin views a user's spending read-only, and the audit log shows it", a
 
   // Their invoices, and one opened read-only: no document, no form, no Save.
   await page.goto("/invoices?q=corner+shop");
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(3);
   await rows.first().getByTestId("invoice-link").click();
   await expect(page.getByTestId("invoice-summary")).toBeVisible();
