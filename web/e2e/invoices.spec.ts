@@ -22,13 +22,13 @@ async function signIn(page: Page) {
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
-test("lists, searches, filters and sorts invoices", async ({ page }) => {
+test("lists, searches, filters and sorts invoices", async ({ page }, testInfo) => {
   await signIn(page);
   await page.goto("/invoices");
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
   await expect(page.getByTestId("needs-review-badge")).toBeVisible();
 
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await page.getByLabel("Search").fill("corner shop");
   await expect(page).toHaveURL(/q=corner\+shop/);
   await expect(rows).toHaveCount(3);
@@ -53,10 +53,16 @@ test("lists, searches, filters and sorts invoices", async ({ page }) => {
   await page.getByLabel("Search").fill("corner shop");
   await expect(page).toHaveURL(/q=corner\+shop/);
   await expect(rows).toHaveCount(3);
-  await page.getByRole("button", { name: "Total" }).click();
+  // Phones sort from a list, as they have no column headers (S-35.7).
+  const phone = testInfo.project.name === "phone";
+  const sortBy = async (choice: "total:asc" | "total:desc") => {
+    if (phone) await page.getByLabel("Sort").selectOption(choice);
+    else await page.getByRole("button", { name: "Total" }).click();
+  };
+  await sortBy("total:asc");
   await expect(page).toHaveURL(/sort=total&order=asc/);
   await expect(rows.first()).toContainText("AED 7.25");
-  await page.getByRole("button", { name: "Total" }).click();
+  await sortBy("total:desc");
   await expect(page).toHaveURL(/sort=total&order=desc/);
   await expect(rows.first()).toContainText("AED 118.00");
   await expect(rows.last()).toContainText("AED 7.25");
@@ -74,14 +80,16 @@ test("fixes a flagged total and the invoice is processed", async ({ page }, test
   test.skip(testInfo.project.name !== "desktop", "edits shared seed data; desktop only");
   await signIn(page);
   await page.goto("/invoices?q=review+shop");
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(1);
   await rows.first().getByTestId("invoice-link").click();
 
   await expect(page).toHaveURL(/\/invoices\/[0-9a-f-]+\?from=/);
   await expect(page.getByTestId("invoice-title")).toHaveText("E2E Review Shop");
-  const form = page.getByTestId("invoice-form");
-  await expect(form.getByTestId("status-chip")).toHaveText("Needs review");
+  // It needs review, so it opens ready to edit (S-35.7).
+  const heading = page.getByTestId("invoice-heading");
+  await expect(heading.getByTestId("status-chip")).toHaveText("Needs review");
+  await expect(page.getByTestId("invoice-edit")).toHaveCount(0);
   await expect(page.getByTestId("invoice-problems")).toContainText("Total");
   const total = page.getByLabel("Total", { exact: true });
   await expect(total).toHaveAttribute("aria-invalid", "true");
@@ -94,10 +102,13 @@ test("fixes a flagged total and the invoice is processed", async ({ page }, test
 
   // By its text: in development the Next.js badge ("Compiling…") is a status too.
   await expect(page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
-  await expect(form.getByTestId("status-chip")).toHaveText("Processed");
+  await expect(heading.getByTestId("status-chip")).toHaveText("Processed");
   await expect(page.getByTestId("invoice-problems")).toHaveCount(0);
+  await expect(heading).toContainText("Reviewed");
+  // Processed now, so it's back to reading: no form until Edit.
+  await expect(page.getByTestId("invoice-form")).toHaveCount(0);
+  await page.getByTestId("invoice-edit").click();
   await expect(page.getByLabel("Total", { exact: true })).not.toHaveAttribute("aria-invalid");
-  await expect(form).toContainText("Reviewed");
 
   // Back to the list, with its search.
   await page.getByRole("link", { name: "Back to invoices" }).click();
@@ -105,19 +116,23 @@ test("fixes a flagged total and the invoice is processed", async ({ page }, test
   await expect(rows.first()).toContainText("Processed");
 });
 
-test("the detail page shows the document and the form on a phone", async ({ page }, testInfo) => {
+test("the detail page shows the invoice, then the document, on a phone", async ({
+  page,
+}, testInfo) => {
   test.skip(testInfo.project.name !== "phone", "phone layout only");
   await signIn(page);
   await page.goto("/invoices?q=corner+shop");
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(3);
   await rows.first().getByTestId("invoice-link").click();
 
   await expect(page.getByTestId("invoice-title")).toHaveText("E2E Corner Shop");
   await expect(page.getByRole("region", { name: "Document" })).toBeVisible();
+  await expect(page.getByTestId("invoice-fields")).toContainText("E2E-3");
+  await expect(page.getByText("No line items.")).toBeVisible();
+  await page.getByTestId("invoice-edit").click();
   await expect(page.getByLabel("Invoice number")).toHaveValue("E2E-3");
   await expect(page.getByTestId("invoice-save")).toBeDisabled();
-  await expect(page.getByText("No line items.")).toBeVisible();
 });
 
 // The review queue (S-8.3). `make e2e` seeds the E2E admin with one invoice in review
@@ -169,7 +184,7 @@ test("deletes an invoice after asking, and the list no longer shows it", async (
   const mine = `E2E-D-${testInfo.project.name.toUpperCase()}`;
   await signIn(page);
   await page.goto(`/invoices?q=${mine}`);
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("E2E Delete Shop");
   await rows.first().getByTestId("invoice-link").click();
@@ -263,7 +278,7 @@ test("filters stopped documents and opens one", async ({ page }) => {
   await expect(page).toHaveURL(/status=password_needed/);
   await page.getByLabel("Search").fill("E2E Bank");
   await expect(page).toHaveURL(/q=E2E\+Bank/);
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(1);
   const row = rows.first();
   await expect(row).toHaveAttribute("data-kind", "document");
@@ -284,9 +299,11 @@ test("deletes several rows at once after asking", async ({ page }, testInfo) => 
   const mine = `bulk-${testInfo.project.name}`;
   await signIn(page);
   await page.goto(`/invoices?q=${mine}`);
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(3);
-  const failed = page.locator("[data-testid=invoice-row][data-kind=document]");
+  const failed = page
+    .locator("[data-testid=invoice-row][data-kind=document]")
+    .filter({ visible: true });
   await expect(failed).toHaveCount(1);
   await expect(failed).toContainText(`e2e-${mine}-failed.jpg`);
   await expect(failed.getByTestId("status-chip")).toHaveText("Failed");
@@ -295,7 +312,10 @@ test("deletes several rows at once after asking", async ({ page }, testInfo) => 
   // Tick one, then the whole page.
   await rows.first().getByTestId("row-select").check();
   await expect(page.getByTestId("selected-count")).toHaveText("1 selected");
-  await page.getByTestId("select-page").check();
+  // Phones have no table header: "Select all" ticks the page there (S-35.7).
+  if (testInfo.project.name === "phone")
+    await page.getByRole("button", { name: "Select all" }).click();
+  else await page.getByTestId("select-page").check();
   await expect(page.getByTestId("selected-count")).toHaveText("3 selected");
   const remove = page.getByRole("button", { name: "Delete 3 selected" });
 
@@ -322,7 +342,7 @@ test("approves invoices in review from the action bar", async ({ page }, testInf
   const mine = `E2E-BULK-APPROVE-${testInfo.project.name.toUpperCase()}`;
   await signIn(page);
   await page.goto(`/invoices?q=${mine}`);
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(1);
   await expect(rows.first().getByTestId("status-chip")).toHaveText("Needs review");
   await rows.first().getByTestId("row-select").check();

@@ -268,3 +268,5 @@ From the full scan of 2026-12-27 (each needs its own story):
   `accounts-summary.ts`); one shared date helper would do (S-35.6).
 - Router pushes that aren't links (`router.push` after an action) don't ask about unsaved invoice
   edits; only links, Back, Previous/Next and closing the tab do (S-35.6).
+- Transactions on a phone has no way to sort (no column headers there); Invoices got a Sort list
+  for this (`SORT_CHOICES`, S-35.7).

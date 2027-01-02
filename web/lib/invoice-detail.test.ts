@@ -21,6 +21,8 @@ import {
   sourceEmailLine,
   toEditBody,
   trimDecimals,
+  lineDetails,
+  readRows,
 } from "./invoice-detail";
 
 const BODY = {
@@ -389,5 +391,58 @@ describe("deleting an invoice", () => {
     expect(deleteQuestion({ header: { merchant: null } })).toBe(
       "Delete this invoice and its file? It stops counting in your spending. This can't be undone.",
     );
+  });
+});
+
+describe("reading an invoice (S-35.7)", () => {
+  const blank = {
+    description: null,
+    qty: null,
+    unit: null,
+    unit_price: null,
+    line_total: null,
+    tax_rate: null,
+    tax_amount: null,
+    hsn_code: null,
+  };
+
+  it("sums up a line under its description", () => {
+    expect(
+      lineDetails({
+        ...blank,
+        qty: "2.0000",
+        unit: "kg",
+        unit_price: "10.5000",
+        tax_rate: "5.00",
+        tax_amount: "1.05",
+        hsn_code: "1006",
+      }),
+    ).toBe("2.00 kg × 10.50 · Tax 5.00% 1.05 · HSN 1006");
+    expect(lineDetails({ ...blank, qty: "3" })).toBe("3");
+    expect(lineDetails({ ...blank, unit_price: "4.50" })).toBe("4.50 each");
+    expect(lineDetails({ ...blank, tax_amount: "0.50" })).toBe("Tax 0.50");
+    expect(lineDetails(blank)).toBe("");
+  });
+
+  it("lists only the details that have a value", () => {
+    const header = Object.fromEntries(
+      [
+        "merchant",
+        "invoice_no",
+        "order_no",
+        "date",
+        "country",
+        "currency",
+        "subtotal",
+        "tax_total",
+        "discount",
+        "shipping",
+        "grand_total",
+        "payment_method",
+      ].map((f) => [f, null]),
+    ) as Parameters<typeof readRows>[0];
+    expect(readRows(header)).toEqual([]);
+    const rows = readRows({ ...header, invoice_no: "INV-1", date: "2026-01-02", discount: " " });
+    expect(rows).toEqual([{ field: "invoice_no", label: "Invoice number", value: "INV-1" }]);
   });
 });

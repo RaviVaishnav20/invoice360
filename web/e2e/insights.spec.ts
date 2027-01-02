@@ -87,7 +87,7 @@ test("A heatmap cell and a category change open their invoices", async ({ page }
   await expect(page.getByTestId("behind-chip")).toContainText(`When: ${month.cell}`);
   const project = testInfo.project.name.toUpperCase();
   await expect(
-    page.getByTestId("invoice-row").filter({ hasText: `E2E-U-${project}-1` }),
+    page.getByTestId("invoice-row").filter({ hasText: `E2E-U-${project}-1`, visible: true }),
   ).toHaveCount(1);
 
   await page.goto(`/insights?${month.query}`);

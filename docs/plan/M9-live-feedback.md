@@ -1318,20 +1318,20 @@ figures changed.
 
 ### S-35.7 Invoice page to read first, and invoice cards on phones
 
-**Status:** To do · **Size:** L · **Depends on:** S-35.6 · **Architecture:** §12
+**Status:** Ready for test · **Size:** L · **Depends on:** S-35.6 · **Architecture:** §12
 
 **Story:** As a user, I want to see what a bill is before I'm asked to edit it, and to see amounts
 in the list on my phone.
 
 **Tasks**
-- [ ] The invoice page opens to read: merchant, total, date, status and items first, next to the
+- [x] The invoice page opens to read: merchant, total, date, status and items first, next to the
   document. "Edit" opens today's form; saving or cancelling goes back to reading.
-- [ ] "Paid with" and "Add to a trip" go below the invoice, on the invoice page and in Review.
-- [ ] An invoice that needs review opens ready to edit, with its failing fields shown.
-- [ ] On a phone the merchant and total are on the first screen, above the document.
-- [ ] Line items fit a laptop without scrolling sideways, category included; on a phone each item is
+- [x] "Paid with" and "Add to a trip" go below the invoice, on the invoice page and in Review.
+- [x] An invoice that needs review opens ready to edit, with its failing fields shown.
+- [x] On a phone the merchant and total are on the first screen, above the document.
+- [x] Line items fit a laptop without scrolling sideways, category included; on a phone each item is
   a card.
-- [ ] Invoices on a phone: a card per invoice with merchant, amount, date and status, like
+- [x] Invoices on a phone: a card per invoice with merchant, amount, date and status, like
   Transactions. Ticking, bulk delete and approve, and a way to sort still work.
 
 **Acceptance criteria:** Playwright: at 380px no part of the Invoices list or the invoice page

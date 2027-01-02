@@ -88,17 +88,22 @@ test("filters the Assets tab, and sorts it by price", async ({ page }, testInfo)
   await expect(items.last()).toContainText("Kettle");
 });
 
-test("sorts the Invoices tab across pages", async ({ page }) => {
+test("sorts the Invoices tab across pages", async ({ page }, testInfo) => {
   await signIn(page);
   await page.goto("/invoices?q=paging+shop");
-  const rows = page.getByTestId("invoice-row");
+  const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(50);
 
-  const total = page.getByRole("button", { name: "Total" });
-  await total.click();
+  // Phones sort from a list, as they have no column headers (S-35.7).
+  const phone = testInfo.project.name === "phone";
+  const sortBy = async (choice: "total:asc" | "total:desc") => {
+    if (phone) await page.getByLabel("Sort").selectOption(choice);
+    else await page.getByRole("button", { name: "Total" }).click();
+  };
+  await sortBy("total:asc");
   await expect(page).toHaveURL(/sort=total&order=asc/);
   await expect(rows.first()).toContainText("AED 1.00");
-  await total.click();
+  await sortBy("total:desc");
   await expect(page).toHaveURL(/sort=total&order=desc/);
   await expect(rows.first()).toContainText("AED 52.00");
   await expect(rows.last()).toContainText("AED 3.00");
