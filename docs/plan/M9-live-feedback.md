@@ -1619,7 +1619,7 @@ document is processing: its status still updates.
 
 ### S-36.11 Checks before every merge
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §15 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §15 ·
 **Files:** `.github/workflows/ci.yml`, `app.llm`, `web/e2e/`
 
 **Story:** As the owner, I want lint, tests and e2e to run on every push and pull request, without
