@@ -1343,7 +1343,7 @@ total are at the top. Press Edit, change the date, save.
 
 ### S-35.8 Plain words, shorter pages and one accent colour
 
-**Status:** Ready for test · **Size:** L · **Depends on:** S-35.7 · **Architecture:** §12
+**Status:** Done · **Size:** L · **Depends on:** S-35.7 · **Architecture:** §12
 
 **Story:** As a user, I want plain words, less scrolling and a colour that shows me what matters.
 
