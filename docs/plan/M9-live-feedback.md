@@ -1638,7 +1638,7 @@ keys set.
 
 ### S-36.12 Text-first statements read every row
 
-**Status:** Ready for test · **Size:** S · **Depends on:** none · **Architecture:** §9 ·
+**Status:** Done · **Size:** S · **Depends on:** none · **Architecture:** §9 ·
 **Files:** `app.statements.extract`, `app.llm.claude_foundry`
 
 **Story:** As a user, I want text-first statement reading (`STATEMENT_TEXT_FIRST`) never to drop
