@@ -1574,7 +1574,7 @@ the production stack.
 
 ### S-36.9 Restore that can't lose the database
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §14 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §14 ·
 **Files:** `app.backup`
 
 **Story:** As the owner, I want a failed restore to leave the live data as it was, and more than

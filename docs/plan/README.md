@@ -278,7 +278,7 @@ Ideas outside the plan go in [backlog.md](backlog.md).
 | S-36.6 | [Corrections that stay](M9-live-feedback.md) | E36 | none | M | Done |
 | S-36.7 | [Trusted senders, private data and sign-in limits](M9-live-feedback.md) | E36 | none | M | Done |
 | S-36.8 | [Production containers without root or spare secrets](M9-live-feedback.md) | E36 | none | L | Done |
-| S-36.9 | [Restore that can't lose the database](M9-live-feedback.md) | E36 | none | M | Ready for test |
+| S-36.9 | [Restore that can't lose the database](M9-live-feedback.md) | E36 | none | M | Done |
 | S-36.10 | [A web app that recovers from interruptions](M9-live-feedback.md) | E36 | none | M | To do |
 | S-36.11 | [Checks before every merge](M9-live-feedback.md) | E36 | none | M | To do |
 | S-36.12 | [Text-first statements read every row](M9-live-feedback.md) | E36 | none | S | To do |
