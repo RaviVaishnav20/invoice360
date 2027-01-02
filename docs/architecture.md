@@ -1331,7 +1331,7 @@ from `admin_spending_ledger` (S-29.4, §13), with the payment type only.
 | Assets and warranties | Durables, warranty status, invoice download, paid with | Yes (payment type only) |
 | Recurring spend | Consumables, price trends, store comparison, subscriptions | Yes |
 | Insights | One screen of what changed: headline changes, change by category, a weekday heatmap, dining, platforms, tax paid in short (tables on their own page), trips | Yes |
-| Accounts and statements | Accounts, balances, income vs spend, due dates, fees, coverage, transactions | **No** |
+| Accounts (menu name since S-35.8; was "Accounts and statements") | Accounts, balances, income vs spend, due dates, fees, coverage, transactions | **No** |
 | Email (Gmail) | Connected accounts, review screen, sync status | No |
 | Invoice types (admin) | Registry, versions, test on sample, proposals | Admin only |
 | Admin | Users, stats, view as user, audit log, AI cost | Admin only |

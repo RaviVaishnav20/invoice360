@@ -114,7 +114,8 @@ const FIXABLE = new Set([
 ]);
 
 /** "12 to fix" on a row of what is missing (an unknown merchant, uncategorised, an unknown
- * country, not linked to an account): everything its link opens. Null for other rows, and while
+ * country, not linked to an account): everything its link opens. "No statement yet"
+ * (`account:awaiting`, S-35.8) isn't: its statement hasn't come, so nothing is wrong. Null for other rows, and while
  * viewing as a user, who can't fix anything. */
 export function fixLabel(selector: string, counts: RowCounts, viewing: boolean): string | null {
   const total = counts.invoices + counts.bankRows;
@@ -157,6 +158,7 @@ export function behindLabel(selector: string, name: string | null): string {
     case "account":
       if (value === "cash") return "Paid from: Cash";
       if (value === "unlinked") return "Paid from: Not linked to an account";
+      if (value === "awaiting") return "Paid from: No statement yet";
       return `Paid from: ${name ?? "Unknown account"}`;
     default:
       return selector;

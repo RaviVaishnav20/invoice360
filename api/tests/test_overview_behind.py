@@ -152,13 +152,15 @@ def test_account_rows_and_paid_with(client: TestClient, scenario: Scenario) -> N
     assert invoice_ids(client, f"account:{s.card}") == {s.split}
     assert txn_ids(client, f"account:{s.card}") == {s.txns["Emarat"]}
     assert invoice_ids(client, f"account:{s.bank}") == {s.split}
-    assert invoice_ids(client, "account:unlinked") == {s.unlinked, s.unknown}
+    assert invoice_ids(client, "account:unlinked") == {s.unlinked}
+    # Uploaded after the newest bank row: no statement could show it yet (S-35.8).
+    assert invoice_ids(client, "account:awaiting") == {s.unknown}
 
     response = client.put(f"/invoices/{s.unlinked}/paid-with", json={"account_id": str(s.card)})
     assert response.status_code == 200, response.text
     assert response.json()["paid_account_id"] == str(s.card)
     assert invoice_ids(client, f"account:{s.card}") == {s.split, s.unlinked}
-    assert invoice_ids(client, "account:unlinked") == {s.unknown}
+    assert invoice_ids(client, "account:unlinked") == set()
     card = next(i for i in paid_from(client) if i["key"] == str(s.card))
     assert card["amount"]["aed"] == "340.00"  # 200 of Sharaf, Emarat 40 and Carrefour 100
     assert (card["invoices"], card["bank_rows"]) == (2, 1)
@@ -168,7 +170,7 @@ def test_account_rows_and_paid_with(client: TestClient, scenario: Scenario) -> N
     cleared = client.put(f"/invoices/{s.unlinked}/paid-with", json={"account_id": None})
     assert cleared.status_code == 200
     assert cleared.json()["paid_account_id"] is None
-    assert invoice_ids(client, "account:unlinked") == {s.unlinked, s.unknown}
+    assert invoice_ids(client, "account:unlinked") == {s.unlinked}
 
 
 def test_the_overview_counts_match_the_lists(client: TestClient, scenario: Scenario) -> None:

@@ -52,7 +52,7 @@ export function TaxPage() {
       <BackLink target={back} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h1 className="page-title">Tax paid</h1>
-        <InsightsRangeForm range={range} shown={data?.tax ?? null} idPrefix="tax" />
+        <InsightsRangeForm range={range} shown={data?.tax ?? null} idPrefix="tax" presets={false} />
       </div>
       {error && error.path === path && (
         <p role="alert" className="text-sm text-destructive">

@@ -60,6 +60,13 @@ def paid_from(client: TestClient, **params: Any) -> dict[str, str]:
     return {s["name"]: s["amount"]["aed"] for s in response.json()["items"]}
 
 
+def paid_from_items(client: TestClient) -> list[dict[str, Any]]:
+    response = client.get("/accounts/paid-from", params=RANGE)
+    assert response.status_code == 200, response.text
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
+
+
 def summaries(client: TestClient, **params: Any) -> dict[str, dict[str, Any]]:
     """Account id → its summary."""
     response = client.get("/accounts/summary", params=params or RANGE)
@@ -115,6 +122,35 @@ def test_paid_from_splits_spend_by_who_paid_and_adds_up_to_the_overview(
     assert accounts[str(card)]["spend_aed"] == "240.00"
     assert accounts[str(bank)]["spend_aed"] == "100.00"
     assert accounts[str(card)]["this_month_aed"] == "240.00"
+
+
+def test_an_unlinked_invoice_after_the_newest_statement_has_no_statement_yet(
+    asha: User, client: TestClient
+) -> None:
+    """S-35.8: only what a statement could already have shown is "to fix"."""
+    # No statement at all: nothing could show what paid it.
+    add_invoice(asha.id, date=DEC, total="70.00")
+    found = {s["key"]: (s["name"], s["amount"]["aed"]) for s in paid_from_items(client)}
+    assert found == {"awaiting": ("No statement yet", "70.00")}
+
+    books = Books(asha.id)
+    card = books.account("credit_card")
+    books.row(card, "40.00", merchant="Emarat", day=DEC - dt.timedelta(days=5))
+    add_invoice(asha.id, date=DEC - dt.timedelta(days=9), total="30.00")
+    found = {s["key"]: (s["name"], s["amount"]["aed"]) for s in paid_from_items(client)}
+    # The statement reaches 5 days before DEC: the older invoice is unmatched, the newer waits.
+    assert found["unlinked"] == ("Not linked to an account", "30.00")
+    assert found["awaiting"] == ("No statement yet", "70.00")
+
+    # A statement whose period ends later moves the line.
+    with user_session(asha.id) as db:
+        db.execute(
+            update(Statement).where(Statement.id == books.statements[card]).values(period_end=DEC)
+        )
+        db.commit()
+    found = {s["key"]: (s["name"], s["amount"]["aed"]) for s in paid_from_items(client)}
+    assert found["unlinked"] == ("Not linked to an account", "100.00")
+    assert "awaiting" not in found
 
 
 def test_an_invoice_paid_in_another_currency_counts_what_the_card_was_charged(

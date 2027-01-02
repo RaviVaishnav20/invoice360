@@ -31,9 +31,14 @@ export type Match = (typeof MATCHES)[number];
 export const MATCH_LABELS: Record<Match, string> = {
   linked: "Linked to an invoice",
   suggested: "Invoice suggested",
-  statement_only: "Statement only",
-  excluded: "Excluded",
+  statement_only: "No invoice",
+  excluded: "Not counted",
 };
+
+/** How a charge was paid, in plain words: "pos" reads "Card machine"; the rest are known acronyms. */
+export function channelLabel(channel: string): string {
+  return channel.toLowerCase() === "pos" ? "Card machine" : channel.toUpperCase();
+}
 
 /** The charges with a suggested invoice: the Overview's "may be counted twice" (REVIEW.md H5). */
 export const DOUBLE_COUNTS_HREF = `${TRANSACTIONS_HREF}?match=suggested`;

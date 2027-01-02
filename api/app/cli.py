@@ -104,12 +104,13 @@ E2E_USERS: tuple[tuple[str, str, UserRole], ...] = (
 # The one unread notification the E2E user starts with.
 E2E_NOTIFICATION = "Welcome to Invoice 360"
 # The E2E user's invoices for the invoice list test: (date, category, total, status, invoice_no).
+# Each has one line in that top-level category, the name the Invoices list shows (S-35.8).
 E2E_MERCHANT = "E2E Corner Shop"
 E2E_SEED_FILENAME = "e2e-seed-invoice.jpg"
 E2E_INVOICES: tuple[tuple[dt.date, str, Decimal, DocumentStatus, str], ...] = (
-    (dt.date(2026, 1, 10), "grocery", Decimal("42.50"), DocumentStatus.PROCESSED, "E2E-1"),
-    (dt.date(2026, 2, 14), "dining", Decimal("118.00"), DocumentStatus.NEEDS_REVIEW, "E2E-2"),
-    (dt.date(2026, 3, 3), "grocery", Decimal("7.25"), DocumentStatus.PROCESSED, "E2E-3"),
+    (dt.date(2026, 1, 10), "Groceries", Decimal("42.50"), DocumentStatus.PROCESSED, "E2E-1"),
+    (dt.date(2026, 2, 14), "Dining", Decimal("118.00"), DocumentStatus.NEEDS_REVIEW, "E2E-2"),
+    (dt.date(2026, 3, 3), "Groceries", Decimal("7.25"), DocumentStatus.PROCESSED, "E2E-3"),
 )
 
 # The Recurring test (S-34.16): noon grocery orders this many days before the seed, each with
@@ -1250,7 +1251,15 @@ def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> N
     """Replace the user's seeded invoices (their documents carry `E2E_SEED_FILENAME`; deleting
     a document deletes its invoice). The documents have no file: they exist only as rows."""
     _delete_e2e_seed(db, user_id)
+    categories = {
+        name: id_
+        for name, id_ in db.execute(
+            select(Category.name, Category.id).where(Category.parent_id.is_(None))
+        )
+    }
     for date, category, total, status, invoice_no in E2E_INVOICES:
+        if category not in categories:
+            raise CliError(f'The category "{category}" is missing. Run the migrations first.')
         document = Document(
             user_id=user_id,
             source_channel="upload",
@@ -1276,7 +1285,20 @@ def _seed_e2e_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> N
                 grand_total=total,
                 fx_rate=Decimal(1),  # as the save stage stores an AED total (S-12.2)
                 grand_total_aed=total,
-                extras={"category": category},
+                extras={"category": category.lower()},
+            )
+        )
+        db.flush()
+        invoice_id = db.scalar(select(Invoice.id).where(Invoice.document_id == document.id))
+        db.add(
+            LineItem(
+                user_id=user_id,
+                invoice_id=invoice_id,
+                line_no=1,
+                description_raw=f"{category} {invoice_no}",
+                qty=Decimal(1),
+                line_total=total,
+                category_id=categories[category],
             )
         )
 

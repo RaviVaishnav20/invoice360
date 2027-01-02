@@ -12,6 +12,7 @@ import { useOrigin } from "@/components/shell/back-link";
 import { useDocParam, useRestoreOnReturn } from "@/components/shell/return-place";
 import { useViewAs } from "@/components/shell/view-as";
 import { Button } from "@/components/ui/button";
+import { FilterFields } from "@/components/ui/filter-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -19,6 +20,7 @@ import { SortableHeader } from "@/components/ui/sortable-header";
 import { StatusChip } from "@/components/upload/status-chip";
 import { DocumentPanel } from "@/components/viewer/document-panel";
 import { callApi } from "@/lib/api";
+import { activeCount } from "@/lib/date-presets";
 import { transactionsHref } from "@/lib/behind";
 import { detailHref } from "@/lib/invoice-detail";
 import { rememberList } from "@/lib/next-to-fix";
@@ -274,74 +276,94 @@ export function InvoiceList() {
             />
           </div>
         </div>
-        <div className="flex flex-col gap-field">
-          <Label htmlFor="invoice-from">From</Label>
-          <Input
-            id="invoice-from"
-            type="date"
-            value={filters.dateFrom}
-            onChange={(e) => go(withFilter(filters, { dateFrom: e.target.value }))}
-          />
-        </div>
-        <div className="flex flex-col gap-field">
-          <Label htmlFor="invoice-to">To</Label>
-          <Input
-            id="invoice-to"
-            type="date"
-            value={filters.dateTo}
-            onChange={(e) => go(withFilter(filters, { dateTo: e.target.value }))}
-          />
-        </div>
-        <FilterSelect
-          id="invoices-filter-merchant"
-          label="Merchant"
-          value={filters.merchantId}
-          onChange={(merchantId) => go(withFilter(filters, { merchantId }))}
-          options={[
-            { value: UNKNOWN, label: "Unknown" },
-            ...(facets?.merchants ?? []).map((m) => ({ value: m.id, label: m.name })),
-          ]}
-        />
-        <FilterSelect
-          id="invoices-filter-country"
-          label="Country"
-          value={filters.country}
-          onChange={(country) => go(withFilter(filters, { country }))}
-          options={[
-            { value: UNKNOWN, label: "Unknown" },
-            ...(facets?.countries ?? []).map((c) => ({ value: c, label: c })),
-          ]}
-        />
-        <FilterSelect
-          id="invoices-filter-category"
-          label="Category"
-          value={filters.category}
-          onChange={(category) => go(withFilter(filters, { category }))}
-          options={(facets?.categories ?? []).map((c) => ({ value: c, label: categoryLabel(c) }))}
-        />
-        <FilterSelect
-          id="invoices-filter-status"
-          label="Status"
-          value={filters.status}
-          onChange={(status) => go(withFilter(filters, { status }))}
-          options={statusChoices(!!viewAs).map((s) => ({ value: s, label: invoiceStatusLabel(s) }))}
-        />
-        {/* Phones have no column headers to click, so they sort from here (S-35.7). */}
-        <div className="flex flex-col gap-field sm:hidden">
-          <Label htmlFor="invoice-sort">Sort</Label>
-          <NativeSelect
-            id="invoice-sort"
-            value={sortChoice(filters)}
-            onChange={(e) => go(withSortChoice(filters, e.target.value))}
-          >
-            {sortChoice(filters) === "" && <option value="">Custom</option>}
-            {SORT_CHOICES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
+        <FilterFields
+          count={activeCount([
+            filters.dateFrom || filters.dateTo,
+            filters.merchantId,
+            filters.country,
+            filters.category,
+            filters.status,
+          ])}
+        >
+          {(p) => (
+            <>
+              <div className="flex flex-col gap-field">
+                <Label htmlFor={`${p}invoice-from`}>From</Label>
+                <Input
+                  id={`${p}invoice-from`}
+                  type="date"
+                  value={filters.dateFrom}
+                  onChange={(e) => go(withFilter(filters, { dateFrom: e.target.value }))}
+                />
+              </div>
+              <div className="flex flex-col gap-field">
+                <Label htmlFor={`${p}invoice-to`}>To</Label>
+                <Input
+                  id={`${p}invoice-to`}
+                  type="date"
+                  value={filters.dateTo}
+                  onChange={(e) => go(withFilter(filters, { dateTo: e.target.value }))}
+                />
+              </div>
+              <FilterSelect
+                id={`${p}invoices-filter-merchant`}
+                label="Merchant"
+                value={filters.merchantId}
+                onChange={(merchantId) => go(withFilter(filters, { merchantId }))}
+                options={[
+                  { value: UNKNOWN, label: "Unknown" },
+                  ...(facets?.merchants ?? []).map((m) => ({ value: m.id, label: m.name })),
+                ]}
+              />
+              <FilterSelect
+                id={`${p}invoices-filter-country`}
+                label="Country"
+                value={filters.country}
+                onChange={(country) => go(withFilter(filters, { country }))}
+                options={[
+                  { value: UNKNOWN, label: "Unknown" },
+                  ...(facets?.countries ?? []).map((c) => ({ value: c, label: c })),
+                ]}
+              />
+              <FilterSelect
+                id={`${p}invoices-filter-category`}
+                label="Category"
+                value={filters.category}
+                onChange={(category) => go(withFilter(filters, { category }))}
+                options={(facets?.categories ?? []).map((c) => ({
+                  value: c,
+                  label: categoryLabel(c),
+                }))}
+              />
+              <FilterSelect
+                id={`${p}invoices-filter-status`}
+                label="Status"
+                value={filters.status}
+                onChange={(status) => go(withFilter(filters, { status }))}
+                options={statusChoices(!!viewAs).map((s) => ({
+                  value: s,
+                  label: invoiceStatusLabel(s),
+                }))}
+              />
+              {/* Phones have no column headers to click, so they sort from here (S-35.7). */}
+              <div className="flex flex-col gap-field sm:hidden">
+                <Label htmlFor={`${p}invoice-sort`}>Sort</Label>
+                <NativeSelect
+                  id={`${p}invoice-sort`}
+                  value={sortChoice(filters)}
+                  onChange={(e) => go(withSortChoice(filters, e.target.value))}
+                >
+                  {sortChoice(filters) === "" && <option value="">Custom</option>}
+                  {SORT_CHOICES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+            </>
+          )}
+        </FilterFields>
         {isFiltered(filters) && (
           <div className="flex items-end">
             <Button
@@ -578,7 +600,9 @@ export function InvoiceList() {
                   )}
                 </td>
                 <td className="px-4 py-2 text-muted-foreground">{row.country ?? "—"}</td>
-                <td className="px-4 py-2 text-muted-foreground">{categoryLabel(row.category)}</td>
+                <td className="px-4 py-2 text-muted-foreground">
+                  {row.kind === "document" ? "—" : categoryLabel(row.category)}
+                </td>
                 <td className="px-4 py-2 text-right font-semibold whitespace-nowrap tabular-nums">
                   {formatTotal(row.grandTotal, row.currency, row.grandTotalAed, {
                     currency: page?.displayCurrency ?? "AED",

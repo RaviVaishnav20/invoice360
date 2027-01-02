@@ -363,8 +363,8 @@ describe("formatting", () => {
   it("labels sources and categories", () => {
     expect(sourceLabel("upload")).toBe("Upload");
     expect(sourceLabel("whatsapp")).toBe("Whatsapp");
-    expect(categoryLabel("home_improvement")).toBe("Home improvement");
-    expect(categoryLabel(null)).toBe("—");
+    expect(categoryLabel("Home and garden")).toBe("Home and garden");
+    expect(categoryLabel(null)).toBe("Uncategorised");
   });
 });
 

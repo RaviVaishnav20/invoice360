@@ -434,7 +434,7 @@ const STATUS_CHIPS: Record<DocumentStatus, { label: string; tone: ChipTone }> = 
   triage: { label: "Classifying", tone: "info" },
   extracting: { label: "Reading", tone: "info" },
   validating: { label: "Checking totals", tone: "info" },
-  processed: { label: "Processed", tone: "ok" },
+  processed: { label: "Done", tone: "ok" },
   needs_review: { label: "Needs review", tone: "warn" },
   not_a_bill: { label: "Not a bill", tone: "warn" },
   unclear_image: { label: "Unclear image", tone: "warn" },

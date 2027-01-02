@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { SIGN_IN_TIMEOUT } from "./timeouts";
+import { closeFilters, filterFields } from "./filters";
 
 // Assets filters and sortable tables (S-34.13). `make e2e` seeds the E2E user with three items
 // from "E2E Gadget Shop" (app.cli E2E_ASSETS): Apple MacBook Air AED 4,999, Sony Bravia
@@ -31,8 +32,9 @@ test("filters the Assets tab, and sorts it by price", async ({ page }, testInfo)
   // Phones show a card per item; wider screens a table.
   const items = page.getByTestId(phone ? "asset-card" : "asset-row");
 
-  await page.getByLabel("Shop").selectOption(GADGETS);
+  await (await filterFields(page)).getByLabel("Shop").selectOption(GADGETS);
   await expect(page).toHaveURL(/shop=E2E\+Gadget\+Shop/);
+  await closeFilters(page);
   await expect(items).toHaveCount(3);
 
   // A search for a brand narrows the list.
@@ -45,17 +47,21 @@ test("filters the Assets tab, and sorts it by price", async ({ page }, testInfo)
   await page.getByLabel("Search").fill("");
   await expect(page).not.toHaveURL(/q=/);
   await expect(items).toHaveCount(3);
-  await page.getByLabel("Price from (AED)").fill("200");
-  await page.getByLabel("Price to (AED)").fill("3000");
-  await page.getByLabel("Price to (AED)").press("Enter");
+  let fields = await filterFields(page);
+  await fields.getByLabel("Price from (AED)").fill("200");
+  await fields.getByLabel("Price to (AED)").fill("3000");
+  await fields.getByLabel("Price to (AED)").press("Enter");
   await expect(page).toHaveURL(/min=200&max=3000/);
+  await closeFilters(page);
   await expect(items).toHaveCount(1);
   await expect(items.first()).toContainText("AED 2,600.00");
 
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).not.toHaveURL(/shop=|min=|max=/);
-  await expect(page.getByLabel("Price from (AED)")).toHaveValue("");
-  await page.getByLabel("Shop").selectOption(GADGETS);
+  fields = await filterFields(page);
+  await expect(fields.getByLabel("Price from (AED)")).toHaveValue("");
+  await fields.getByLabel("Shop").selectOption(GADGETS);
+  await closeFilters(page);
   await expect(items).toHaveCount(3);
 
   test.skip(phone, "column headers show on wider screens only");
@@ -97,8 +103,10 @@ test("sorts the Invoices tab across pages", async ({ page }, testInfo) => {
   // Phones sort from a list, as they have no column headers (S-35.7).
   const phone = testInfo.project.name === "phone";
   const sortBy = async (choice: "total:asc" | "total:desc") => {
-    if (phone) await page.getByLabel("Sort").selectOption(choice);
-    else await page.getByRole("button", { name: "Total" }).click();
+    if (phone) {
+      await (await filterFields(page)).getByLabel("Sort").selectOption(choice);
+      await closeFilters(page);
+    } else await page.getByRole("button", { name: "Total" }).click();
   };
   await sortBy("total:asc");
   await expect(page).toHaveURL(/sort=total&order=asc/);
@@ -114,4 +122,21 @@ test("sorts the Invoices tab across pages", async ({ page }, testInfo) => {
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("AED 2.00");
   await expect(rows.last()).toContainText("AED 1.00");
+});
+
+// A right-aligned head (Total) lines up with the others (S-35.8).
+test("every column head of the Invoices table sits on one line", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop", "column headers show on wider screens only");
+  await signIn(page);
+  await page.goto("/invoices?q=paging+shop");
+  await expect(page.getByTestId("invoice-row").filter({ visible: true })).toHaveCount(50);
+  const tops = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("thead th button")).map((button) => {
+      const text = document.createRange();
+      text.selectNodeContents(button.firstChild as Node);
+      return Math.round(text.getBoundingClientRect().top);
+    }),
+  );
+  expect(tops.length).toBeGreaterThan(3);
+  expect(new Set(tops).size).toBe(1);
 });

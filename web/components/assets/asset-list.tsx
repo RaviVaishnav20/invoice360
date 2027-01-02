@@ -9,11 +9,13 @@ import { cn } from "cn";
 import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { WarrantyChip } from "@/components/assets/warranty-chip";
 import { Button } from "@/components/ui/button";
+import { FilterFields } from "@/components/ui/filter-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SortableHeader } from "@/components/ui/sortable-header";
 import { callApi } from "@/lib/api";
+import { activeCount } from "@/lib/date-presets";
 import {
   ASSET_SORT,
   ASSET_SORT_KEYS,
@@ -191,52 +193,65 @@ export function AssetList() {
               />
             </div>
           </div>
-          <Choice
-            id="asset-category"
-            label="Category"
-            value={filters.category}
-            options={facets.categories}
-            onChange={(category) => go({ category })}
-          />
-          <Choice
-            id="asset-shop"
-            label="Shop"
-            value={filters.shop}
-            options={facets.shops}
-            onChange={(shop) => go({ shop })}
-          />
-          <div className="flex flex-col gap-field">
-            <Label htmlFor="asset-from">Bought from</Label>
-            <Input
-              id="asset-from"
-              type="date"
-              value={filters.boughtFrom}
-              max={filters.boughtTo || undefined}
-              onChange={(e) => go({ boughtFrom: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-field">
-            <Label htmlFor="asset-to">Bought to</Label>
-            <Input
-              id="asset-to"
-              type="date"
-              value={filters.boughtTo}
-              min={filters.boughtFrom || undefined}
-              onChange={(e) => go({ boughtTo: e.target.value })}
-            />
-          </div>
-          <Amount
-            id="asset-min"
-            label="Price from (AED)"
-            value={filters.priceMin}
-            onChange={(priceMin) => go({ priceMin })}
-          />
-          <Amount
-            id="asset-max"
-            label="Price to (AED)"
-            value={filters.priceMax}
-            onChange={(priceMax) => go({ priceMax })}
-          />
+          <FilterFields
+            count={activeCount([
+              filters.category,
+              filters.shop,
+              filters.boughtFrom || filters.boughtTo,
+              filters.priceMin || filters.priceMax,
+            ])}
+          >
+            {(p) => (
+              <>
+                <Choice
+                  id={`${p}asset-category`}
+                  label="Category"
+                  value={filters.category}
+                  options={facets.categories}
+                  onChange={(category) => go({ category })}
+                />
+                <Choice
+                  id={`${p}asset-shop`}
+                  label="Shop"
+                  value={filters.shop}
+                  options={facets.shops}
+                  onChange={(shop) => go({ shop })}
+                />
+                <div className="flex flex-col gap-field">
+                  <Label htmlFor={`${p}asset-from`}>Bought from</Label>
+                  <Input
+                    id={`${p}asset-from`}
+                    type="date"
+                    value={filters.boughtFrom}
+                    max={filters.boughtTo || undefined}
+                    onChange={(e) => go({ boughtFrom: e.target.value })}
+                  />
+                </div>
+                <div className="flex flex-col gap-field">
+                  <Label htmlFor={`${p}asset-to`}>Bought to</Label>
+                  <Input
+                    id={`${p}asset-to`}
+                    type="date"
+                    value={filters.boughtTo}
+                    min={filters.boughtFrom || undefined}
+                    onChange={(e) => go({ boughtTo: e.target.value })}
+                  />
+                </div>
+                <Amount
+                  id={`${p}asset-min`}
+                  label="Price from (AED)"
+                  value={filters.priceMin}
+                  onChange={(priceMin) => go({ priceMin })}
+                />
+                <Amount
+                  id={`${p}asset-max`}
+                  label="Price to (AED)"
+                  value={filters.priceMax}
+                  onChange={(priceMax) => go({ priceMax })}
+                />
+              </>
+            )}
+          </FilterFields>
           {(hasAssetFilters(filters) || filters.warranty) && (
             <div className="flex items-end">
               <Button

@@ -1343,27 +1343,27 @@ total are at the top. Press Edit, change the date, save.
 
 ### S-35.8 Plain words, shorter pages and one accent colour
 
-**Status:** To do · **Size:** L · **Depends on:** S-35.7 · **Architecture:** §12
+**Status:** Ready for test · **Size:** L · **Depends on:** S-35.7 · **Architecture:** §12
 
 **Story:** As a user, I want plain words, less scrolling and a colour that shows me what matters.
 
 **Tasks**
-- [ ] Plain labels: "Processed" to "Done", "Statement only" to "No invoice", "Excluded" to "Not
+- [x] Plain labels: "Processed" to "Done", "Statement only" to "No invoice", "Excluded" to "Not
   counted", "Batches" to "Uploads", "POS" to "Card machine", and the menu's "Accounts and
   statements" to "Accounts". Labels only: stored values don't change.
-- [ ] One set of category names: the Invoices list and filter use the Overview's names.
-- [ ] "Paid from": invoices waiting for a statement say "no statement yet", not "to fix".
-- [ ] Phones: the filters of Overview, Invoices, Transactions and Assets sit behind one "Filters"
+- [x] One set of category names: the Invoices list and filter use the Overview's names.
+- [x] "Paid from": invoices waiting for a statement say "no statement yet", not "to fix".
+- [x] Phones: the filters of Overview, Invoices, Transactions and Assets sit behind one "Filters"
   button that shows how many are on; search stays visible. Overview and Insights get "This month",
   "Last month", "This year" and "Last 12 months".
-- [ ] Upload: an open batch shows 20 documents, then "Show more". Documents that need something from
+- [x] Upload: an open batch shows 20 documents, then "Show more". Documents that need something from
   the user come first.
-- [ ] Settings: a section menu that jumps to each part; existing `/settings#...` links still work.
-- [ ] A page-not-found page inside the app, with its menu and a link to the Overview. The question
+- [x] Settings: a section menu that jumps to each part; existing `/settings#...` links still work.
+- [x] A page-not-found page inside the app, with its menu and a link to the Overview. The question
   before deleting one invoice names its merchant and amount.
-- [ ] One accent colour for charts, the main button and the current tab, light and dark, at the
+- [x] One accent colour for charts, the main button and the current tab, light and dark, at the
   contrast S-35.4 asks for. Fields get a fill of their own, so they show on the page.
-- [ ] Overview shows placeholders while it loads. Right-aligned column heads line up with the rest.
+- [x] Overview shows placeholders while it loads. Right-aligned column heads line up with the rest.
 
 **Acceptance criteria:** Vitest: each new label; both category lists give the same names.
 Playwright: a batch of more than 20 shows 20; an unknown address shows the menu; at 380px one
@@ -1371,6 +1371,21 @@ Playwright: a batch of more than 20 shows 20; an unknown address shows the menu;
 
 **Test it:** open Overview, Invoices, Upload and Settings on a phone and a laptop. Every label is
 clear without help, and the figure or button that matters stands out.
+
+**How it was built**
+- An invoice's category is now the top-level spending category holding most of its lines' amount
+  (`api/app/invoices/router.py`, `_Categories`). The Category filter finds an invoice under every
+  top-level category it has a line in, as the Overview counts it. The reader's `extras.category`
+  stays in the data but is no longer shown.
+- "Paid from" puts an unlinked invoice dated after the newest statement day (its period's end, else
+  its date, else its latest row) under "No statement yet" (`account:awaiting`), not "to fix".
+- Phones: `components/ui/filter-sheet.tsx` draws the fields twice, in line from `sm` and in the
+  panel with ids prefixed `sheet-`. The Overview has one "Filters" panel on a phone: its range and
+  country sit above "What to count". Quick ranges are in `lib/date-presets.ts`; Tax keeps its own
+  range without them.
+- The accent is blue, `--primary` (`oklch(0.5 0.19 262)` light, `oklch(0.72 0.14 258)` dark), with
+  the charts in its shades and `--field` as the fields' fill.
+- The unknown-address page is `app/(app)/not-found.tsx`, reached through `app/(app)/[...missing]`.
 
 ## E36 Fixes from the code review
 

@@ -20,7 +20,8 @@ import {
   deleteQuestion,
   documentCount,
   finishedCount,
-  groupByStatus,
+  DOCUMENTS_SHOWN,
+  shownGroups,
   isRunning,
   mergeTargets,
   documentNote,
@@ -253,7 +254,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
   return (
     <section className="flex flex-col gap-4" aria-labelledby="batches-heading">
       <h2 id="batches-heading" className="section-title">
-        Batches
+        Uploads
       </h2>
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -265,7 +266,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
       ) : batches.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing uploaded yet</p>
       ) : (
-        <ul className="flex flex-col gap-4" aria-label="Batches">
+        <ul className="flex flex-col gap-4" aria-label="Uploads">
           {batches.map((batch) => (
             <BatchCard
               key={batch.id}
@@ -295,7 +296,7 @@ export function BatchList({ refreshKey }: { refreshKey: number }) {
           className="self-start"
           onClick={() => setLimit((n) => Math.min(n + BATCH_LIMIT, MAX_LIMIT))}
         >
-          Show older batches
+          Show older uploads
         </Button>
       )}
       <DocumentPanel
@@ -332,6 +333,8 @@ function BatchCard({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Long batches show 20 documents, then "Show more" (S-35.8).
+  const [shownCount, setShownCount] = useState(DOCUMENTS_SHOWN);
   const finished = finishedCount(batch);
   const running = isRunning(batch);
   const percent = batch.total > 0 ? Math.round((finished / batch.total) * 100) : 100;
@@ -419,7 +422,7 @@ function BatchCard({
             aria-hidden
           />
           <span className="flex-1 text-sm font-semibold">
-            {timeAgo(batch.createdAt, now) || "Batch"} · {sourceLabel(batch.source)}
+            {timeAgo(batch.createdAt, now) || "Upload"} · {sourceLabel(batch.source)}
           </span>
           <span className="text-xs text-muted-foreground" data-testid="batch-progress-text">
             {running
@@ -432,7 +435,7 @@ function BatchCard({
         {running && (
           <span
             role="progressbar"
-            aria-label="Batch progress"
+            aria-label="Upload progress"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
@@ -485,7 +488,7 @@ function BatchCard({
                   onClick={() => void remove()}
                 >
                   <Trash2 aria-hidden />
-                  Delete batch
+                  Delete upload
                 </Button>
                 {actionError && (
                   <p role="alert" className="text-sm text-destructive">
@@ -522,7 +525,7 @@ function BatchCard({
                   </div>
                 );
               })}
-              {groupByStatus(detail.documents).map((group) => (
+              {shownGroups(detail.documents, shownCount).map((group) => (
                 <div
                   key={group.status}
                   className="flex flex-col gap-2"
@@ -530,7 +533,7 @@ function BatchCard({
                   data-status={group.status}
                 >
                   <h3 className="field-label">
-                    {group.label} · {group.documents.length}
+                    {group.label} · {group.total}
                   </h3>
                   <ul className="flex flex-col divide-y rounded-lg border surface-card">
                     {group.documents.map((doc) => (
@@ -566,6 +569,16 @@ function BatchCard({
                   </ul>
                 </div>
               ))}
+              {detail.documents.length > shownCount && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="self-start"
+                  onClick={() => setShownCount((n) => n + DOCUMENTS_SHOWN)}
+                >
+                  Show more ({detail.documents.length - shownCount} left)
+                </Button>
+              )}
               {detail.skipped.length > 0 && (
                 <div className="flex flex-col gap-2" data-testid="skipped-files">
                   <h3 className="field-label">Skipped · {detail.skipped.length}</h3>

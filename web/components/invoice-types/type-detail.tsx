@@ -597,7 +597,7 @@ function VersionEditor({
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               rows={16}
-              className="rounded-lg border border-input bg-transparent p-2 font-mono text-xs"
+              className="rounded-lg border border-input bg-field p-2 font-mono text-xs"
             />
           </div>
           <div className="flex flex-col gap-field">
@@ -607,7 +607,7 @@ function VersionEditor({
               value={schema}
               onChange={(e) => setSchema(e.target.value)}
               rows={12}
-              className="rounded-lg border border-input bg-transparent p-2 font-mono text-xs"
+              className="rounded-lg border border-input bg-field p-2 font-mono text-xs"
             />
           </div>
           {problem && (

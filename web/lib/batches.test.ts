@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DOCUMENTS_SHOWN,
+  shownGroups,
   applyEventToBatches,
   changesMerges,
   countChips,
@@ -180,7 +182,7 @@ describe("countChips", () => {
       ["failed", 1, "Failed"],
       ["needs_review", 1, "Needs review"],
       ["queued", 2, "Queued"],
-      ["processed", 4, "Processed"],
+      ["processed", 4, "Done"],
     ]);
     expect(chips[0].tone).toBe("error");
   });
@@ -209,8 +211,26 @@ describe("groupByStatus", () => {
     expect(groups.map((g) => [g.status, g.label, g.documents.map((d) => d.id)])).toEqual([
       ["failed", "Failed", ["d"]],
       ["unclear_image", "Unclear image", ["b"]],
-      ["processed", "Processed", ["a", "c"]],
+      ["processed", "Done", ["a", "c"]],
     ]);
+  });
+
+  it("shows the first 20, what needs the user first, with each group's full count (S-35.8)", () => {
+    const docs = [
+      ...Array.from({ length: 22 }, (_, i) => doc(`p${i}`, "processed")),
+      doc("u", "unclear_image"),
+      doc("w", "password_needed"),
+    ];
+    const groups = shownGroups(docs, DOCUMENTS_SHOWN);
+    expect(DOCUMENTS_SHOWN).toBe(20);
+    expect(groups.flatMap((g) => g.documents).length).toBe(20);
+    expect(groups.map((g) => [g.status, g.documents.length, g.total])).toEqual([
+      ["password_needed", 1, 1],
+      ["unclear_image", 1, 1],
+      ["processed", 18, 22],
+    ]);
+    expect(shownGroups(docs, 40).flatMap((g) => g.documents).length).toBe(24);
+    expect(shownGroups(docs, 1).map((g) => g.status)).toEqual(["password_needed"]);
   });
 });
 
@@ -255,10 +275,10 @@ describe("applyEventToBatches", () => {
 describe("labels", () => {
   it("asks before deleting, naming the invoices that go too", () => {
     expect(deleteQuestion({ total: 10, invoiceCount: 3 })).toBe(
-      "Delete this batch? This deletes 10 documents and 3 invoices. It can't be undone.",
+      "Delete this upload? This deletes 10 documents and 3 invoices. It can't be undone.",
     );
     expect(deleteQuestion({ total: 1, invoiceCount: 0 })).toBe(
-      "Delete this batch? This deletes 1 document. It can't be undone.",
+      "Delete this upload? This deletes 1 document. It can't be undone.",
     );
     expect(deleteQuestion({ total: 2, invoiceCount: 1 })).toContain("2 documents and 1 invoice.");
   });
@@ -434,7 +454,7 @@ describe("merging", () => {
   it("shows merged documents last, as finished", () => {
     expect(finishedCount({ counts: { merged: 1, processed: 1 } })).toBe(2);
     expect(countChips({ merged: 1, processed: 1 }).map((c) => [c.status, c.label])).toEqual([
-      ["processed", "Processed"],
+      ["processed", "Done"],
       ["merged", "Merged"],
     ]);
   });

@@ -33,7 +33,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, aliased
 
 from app import ledger
-from app.accounts.attribution import CASH, UNLINKED, Key, Share, attributed
+from app.accounts.attribution import AWAITING, CASH, UNLINKED, Key, Share, attributed
 from app.admin.views import USER_TABLES
 from app.fx.convert import DisplayConverter, to_aed
 from app.fx.rates import AED
@@ -48,6 +48,7 @@ from app.overview.service import Money, add_months, month_start
 ZERO = Decimal(0)
 CASH_LABEL = "Cash"
 UNLINKED_LABEL = "Not linked to an account"
+AWAITING_LABEL = "No statement yet"
 
 
 def _day() -> Any:
@@ -62,7 +63,7 @@ def _day() -> Any:
 class PaidFromSlice:
     key: Key
     name: str
-    account_type: str | None  # None for cash and unlinked
+    account_type: str | None  # None for cash, unlinked and awaiting
     money: Money = field(default_factory=Money)
     invoices: int = 0  # behind its amount (S-34.9)
     bank_rows: int = 0
@@ -77,7 +78,8 @@ def kept_shares(
     filters: Filters = NO_FILTERS,
 ) -> Iterator[tuple[Key, Share, Decimal]]:
     """The shares "Paid from" counts between `start` and `end`, with their payer's key (an
-    account that is gone is "Not linked to an account") and the part of the share the Overview's
+    account that is gone is "Not linked to an account"; an unlinked invoice after the newest
+    statement is "No statement yet", S-35.8) and the part of the share the Overview's
     filters keep (S-34.4). A left-out payer's shares, and lines the filters leave out, are
     skipped."""
     upper = [c.upper() for c in countries]
@@ -86,12 +88,29 @@ def kept_shares(
         s for s in attributed(db, user_id, start, end, countries) if s.key not in filters.accounts
     ]
     known = _accounts(db, user_id, {s.key for s in shares if isinstance(s.key, uuid.UUID)})
+    newest = newest_statement_day(db, user_id)
     for share in shares:
         part = parts.get(share.line) if share.line is not None else None
         if part == 0:
             continue
         key = share.key if share.key in known or share.key == CASH else UNLINKED
+        if key == UNLINKED and share.txn_id is None and (newest is None or share.day > newest):
+            key = AWAITING
         yield key, share, share.aed if part is None else share.aed * part
+
+
+def newest_statement_day(db: Session, user_id: uuid.UUID) -> dt.date | None:
+    """The last day any of the user's statements covers (S-35.8): its period's end, else its
+    date, else its latest row. An invoice after it can't have been matched to a statement yet.
+    None when the user has no statement."""
+    printed: dt.date | None = db.scalar(
+        select(func.max(func.coalesce(Statement.period_end, Statement.statement_date))).where(
+            Statement.user_id == user_id
+        )
+    )
+    rows: dt.date | None = db.scalar(select(func.max(_day())).where(Transaction.user_id == user_id))
+    days = [d for d in (printed, rows) if d is not None]
+    return max(days) if days else None
 
 
 def paid_from(
@@ -123,9 +142,8 @@ def paid_from(
             if account is not None:
                 slices[key] = PaidFromSlice(key, account_name(account) or "", account.type)
             else:
-                slices[key] = PaidFromSlice(
-                    key, CASH_LABEL if key == CASH else UNLINKED_LABEL, None
-                )
+                label = {CASH: CASH_LABEL, AWAITING: AWAITING_LABEL}.get(str(key), UNLINKED_LABEL)
+                slices[key] = PaidFromSlice(key, label, None)
         slices[key].money.add(aed, display.total(None, None, aed, day))
     result = [
         PaidFromSlice(

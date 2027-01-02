@@ -109,7 +109,7 @@ test("a statement opened from a notification or a new tab goes back to its home 
   const href = (await link.getAttribute("href")) ?? "";
   await page.goto(href.split("?")[0]);
   const back = backLink(page);
-  await expect(back).toHaveText("Back to accounts and statements");
+  await expect(back).toHaveText("Back to accounts");
   await expect(back).toHaveAttribute("href", "/accounts");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
@@ -118,7 +118,7 @@ test("Invoices filtered and scrolled → invoice → Back keeps both", async ({ 
   await signIn(page);
   // Short, so the three invoices of the list are enough to scroll.
   await page.setViewportSize({ width: page.viewportSize()?.width ?? 1280, height: 420 });
-  await page.goto("/invoices?q=corner+shop&category=grocery");
+  await page.goto("/invoices?q=corner+shop&category=Groceries");
   const rows = page.getByTestId("invoice-row").filter({ visible: true });
   await expect(rows).toHaveCount(2);
 

@@ -179,7 +179,7 @@ function AccountCard({
 }
 
 /**
- * The Accounts and statements tab (S-24.1, S-29.2). Each active account or card shows its spend
+ * The Accounts tab (S-24.1, S-29.2). Each active account or card shows its spend
  * this month and in the last 12 months and, for a card, the latest statement's payment due. Its
  * details: balance trend (not for credit cards), income and spend per month, fees and interest,
  * money moved between the user's own accounts, and the months its statements cover with the gaps
@@ -255,7 +255,7 @@ export function AccountsTab() {
   return (
     <div className="flex max-w-4xl flex-col gap-section">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="page-title">Accounts and statements</h1>
+        <h1 className="page-title">Accounts</h1>
         <div className="flex flex-wrap gap-2">
           <Link href={TRANSACTIONS_HREF} className={cn(buttonVariants({ variant: "outline" }))}>
             Transactions

@@ -37,8 +37,11 @@ ZERO = Decimal(0)
 HALF_FIL = Decimal("0.005")
 CASH = "cash"  # an invoice paid in cash that no transaction paid
 UNLINKED = "unlinked"  # an invoice no transaction paid, or a transaction with no account
+# In "Paid from" (S-35.8): an unlinked invoice dated after the newest statement, so no statement
+# could have shown what paid it yet.
+AWAITING = "awaiting"
 
-Key = uuid.UUID | str  # an account, CASH or UNLINKED
+Key = uuid.UUID | str  # an account, CASH, UNLINKED or (in "Paid from") AWAITING
 # The ledger line a share comes from: ("invoice", invoice id) for an invoice and its fee line,
 # else (kind, line id).
 LineKey = tuple[str, uuid.UUID]

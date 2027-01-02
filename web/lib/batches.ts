@@ -227,6 +227,29 @@ export function groupByStatus(documents: readonly RecentDocument[]): StatusGroup
     .map(([status, docs]) => ({ status, label: statusChip(status).label, documents: docs }));
 }
 
+/** How many documents an open batch shows at first, and how many more each "Show more" adds
+ * (S-35.8). */
+export const DOCUMENTS_SHOWN = 20;
+
+export type ShownGroup = StatusGroup & { total: number };
+
+/**
+ * The first `limit` of the batch's documents, grouped as `groupByStatus` does: what needs the user
+ * comes first, so it is never hidden behind "Show more". Each group also says how many documents
+ * it has in all.
+ */
+export function shownGroups(documents: readonly RecentDocument[], limit: number): ShownGroup[] {
+  let left = Math.max(0, limit);
+  const shown: ShownGroup[] = [];
+  for (const group of groupByStatus(documents)) {
+    if (left === 0) break;
+    const docs = group.documents.slice(0, left);
+    left -= docs.length;
+    shown.push({ ...group, documents: docs, total: group.documents.length });
+  }
+  return shown;
+}
+
 /**
  * `batches` with one status change counted in. `known` is false when the event's batch isn't in
  * the list (a new upload, another tab), so the caller can load the list again.
@@ -387,7 +410,7 @@ export function deleteQuestion(batch: Pick<BatchDetail, "total" | "invoiceCount"
     batch.invoiceCount > 0
       ? `${documentCount(batch.total)} and ${plural(batch.invoiceCount, "invoice", "invoices")}`
       : documentCount(batch.total);
-  return `Delete this batch? This deletes ${what}. It can't be undone.`;
+  return `Delete this upload? This deletes ${what}. It can't be undone.`;
 }
 
 /** The label of the retry button. */

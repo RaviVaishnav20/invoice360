@@ -50,7 +50,7 @@ export function safeOrigin(from: string | null | undefined): string | null {
   return `${path}${url.search}`;
 }
 
-/** What Back calls the page at `path`: "upload", "invoice", "accounts and statements"... */
+/** What Back calls the page at `path`: "upload", "invoice", "accounts"... */
 export function originLabel(path: string): string | null {
   const detail = DETAIL_LABELS.find((d) => d.pattern.test(path));
   if (detail) return detail.label;

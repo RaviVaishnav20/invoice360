@@ -134,8 +134,8 @@ test("the status chip moves through the stages to a result without a reload", as
 
   // The e2e stack's fake AI provider (LLM_FAKE, S-36.11) reads every picture as the same small
   // grocery receipt, whose totals add up, taking a second per call as a model would: the chip
-  // must reach "Processed" by live updates alone, showing at least one stage on the way.
-  await expect(chip).toHaveText("Processed", { timeout: 30_000 });
+  // must reach "Done" by live updates alone, showing at least one stage on the way.
+  await expect(chip).toHaveText("Done", { timeout: 30_000 });
   const labels = await page.evaluate(
     () => (window as unknown as Record<string, string[]>).__chipLabels,
   );
@@ -304,14 +304,14 @@ test("uploading 10 files shows the batch counts moving live until done", async (
   // Delete the batch: its documents go with it.
   page.once("dialog", (dialog) => {
     expect(dialog.message()).toBe(
-      "Delete this batch? This deletes 10 documents. It can't be undone.",
+      "Delete this upload? This deletes 10 documents. It can't be undone.",
     );
     void dialog.accept();
   });
-  await batch.getByRole("button", { name: "Delete batch" }).click();
+  await batch.getByRole("button", { name: "Delete upload" }).click();
   await expect(page.getByTestId("batch-document").filter({ hasText: names[0] })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Batches" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Uploads" })).toBeVisible();
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   await expect(page.getByTestId("batch-document").filter({ hasText: names[0] })).toHaveCount(0);
 });
@@ -348,4 +348,34 @@ test("uploading with 'Bank or card statement' shows it on the document (S-34.21)
   await page.reload();
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
   await expect(page.getByTestId("upload-kind")).toHaveValue("statement");
+});
+
+// A long upload (S-35.8): an open batch shows its first 20 documents, then "Show more" shows the
+// rest. Each file is too small to read, so it stops at the quality check with no AI call.
+test("an open upload shows 20 documents, then the rest on Show more", async ({ page }) => {
+  test.slow();
+  await signIn(page);
+  await page.goto("/upload");
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  await expect(page.getByRole("heading", { name: "Uploads" })).toBeVisible();
+
+  const run = tag();
+  const names = Array.from({ length: 22 }, (_, i) => `long-${i}-${run}.png`);
+  await picker(page).setInputFiles(
+    names.map((name) => ({ name, mimeType: "image/png", buffer: randomPng(16) })),
+  );
+  const batch = page
+    .getByTestId("batch")
+    .filter({ has: page.getByTestId("batch-document").filter({ hasText: run }) });
+  await expect(batch.getByTestId("batch-progress-text")).toHaveText("22 documents", {
+    timeout: 90_000,
+  });
+
+  const documents = batch.getByTestId("batch-document");
+  await expect(documents).toHaveCount(20);
+  // The group's heading counts all of them.
+  await expect(batch.getByTestId("status-group")).toContainText("Unclear image · 22");
+  await batch.getByRole("button", { name: "Show more (2 left)" }).click();
+  await expect(documents).toHaveCount(22);
+  await expect(batch.getByRole("button", { name: /^Show more/ })).toHaveCount(0);
 });

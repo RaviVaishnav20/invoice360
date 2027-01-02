@@ -100,6 +100,10 @@ describe("fixLabel", () => {
     expect(fixLabel("category:none", NOTHING, false)).toBeNull();
     expect(fixLabel("merchant:unknown", MIXED, true)).toBeNull();
   });
+
+  it("doesn't ask to fix invoices still waiting for their statement (S-35.8)", () => {
+    expect(fixLabel("account:awaiting", INVOICES_ONLY, false)).toBeNull();
+  });
 });
 
 describe("behindLabel", () => {
@@ -114,6 +118,7 @@ describe("behindLabel", () => {
     expect(behindLabel("country:unknown", null)).toBe("Country: Unknown");
     expect(behindLabel("account:cash", null)).toBe("Paid from: Cash");
     expect(behindLabel("account:unlinked", null)).toBe("Paid from: Not linked to an account");
+    expect(behindLabel("account:awaiting", null)).toBe("Paid from: No statement yet");
     expect(behindLabel("account:a1", "ENBD Visa ••4821")).toBe("Paid from: ENBD Visa ••4821");
   });
 });

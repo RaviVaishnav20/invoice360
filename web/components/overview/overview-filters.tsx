@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FiltersButton } from "@/components/ui/filter-sheet";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -11,7 +11,6 @@ import {
   SheetContent,
   SheetDescription,
   SheetTitle,
-  SheetTrigger,
 } from "@/components/ui/sheet";
 import {
   NO_EXCLUSIONS,
@@ -41,6 +40,8 @@ export function OverviewFilterBar({
   currency,
   viewing,
   onChange,
+  range,
+  rangeCount = 0,
 }: {
   filters: Exclusions;
   options: OverviewOptions | null;
@@ -48,6 +49,9 @@ export function OverviewFilterBar({
   currency: string;
   viewing: boolean;
   onChange: (next: Exclusions) => void;
+  /** The date range and country, shown in the panel on a phone only (S-35.8). */
+  range?: ReactNode;
+  rangeCount?: number;
 }) {
   // The URL is the source of truth, but it updates after a navigation: show each change at once,
   // and take the URL's filters again whenever they change (a reload, Back, Clear filters).
@@ -72,6 +76,8 @@ export function OverviewFilterBar({
           currency={currency}
           viewing={viewing}
           onChange={change}
+          range={range}
+          count={rangeCount + summary.length}
         />
       </Sheet>
       {summary.map((text) => (
@@ -99,6 +105,8 @@ function FilterSheet({
   currency,
   viewing,
   onChange,
+  range,
+  count,
 }: {
   filters: Exclusions;
   options: OverviewOptions | null;
@@ -106,13 +114,12 @@ function FilterSheet({
   currency: string;
   viewing: boolean;
   onChange: (next: Exclusions) => void;
+  range?: ReactNode;
+  count: number;
 }) {
   return (
     <>
-      <SheetTrigger render={<Button type="button" variant="outline" />}>
-        <SlidersHorizontal className="size-4" aria-hidden />
-        Filters
-      </SheetTrigger>
+      <FiltersButton count={count} />
       <SheetContent className="sm:max-w-md" aria-describedby="overview-filters-description">
         <div className="border-b p-4 pr-12">
           <SheetTitle>What to count</SheetTitle>
@@ -120,7 +127,12 @@ function FilterSheet({
             Untick what the Overview should leave out.
           </SheetDescription>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
+          {range && (
+            <div className="sm:hidden" data-testid="filters-range">
+              <Section title="Range">{range}</Section>
+            </div>
+          )}
           {failed && options === null ? (
             <p role="alert" className="text-sm text-destructive">
               Couldn&apos;t load the filters. Try again in a moment.
