@@ -1281,7 +1281,7 @@ ratio. `lib/ambient.test.ts` holds the stylesheet; `e2e/ambient.spec.ts` measure
 
 ### S-35.6 No lost edits, no misleading figures
 
-**Status:** Ready for test · **Size:** M · **Depends on:** S-35.5 · **Architecture:** §12
+**Status:** Done · **Size:** M · **Depends on:** S-35.5 · **Architecture:** §12
 
 **Story:** As a user, I want what I type to be kept and every figure to mean what it says, so I
 can trust the app.
