@@ -225,9 +225,13 @@ export function dueLabel(due: CardDue, today: string): string {
   return left === -1 ? "Overdue by 1 day" : `Overdue by ${-left} days`;
 }
 
-/** Today in UTC as YYYY-MM-DD, like the API's dates. */
+/**
+ * Today on this device as YYYY-MM-DD: "Due tomorrow" turns over at the user's midnight, not UTC's
+ * (S-36.10).
+ */
 export function todayIso(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 /** True when an account has any fee, interest or FX fee. */

@@ -207,7 +207,7 @@ def gmail(monkeypatch: pytest.MonkeyPatch, clock: FakeTime) -> Iterator[FakeGmai
     get_settings.cache_clear()
     fake = FakeGmail()
     monkeypatch.setattr(tasks, "make_http", lambda: fake)
-    monkeypatch.setattr(mail_router, "today", lambda: TODAY)
+    monkeypatch.setattr(mail_router, "today", lambda *_: TODAY)
     # One page per search, as these tests expect; `load_ahead` turns S-31.5's loading ahead on.
     monkeypatch.setattr(tasks, "LOAD_AHEAD", False)
     # Processing doesn't import the emails; `importing` turns S-32.1's import on.

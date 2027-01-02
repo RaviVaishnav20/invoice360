@@ -1,5 +1,6 @@
 import { callApi, type ApiResult } from "@/lib/api";
 import { trimRate } from "@/lib/fx-rates";
+import { announceViewAsChange } from "@/lib/tab-sync";
 import type { Role } from "@/lib/user";
 
 export type ManagedUser = {
@@ -194,13 +195,18 @@ function viewedFor(seconds: unknown): string {
 }
 
 /** Start viewing a user's spending, read-only (S-15.2). */
-export function startViewAs(userId: string): Promise<ApiResult<unknown>> {
-  return callApi<unknown>("POST", "/admin/view-as", { user_id: userId });
+export async function startViewAs(userId: string): Promise<ApiResult<unknown>> {
+  const result = await callApi<unknown>("POST", "/admin/view-as", { user_id: userId });
+  // The session changed for every tab: the others reload (S-36.10).
+  if (result.ok) announceViewAsChange();
+  return result;
 }
 
 /** Stop viewing as a user. */
-export function endViewAs(): Promise<ApiResult<unknown>> {
-  return callApi<unknown>("DELETE", "/admin/view-as");
+export async function endViewAs(): Promise<ApiResult<unknown>> {
+  const result = await callApi<unknown>("DELETE", "/admin/view-as");
+  if (result.ok) announceViewAsChange();
+  return result;
 }
 
 /** "amazon.ae.tax_invoice v2" from an audit entry of the Invoice types tab. */

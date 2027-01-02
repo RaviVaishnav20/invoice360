@@ -2,12 +2,13 @@
 
 import { useEffect, useRef } from "react";
 
-import { parseStatusEvent, type StatusEvent } from "@/lib/events";
+import type { StatusEvent } from "@/lib/events";
+import { openLiveEvents } from "@/lib/live-events";
 
 /**
  * Calls `onStatus` for each of the signed-in user's document status changes, while the component
- * is mounted. The browser reconnects by itself after a dropped connection; `onReconnect` is then
- * called, so the caller can reload anything it missed meanwhile.
+ * is mounted. After any error the connection reopens, waiting longer each time (S-36.10);
+ * `onReconnect` is then called, so the caller can reload anything it missed meanwhile.
  */
 export function useDocumentEvents(
   onStatus: (event: StatusEvent) => void,
@@ -21,16 +22,10 @@ export function useDocumentEvents(
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const source = new EventSource("/api/events");
-    let opened = false;
-    source.addEventListener("open", () => {
-      if (opened) handlers.current.onReconnect();
-      opened = true;
+    return openLiveEvents({
+      onStatus: (event) => handlers.current.onStatus(event),
+      onReconnect: () => handlers.current.onReconnect(),
+      online: window,
     });
-    source.addEventListener("status", (message) => {
-      const event = parseStatusEvent((message as MessageEvent<string>).data);
-      if (event) handlers.current.onStatus(event);
-    });
-    return () => source.close();
   }, []);
 }

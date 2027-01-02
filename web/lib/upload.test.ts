@@ -23,6 +23,11 @@ import {
   precheck,
   precheckCombined,
   readUploadReply,
+  parseRetryAfter,
+  retryDelaySeconds,
+  retryOnTooMany,
+  DEFAULT_RETRY_SECONDS,
+  MAX_RETRY_SECONDS,
   REREAD_QUESTION,
   rereadQuestion,
   resultLabel,
@@ -380,5 +385,76 @@ describe("rereadQuestion", () => {
   it("asks nothing when none of them was corrected", () => {
     expect(rereadQuestion(docs, ["b", "c"])).toBeNull();
     expect(rereadQuestion(docs, [])).toBeNull();
+  });
+});
+
+describe("uploads retry on 429 (S-36.10)", () => {
+  const tooMany = (retryAfter?: number): UploadAttempt => ({
+    ok: false,
+    status: 429,
+    message: "Too many requests.",
+    retryAfter,
+  });
+  const stored: UploadAttempt = { ok: true, data: { batchId: "b1", results: [] } };
+
+  it("reads Retry-After as seconds or as a date", () => {
+    expect(parseRetryAfter("17")).toBe(17);
+    expect(parseRetryAfter(" 3 ")).toBe(3);
+    const now = Date.parse("2027-01-02T10:00:00Z");
+    expect(parseRetryAfter("Sat, 02 Jan 2027 10:00:30 GMT", now)).toBe(30);
+    expect(parseRetryAfter("Sat, 02 Jan 2027 09:59:00 GMT", now)).toBe(0);
+    expect(parseRetryAfter(null)).toBeUndefined();
+    expect(parseRetryAfter("soon")).toBeUndefined();
+  });
+
+  it("keeps the server's wait within bounds", () => {
+    expect(retryDelaySeconds(undefined)).toBe(DEFAULT_RETRY_SECONDS);
+    expect(retryDelaySeconds(0)).toBe(1);
+    expect(retryDelaySeconds(12)).toBe(12);
+    expect(retryDelaySeconds(3600)).toBe(MAX_RETRY_SECONDS);
+  });
+
+  it("a 429 reply carries the wait the server gave", () => {
+    expect(readUploadReply(429, { detail: "Too many requests." }, "42")).toMatchObject({
+      ok: false,
+      status: 429,
+      retryAfter: 42,
+    });
+  });
+
+  it("sends again after the time the server gives, then succeeds", async () => {
+    const replies = [tooMany(7), tooMany(), stored];
+    const waits: number[] = [];
+    const result = await retryOnTooMany(async () => replies.shift()!, {
+      sleep: async (ms) => void waits.push(ms),
+    });
+    expect(result).toBe(stored);
+    expect(waits).toEqual([7000, DEFAULT_RETRY_SECONDS * 1000]);
+  });
+
+  it("gives up after the last try and returns the 429", async () => {
+    let calls = 0;
+    const result = await retryOnTooMany(
+      async () => {
+        calls++;
+        return tooMany(1);
+      },
+      { sleep: async () => {}, tries: 3 },
+    );
+    expect(calls).toBe(3);
+    expect(result).toMatchObject({ ok: false, status: 429 });
+  });
+
+  it("doesn't retry other failures", async () => {
+    let calls = 0;
+    const failed: UploadAttempt = { ok: false, status: 500, message: "x" };
+    await retryOnTooMany(
+      async () => {
+        calls++;
+        return failed;
+      },
+      { sleep: async () => {} },
+    );
+    expect(calls).toBe(1);
   });
 });

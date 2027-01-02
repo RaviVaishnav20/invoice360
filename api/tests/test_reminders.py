@@ -229,7 +229,7 @@ def test_each_user_gets_only_their_own(db: Session, user: User) -> None:
 
 
 def test_the_day_defaults_to_today(monkeypatch: pytest.MonkeyPatch, user: User) -> None:
-    monkeypatch.setattr(reminders, "today", lambda: TODAY)
+    monkeypatch.setattr(reminders, "today", lambda *_: TODAY)
     item(user.id, ends_on=TODAY + dt.timedelta(days=30))
     assert remind_all().sent == 1
 

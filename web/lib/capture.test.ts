@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addPage,
+  afterSent,
   canBePage,
   movePage,
   parseScanLink,
@@ -103,5 +104,18 @@ describe("parseScanLink", () => {
     expect(parseScanLink(params("document=../etc"))).toBeNull();
     expect(parseScanLink(params(`document=${id}&retake=0`))?.retakePage).toBeNull();
     expect(parseScanLink(params(`document=${id}&retake=x`))?.retakePage).toBeNull();
+  });
+});
+
+describe("afterSent (S-36.10)", () => {
+  it("keeps the photos added while a scan was sending, for the next send", () => {
+    const sent = [page("a"), page("b")];
+    const now = [...sent, page("c"), page("d")];
+    expect(ids(afterSent(now, sent))).toEqual(["c", "d"]);
+  });
+
+  it("empties the strip when nothing was added", () => {
+    const sent = [page("a")];
+    expect(afterSent(sent, sent)).toEqual([]);
   });
 });

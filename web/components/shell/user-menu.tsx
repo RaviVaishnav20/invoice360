@@ -13,17 +13,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { requestSignOut } from "@/lib/sign-out";
 import { initials, roleLabel, type CurrentUser } from "@/lib/user";
 
-export async function signOut() {
-  try {
-    await fetch("/api/auth/logout", { method: "POST" });
-  } finally {
-    // Deliberately a full page load, not router.push: it drops the client router cache, so no
-    // page rendered for the signed-in user can be shown again after sign-out.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/sign-in");
-  }
+/** Sign out, then a full page load of the sign-in page; the error to show when it failed. */
+export async function signOut(): Promise<string | null> {
+  const result = await requestSignOut();
+  if (!result.ok) return result.message;
+  // Deliberately a full page load, not router.push: it drops the client router cache, so no
+  // page rendered for the signed-in user can be shown again after sign-out.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.assign("/sign-in");
+  return null;
 }
 
 function Avatar({ name }: { name: string }) {
@@ -40,8 +41,21 @@ function Avatar({ name }: { name: string }) {
 /** Name, role and sign out. `compact` shows only the avatar (phone header). */
 export function UserMenu({ user, compact = false }: { user: CurrentUser; compact?: boolean }) {
   const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function leave() {
+    setSigningOut(true);
+    setError(null);
+    const failed = await signOut();
+    // On success the page is going away; on failure the menu stays open with the reason.
+    if (failed) {
+      setError(failed);
+      setSigningOut(false);
+    }
+  }
+
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => open || setError(null)}>
       <DropdownMenuTrigger
         aria-label="User menu"
         className={cn(
@@ -71,16 +85,15 @@ export function UserMenu({ user, compact = false }: { user: CurrentUser; compact
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          disabled={signingOut}
-          onClick={() => {
-            setSigningOut(true);
-            void signOut();
-          }}
-        >
+        <DropdownMenuItem disabled={signingOut} closeOnClick={false} onClick={() => void leave()}>
           <LogOut aria-hidden />
-          Sign out
+          {signingOut ? "Signing out…" : "Sign out"}
         </DropdownMenuItem>
+        {error && (
+          <p role="alert" className="px-2 py-1 text-xs text-destructive">
+            {error}
+          </p>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

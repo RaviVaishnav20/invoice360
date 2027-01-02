@@ -4,3 +4,4 @@ test-results
 playwright-report
 tsconfig.tsbuildinfo
 .env*
+public/pdfjs

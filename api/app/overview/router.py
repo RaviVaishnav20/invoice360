@@ -44,6 +44,7 @@ from app.accounts.attribution import CASH, UNLINKED
 from app.admin.view_as import view_as_allowed
 from app.admin.views import Source
 from app.auth.deps import Spending, UserDB
+from app.clock import UserTimeZone
 from app.matching.paid_with import account_name
 from app.models import Account
 from app.overview import behind, service
@@ -100,6 +101,7 @@ def behind_row(
     date_from: dt.date | None,
     date_to: dt.date | None,
     countries: Sequence[str],
+    tz: dt.tzinfo,
 ) -> BehindRow:
     """For `GET /invoices` and `GET /transactions`: the Overview row named by `selector`, in the
     Overview's range (by default the last 12 months), countries and `exclude_*` filters. Run in
@@ -111,7 +113,7 @@ def behind_row(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, BAD_ROW) from None
     if source.views and (row.private or filters.private):
         raise HTTPException(status.HTTP_403_FORBIDDEN, PRIVATE_FILTER)
-    default_from, default_to = service.default_range(service.today())
+    default_from, default_to = service.default_range(service.today(tz))
     start, end = date_from or default_from, date_to or default_to
     if start > end:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, BAD_RANGE)
@@ -224,6 +226,7 @@ def get_overview(
     scope: Spending,
     db: UserDB,
     filters: OverviewFilters,
+    tz: UserTimeZone,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
     country: Annotated[list[str] | None, Query()] = None,
@@ -243,6 +246,7 @@ def get_overview(
                 category_id,
                 scope.source,
                 filters,
+                tz,
             )
             counts = behind.row_counts(
                 db,
@@ -362,6 +366,7 @@ class OptionsOut(BaseModel):
 def get_options(
     scope: Spending,
     db: UserDB,
+    tz: UserTimeZone,
     date_from: dt.date | None = None,
     date_to: dt.date | None = None,
     country: Annotated[list[str] | None, Query()] = None,
@@ -376,6 +381,7 @@ def get_options(
                 date_to,
                 country or (),
                 scope.source,
+                tz,
             )
             accounts = None if scope.source.views else _account_options(db, scope.user_id)
     except BadRange:

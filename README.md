@@ -338,7 +338,9 @@ upload over 99 MB in total, before sending it.
 
 Clicking a recent document opens it in a side panel (`web/components/viewer/`). Photos can be
 zoomed, rotated and dragged. A PDF is drawn page by page with pdf.js (`pdfjs-dist`, loaded only when
-a PDF is opened). A combined document shows each photo as a page. Every file is read through the
+a PDF is opened). Its decoders, character maps and fonts are copied from `pdfjs-dist` into
+`web/public/pdfjs/<version>/` (git-ignored) by `pnpm dev` and `pnpm build`, or by
+`pnpm pdfjs-assets` on its own. A combined document shows each photo as a page. Every file is read through the
 access-checked `/documents/{id}/file` and `/documents/{id}/pages/{n}` endpoints. After adding a web
 dependency, `make up` rebuilds the web container so it has it.
 

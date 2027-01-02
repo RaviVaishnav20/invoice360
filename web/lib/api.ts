@@ -18,6 +18,29 @@ export function apiErrorMessage(status: number, body: unknown): string {
   return FALLBACK;
 }
 
+/** The header that tells the API the browser's time zone (S-36.10; `app.clock` in the API). */
+export const TIME_ZONE_HEADER = "X-Time-Zone";
+
+/** The device's IANA time zone, e.g. "Asia/Dubai"; null when the browser doesn't say. */
+export function deviceTimeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The headers of an API call: its time zone, so "This month" and "Due tomorrow" follow the user's
+ * calendar, not UTC's; and the content type when it has a JSON body.
+ */
+export function apiHeaders(json: boolean, timeZone: string | null = deviceTimeZone()) {
+  const headers: Record<string, string> = {};
+  if (timeZone) headers[TIME_ZONE_HEADER] = timeZone;
+  if (json) headers["content-type"] = "application/json";
+  return headers;
+}
+
 /**
  * Call the API. When the session has ended (401: signed out, disabled or password reset by an
  * admin) the browser goes to the sign-in page with a full load.
@@ -31,7 +54,7 @@ export async function callApi<T>(
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      headers: apiHeaders(body !== undefined),
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
     });

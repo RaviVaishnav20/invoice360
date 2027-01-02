@@ -36,7 +36,7 @@ OWN_TOTAL, SEEN_TOTAL = D("1935.00"), D("200.00")
 
 @pytest.fixture(autouse=True)
 def pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(service, "today", lambda: TODAY)
+    monkeypatch.setattr(service, "today", lambda *_: TODAY)
 
 
 @pytest.fixture

@@ -270,3 +270,5 @@ From the full scan of 2026-12-27 (each needs its own story):
 - The Chromium seccomp profile (`infra/chromium-seccomp.json`) is Docker's default of 2027-01; take
   Docker's new default and add `chroot`, `clone`, `setns`, `unshare` again when Docker changes it
   (S-36.8).
+- Recurring spend (`recurring.utc_today`) and the reminders still count days in UTC; they could take
+  the user's `X-Time-Zone` as the Overview and card due dates do (S-36.10).

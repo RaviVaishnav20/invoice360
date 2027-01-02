@@ -184,8 +184,17 @@ describe("due dates", () => {
     expect(dueLabel(due({ isPaid: true }), "2026-12-28")).toBe("Paid");
   });
 
-  it("takes today in UTC", () => {
-    expect(todayIso(new Date("2026-12-22T23:30:00Z"))).toBe("2026-12-22");
+  it("takes today on this device, not in UTC (S-36.10)", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Asia/Dubai";
+    try {
+      // 01:00 in Dubai on 1 January is still 31 December in UTC.
+      expect(todayIso(new Date("2026-12-31T21:00:00Z"))).toBe("2027-01-01");
+      expect(todayIso(new Date("2026-12-31T19:59:00Z"))).toBe("2026-12-31");
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 });
 

@@ -57,6 +57,7 @@ from app import ledger
 from app.accounts.attribution import UNLINKED
 from app.admin import views
 from app.admin.views import USER_TABLES, Source
+from app.clock import DEFAULT_TZ, today_in
 from app.documents.duplicates import FINISHED
 from app.fx.convert import FILS, DisplayConverter
 from app.models import Document, DocumentStatus, Invoice, PaymentLink, Transaction
@@ -79,9 +80,10 @@ RECENT = 10
 ZERO = Decimal(0)
 
 
-def today() -> dt.date:
-    """Today in UTC, like the upload day of an undated invoice. Tests replace it."""
-    return dt.datetime.now(dt.UTC).date()
+def today(tz: dt.tzinfo = DEFAULT_TZ) -> dt.date:
+    """Today where the user is (`tz`, from the browser; Dubai when unknown), so "This month"
+    turns over at their midnight, not UTC's (S-36.10). Tests replace it."""
+    return today_in(tz)
 
 
 def month_start(day: dt.date) -> dt.date:
@@ -727,8 +729,9 @@ def overview(
     category_id: uuid.UUID | None = None,
     source: Source = USER_TABLES,
     filters: Filters = NO_FILTERS,
+    tz: dt.tzinfo = DEFAULT_TZ,
 ) -> Overview:
-    now = today()
+    now = today(tz)
     default_from, default_to = default_range(now)
     start = date_from or default_from
     end = date_to or default_to
@@ -778,11 +781,12 @@ def filter_options(
     date_to: dt.date | None,
     countries: Sequence[str] = (),
     source: Source = USER_TABLES,
+    tz: dt.tzinfo = DEFAULT_TZ,
 ) -> tuple[list[CategoryNode], list[tuple[Any, str | None, str | None, Money]]]:
     """What the Overview's filters can leave out (S-34.4): every category, in the tree's order
     (as `GET /categories` gives it), and the merchants with spend in the range, unfiltered, most
     spend first."""
-    default_from, default_to = default_range(today())
+    default_from, default_to = default_range(today(tz))
     start, end = date_from or default_from, date_to or default_to
     if start > end:
         raise BadRange(start, end)

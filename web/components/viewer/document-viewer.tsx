@@ -48,8 +48,9 @@ export function DocumentViewer({
   const [pdfPages, setPdfPages] = useState(0);
   const [pdfFailure, setPdfFailure] = useState<PdfFailure | null>(null);
   const [view, setView] = useState<View>(INITIAL_VIEW);
-  // A PDF pdf.js can't open (a protected statement stays encrypted on disk) shows the page
-  // images the pipeline rendered from it, when there are any (S-24.3).
+  // A PDF pdf.js can't open (a protected statement stays encrypted on disk) or can't draw (a scan
+  // in a format it can't decode) shows the page images the pipeline rendered from it, when there
+  // are any (S-24.3, S-36.10).
   const source: ViewSource =
     given.kind === "pdf" && pdfFailure && given.pageUrls.length > 0
       ? { kind: "images", urls: given.pageUrls }
@@ -175,6 +176,8 @@ export function DocumentViewer({
             page={page}
             onLoaded={setPdfPages}
             onFailed={setPdfFailure}
+            // With page images to fall back on, a page pdf.js can't fully decode shows its image.
+            strict={source.pageUrls.length > 0}
             fallback={(message) => <Unavailable openUrl={openUrl} message={message} />}
           />
         )}
