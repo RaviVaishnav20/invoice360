@@ -1281,7 +1281,7 @@ ratio. `lib/ambient.test.ts` holds the stylesheet; `e2e/ambient.spec.ts` measure
 
 ### S-35.6 No lost edits, no misleading figures
 
-**Status:** To do · **Size:** M · **Depends on:** S-35.5 · **Architecture:** §12
+**Status:** Ready for test · **Size:** M · **Depends on:** S-35.5 · **Architecture:** §12
 
 **Story:** As a user, I want what I type to be kept and every figure to mean what it says, so I
 can trust the app.
@@ -1290,18 +1290,22 @@ From the UX check of 2026-12-31, on demo data: in Review, a changed merchant fol
 as is" approved the invoice and threw the change away.
 
 **Tasks**
-- [ ] Review: once a field is edited, "Approve as is" becomes "Save and approve", which saves
+- [x] Review: once a field is edited, "Approve as is" becomes "Save and approve", which saves
   first and approves only if the save worked.
-- [ ] Ask before unsaved invoice edits are lost: Previous and Next in Review, a link or Back inside
+- [x] Ask before unsaved invoice edits are lost: Previous and Next in Review, a link or Back inside
   the app, closing or reloading the tab. No question when nothing was edited.
-- [ ] Overview bars: every row's track has the same width, with or without the sub-category arrow,
+- [x] Overview bars: every row's track has the same width, with or without the sub-category arrow,
   so bar lengths compare.
-- [ ] Overview: keep the figures the date range doesn't change ("This month", "Year to date", the
+- [x] Overview: keep the figures the date range doesn't change ("This month", "Year to date", the
   12-month trend) apart from the ones it does, and label each group.
-- [ ] Insights: when the period before has no spending, say "No earlier data to compare" once
+- [x] Insights: when the period before has no spending, say "No earlier data to compare" once
   instead of "New" on every figure, and don't show "Change by category" as growth.
-- [ ] Loans: the loan's amount ("Of AED 30,000.00") goes under "Left", not "Next payment". An
+- [x] Loans: the loan's amount ("Of AED 30,000.00") goes under "Left", not "Next payment". An
   active loan whose next payment date has passed doesn't show it as upcoming.
+
+**Decided (2027-01-02):** the 12-month trend ends on the range's last month, so it sits under "In
+the range", titled "12 months to Mar 2026"; "Right now" holds "This month" and "Year to date". A
+next payment that has passed reads "Not seen yet", with "Was due …" under it.
 
 **Acceptance criteria:** Playwright: an edit followed by "Save and approve" is in the saved
 invoice; leaving with an edit asks, and without one doesn't; all category bar tracks on the Overview

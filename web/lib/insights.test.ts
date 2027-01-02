@@ -23,6 +23,7 @@ import {
   direction,
   heatLevel,
   heatTakeaway,
+  noEarlierData,
   parseChanges,
   pointsLabel,
   purchasesLabel,
@@ -337,5 +338,24 @@ describe("what changed", () => {
     expect(changeTakeaway([], "AED")).toBeNull();
     expect(heatTakeaway(changes.cells, "AED")).toBe("Most spent on Fridays, days 1–7: AED 100.00");
     expect(heatTakeaway([], "AED")).toBeNull();
+  });
+});
+
+describe("noEarlierData", () => {
+  const headline = (purchases: number, aed: string) => ({
+    spend: { aed, display: aed },
+    purchases,
+  });
+  it("is true with spending now and none before", () => {
+    const changes = { now: headline(3, "120.00"), before: headline(0, "0.00") };
+    expect(noEarlierData(changes as never)).toBe(true);
+  });
+  it("is false when there was spending before, or none at all", () => {
+    expect(
+      noEarlierData({ now: headline(3, "120.00"), before: headline(1, "10.00") } as never),
+    ).toBe(false);
+    expect(noEarlierData({ now: headline(0, "0.00"), before: headline(0, "0.00") } as never)).toBe(
+      false,
+    );
   });
 });

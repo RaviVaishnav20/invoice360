@@ -327,6 +327,15 @@ export function parseChanges(body: unknown): Changes {
 
 // --- Display ---
 
+/** Spending now but none in the period before (S-35.6): nothing to compare against, so the page
+ * says so once instead of "New" on every figure, and shows no change by category. */
+export function noEarlierData(changes: Pick<Changes, "now" | "before">): boolean {
+  const { now, before } = changes;
+  const spentBefore = before.purchases > 0 || Number(before.spend.aed) !== 0;
+  const spentNow = now.purchases > 0 || Number(now.spend.aed) !== 0;
+  return spentNow && !spentBefore;
+}
+
 /** "+12.5%", "-8%", "No change"; from double up, how many times: "4.8×", "17×"; "New" with
  * nothing before (a null percent). */
 export function changeLabel(percent: string | null): string {

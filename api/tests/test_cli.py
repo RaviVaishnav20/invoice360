@@ -467,6 +467,8 @@ def test_seed_e2e_invoices_replace_earlier_ones(
             "E2E-Q-DESKTOP",
             "E2E-Q-PHONE",
             "E2E-R1",
+            "E2E-S-DESKTOP",
+            "E2E-S-PHONE",
             "E2E-U-DESKTOP-1",
             "E2E-U-DESKTOP-2",
             "E2E-U-PHONE-1",

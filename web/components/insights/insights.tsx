@@ -27,6 +27,7 @@ import {
   insightsRangeFromParams,
   parseChanges,
   parseDining,
+  noEarlierData,
   parseMerchants,
   parseTax,
   type Changes,
@@ -117,8 +118,14 @@ export function Insights() {
           {data && <DisplayCurrencyBadge currency={data.changes.displayCurrency} />}
           {changes && (
             <span className="text-xs text-muted-foreground" data-testid="compared-with">
-              Against {formatInvoiceDate(changes.beforeFrom)} –{" "}
-              {formatInvoiceDate(changes.beforeTo)}
+              {noEarlierData(changes) ? (
+                "No earlier data to compare"
+              ) : (
+                <>
+                  Against {formatInvoiceDate(changes.beforeFrom)} –{" "}
+                  {formatInvoiceDate(changes.beforeTo)}
+                </>
+              )}
             </span>
           )}
         </div>
@@ -136,17 +143,20 @@ export function Insights() {
         <>
           <KpiTiles data={data.changes} />
           <div className="grid gap-4 lg:grid-cols-3">
-            <CategoryChangePanel
-              data={data.changes}
-              context={context}
-              viewing={viewing}
-              className={`lg:col-span-2 ${TALL}`}
-            />
+            {/* With nothing before, every category would read as growth: not shown (S-35.6). */}
+            {!noEarlierData(data.changes) && (
+              <CategoryChangePanel
+                data={data.changes}
+                context={context}
+                viewing={viewing}
+                className={`lg:col-span-2 ${TALL}`}
+              />
+            )}
             <HeatmapPanel
               data={data.changes}
               context={context}
               viewing={viewing}
-              className={TALL}
+              className={noEarlierData(data.changes) ? `lg:col-span-3 ${TALL}` : TALL}
             />
           </div>
         </>

@@ -7,6 +7,7 @@ import {
   loanForm,
   loanMoney,
   loanName,
+  nextPaymentFigure,
   parseLoan,
   parseLoans,
   splitLoans,
@@ -131,5 +132,29 @@ describe("editBody", () => {
     expect(editBody(l, { ...loanForm(l), amount: "-3" }).ok).toBe(false);
     expect(editBody(l, { ...loanForm(l), rate: "120" }).ok).toBe(false);
     expect(editBody(l, { ...loanForm(l), monthlyPayment: "0" }).ok).toBe(false);
+  });
+});
+
+describe("nextPaymentFigure", () => {
+  const today = "2026-06-10";
+  it("shows a date still to come", () => {
+    expect(nextPaymentFigure({ status: "active", nextPayment: "2026-06-15" }, today)).toEqual({
+      value: "15 Jun 2026",
+    });
+    expect(nextPaymentFigure({ status: "active", nextPayment: today }, today).value).toBe(
+      "10 Jun 2026",
+    );
+  });
+
+  it("doesn't show a date that has passed as the next payment on an active loan", () => {
+    const shown = nextPaymentFigure({ status: "active", nextPayment: "2026-05-05" }, today);
+    expect(shown.value).toBe("Not seen yet");
+    expect(shown.hint).toBe("Was due 5 May 2026");
+  });
+
+  it("says when it isn't known", () => {
+    expect(nextPaymentFigure({ status: "active", nextPayment: null }, today)).toEqual({
+      value: "Not known",
+    });
   });
 });

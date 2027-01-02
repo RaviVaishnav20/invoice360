@@ -264,3 +264,7 @@ From the full scan of 2026-12-27 (each needs its own story):
   (S-36.8).
 - Recurring spend (`recurring.utc_today`) and the reminders still count days in UTC; they could take
   the user's `X-Time-Zone` as the Overview and card due dates do (S-36.10).
+- `localToday` is written three times (`web/lib/recurring.ts`, `mail-review.ts`, and `todayIso` in
+  `accounts-summary.ts`); one shared date helper would do (S-35.6).
+- Router pushes that aren't links (`router.push` after an action) don't ask about unsaved invoice
+  edits; only links, Back, Previous/Next and closing the tab do (S-35.6).

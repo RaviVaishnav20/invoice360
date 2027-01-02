@@ -10,8 +10,9 @@
   sorting tests' assets and paged invoices (`E2E_ASSETS`, `E2E_PAGING_*`, S-34.13), and
   one invoice with a wrong total from `E2E_REVIEW_MERCHANT` for the editing test (S-8.2), and
   `E2E_DELETE_INVOICES` and `E2E_QUEUE_DELETE_INVOICES` from `E2E_DELETE_MERCHANT` for the
-  delete tests, and per Playwright project two invoices, a failed document and an invoice in
-  review for acting on several rows at once (`E2E_BULK_*`, S-34.6), and a yearly PDF holding two
+  delete tests, and `E2E_QUEUE_SAVE_INVOICES` for saving before approving (S-35.6), and per
+  Playwright project two invoices, a failed document and an invoice in review for acting on
+  several rows at once (`E2E_BULK_*`, S-34.6), and a yearly PDF holding two
   statements (`E2E_YEARLY_FILENAME`, S-34.7), and a statement whose transfers ask which account
   they went to (`E2E_PROMPT_*`, S-34.8), and an order PDF split into four invoices
   (`E2E_SPLIT_FILENAME`, S-34.11), and per Playwright project a photo of two receipts waiting
@@ -210,6 +211,12 @@ E2E_DELETE_INVOICES = ("E2E-D-DESKTOP", "E2E-D-PHONE")
 E2E_QUEUE_DELETE_INVOICES = (
     ("E2E-Q-DESKTOP", dt.date(2026, 1, 1)),
     ("E2E-Q-PHONE", dt.date(2026, 1, 2)),
+)
+# Saving an edit before approving in the review queue (S-35.6): one invoice in review per
+# Playwright project, right after the ones above in the queue.
+E2E_QUEUE_SAVE_INVOICES = (
+    ("E2E-S-DESKTOP", dt.date(2026, 1, 3)),
+    ("E2E-S-PHONE", dt.date(2026, 1, 4)),
 )
 # Acting on several rows of the Invoices tab (S-34.6), per Playwright project: two processed
 # invoices and a failed document (its filename matches the same search) to delete together, and an
@@ -1391,10 +1398,12 @@ def _seed_e2e_recurring(db: Session, user_id: uuid.UUID, merchant: Merchant) -> 
 
 def _seed_e2e_delete_invoices(db: Session, user_id: uuid.UUID, merchant: Merchant) -> None:
     """One processed invoice per Playwright project for the delete test, and one in review per
-    project for deleting from the review queue (S-34.1). Their documents carry
+    project for deleting from the review queue (S-34.1), and one in review per project for saving an
+    edit before approving (S-35.6). Their documents carry
     `E2E_SEED_FILENAME`, so `_seed_e2e_invoices` removed the earlier ones."""
     seeds = [(n, dt.date(2026, 5, 5), DocumentStatus.PROCESSED) for n in E2E_DELETE_INVOICES] + [
-        (n, date, DocumentStatus.NEEDS_REVIEW) for n, date in E2E_QUEUE_DELETE_INVOICES
+        (n, date, DocumentStatus.NEEDS_REVIEW)
+        for n, date in (*E2E_QUEUE_DELETE_INVOICES, *E2E_QUEUE_SAVE_INVOICES)
     ]
     for invoice_no, date, status in seeds:
         document = Document(

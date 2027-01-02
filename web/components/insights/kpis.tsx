@@ -2,7 +2,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight } from "lucide-react";
 import { cn } from "cn";
 
 import { formatInvoiceDate } from "@/lib/invoices";
-import { changeLabel, direction, pointsLabel, type Changes } from "@/lib/insights";
+import { changeLabel, direction, noEarlierData, pointsLabel, type Changes } from "@/lib/insights";
 import { shownAmount } from "@/lib/overview";
 
 /** "Against 31 Oct 2026 – 30 Nov 2026: AED 160.00". */
@@ -47,6 +47,7 @@ function Tile({
   changeText,
   tooltip,
   testId,
+  alone = false,
 }: {
   label: string;
   value: string;
@@ -55,13 +56,19 @@ function Tile({
   changeText: string;
   tooltip: string;
   testId: string;
+  /** Nothing earlier to compare with: no chip, and no earlier figure in the tooltip. */
+  alone?: boolean;
 }) {
   return (
-    <div className="rounded-xl border surface-card px-4 py-4" data-testid={testId} title={tooltip}>
+    <div
+      className="rounded-xl border surface-card px-4 py-4"
+      data-testid={testId}
+      title={alone ? undefined : tooltip}
+    >
       <p className="text-xs text-muted-foreground">{label}</p>
       <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <p className="figure whitespace-nowrap">{value}</p>
-        <ChangeChip value={change} label={changeText} testId={`${testId}-change`} />
+        {!alone && <ChangeChip value={change} label={changeText} testId={`${testId}-change`} />}
       </div>
       {sub && <p className="text-xs text-muted-foreground tabular-nums">{sub}</p>}
     </div>
@@ -71,6 +78,7 @@ function Tile({
 /**
  * The headline row of Insights (S-34.17): spend, purchases, the average purchase and dining's
  * share, each against the period of the same length before. The earlier figure is in the tooltip.
+ * With no spending before, the tiles show no change at all; the page says so once (S-35.6).
  */
 export function KpiTiles({ data }: { data: Changes }) {
   const currency = data.displayCurrency;
@@ -79,8 +87,11 @@ export function KpiTiles({ data }: { data: Changes }) {
   const share = (value: string | null) => (value === null ? "-" : `${Number(value)}%`);
   // Nothing in either period: nothing changed, rather than "New".
   const empty = now.purchases === 0 && before.purchases === 0 && Number(now.spend.aed) === 0;
+  const alone = noEarlierData(data);
   const chip = (value: string | null) =>
-    empty ? { change: "0", changeText: "-" } : { change: value, changeText: changeLabel(value) };
+    empty
+      ? { change: "0", changeText: "-", alone }
+      : { change: value, changeText: changeLabel(value), alone };
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="kpis">
       <Tile
@@ -109,6 +120,7 @@ export function KpiTiles({ data }: { data: Changes }) {
         label="Dining share"
         value={share(now.diningShare)}
         sub={shownAmount(now.dining, currency)}
+        alone={alone}
         change={change.diningShare ?? "0"}
         changeText={pointsLabel(change.diningShare) ?? "-"}
         tooltip={`Eating out, as a share of all spending. ${against(data, share(before.diningShare))}`}

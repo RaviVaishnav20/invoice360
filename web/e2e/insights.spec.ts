@@ -92,6 +92,15 @@ test("A heatmap cell and a category change open their invoices", async ({ page }
 
   await page.goto(`/insights?${month.query}`);
   const change = page.getByTestId("category-change");
+  if (testInfo.project.name === "desktop") {
+    // February 2025 has no spending: nothing to compare against, said once (S-35.6).
+    await expect(page.getByTestId("compared-with")).toHaveText("No earlier data to compare");
+    await expect(page.getByTestId("kpis")).toBeVisible();
+    await expect(page.getByTestId("kpis").getByText("New", { exact: true })).toHaveCount(0);
+    await expect(change).toHaveCount(0);
+    return;
+  }
+  // April against March: the change by category opens its invoices.
   await change.getByRole("link", { name: /^Uncategorised: / }).click();
   await expect(page).toHaveURL(/\/invoices\?behind=category%3Anone/);
   await expect(page.getByTestId("behind-chip")).toContainText("Category: Uncategorised");
