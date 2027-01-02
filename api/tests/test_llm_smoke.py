@@ -13,7 +13,7 @@ import httpx2
 import pytest
 from pydantic import AnyHttpUrl, SecretStr
 
-from app.config import ModelPrice, Provider, Settings, Stage, get_settings
+from app.config import CallProvider, ModelPrice, Provider, Settings, Stage, get_settings
 from app.llm import LLMConfigError, LLMProvider, LLMProviderError, Usage
 from app.llm.base import check_request, validate_output
 from app.llm.claude_foundry import ClaudeFoundryProvider
@@ -89,7 +89,7 @@ def settings() -> Settings:
 
 
 def _factory(**providers: LLMProvider) -> ProviderFactory:
-    def make(name: Provider) -> LLMProvider:
+    def make(name: CallProvider) -> LLMProvider:
         if name not in providers:
             raise LLMConfigError(f"FOUNDRY_{name.upper()}_ENDPOINT is not set (see .env.example)")
         return providers[name]

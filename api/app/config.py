@@ -105,6 +105,9 @@ class Stage(StrEnum):
 
 
 Provider = Literal["claude", "gpt"]
+# Who answered a call: a real provider, or the fake one of the e2e stack (LLM_FAKE, S-36.11). Never
+# a setting a stage, a fallback or an admin's "reprocess with…" can choose.
+CallProvider = Literal["claude", "gpt", "fake"]
 ModelClass = Literal["small", "mid", "strong"]
 
 
@@ -212,6 +215,10 @@ class Settings(BaseSettings):
     llm_retry_base_seconds: float = 1.0  # backoff: random wait up to base * 2^retry
     llm_retry_max_seconds: float = 30.0  # longest single wait, Retry-After included
     llm_max_output_tokens: int = 16000
+    # Every AI call is answered by the fake provider from recorded answers (`app.llm.fake`), never
+    # by a real model, with no Foundry keys needed (S-36.11). Only where E2E_STACK is true: the
+    # containers `make e2e` starts, locally and in CI. Never set it in .env.
+    llm_fake: bool = False
 
     # --- Throughput (S-17.2, architecture §7) ---
     # Per-provider quota, shared by every worker through Redis, as JSON:
@@ -457,6 +464,15 @@ class Settings(BaseSettings):
         for low, high in pairs:
             if getattr(self, low) > getattr(self, high):
                 raise ValueError(f"{low.upper()} must not be more than {high.upper()}")
+        return self
+
+    @model_validator(mode="after")
+    def _fake_ai_only_in_e2e(self) -> "Settings":
+        if self.llm_fake and not self.e2e_stack:
+            raise ValueError(
+                "LLM_FAKE answers every AI call with made-up data: it is allowed only in the "
+                "make e2e stack (E2E_STACK=true)"
+            )
         return self
 
     @model_validator(mode="after")

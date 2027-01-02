@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { onlyBatch, seeded } from "./seeded";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // Where a "password needed" document came from (S-34.2). `make e2e` seeds the E2E user with
@@ -27,29 +28,9 @@ async function signIn(page: Page) {
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
-/** Show only the seeded document's batch on the Upload tab. */
 async function onlyTheSeededBatch(page: Page): Promise<void> {
-  const res = await page.request.get("/api/documents?status=password_needed&limit=100");
-  const { items } = (await res.json()) as {
-    items: { original_filename: string; batch_id: string }[];
-  };
-  const seeded = items.find((d) => d.original_filename === FILENAME);
-  expect(seeded, "make e2e seeds the locked Gmail statement").toBeDefined();
-  await page.route(
-    (url) => url.pathname === "/api/batches",
-    async (route) => {
-      // The Upload tab polls: a request still in flight when the test ends throws here, and
-      // would fail this test or the next. A list that is wrong fails the test's own checks.
-      try {
-        const response = await route.fetch();
-        const body = (await response.json()) as { items: { id: string }[]; total: number };
-        const kept = body.items.filter((b) => b.id === seeded!.batch_id);
-        await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
-      } catch {
-        // The test ended while this request was in flight.
-      }
-    },
-  );
+  const doc = await seeded(page, FILENAME, "the locked Gmail statement", "password_needed");
+  await onlyBatch(page, doc.batch_id);
 }
 
 test("a password-needed Gmail document names its sender and subject", async ({ page }) => {

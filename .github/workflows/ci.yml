@@ -1,35 +1,82 @@
-# Lint and test, using the same Docker setup and Makefile targets as local development.
-# Runs only when started by hand (Actions tab -> CI -> Run workflow).
-# To run it on every push and pull request, uncomment the two triggers below.
+# Lint, tests and end-to-end tests on every push and pull request (S-36.11), using the same Docker
+# setup and Makefile targets as local development. Each job is its own check on a pull request.
+# No job holds a Foundry, Google or backup key: tests answer from recorded fixtures, and the e2e
+# stack from the fake AI provider (LLM_FAKE, api/app/llm/fake.py).
 name: CI
 
 on:
+  push:
+  pull_request:
   workflow_dispatch:
-  # push:
-  #   branches: [main]
-  # pull_request:
 
 permissions:
   contents: read
 
+# A newer push to the same branch or pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  lint-and-test:
+  lint:
+    name: lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # the secret scan reads every commit
-      - name: Create .env from the example
-        run: cp .env.example .env
-      - name: Lint
+      - name: Create .env
+        run: infra/ci-env.sh
+      - name: Lint (ruff, mypy, eslint, prettier, tsc)
         run: make lint
-      - name: Test
-        run: make test
-      - name: Build the production images (next build)
-        run: make build-prod
-      - name: Security audit
+      - name: Security audit (dependencies and secrets)
         run: make audit
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create .env
+        run: infra/ci-env.sh
+      - name: Test (pytest and Vitest)
+        run: make test
+      - name: Migrations apply to an empty database
+        run: make check-migrations
       - name: Stop services
         if: always()
         run: docker compose down --volumes
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create .env
+        run: infra/ci-env.sh
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install Playwright and Chromium
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      # Builds and runs the production images (next build included), with the fake AI provider.
+      - name: End-to-end tests
+        run: make e2e
+      - name: Keep the failures' traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: web/test-results/
+          retention-days: 7

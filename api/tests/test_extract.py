@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, func, select, text
 from sqlalchemy.orm import Session
 
-from app.config import Provider, Settings, Stage, get_settings
+from app.config import CallProvider, Settings, Stage, get_settings
 from app.db import user_session
 from app.extraction.models import InvoiceExtraction
 from app.extraction.schema import compose_schema, load_base, load_category
@@ -398,7 +398,7 @@ def test_the_call_is_logged_in_llm_calls(
         }
     )
 
-    def providers(name: Provider) -> LLMProvider:
+    def providers(name: CallProvider) -> LLMProvider:
         return FixtureProvider()
 
     monkeypatch.setattr(

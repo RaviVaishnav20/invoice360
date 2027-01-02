@@ -41,7 +41,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.config import Provider, Settings, Stage, get_settings
+from app.config import CallProvider, Provider, Settings, Stage, get_settings
 from app.db import get_sessionmaker, user_session
 from app.llm.base import (
     ChatMessage,
@@ -66,9 +66,10 @@ log = logging.getLogger(__name__)
 _MILLION = Decimal(1_000_000)
 _COST_PLACES = Decimal("0.000001")
 
-ProviderFactory = Callable[[Provider], LLMProvider]
+ProviderFactory = Callable[[CallProvider], LLMProvider]
 SessionFactory = Callable[[uuid.UUID | None], AbstractContextManager[Session]]
-Route = tuple[Provider, str]  # provider and deployment name
+Route = tuple[CallProvider, str]  # provider and deployment name
+FAKE_ROUTE: Route = ("fake", "fake")  # LLM_FAKE (S-36.11)
 
 
 @dataclass(frozen=True)
@@ -125,13 +126,15 @@ class StageRouter:
 
     @property
     def primary(self) -> Route:
+        if self._settings.llm_fake:  # the e2e stack: never a real model, overrides included
+            return FAKE_ROUTE
         if self.override is not None:
             return self.override, self._settings.deployment(self.override, self.stage)
         return self._settings.stage_model(self.stage)
 
     @property
     def fallback(self) -> Route | None:
-        if self.override is not None:
+        if self.override is not None or self._settings.llm_fake:
             return None
         return self._settings.stage_fallback(self.stage)
 
@@ -209,7 +212,7 @@ class StageRouter:
         cost = self._finish(row, usage, usage.latency_ms)
         return data, replace(usage, cost_usd=cost)
 
-    def _settle(self, provider: Provider, reserved: int, usage: Usage | None) -> None:
+    def _settle(self, provider: CallProvider, reserved: int, usage: Usage | None) -> None:
         """Count the call's real tokens against the provider's limit. A failed call without usage
         keeps its estimate."""
         if usage is not None:
@@ -223,7 +226,10 @@ class StageRouter:
             row.attempts = usage.attempts
             row.input_tokens = usage.input_tokens
             row.output_tokens = usage.output_tokens
-            cost = call_cost(self._settings, row.model, usage.input_tokens, usage.output_tokens)
+            if usage.provider == "fake":  # LLM_FAKE: nothing was sent, nothing is paid
+                cost = Decimal(0).quantize(_COST_PLACES)
+            else:
+                cost = call_cost(self._settings, row.model, usage.input_tokens, usage.output_tokens)
             if cost is None:
                 _warn_no_price(row.model)
             else:
@@ -264,7 +270,7 @@ def call_log_session(user_id: uuid.UUID | None) -> Iterator[Session]:
 
 
 @cache
-def _default_provider(name: Provider) -> LLMProvider:
+def _default_provider(name: CallProvider) -> LLMProvider:
     """One client per provider, built on first use (so an unused provider needs no keys)."""
     if name == "claude":
         from app.llm.claude_foundry import ClaudeFoundryProvider
@@ -274,6 +280,10 @@ def _default_provider(name: Provider) -> LLMProvider:
         from app.llm.openai_foundry import GptFoundryProvider
 
         return GptFoundryProvider()
+    if name == "fake":
+        from app.llm.fake import FakeProvider
+
+        return FakeProvider()
     raise LLMConfigError(f"unknown AI provider: {name}")
 
 

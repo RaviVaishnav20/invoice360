@@ -9,8 +9,10 @@ export default defineConfig({
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
+  // No retries: a flaky test is fixed, not hidden (S-36.11).
   retries: 0,
-  reporter: [["list"]],
+  // In CI, failures are also shown on the pull request's changed lines.
+  reporter: process.env.CI ? [["list"], ["github"]] : [["list"]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",

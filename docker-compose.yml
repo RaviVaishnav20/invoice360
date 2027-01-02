@@ -112,8 +112,10 @@ services:
     environment:
       <<: *serving-secrets
       APP_ENV: development
-      # true only in the stack `make e2e` starts (infra/e2e.sh, REVIEW H1). Never set it in .env.
+      # true only in the stack `make e2e` starts (infra/e2e.sh, REVIEW H1), which also answers every
+      # AI call with the fake provider (LLM_FAKE, S-36.11). Never set either in .env.
       E2E_STACK: ${E2E_STACK:-false}
+      LLM_FAKE: ${LLM_FAKE:-false}
     command:
       - sh
       - -c
@@ -156,6 +158,7 @@ services:
     environment:
       <<: *serving-secrets
       E2E_STACK: ${E2E_STACK:-false}
+      LLM_FAKE: ${LLM_FAKE:-false}
     volumes:
       - ./api:/app
       - file-data:/data/files
@@ -185,6 +188,7 @@ services:
     environment:
       <<: *maintenance-secrets
       E2E_STACK: ${E2E_STACK:-false}
+      LLM_FAKE: ${LLM_FAKE:-false}
     volumes:
       - ./api:/app
       - file-data:/data/files
@@ -272,6 +276,7 @@ services:
     environment:
       <<: *maintenance-secrets
       E2E_STACK: ${E2E_STACK:-false}
+      LLM_FAKE: ${LLM_FAKE:-false}
     volumes:
       - ./api:/app
       - file-data:/data/files

@@ -8,3 +8,7 @@
 - `scripts/build_airports.py`: rebuilds `api/app/trips/airports.json` (city, country and
   coordinates of every airport with scheduled flights) from the public-domain OurAirports
   `airports.csv`, keeping the hand-picked city names (S-34.20). Usage is in its docstring.
+- `e2e.sh`: `make e2e`. The Playwright tests against a Compose project of their own, with the fake
+  AI provider (`LLM_FAKE`) and no Foundry keys (S-36.11).
+- `ci-env.sh`: writes `.env` for GitHub Actions (`.github/workflows/ci.yml`): `.env.example` with a
+  new encryption key. It refuses to replace an existing `.env`.

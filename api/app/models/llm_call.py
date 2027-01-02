@@ -49,7 +49,7 @@ class LLMCall(Base):
             "status IN ('ok', 'error', 'refused', 'invalid_output', 'config_error')",
             name="status",
         ),
-        CheckConstraint("provider IN ('claude', 'gpt')", name="provider"),
+        CheckConstraint("provider IN ('claude', 'gpt', 'fake')", name="provider"),
         ForeignKeyConstraint(
             ["document_id", "user_id"],
             ["documents.id", "documents.user_id"],

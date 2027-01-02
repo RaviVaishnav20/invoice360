@@ -41,7 +41,7 @@ test("admin creates a user, who changes the temporary password; disabling signs 
   await page.getByRole("button", { name: "New user" }).click();
   const form = page.locator("form");
   await form.getByLabel("Email").fill(email);
-  await form.getByLabel("Name").fill("Test User");
+  await form.getByLabel("Name", { exact: true }).fill("Test User");
   await form.getByLabel("Temporary password").fill(TEMP_PASSWORD);
   await form.getByRole("button", { name: "Create user" }).click();
   // By its text: in development the Next.js badge ("Compiling…") is a status too.

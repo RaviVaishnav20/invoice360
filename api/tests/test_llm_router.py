@@ -15,7 +15,7 @@ from sqlalchemy import CursorResult, Engine, delete, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.config import ModelPrice, Provider, Settings, Stage, get_settings
+from app.config import CallProvider, ModelPrice, Provider, Settings, Stage, get_settings
 from app.db import get_sessionmaker, user_session
 from app.llm import (
     ChatMessage,
@@ -114,7 +114,7 @@ def _router(
     claude: FakeProvider | LLMProvider | None = None,
     gpt: FakeProvider | LLMProvider | None = None,
 ) -> StageRouter:
-    def providers(name: Provider) -> LLMProvider:
+    def providers(name: CallProvider) -> LLMProvider:
         provider = claude if name == "claude" else gpt
         if provider is None:
             raise LLMConfigError(f"{name} is not configured in this test")
