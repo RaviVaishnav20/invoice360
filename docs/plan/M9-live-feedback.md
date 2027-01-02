@@ -1592,7 +1592,7 @@ unchanged; a good restore swaps; old backups are pruned to the setting.
 
 ### S-36.10 A web app that recovers from interruptions
 
-**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §12 ·
+**Status:** Done · **Size:** M · **Depends on:** none · **Architecture:** §12 ·
 **Files:** `web/lib/use-document-events.ts`, `web/lib/upload.ts`,
 `web/components/scan/scan-screen.tsx`, `web/components/shell/`,
 `web/components/viewer/pdf-page.tsx`, `app.overview.service`
