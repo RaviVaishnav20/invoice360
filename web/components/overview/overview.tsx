@@ -14,6 +14,7 @@ import { OverviewFilterBar } from "@/components/overview/overview-filters";
 import { NumberCard, Panel } from "@/components/overview/panels";
 import { SpendTrend } from "@/components/overview/spend-trend";
 import { Button } from "@/components/ui/button";
+import { DatePresets } from "@/components/ui/date-presets";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -29,6 +30,7 @@ import {
   type BehindContext,
   type RowCounts,
 } from "@/lib/behind";
+import { activeCount } from "@/lib/date-presets";
 import { detailHref } from "@/lib/invoice-detail";
 import { DUPLICATES_HREF, formatInvoiceDate, formatTotal } from "@/lib/invoices";
 import {
@@ -123,7 +125,11 @@ export function Overview() {
     href: behindHref(selector, counts, context, viewing),
     note: fixLabel(selector, counts, viewing),
   });
-  const isFiltered = Boolean(filters.dateFrom || filters.dateTo || filters.country);
+  const rangeProps = {
+    filters,
+    shown: { dateFrom: data?.dateFrom ?? "", dateTo: data?.dateTo ?? "" },
+    onChange: (next: Partial<OverviewFilters>) => go({ ...filters, ...next }),
+  };
 
   return (
     <div className="flex flex-col gap-section" aria-busy={loading}>
@@ -133,62 +139,13 @@ export function Overview() {
         {data && <AlertChips alerts={data.alerts} />}
       </div>
 
+      {/* The range: in line from the sm width up; on a phone it is in the Filters panel (S-35.8). */}
       <form
-        className="grid grid-cols-2 gap-4 sm:grid-cols-4"
+        className="hidden gap-4 sm:flex sm:flex-col"
         onSubmit={(e) => e.preventDefault()}
         aria-label="Filters"
       >
-        <div className="flex flex-col gap-field">
-          <Label htmlFor="overview-from">From</Label>
-          <Input
-            id="overview-from"
-            type="date"
-            value={filters.dateFrom || data?.dateFrom || ""}
-            onChange={(e) => go({ ...filters, dateFrom: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-field">
-          <Label htmlFor="overview-to">To</Label>
-          <Input
-            id="overview-to"
-            type="date"
-            value={filters.dateTo || data?.dateTo || ""}
-            onChange={(e) => go({ ...filters, dateTo: e.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-field">
-          <Label htmlFor="overview-country">Country</Label>
-          <NativeSelect
-            id="overview-country"
-            value={filters.country}
-            onChange={(e) => go({ ...filters, country: e.target.value })}
-          >
-            <option value="">All</option>
-            {COUNTRIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.label}
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
-        {isFiltered && (
-          <div className="flex items-end">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() =>
-                go({
-                  ...filters,
-                  dateFrom: DEFAULT_OVERVIEW_FILTERS.dateFrom,
-                  dateTo: DEFAULT_OVERVIEW_FILTERS.dateTo,
-                  country: DEFAULT_OVERVIEW_FILTERS.country,
-                })
-              }
-            >
-              Last 12 months
-            </Button>
-          </div>
-        )}
+        <RangeFields idPrefix="" {...rangeProps} />
       </form>
 
       <OverviewFilterBar
@@ -198,6 +155,8 @@ export function Overview() {
         currency={currency}
         viewing={viewing}
         onChange={(next) => go({ ...filters, ...next })}
+        rangeCount={activeCount([filters.dateFrom || filters.dateTo, filters.country])}
+        range={<RangeFields idPrefix="sheet-" {...rangeProps} />}
       />
 
       {error && (
@@ -205,6 +164,8 @@ export function Overview() {
           {error}
         </p>
       )}
+
+      {!data && !error && <OverviewPlaceholder />}
 
       {data && (
         <>
@@ -502,6 +463,100 @@ type BarRow = {
 
 /** Horizontal bars, widest first. A row opens what is behind it; a category with
  * sub-categories also has a chevron that shows them. */
+/** The date range and country, with the quick ranges (S-35.8). `idPrefix` keeps the ids apart
+ * while the phone's panel and the page both hold them. */
+function RangeFields({
+  idPrefix,
+  filters,
+  shown,
+  onChange,
+}: {
+  idPrefix: string;
+  filters: OverviewFilters;
+  shown: { dateFrom: string; dateTo: string };
+  onChange: (next: Partial<OverviewFilters>) => void;
+}) {
+  const id = (name: string) => `${idPrefix}overview-${name}`;
+  return (
+    <div className="flex flex-col gap-4">
+      <DatePresets
+        range={{ dateFrom: filters.dateFrom, dateTo: filters.dateTo }}
+        onChange={(range) => onChange(range)}
+      />
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="flex flex-col gap-field">
+          <Label htmlFor={id("from")}>From</Label>
+          <Input
+            id={id("from")}
+            type="date"
+            value={filters.dateFrom || shown.dateFrom}
+            onChange={(e) => onChange({ dateFrom: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-col gap-field">
+          <Label htmlFor={id("to")}>To</Label>
+          <Input
+            id={id("to")}
+            type="date"
+            value={filters.dateTo || shown.dateTo}
+            onChange={(e) => onChange({ dateTo: e.target.value })}
+          />
+        </div>
+        <div className="flex flex-col gap-field">
+          <Label htmlFor={id("country")}>Country</Label>
+          <NativeSelect
+            id={id("country")}
+            value={filters.country}
+            onChange={(e) => onChange({ country: e.target.value })}
+          >
+            <option value="">All</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.label}
+              </option>
+            ))}
+          </NativeSelect>
+        </div>
+        {filters.country && (
+          <div className="flex items-end">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onChange({ country: DEFAULT_OVERVIEW_FILTERS.country })}
+            >
+              All countries
+            </Button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The page's shape while its first answer loads (S-35.8): the number cards, the trend and the
+ * panels, so nothing jumps when the figures arrive. */
+function OverviewPlaceholder() {
+  const block = "animate-pulse rounded-xl bg-muted";
+  return (
+    <div className="flex flex-col gap-section" aria-hidden data-testid="overview-placeholder">
+      {[0, 1].map((group) => (
+        <div key={group} className="flex flex-col gap-2">
+          <div className="h-6 w-32 animate-pulse rounded-md bg-muted" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className={cn(block, "h-24")} />
+            <div className={cn(block, "h-24")} />
+          </div>
+        </div>
+      ))}
+      <div className={cn(block, "h-64")} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className={cn(block, "h-72")} />
+        <div className={cn(block, "h-72")} />
+      </div>
+    </div>
+  );
+}
+
 function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
   if (rows.length === 0) return <Empty />;
   // Rows without a chevron keep its space, so every track is as wide and bar lengths compare.

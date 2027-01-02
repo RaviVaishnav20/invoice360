@@ -392,6 +392,22 @@ describe("deleting an invoice", () => {
       "Delete this invoice and its file? It stops counting in your spending. This can't be undone.",
     );
   });
+
+  it("names the amount too, AED first (S-35.8)", () => {
+    expect(
+      deleteQuestion({ header: { merchant: "CRED", grand_total: "64", currency: "AED" } }),
+    ).toBe(
+      "Delete the invoice from CRED for AED 64.00 and its file? It stops counting in your spending. This can't be undone.",
+    );
+    expect(
+      deleteQuestion({
+        header: { merchant: null, grand_total: "1500", currency: "INR" },
+        grandTotalAed: "66.15",
+      }),
+    ).toBe(
+      "Delete this invoice for AED 66.15 · ₹1,500 and its file? It stops counting in your spending. This can't be undone.",
+    );
+  });
 });
 
 describe("reading an invoice (S-35.7)", () => {

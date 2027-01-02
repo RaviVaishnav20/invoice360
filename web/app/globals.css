@@ -35,6 +35,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-field: var(--field);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -105,8 +106,14 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: var(--surface-float-solid);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  /*
+   * The one accent colour (S-35.8): the main button, the current tab and the charts. White on it
+   * is 6.2:1, and as text it keeps 5:1 on the page, a card, the glass and the ambient light.
+   */
+  --primary: oklch(0.5 0.19 262);
   --primary-foreground: oklch(0.985 0 0);
+  /* Fields get a fill of their own so they show on the page and on a card. */
+  --field: oklch(0 0 0 / 4%);
   /* A tint, not a colour, so it shows on every level: the page is no longer white. */
   --secondary: oklch(0 0 0 / 5%);
   --secondary-foreground: oklch(0.205 0 0);
@@ -118,21 +125,23 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --ring: oklch(0.58 0.16 262);
+  /* Shades of the accent: --chart-2 is the main series, --chart-4 the one it is compared with. */
+  --chart-1: oklch(0.88 0.05 262);
+  --chart-2: oklch(0.55 0.19 262);
+  --chart-3: oklch(0.42 0.15 262);
+  --chart-4: oklch(0.76 0.09 262);
+  --chart-5: oklch(0.32 0.11 262);
   --radius: 0.625rem;
   --sidebar: var(--surface-float-solid);
   --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0 0 0 / 7%);
-  --sidebar-accent-foreground: oklch(0.145 0 0);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  /* The current tab: the accent, as a tint behind and a deeper shade for its text. */
+  --sidebar-accent: oklch(0.5 0.19 262 / 10%);
+  --sidebar-accent-foreground: oklch(0.42 0.17 262);
   --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-ring: var(--ring);
 }
 
 .dark {
@@ -159,8 +168,9 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: var(--surface-float-solid);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
+  --primary: oklch(0.72 0.14 258);
+  --primary-foreground: oklch(0.16 0.03 262);
+  --field: oklch(1 0 0 / 7%);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
@@ -170,20 +180,20 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --ring: oklch(0.65 0.14 258);
+  --chart-1: oklch(0.36 0.09 262);
+  --chart-2: oklch(0.7 0.15 258);
+  --chart-3: oklch(0.82 0.09 258);
+  --chart-4: oklch(0.5 0.13 262);
+  --chart-5: oklch(0.9 0.05 258);
   --sidebar: var(--surface-float-solid);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(0.72 0.14 258 / 18%);
+  --sidebar-accent-foreground: oklch(0.86 0.07 258);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar-ring: var(--ring);
 }
 
 /*

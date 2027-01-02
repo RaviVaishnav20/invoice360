@@ -1,5 +1,6 @@
 """The invoice list API: filters, search, sorting, pagination, the review count, isolation (S-8.1),
-and the documents that stopped before an invoice was made (S-34.6).
+the documents that stopped before an invoice was made (S-34.6), and categories named as the
+Overview names them (S-35.8).
 
 Invoices are inserted directly as rows; no pipeline or AI service is involved.
 """
@@ -16,7 +17,17 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.db import user_session
-from app.models import Document, DocumentStatus, Invoice, Merchant, Statement, User
+from app.models import (
+    Category,
+    Document,
+    DocumentStatus,
+    Invoice,
+    LineItem,
+    Merchant,
+    Statement,
+    User,
+)
+from app.registry.admin import system_session
 from tests.helpers import make_user, signed_in
 
 S = DocumentStatus
@@ -40,8 +51,26 @@ def merchant(db: Session, name: str, country: str | None = "AE") -> uuid.UUID:
     return row.id
 
 
+def category(name: str, parent: uuid.UUID | None = None) -> uuid.UUID:
+    """The category `name` under `parent` (top level when None), added once."""
+    with system_session() as system:
+        found = system.query(Category).filter_by(name=name, parent_id=parent).one_or_none()
+        if found is None:
+            found = Category(parent_id=parent, name=name, default_purchase_nature="consumable")
+            system.add(found)
+            system.commit()
+        return found.id
+
+
 def add_invoices(user_id: uuid.UUID, rows: list[dict[str, Any]]) -> list[uuid.UUID]:
-    """One document + invoice per row, inserted as the user in one transaction."""
+    """One document + invoice per row, inserted as the user in one transaction. A row's
+    `category` is a top-level category holding its one line; `lines` gives (category id,
+    amount) pairs instead."""
+    lines_of = [
+        row.get("lines")
+        or ([(category(row["category"]), row.get("total") or 1)] if row.get("category") else [])
+        for row in rows
+    ]
     ids: list[uuid.UUID] = []
     with user_session(user_id) as db:
         for row in rows:
@@ -71,10 +100,20 @@ def add_invoices(user_id: uuid.UUID, rows: list[dict[str, Any]]) -> list[uuid.UU
                 ),
                 invoice_no=row.get("invoice_no"),
                 order_no=row.get("order_no"),
-                extras={"category": row["category"]} if row.get("category") else {},
             )
             db.add(invoice)
             db.flush()
+            for line_no, (category_id, amount) in enumerate(lines_of[len(ids)], start=1):
+                db.add(
+                    LineItem(
+                        user_id=user_id,
+                        invoice_id=invoice.id,
+                        line_no=line_no,
+                        description_raw=f"item {line_no}",
+                        line_total=Decimal(amount),
+                        category_id=category_id,
+                    )
+                )
             ids.append(invoice.id)
         db.commit()
     return ids
@@ -303,7 +342,43 @@ def test_facets(client: TestClient, sample: dict[str, uuid.UUID]) -> None:
     body = client.get("/invoices/facets").json()
     assert [m["name"] for m in body["merchants"]] == ["BigBasket", "Carrefour", "Lulu Hypermarket"]
     assert body["countries"] == ["AE", "IN"]
-    assert body["categories"] == ["electronics", "grocery"]
+    assert body["categories"] == ["electronics", "grocery"]  # top-level category names
+
+
+def test_category_is_the_top_level_one_holding_most_of_the_lines(
+    client: TestClient, asha: User
+) -> None:
+    """S-35.8: the list names the Overview's top-level categories, rolled up from the lines."""
+    food = category("Food")
+    groceries = category("Groceries", food)
+    home = category("Home")
+    [mixed, rolled, blank] = add_invoices(
+        asha.id,
+        [
+            {
+                "date": dt.date(2026, 4, 1),
+                "total": Decimal("100"),
+                "lines": [(home, "30.00"), (groceries, "50.00"), (food, "20.00")],
+            },
+            {"date": dt.date(2026, 4, 2), "total": Decimal("10"), "lines": [(groceries, "10")]},
+            {"date": dt.date(2026, 4, 3), "total": Decimal("5"), "lines": [(None, "5")]},
+        ],
+    )
+    items = {i["id"]: i["category"] for i in client.get("/invoices").json()["items"]}
+    # Food holds 70 of 100 across its sub-category and itself; Home only 30.
+    assert items[str(mixed)] == "Food"
+    assert items[str(rolled)] == "Food"
+    assert items[str(blank)] is None
+    assert client.get(f"/invoices/{mixed}").json()["category"] == "Food"
+
+    # Found under every top-level category it has a line in, as the Overview counts it.
+    assert ids_of(client.get("/invoices", params={"category": "Home"})) == [str(mixed)]
+    assert set(ids_of(client.get("/invoices", params={"category": "Food"}))) == {
+        str(mixed),
+        str(rolled),
+    }
+    # Only top-level names are offered, never a sub-category or the reader's own labels.
+    assert client.get("/invoices/facets").json()["categories"] == ["Food", "Home"]
 
 
 def test_requires_sign_in() -> None:

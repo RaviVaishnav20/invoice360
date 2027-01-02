@@ -18,6 +18,7 @@ their `behind` parameter:
 | `account:<id>`           | an account or card in "Paid from"                                 |
 | `account:cash`           | Cash, in "Paid from"                                              |
 | `account:unlinked`       | Not linked to an account, in "Paid from"                          |
+| `account:awaiting`       | No statement yet, in "Paid from" (S-35.8)                         |
 | `when:<weekday>:<part>`  | a cell of the Insights heatmap (S-34.17): ISO weekday 1-7, part   |
 |                          | of the month 1-4 (days 1-7, 8-14, 15-21, 22 to the end)           |
 
@@ -43,7 +44,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import ledger
-from app.accounts.attribution import CASH, UNLINKED, Key, Share
+from app.accounts.attribution import AWAITING, CASH, UNLINKED, Key, Share
 from app.accounts.summary import kept_shares
 from app.admin.views import Source
 from app.matching.paid_with import account_name
@@ -134,7 +135,7 @@ class Row:
                 raise BadFilter(selector)
             return cls(COUNTRY, rest.upper())
         if kind == ACCOUNT:
-            if rest in (CASH, UNLINKED):
+            if rest in (CASH, UNLINKED, AWAITING):
                 return cls(ACCOUNT, rest)
             return cls(ACCOUNT, _uuid(rest, selector))
         if kind == WHEN:

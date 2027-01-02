@@ -37,7 +37,7 @@ export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?:
             key={tab.href}
             href={tab.href}
             aria-current={active ? "page" : undefined}
-            className={cn(ITEM, active && "font-semibold text-foreground")}
+            className={cn(ITEM, active && "font-semibold text-primary")}
           >
             <tab.icon className="size-5" aria-hidden />
             <span className="truncate">{tab.label}</span>
@@ -45,7 +45,7 @@ export function BottomNav({ role, viewingAs = false }: { role: Role; viewingAs?:
         );
       })}
       <DropdownMenu>
-        <DropdownMenuTrigger className={cn(ITEM, moreActive && "font-semibold text-foreground")}>
+        <DropdownMenuTrigger className={cn(ITEM, moreActive && "font-semibold text-primary")}>
           <Ellipsis className="size-5" aria-hidden />
           <span>More</span>
         </DropdownMenuTrigger>

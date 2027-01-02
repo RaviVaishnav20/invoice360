@@ -270,3 +270,7 @@ From the full scan of 2026-12-27 (each needs its own story):
   edits; only links, Back, Previous/Next and closing the tab do (S-35.6).
 - Transactions on a phone has no way to sort (no column headers there); Invoices got a Sort list
   for this (`SORT_CHOICES`, S-35.7).
+- Invoices, Transactions and Assets each have their own `FilterSelect`/`Choice`; one shared filter
+  select in `components/ui` would do (S-35.8).
+- "Leave out: Not linked to an account" in the Overview's "What to count" also leaves out the "No
+  statement yet" invoices; it has no option of its own (S-35.8).

@@ -260,7 +260,8 @@ class Amount(BaseModel):
 
 
 class PaidFromSliceOut(BaseModel):
-    # An account's id, or "cash" (invoices paid in cash) or "unlinked" (not linked to an account)
+    # An account's id, "cash" (invoices paid in cash), "unlinked" (not linked to an account) or
+    # "awaiting" (an unlinked invoice after the newest statement: no statement yet, S-35.8)
     key: str
     name: str
     account_type: AccountType | None

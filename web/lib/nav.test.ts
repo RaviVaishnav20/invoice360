@@ -16,7 +16,7 @@ describe("tabsFor", () => {
       "Recurring",
       "Insights",
       "Travel",
-      "Accounts and statements",
+      "Accounts",
       "Settings",
     ]);
   });

@@ -316,7 +316,7 @@ export function InvoiceView({
  * an invoice already gone counts as deleted. Used by the detail page and the review queue (S-34.1).
  */
 export async function deleteInvoice(
-  detail: Pick<Detail, "documentId" | "header">,
+  detail: Pick<Detail, "documentId" | "header" | "grandTotalAed">,
   onAsked?: () => void,
 ): Promise<"deleted" | "cancelled" | { error: string }> {
   if (!window.confirm(deleteQuestion(detail))) return "cancelled";
@@ -598,7 +598,7 @@ function InvoiceHeading({
   className?: string;
 }) {
   const paidWith = paidWithLabel(detail.paidWith);
-  const category = typeof detail.extras.category === "string" ? detail.extras.category : null;
+  const category = detail.category;
   const date = detail.header.date ? formatInvoiceDate(detail.header.date) : null;
   return (
     <div className={cn("flex flex-col gap-2", className)} data-testid="invoice-heading">

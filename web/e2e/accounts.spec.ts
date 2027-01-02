@@ -77,7 +77,9 @@ test("a user adds, edits, archives and restores accounts, and sees them on the t
 
   // The tab lists them.
   await page.goto("/accounts");
-  await expect(page.getByRole("heading", { name: "Accounts and statements" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Accounts", exact: true, level: 1 }),
+  ).toBeVisible();
   await expect(page.getByRole("list", { name: "Accounts" })).toContainText(`${visa} travel`);
 });
 
@@ -113,7 +115,7 @@ test("the admin's view-as has no accounts tab and can't open it", async ({ page 
   await page.goto("/admin");
   await page.getByRole("button", { name: "View as E2E user", exact: true }).click();
   await expect(page).toHaveURL(/\/overview$/);
-  await expect(page.getByRole("link", { name: "Accounts and statements" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Accounts", exact: true })).toHaveCount(0);
 
   const api = await page.request.get("/api/accounts");
   expect(api.status()).toBe(403);

@@ -1,5 +1,6 @@
 // Invoice detail and editing (S-8.2): parsing `GET /invoices/{id}`, the form, and its problems.
 
+import { formatTotal } from "@/lib/invoices";
 import { parsePaidWith, type PaidWith } from "@/lib/payments";
 import { parseSourceEmail, sourceEmailLine, type SourceEmail } from "@/lib/source-email";
 
@@ -100,6 +101,8 @@ export type InvoiceDetail = {
   grandTotalDisplay: string | null;
   lines: DetailLine[];
   extras: Record<string, unknown>;
+  /** Its spending category (S-35.8): the top-level one holding most of its lines' amount. */
+  category: string | null;
   validation: Validation | null;
   correctionsCount: number;
   /** A near-duplicate (status `duplicate`, S-17.4): the invoice it repeats, if it's still there. */
@@ -180,6 +183,7 @@ export function parseInvoiceDetail(body: unknown): InvoiceDetail | null {
     grandTotalDisplay: text(b.grand_total_display),
     lines,
     extras: record(b.extras),
+    category: text(b.category),
     validation: parseValidation(b.validation),
     correctionsCount: typeof b.corrections_count === "number" ? b.corrections_count : 0,
     duplicateOf: text(b.duplicate_of),
@@ -477,10 +481,19 @@ export function deletePath(detail: Pick<InvoiceDetail, "documentId">): string {
   return `/documents/${encodeURIComponent(detail.documentId)}`;
 }
 
-/** The question asked before deleting an invoice. */
-export function deleteQuestion(detail: { header: { merchant: string | null } }): string {
+/** The question asked before deleting an invoice: it names the merchant and the amount, AED
+ * first (S-35.8), so the right one goes. */
+export function deleteQuestion(detail: {
+  header: { merchant: string | null; grand_total?: string | null; currency?: string | null };
+  grandTotalAed?: string | null;
+}): string {
   const merchant = detail.header.merchant?.trim();
-  const what = merchant ? `the invoice from ${merchant}` : "this invoice";
+  const total = detail.header.grand_total?.trim() || null;
+  const amount = total
+    ? formatTotal(total, detail.header.currency?.trim() || null, detail.grandTotalAed ?? null)
+    : null;
+  const what =
+    (merchant ? `the invoice from ${merchant}` : "this invoice") + (amount ? ` for ${amount}` : "");
   return `Delete ${what} and its file? It stops counting in your spending. This can't be undone.`;
 }
 

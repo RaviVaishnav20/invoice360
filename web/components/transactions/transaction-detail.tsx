@@ -17,6 +17,7 @@ import { formatInvoiceDate, formatMoney, formatOriginal } from "@/lib/invoices";
 import { withFrom } from "@/lib/origin";
 import { TXN_TYPE_LABELS } from "@/lib/statements";
 import {
+  channelLabel,
   PAYEE_KINDS,
   PAYEE_KIND_LABELS,
   TRANSFER_KIND_LABELS,
@@ -140,7 +141,7 @@ function Loaded({
             {txn.channel && (
               <>
                 <dt className="text-muted-foreground">Paid by</dt>
-                <dd>{txn.channel.toUpperCase()}</dd>
+                <dd>{channelLabel(txn.channel)}</dd>
               </>
             )}
             {txn.upiVpa && (

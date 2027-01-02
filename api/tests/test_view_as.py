@@ -330,6 +330,8 @@ def test_overview_category_drill_down_matches(
 
 INVOICE_QUERIES = [
     "",
+    "?category=grocery",
+    "?sort=category&order=asc",
     "?sort=merchant&order=asc",
     "?sort=total&order=asc",
     "?q=carre",
@@ -418,7 +420,7 @@ def test_detail_shows_spending_fields_only(
 # --- Data comes only from the views ---
 
 _RELATION = re.compile(r'\b(?:FROM|JOIN)\s+"?([a-z_][a-z0-9_]*)"?', re.IGNORECASE)
-_CTES = {"included", "lines", "items", "split", "purchases"}  # S-34.4: the split lines
+_CTES = {"included", "lines", "items", "split", "purchases", "category_roots"}  # S-34.4, S-35.8
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ import {
   exclusionsFromParams,
   type Exclusions,
 } from "@/lib/exclusions";
-import { formatMoney, formatOriginal } from "@/lib/invoices";
+import { categoryLabel, formatMoney, formatOriginal } from "@/lib/invoices";
 
 export { countryLabel, type RowCounts } from "@/lib/behind";
 export {
@@ -354,7 +354,7 @@ export function merchantLabel(
 
 export function categoryName(name: string | null, cashUnaccounted = false): string {
   if (cashUnaccounted) return "Cash (unaccounted)";
-  return name ?? "Uncategorised";
+  return categoryLabel(name);
 }
 
 /** A category row's list key: its ID, or what stands in for one. */

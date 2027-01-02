@@ -9,12 +9,14 @@ import { cn } from "cn";
 import { useRestoreOnReturn } from "@/components/shell/return-place";
 import { BehindChip } from "@/components/overview/behind-chip";
 import { Button } from "@/components/ui/button";
+import { FilterFields } from "@/components/ui/filter-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { SortableHeader } from "@/components/ui/sortable-header";
 import { ACCOUNTS_PATH, accountName, parseAccounts, type Account } from "@/lib/accounts";
 import { callApi } from "@/lib/api";
+import { activeCount } from "@/lib/date-presets";
 import { buildTree, flatten, parseCategories, type CategoryNode } from "@/lib/categories";
 import { formatInvoiceDate } from "@/lib/invoices";
 import {
@@ -160,7 +162,7 @@ export function TransactionList() {
           className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ChevronLeft className="size-4" aria-hidden />
-          Accounts and statements
+          Accounts
         </Link>
         <h1 className="page-title">Transactions</h1>
       </div>
@@ -193,55 +195,69 @@ export function TransactionList() {
             />
           </div>
         </div>
-        <FilterSelect
-          id="txn-account"
-          label="Account"
-          value={filters.accountId}
-          onChange={(accountId) => go(withFilter(filters, { accountId }))}
-          options={accounts.map((a) => ({ value: a.id, label: accountName(a) }))}
-        />
-        <div className="flex flex-col gap-field">
-          <Label htmlFor="txn-from">From</Label>
-          <Input
-            id="txn-from"
-            type="date"
-            value={filters.dateFrom}
-            onChange={(e) => go(withFilter(filters, { dateFrom: e.target.value }))}
-          />
-        </div>
-        <div className="flex flex-col gap-field">
-          <Label htmlFor="txn-to">To</Label>
-          <Input
-            id="txn-to"
-            type="date"
-            value={filters.dateTo}
-            onChange={(e) => go(withFilter(filters, { dateTo: e.target.value }))}
-          />
-        </div>
-        <FilterSelect
-          id="txn-category"
-          label="Category"
-          value={filters.categoryId}
-          onChange={(categoryId) => go(withFilter(filters, { categoryId }))}
-          options={categories.map((c) => ({
-            value: c.id,
-            label: `${"\u00a0\u00a0".repeat(c.depth)}${c.name}`,
-          }))}
-        />
-        <FilterSelect
-          id="txn-status"
-          label="Counts as"
-          value={filters.spendStatus}
-          onChange={(spendStatus) => go(withFilter(filters, { spendStatus }))}
-          options={SPEND_STATUSES.map((s) => ({ value: s, label: SPEND_STATUS_LABELS[s] }))}
-        />
-        <FilterSelect
-          id="txn-match"
-          label="Invoice"
-          value={filters.match}
-          onChange={(match) => go(withFilter(filters, { match }))}
-          options={MATCHES.map((m) => ({ value: m, label: MATCH_LABELS[m] }))}
-        />
+        <FilterFields
+          count={activeCount([
+            filters.accountId,
+            filters.dateFrom || filters.dateTo,
+            filters.categoryId,
+            filters.spendStatus,
+            filters.match,
+          ])}
+        >
+          {(p) => (
+            <>
+              <FilterSelect
+                id={`${p}txn-account`}
+                label="Account"
+                value={filters.accountId}
+                onChange={(accountId) => go(withFilter(filters, { accountId }))}
+                options={accounts.map((a) => ({ value: a.id, label: accountName(a) }))}
+              />
+              <div className="flex flex-col gap-field">
+                <Label htmlFor={`${p}txn-from`}>From</Label>
+                <Input
+                  id={`${p}txn-from`}
+                  type="date"
+                  value={filters.dateFrom}
+                  onChange={(e) => go(withFilter(filters, { dateFrom: e.target.value }))}
+                />
+              </div>
+              <div className="flex flex-col gap-field">
+                <Label htmlFor={`${p}txn-to`}>To</Label>
+                <Input
+                  id={`${p}txn-to`}
+                  type="date"
+                  value={filters.dateTo}
+                  onChange={(e) => go(withFilter(filters, { dateTo: e.target.value }))}
+                />
+              </div>
+              <FilterSelect
+                id={`${p}txn-category`}
+                label="Category"
+                value={filters.categoryId}
+                onChange={(categoryId) => go(withFilter(filters, { categoryId }))}
+                options={categories.map((c) => ({
+                  value: c.id,
+                  label: `${"\u00a0\u00a0".repeat(c.depth)}${c.name}`,
+                }))}
+              />
+              <FilterSelect
+                id={`${p}txn-status`}
+                label="Counts as"
+                value={filters.spendStatus}
+                onChange={(spendStatus) => go(withFilter(filters, { spendStatus }))}
+                options={SPEND_STATUSES.map((s) => ({ value: s, label: SPEND_STATUS_LABELS[s] }))}
+              />
+              <FilterSelect
+                id={`${p}txn-match`}
+                label="Invoice"
+                value={filters.match}
+                onChange={(match) => go(withFilter(filters, { match }))}
+                options={MATCHES.map((m) => ({ value: m, label: MATCH_LABELS[m] }))}
+              />
+            </>
+          )}
+        </FilterFields>
         {isFiltered(filters) && (
           <div className="flex items-end">
             <Button

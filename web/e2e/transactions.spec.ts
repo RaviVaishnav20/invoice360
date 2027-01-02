@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { SIGN_IN_TIMEOUT } from "./timeouts";
+import { closeFilters, filterFields } from "./filters";
 
 // The transactions list and reclassifying (S-29.3). `make e2e` seeds "E2E Current ••9191" with a
 // salary and an AED 600 own transfer per project ("E2E TRANSFER DESKTOP" / "E2E TRANSFER PHONE"),
@@ -32,8 +33,9 @@ test("a user finds a transfer and reclassifies it as sent to others", async ({
   await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
 
   // Filters: only what's left out, then a search.
-  await page.getByLabel("Invoice").selectOption("excluded");
+  await (await filterFields(page)).getByLabel("Invoice").selectOption("excluded");
   await expect(page).toHaveURL(/match=excluded/);
+  await closeFilters(page);
   await page.getByLabel("Search").fill(name);
   // A table on wide screens, a card list on phones: only one of them shows.
   const rows = page.getByTestId("txn-row").filter({ visible: true });
@@ -59,7 +61,7 @@ test("a user finds a transfer and reclassifies it as sent to others", async ({
   await expect(status).toContainText("Sent to others");
   await expect(status).toContainText("Transfers to others");
   await expect(status).toContainText("Spending");
-  await expect(detail.getByTestId("match-chip")).toHaveText("Statement only");
+  await expect(detail.getByTestId("match-chip")).toHaveText("No invoice");
   // Money sent to someone offers a payee rule, not a merchant one.
   await expect(detail.getByTestId("rule")).toContainText("Who they are");
 

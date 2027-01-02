@@ -185,9 +185,8 @@ export function categoryKey(c: { id: string | null }): string {
   return c.id ?? UNCATEGORISED;
 }
 
-export function categoryLabel(name: string | null): string {
-  return name ?? "Uncategorised";
-}
+/** The same names as the Overview and the Invoices list (S-35.8). */
+export { categoryLabel } from "@/lib/invoices";
 
 /** The rows to list under the filter: the top-level categories with no filter, else the chosen
  * category's sub-categories (with the category itself for items placed directly on it). A

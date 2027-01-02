@@ -8,6 +8,6 @@ export const TABS: [path: string, title: string][] = [
   ["/recurring", "Recurring"],
   ["/insights", "Insights"],
   ["/travel", "Travel"],
-  ["/accounts", "Accounts and statements"],
+  ["/accounts", "Accounts"],
   ["/settings", "Settings"],
 ];

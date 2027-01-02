@@ -449,11 +449,10 @@ export function sourceLabel(source: string): string {
   return SOURCE_LABELS[source] ?? (source ? source[0].toUpperCase() + source.slice(1) : "—");
 }
 
-/** "home_improvement" → "Home improvement". */
-export function categoryLabel(category: string | null): string {
-  if (!category) return "—";
-  const words = category.replace(/[_-]+/g, " ").trim();
-  return words ? words[0].toUpperCase() + words.slice(1) : "—";
+/** A spending category's name as every page shows it (S-35.8): the tree's own name, as the
+ * Overview counts it; none is "Uncategorised". */
+export function categoryLabel(name: string | null): string {
+  return name?.trim() || "Uncategorised";
 }
 
 // --- Selecting rows and acting on them (S-34.6) ---

@@ -36,7 +36,7 @@ describe("backTarget from each kind of origin", () => {
       "/invoices?status=needs_review&page=2",
       "Back to invoices",
     ],
-    ["/accounts", "/statements", "/accounts", "Back to accounts and statements"],
+    ["/accounts", "/statements", "/accounts", "Back to accounts"],
     ["/overview?from=2026-01-01", "/invoices", "/overview?from=2026-01-01", "Back to overview"],
     ["/scan?document=d1", "/statements", "/scan?document=d1", "Back to scan"],
     [
@@ -63,7 +63,7 @@ describe("backTarget from each kind of origin", () => {
   it("goes to the home tab without an origin (a notification, an email, a new tab)", () => {
     expect(backTarget(null, "/accounts")).toEqual({
       href: "/accounts",
-      label: "Back to accounts and statements",
+      label: "Back to accounts",
     });
     expect(backTarget("", "/insights")).toEqual({ href: "/insights", label: "Back to insights" });
     expect(backTarget(undefined, "/recurring")).toEqual({
@@ -98,7 +98,7 @@ describe("backTarget from each kind of origin", () => {
   ])("refuses %j and goes home", (from) => {
     expect(backTarget(from, "/accounts")).toEqual({
       href: "/accounts",
-      label: "Back to accounts and statements",
+      label: "Back to accounts",
     });
   });
 });

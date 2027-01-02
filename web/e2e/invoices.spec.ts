@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { SIGN_IN_TIMEOUT } from "./timeouts";
+import { closeFilters, filterFields } from "./filters";
 
 // The invoice list (S-8.1). `make e2e` seeds the E2E user with three invoices from
 // "E2E Corner Shop" (app.cli E2E_INVOICES): E2E-1 grocery 42.50, E2E-2 dining 118.00 (needs
@@ -37,12 +38,14 @@ test("lists, searches, filters and sorts invoices", async ({ page }, testInfo) =
   await expect(rows.first()).toContainText("AED 7.25");
   await expect(rows.first()).toContainText(SHOP);
 
-  // Filters combine with the search.
-  await page.getByLabel("Category").selectOption("grocery");
+  // Filters combine with the search. Categories have the Overview's names (S-35.8).
+  let fields = await filterFields(page);
+  await fields.getByLabel("Category").selectOption("Groceries");
   await expect(rows).toHaveCount(2);
-  await page.getByLabel("Status").selectOption("needs_review");
+  await fields.getByLabel("Status").selectOption("needs_review");
   await expect(page.getByText("No invoices match these filters.")).toBeVisible();
-  await page.getByLabel("Category").selectOption("");
+  await fields.getByLabel("Category").selectOption("");
+  await closeFilters(page);
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("E2E-2");
   await expect(rows.first()).toContainText("Needs review");
@@ -56,8 +59,11 @@ test("lists, searches, filters and sorts invoices", async ({ page }, testInfo) =
   // Phones sort from a list, as they have no column headers (S-35.7).
   const phone = testInfo.project.name === "phone";
   const sortBy = async (choice: "total:asc" | "total:desc") => {
-    if (phone) await page.getByLabel("Sort").selectOption(choice);
-    else await page.getByRole("button", { name: "Total" }).click();
+    if (phone) {
+      fields = await filterFields(page);
+      await fields.getByLabel("Sort").selectOption(choice);
+      await closeFilters(page);
+    } else await page.getByRole("button", { name: "Total" }).click();
   };
   await sortBy("total:asc");
   await expect(page).toHaveURL(/sort=total&order=asc/);
@@ -102,7 +108,7 @@ test("fixes a flagged total and the invoice is processed", async ({ page }, test
 
   // By its text: in development the Next.js badge ("Compiling…") is a status too.
   await expect(page.getByRole("status").filter({ hasText: /^Saved\.$/ })).toBeVisible();
-  await expect(heading.getByTestId("status-chip")).toHaveText("Processed");
+  await expect(heading.getByTestId("status-chip")).toHaveText("Done");
   await expect(page.getByTestId("invoice-problems")).toHaveCount(0);
   await expect(heading).toContainText("Reviewed");
   // Processed now, so it's back to reading: no form until Edit.
@@ -113,7 +119,7 @@ test("fixes a flagged total and the invoice is processed", async ({ page }, test
   // Back to the list, with its search.
   await page.getByRole("link", { name: "Back to invoices" }).click();
   await expect(page).toHaveURL(/\/invoices\?q=review\+shop/);
-  await expect(rows.first()).toContainText("Processed");
+  await expect(rows.first()).toContainText("Done");
 });
 
 test("the detail page shows the invoice, then the document, on a phone", async ({
@@ -129,7 +135,7 @@ test("the detail page shows the invoice, then the document, on a phone", async (
   await expect(page.getByTestId("invoice-title")).toHaveText("E2E Corner Shop");
   await expect(page.getByRole("region", { name: "Document" })).toBeVisible();
   await expect(page.getByTestId("invoice-fields")).toContainText("E2E-3");
-  await expect(page.getByText("No line items.")).toBeVisible();
+  await expect(page.getByText("Groceries E2E-3")).toBeVisible();
   await page.getByTestId("invoice-edit").click();
   await expect(page.getByLabel("Invoice number")).toHaveValue("E2E-3");
   await expect(page.getByTestId("invoice-save")).toBeDisabled();
@@ -194,7 +200,7 @@ test("deletes an invoice after asking, and the list no longer shows it", async (
   // Cancelling the question keeps it.
   page.once("dialog", (dialog) => {
     expect(dialog.message()).toBe(
-      "Delete the invoice from E2E Delete Shop and its file? It stops counting in your spending. This can't be undone.",
+      "Delete the invoice from E2E Delete Shop for AED 64.00 and its file? It stops counting in your spending. This can't be undone.",
     );
     void dialog.dismiss();
   });
@@ -239,7 +245,7 @@ test("deletes an invoice from the review queue after asking", async ({ page }, t
   // Cancelling the question keeps it.
   page.once("dialog", (dialog) => {
     expect(dialog.message()).toBe(
-      "Delete the invoice from E2E Delete Shop and its file? It stops counting in your spending. This can't be undone.",
+      "Delete the invoice from E2E Delete Shop for AED 64.00 and its file? It stops counting in your spending. This can't be undone.",
     );
     void dialog.dismiss();
   });
@@ -274,8 +280,9 @@ test("deletes an invoice from the review queue after asking", async ({ page }, t
 test("filters stopped documents and opens one", async ({ page }) => {
   await signIn(page);
   await page.goto("/invoices");
-  await page.getByLabel("Status").selectOption("password_needed");
+  await (await filterFields(page)).getByLabel("Status").selectOption("password_needed");
   await expect(page).toHaveURL(/status=password_needed/);
+  await closeFilters(page);
   await page.getByLabel("Search").fill("E2E Bank");
   await expect(page).toHaveURL(/q=E2E\+Bank/);
   const rows = page.getByTestId("invoice-row").filter({ visible: true });
@@ -348,6 +355,6 @@ test("approves invoices in review from the action bar", async ({ page }, testInf
   await rows.first().getByTestId("row-select").check();
   await page.getByRole("button", { name: "Approve 1 as is" }).click();
   await expect(page.getByTestId("invoice-notice")).toHaveText("Approved 1 invoice.");
-  await expect(rows.first().getByTestId("status-chip")).toHaveText("Processed");
+  await expect(rows.first().getByTestId("status-chip")).toHaveText("Done");
   await expect(page.getByTestId("invoice-actions")).toHaveCount(0); // ticks are cleared
 });

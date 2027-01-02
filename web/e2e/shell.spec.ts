@@ -85,6 +85,20 @@ test("user: no admin tabs, and admin pages are not found", async ({ page }, info
   await expect(page.getByText(/not found|could not be found/i)).toBeVisible();
 });
 
+test("an unknown address shows a page not found inside the app, with its menu", async ({
+  page,
+}, info) => {
+  await signIn(page, USER.email, "/insights");
+  await page.goto("/no-such-page/at-all");
+  await expect(page.getByTestId("app-shell")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Page not found", level: 1 })).toBeVisible();
+  const links = await navLinks(page, info.project.name === "phone");
+  expect(links).toContain("Overview");
+  await page.getByRole("link", { name: "Go to the Overview" }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
+});
+
 test("the layout fits a 380px phone", async ({ page }, info) => {
   test.skip(info.project.name !== "phone", "phone only");
   await signIn(page, USER.email);

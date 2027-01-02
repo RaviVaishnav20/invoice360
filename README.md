@@ -292,7 +292,7 @@ Saved invoices have their own list endpoints (S-8.1):
 
 | Endpoint | What it does |
 |---|---|
-| `GET /invoices` | Filters `date_from`, `date_to`, `merchant_id`, `country`, `category`, `status` (each list filter repeatable; filters combine with AND), `q` (merchant name, invoice or order number), `sort` (`date`, `merchant`, `country`, `category`, `total`, `status`, `source`; `total` sorts by the AED amount; blanks last; an unknown column is a 400), `order` (`asc`/`desc`), `limit` (max 100), `offset`. Returns `items`, `total` and `needs_review_count` |
+| `GET /invoices` | Filters `date_from`, `date_to`, `merchant_id`, `country`, `category`, `status` (each list filter repeatable; filters combine with AND), `q` (merchant name, invoice or order number), `sort` (`date`, `merchant`, `country`, `category`, `total`, `status`, `source`; `total` sorts by the AED amount; blanks last; an unknown column is a 400), `order` (`asc`/`desc`), `limit` (max 100), `offset`. `category` is a top-level spending category's name, as the Overview names it: an invoice shows the one holding most of its lines' amount, and the filter finds it under each one it has a line in (S-35.8). Returns `items`, `total` and `needs_review_count` |
 | `GET /invoices/facets` | The merchants, countries and categories found in your invoices, for the filter menus |
 
 The **Invoices** tab (http://localhost:3000/invoices) shows them as a sortable, paged table. Filters
@@ -771,8 +771,9 @@ credit limit, marked "Due in N days", "Paid" or overdue. "Show details" opens:
 
 An account's spend is its share of the spend ledger: statement rows and cash on it, and the part
 of each invoice its linked charges paid. The Overview's new "Paid from" panel splits spend the
-same way, so it adds up to the Overview total. Invoices paid in cash go under "Cash", and the
-rest under "Not linked to an account". Neither shows during "view as".
+same way, so it adds up to the Overview total. Invoices paid in cash go under "Cash", those dated
+after the newest statement under "No statement yet" (S-35.8), and the rest under "Not linked to an
+account". Neither shows during "view as".
 
 The daily reminder job sends "Card payment due in 3 days: …" from 3 days before a card's due
 date until the day itself, unless card payments since the statement already cover the total due.

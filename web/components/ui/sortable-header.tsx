@@ -32,7 +32,9 @@ export function SortableHeader<K extends string>({
         onClick={() => onSort(sortKey)}
         data-testid={`sort-${sortKey}`}
         className={cn(
-          "group inline-flex items-center gap-1 rounded-sm whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+          // Middle, not baseline: reversed, a button's baseline would be the arrow's, and a
+          // right-aligned head would sit higher than the rest (S-35.8).
+          "group inline-flex items-center gap-1 rounded-sm align-middle whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
           numeric && "flex-row-reverse",
         )}
       >

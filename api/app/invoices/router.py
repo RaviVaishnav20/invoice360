@@ -25,9 +25,10 @@ source is the document's `source_channel`. The list also holds the user's docume
 before an invoice was made (failed, password needed, not a bill, unclear image, paused; S-34.6),
 as rows of `kind` "document" with only a date, a label and a status; never during "view as".
 
-An invoice's category is `extras.category`, written by the save stage. Totals come in the original
-currency, in AED (S-12.2), and in the user's display currency (S-12.3, worked out when read, never
-stored).
+An invoice's category (S-35.8) is the top-level spending category holding most of its lines'
+amount, the name the Overview counts it under; the reader's `extras.category` stays internal.
+Totals come in the original currency, in AED (S-12.2), and in the user's display currency
+(S-12.3, worked out when read, never stored).
 """
 
 import datetime as dt
@@ -108,7 +109,77 @@ STOPPED = (
     DocumentStatus.PAUSED,
 )
 
-CATEGORY = Invoice.extras["category"].astext
+
+def _category_roots(categories: FromClause) -> Any:
+    """Every category with the name of its top-level ancestor (S-35.8): the names the Overview
+    shows at its top level. Walks down from the top, so a broken parent chain can't loop."""
+    c = categories.c
+    roots = (
+        select(c.id.label("id"), c.name.label("root"))
+        .where(c.parent_id.is_(None))
+        .cte("category_roots", recursive=True)
+    )
+    child = categories.alias("category_child")
+    return roots.union_all(select(child.c.id, roots.c.root).where(child.c.parent_id == roots.c.id))
+
+
+@dataclass(frozen=True)
+class _Categories:
+    """An invoice's spending category (S-35.8), from its lines and the category tree, so the
+    Invoices list names the categories the Overview counts: the top-level category holding the
+    largest share of its lines' amount. Read from the user's tables or the admin views."""
+
+    lines: FromClause
+    roots: Any
+
+    def top(self, invoice_id: Any, user_id: Any) -> Any:
+        line = self.lines.c
+        return (
+            select(self.roots.c.root)
+            .select_from(self.lines.join(self.roots, self.roots.c.id == line.category_id))
+            .where(line.invoice_id == invoice_id, line.user_id == user_id)
+            .group_by(self.roots.c.root)
+            .order_by(
+                func.sum(func.abs(func.coalesce(line.line_total, 0))).desc(), self.roots.c.root
+            )
+            .limit(1)
+            .correlate_except(self.lines, self.roots)
+            .scalar_subquery()
+        )
+
+    def has_any(self, invoice_id: Any, user_id: Any, names: list[str]) -> ColumnElement[bool]:
+        """The invoice has a line under one of the top-level categories `names`: the Overview
+        counts each line where it sits, so a mixed invoice is found under each of them."""
+        line = self.lines.c
+        return (
+            exists()
+            .select_from(self.lines.join(self.roots, self.roots.c.id == line.category_id))
+            .where(
+                line.invoice_id == invoice_id,
+                line.user_id == user_id,
+                self.roots.c.root.in_(names),
+            )
+        )
+
+    def used(self, user_id: uuid.UUID) -> Select[Any]:
+        """The top-level categories the user's lines sit under, by name."""
+        line = self.lines.c
+        return (
+            select(self.roots.c.root)
+            .distinct()
+            .select_from(self.lines.join(self.roots, self.roots.c.id == line.category_id))
+            .where(line.user_id == user_id)
+            .order_by(self.roots.c.root)
+        )
+
+
+# One of each, so a query that reads the category twice (list and filter) names one CTE.
+_USER_CATEGORIES = _Categories(LineItem.__table__, _category_roots(Category.__table__))
+_VIEW_CATEGORIES = _Categories(views.LINE_ITEMS, _category_roots(views.CATEGORIES))
+
+
+def _categories(read_only: bool) -> _Categories:
+    return _VIEW_CATEGORIES if read_only else _USER_CATEGORIES
 
 
 # --- Schemas ---
@@ -232,6 +303,8 @@ class InvoiceDetail(BaseModel):
     payment_method: str | None
     card_last4: str | None
     extras: dict[str, Any]
+    # Its spending category (S-35.8): the top-level one holding most of its lines' amount.
+    category: str | None = None
     line_items: list[LineItemOut]
     # The validators' results: {"passed", "checks": {name: status}, "fields": {path: [problem]}}.
     validation: dict[str, Any] | None
@@ -323,7 +396,7 @@ def _user_columns() -> _Columns:
         merchant_id=Invoice.merchant_id,
         merchant=Merchant.name,
         country=Invoice.country,
-        category=CATEGORY,
+        category=_categories(False).top(Invoice.id, Invoice.user_id),
         currency=Invoice.currency,
         grand_total=Invoice.grand_total,
         grand_total_aed=Invoice.grand_total_aed,
@@ -350,7 +423,7 @@ def _view_columns() -> _Columns:
         merchant_id=v.merchant_id,
         merchant=m.c.name,
         country=v.country,
-        category=v.category,
+        category=_categories(True).top(v.id, v.user_id),
         currency=v.currency,
         grand_total=v.grand_total,
         grand_total_aed=v.grand_total_aed,
@@ -539,7 +612,7 @@ def list_invoices(
     if merchant_id:
         query = query.where(_one_of(c.merchant_id, [_merchant_value(m) for m in merchant_id]))
     if category:
-        query = query.where(c.category.in_(category))
+        query = query.where(_categories(scope.read_only).has_any(c.id, scope.user_id, category))
     if status:
         chosen = c.status.in_([s.value for s in status])
         if DocumentStatus.DUPLICATE in status:  # with the suggested ones (S-36.4)
@@ -631,10 +704,8 @@ def invoice_facets(scope: Spending, db: UserDB) -> InvoiceFacets:
     merchant: Any
     if scope.read_only:
         invoices, merchant = views.INVOICES.c, views.MERCHANTS.c
-        category = invoices.category
     else:
         invoices, merchant = Invoice.__table__.c, Merchant.__table__.c
-        category = CATEGORY.cast(String)
     mine = invoices.user_id == scope.user_id
     with scope.reading(db):
         merchants = db.execute(
@@ -648,9 +719,7 @@ def invoice_facets(scope: Spending, db: UserDB) -> InvoiceFacets:
             .where(mine, invoices.country.is_not(None))
             .order_by(invoices.country)
         ).all()
-        categories = db.scalars(
-            select(category).distinct().where(mine, category.is_not(None)).order_by(category)
-        ).all()
+        categories = db.scalars(_categories(scope.read_only).used(scope.user_id)).all()
     return InvoiceFacets(
         merchants=[MerchantFacet(id=m.id, name=m.name) for m in merchants],
         countries=list(countries),
@@ -741,6 +810,7 @@ def invoice_detail(
         payment_method=invoice.payment_method,
         card_last4=invoice.card_last4,
         extras=invoice.extras or {},
+        category=db.scalar(select(_categories(False).top(invoice.id, user_id))),
         line_items=[
             LineItemOut(
                 id=line.id,
@@ -826,6 +896,7 @@ def spending_detail(
         payment_method=row.payment_method,
         card_last4=None,
         extras={},
+        category=db.scalar(select(_categories(True).top(row.id, user_id))),
         line_items=[
             LineItemOut(
                 id=line.id,
