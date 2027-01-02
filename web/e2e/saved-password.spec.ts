@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { findSeeded, onlyBatch, type SeededDocument } from "./seeded";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // Opening a "password needed" document with a saved password (S-34.5). `make e2e` seeds the E2E
@@ -26,25 +27,15 @@ async function signIn(page: Page) {
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
-type Doc = { id: string; status: string; original_filename: string; batch_id: string };
+type Doc = SeededDocument;
 
 async function documentNamed(page: Page, name: string): Promise<Doc | undefined> {
-  const res = await page.request.get("/api/documents?limit=100");
-  const { items } = (await res.json()) as { items: Doc[] };
-  return items.find((d) => d.original_filename === name);
+  return findSeeded(page, name);
 }
 
 /** Show only the seeded statement's batch on the Upload tab. */
 async function onlyTheSeededBatch(page: Page, seeded: Doc): Promise<void> {
-  await page.route(
-    (url) => url.pathname === "/api/batches",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as { items: { id: string }[]; total: number };
-      const kept = body.items.filter((b) => b.id === seeded.batch_id);
-      await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
-    },
-  );
+  await onlyBatch(page, seeded.batch_id);
 }
 
 test("a password-needed statement opens by picking a saved password", async ({

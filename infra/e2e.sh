@@ -7,7 +7,8 @@
 # accounts with a password made up for this run and never written down, runs the tests, and
 # removes the project and its volumes. Its containers run with E2E_STACK=true, the only place the
 # test accounts can be seeded or sign in. Beat isn't started (no Gmail sync or scheduled jobs), and
-# BACKUP_DIR is a throwaway folder, so a backup there never replaces the real one.
+# BACKUP_DIR is a throwaway folder, so a backup there never replaces the real one. AI calls go to
+# the fake provider (LLM_FAKE), so the tests need no Foundry keys and run the same in CI (S-36.11).
 #
 # It runs the production stack (S-36.8): the images `make up-tunnel` runs, built by `next build`,
 # as a normal user, with each service's own secrets only.
@@ -19,6 +20,11 @@ set -eu
 cd "$(dirname "$0")/.."
 PROJECT=invoice360-e2e
 export E2E_STACK=true
+# Every AI call is answered by the fake provider from recorded answers (S-36.11): no Foundry keys,
+# no cost, and the same answers on every run. The keys in .env are never passed in.
+export LLM_FAKE=true
+export FOUNDRY_CLAUDE_API_KEY=
+export FOUNDRY_GPT_API_KEY=
 export DB_HOST_PORT="${E2E_DB_PORT:-55432}"
 export REDIS_HOST_PORT="${E2E_REDIS_PORT:-56379}"
 export API_HOST_PORT="${E2E_API_PORT:-58000}"

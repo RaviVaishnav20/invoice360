@@ -1,0 +1,15 @@
+{
+  "provider": "Etisalat by e&",
+  "service": "internet",
+  "plan": "eLife Unlimited 500 Mbps",
+  "fee": "389.00",
+  "currency": "AED",
+  "fee_period": "monthly",
+  "start_date": "2026-12-14",
+  "min_term_months": 12,
+  "end_date": null,
+  "notice_days": 30,
+  "auto_renews": true,
+  "early_termination_fee": "1500.00",
+  "account_last4": "4821"
+}

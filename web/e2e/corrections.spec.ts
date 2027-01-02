@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { onlyBatch, seeded } from "./seeded";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // Corrections that stay (S-36.6). `make e2e` seeds the E2E user with "e2e-corrected-1.jpg" and
@@ -28,36 +29,12 @@ async function signIn(page: Page) {
 
 /** The seeded batch's id: other tests add processed documents, so it is looked for page by page. */
 async function seededBatch(page: Page): Promise<string> {
-  for (let offset = 0; offset < 1000; offset += 100) {
-    const res = await page.request.get(
-      `/api/documents?status=processed&limit=100&offset=${offset}`,
-    );
-    const { items } = (await res.json()) as {
-      items: { original_filename: string; batch_id: string }[];
-    };
-    const seeded = items.find((d) => d.original_filename === FILENAME);
-    if (seeded) return seeded.batch_id;
-    if (items.length < 100) break;
-  }
-  throw new Error("make e2e seeds the corrected receipt");
+  return (await seeded(page, FILENAME, "the corrected receipt", "processed")).batch_id;
 }
 
 /** Show only the seeded batch on the Upload tab. */
 async function onlyTheSeededBatch(page: Page, batchId: string): Promise<void> {
-  await page.route(
-    (url) => url.pathname === "/api/batches",
-    async (route) => {
-      // The Upload tab polls: a request still in flight when the test ends throws here.
-      try {
-        const response = await route.fetch();
-        const body = (await response.json()) as { items: { id: string }[]; total: number };
-        const kept = body.items.filter((b) => b.id === batchId);
-        await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
-      } catch {
-        // The test ended while this request was in flight.
-      }
-    },
-  );
+  await onlyBatch(page, batchId);
 }
 
 test("merging a corrected invoice asks first, and saying no reads nothing", async ({ page }) => {

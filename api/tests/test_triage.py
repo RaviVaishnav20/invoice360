@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from app.config import Provider, Settings, Stage, get_settings
+from app.config import CallProvider, Settings, Stage, get_settings
 from app.db import user_session
 from app.documents.receipts import MARK_RECEIPTS
 from app.llm.base import LLMProvider, LLMProviderError, Usage, check_request
@@ -368,7 +368,7 @@ def test_the_call_is_logged_in_llm_calls(
         }
     )
 
-    def providers(name: Provider) -> LLMProvider:
+    def providers(name: CallProvider) -> LLMProvider:
         return FixtureProvider()
 
     monkeypatch.setattr(

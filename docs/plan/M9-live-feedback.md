@@ -1619,17 +1619,17 @@ document is processing: its status still updates.
 
 ### S-36.11 Checks before every merge
 
-**Status:** To do · **Size:** M · **Depends on:** none · **Architecture:** §15 ·
+**Status:** Ready for test · **Size:** M · **Depends on:** none · **Architecture:** §15 ·
 **Files:** `.github/workflows/ci.yml`, `app.llm`, `web/e2e/`
 
 **Story:** As the owner, I want lint, tests and e2e to run on every push and pull request, without
 real AI calls.
 
 **Tasks**
-- [ ] CI runs on push and pull request [M19].
-- [ ] A fake AI provider, chosen by setting, answers from recorded fixtures; the e2e upload tests
+- [x] CI runs on push and pull request [M19].
+- [x] A fake AI provider, chosen by setting, answers from recorded fixtures; the e2e upload tests
   use it [M19].
-- [ ] E2e runs in CI; the flaky tests listed in the backlog are fixed or listed as known [M19].
+- [x] E2e runs in CI; the flaky tests listed in the backlog are fixed or listed as known [M19].
 
 **Acceptance criteria:** a pull request shows lint, test and e2e checks; e2e runs with no Foundry
 keys set.

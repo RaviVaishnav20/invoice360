@@ -46,7 +46,7 @@ so the session cookie belongs to the web app's address.
 | `make up` | Build and start the development stack in the background: the checkout mounted, live reload, API docs at `/api/docs`. Services restart by themselves (`restart: unless-stopped`) after a crash and whenever Docker starts, until `make down` |
 | `make up-phone` | The production stack (built images, no reload, no API docs; see [docs/setup/production.md](docs/setup/production.md)), plus Caddy serving `APP_BASE_URL` (an `https://` hostname) to phones on your Wi-Fi with a real certificate. Needs `ACME_EMAIL` and `CLOUDFLARE_API_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
 | `make up-tunnel` | The production stack, plus a Cloudflare Tunnel to the `APP_BASE_URL` hostname. Needs `CLOUDFLARE_TUNNEL_TOKEN`. See [docs/setup/phone.md](docs/setup/phone.md) |
-| `make build-prod` | Build the production images, `next build` included (CI runs this) |
+| `make build-prod` | Build the production images, `next build` included (CI's e2e check builds them) |
 | `make down` | Stop every service, Caddy and the tunnel included (keeps the database) |
 | `make reset` | Stop every service and wipe all volumes: the database, uploaded files, Redis and Caddy's certificates. Runs only in a terminal, asks you to type the project name (`invoice360`), and wants a backup from the last hour (`make backup`); `NO_BACKUP=1` skips that check |
 | `make check-migrations` | Applies every migration to an empty database in a stack of its own (`invoice360-fresh`), then removes it. Use it instead of `make reset && make up` to check a new migration: your data is never touched |
@@ -66,7 +66,7 @@ so the session cookie belongs to the web app's address.
 | `make test-api` / `make test-web` | Run one side only |
 | `make audit` | Security checks: pip-audit on the API's locked dependencies, `pnpm audit` on the web app (high and critical), and gitleaks on every commit. Accepted findings and every other control: [docs/security.md](docs/security.md) |
 | `make e2e-install` | Install the Playwright browser on this machine (once) |
-| `make e2e` | Playwright end-to-end tests against the production stack (built images, as `make up-tunnel` runs them), in a stack of their own (`infra/e2e.sh`): a second Compose project, `invoice360-e2e`, with its own database, Redis and files on ports 53000 (web), 58000, 55432 and 56379, so the real stack can keep running and never holds the test accounts. Seeds `e2e-admin@example.com` and `e2e-user@example.com` with a password made up for the run, gives the user three invoices from "E2E Corner Shop", seeds the invoice types, runs the tests, then removes the project and its volumes. `SPEC=e2e/admin.spec.ts` runs one file; `E2E_KEEP=1` leaves the stack up. The test accounts can be seeded and sign in only in that stack (`E2E_STACK=true`). The stack has the same `.env`, so uploads in the tests make real AI calls as in the app |
+| `make e2e` | Playwright end-to-end tests against the production stack (built images, as `make up-tunnel` runs them), in a stack of their own (`infra/e2e.sh`): a second Compose project, `invoice360-e2e`, with its own database, Redis and files on ports 53000 (web), 58000, 55432 and 56379, so the real stack can keep running and never holds the test accounts. Seeds `e2e-admin@example.com` and `e2e-user@example.com` with a password made up for the run, gives the user three invoices from "E2E Corner Shop", seeds the invoice types, runs the tests, then removes the project and its volumes. `SPEC=e2e/admin.spec.ts` runs one file; `E2E_KEEP=1` leaves the stack up. The test accounts can be seeded and sign in only in that stack (`E2E_STACK=true`). Every AI call goes to the fake provider (`LLM_FAKE`, recorded answers in `api/app/llm/fake_responses/`), and no Foundry key is passed in, so the tests make no real AI calls and run the same in CI |
 | `make remove-e2e-users` | Deletes the end-to-end test accounts (and their data) that a `make e2e` from before REVIEW H1 left in the real database |
 | `make tune-quality` | Grade the samples in `evals/private/` (bad photos under `negatives/`, good ones labelled `processed` or `needs_review`) with the quality checks and the current `QUALITY_*` settings. Prints a confusion table, metric ranges and the misgraded samples by folder name. No AI calls |
 | `make seed-types` | Loads the invoice types in `schemas/types/` into the type registry: the four seeded merchant types and the `generic.{ae,in}.{category}` fallbacks. Safe to run again: adds only what is missing, never changes a saved version, and switches on a newer version file unless the admin chose another version. See `schemas/README.md` |
@@ -809,8 +809,11 @@ in `web/`), run `make up` again to rebuild.
 - Migrations live in `api/migrations/versions/` (Alembic). Create one with
   `make shell-api` then `alembic revision --autogenerate -m "what changed"`. Never edit a migration
   that is already merged to `main`.
-- CI: `.github/workflows/ci.yml` runs `make lint`, `make test` and `make audit`. It starts by hand from the
-  Actions tab; uncomment its `push`/`pull_request` triggers to run it on every change.
+- CI: `.github/workflows/ci.yml` runs on every push and pull request. A pull request shows three
+  checks: `lint` (`make lint`, `make audit`), `test` (`make test`, `make check-migrations`) and
+  `e2e` (`make e2e`). CI writes its `.env` from `.env.example` with `infra/ci-env.sh` and holds no
+  Foundry, Google or backup key: tests answer from recorded fixtures and the e2e stack from the
+  fake AI provider. Failed e2e runs keep their Playwright traces as a build artifact for 7 days.
 
 ## Working on it
 

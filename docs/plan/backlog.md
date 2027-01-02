@@ -15,7 +15,6 @@ comes up during a story that's outside its scope.
 | Budgets and alerts | Monthly category budgets with alerts |
 | Arabic interface | Arabic UI and right-to-left layout |
 | Eval templates check | Mount `evals/` read-only in the api container and test that every `evals/templates/*.expected.json` parses (with S-9.1) |
-| E2E tests in CI | Run `make e2e` in `.github/workflows/ci.yml` (start the stack, install Chromium, seed the test users) |
 | Delete a user | Today users are only disabled; deleting needs a plan for their documents and data (after S-2.4) |
 | Audit users' own changes | S-2.3 logs admin actions only; a user's own password or profile changes could be logged too |
 | Live notifications | The bell checks every 60 s; push new ones with server-sent events instead (architecture §3) |
@@ -37,7 +36,6 @@ comes up during a story that's outside its scope.
 | Recover stuck documents | S-5.1 re-delivers a stage after a worker crash, but a document whose message is lost stays in a stage status; a `maintenance` watchdog (§3) could re-queue documents stuck for too long |
 | Fewer list reloads during bulk uploads | S-5.1 reloads the recent list for each event about a document not yet shown; a bulk upload could debounce these |
 | Show why a document failed | S-5.2 stores a `rejection_reason` ("Image is too large to process.") but the Upload tab and viewer show only the status chip |
-| Flaky admin e2e test | `admin.spec.ts` uses `getByRole("status")`, which also matches the Next.js dev "Compiling..." badge while a page compiles; scope it to the notice (seen in S-5.2) |
 | Page limit for statements | S-5.3 refuses PDFs over `PDF_MAX_PAGES` (30) before the route is known; statements can be longer, so M6 needs its own limit (or the check moves after triage) |
 | Tile count limit | S-5.4 tiles any tall image within `IMAGE_MAX_PIXELS`, so a 1080×90000 screenshot would become about 40 pages; a cap (or refusal) would bound triage and extraction cost |
 | Show source kind in the API | S-5.4 stores `document_pages.source_kind` but `GET /documents/{id}` doesn't return it yet |
@@ -79,15 +77,9 @@ comes up during a story that's outside its scope.
 | Purchase type in the UI | S-13.3 returns `purchase_nature` on each line item, but the invoice detail page doesn't show it yet, and the user can't change it by hand |
 | Natures when a category changes | S-13.3 sets an item's purchase nature when it is categorised or edited; changing a category's default nature (or renaming Electronics or Appliances) doesn't update existing items until then |
 | Overview in the user's time zone | S-14.2 works out "this month", "year to date" and an undated invoice's day in UTC; near midnight a UAE or India user can see the wrong month |
-| Flaky e2e: "same image again" | Fails on `main` too: the 16 px test image stops at `unclear_image` before the second upload, so re-uploading it re-runs the original (`RERUN_ON_REUPLOAD`) and replies `stored`, not `duplicate`; the test needs an image that passes quality, or to upload both copies together |
-| E2e needs stubbed triage | "Status chip moves to Processed" fails locally when `.env` points triage at a real model, which calls random noise "Not a bill"; `make e2e` could run the stack with recorded triage answers |
 | View-as end when a session expires | S-15.2 writes `view_as.end` on Exit, sign-out and a new sign-in; a session that simply expires leaves only the start entry |
-| Admin e2e expects "Coming in" | `admin.spec.ts` expects the placeholder after a new user's first sign-in, but they now land on the real Overview (S-14.2); fails on `main` too |
-| Flaky e2e: invoice list "Clear filters" | `invoices.spec.ts` sometimes keeps the Status filter after "Clear filters" when the search is typed straight away (search delay vs. navigation); seen once in S-15.2, passes on repeat |
 | Coarser batch rows | S-14.3 shows one batch per upload request; many small uploads in a row could be grouped by time on the Upload tab |
 | Upload queue across pages | S-16.2's Scan uploads keep going if the user leaves the page, but their progress bars are lost; a queue held by the app shell could show them on every tab |
-| Flaky e2e: batch counts | `upload.spec.ts` "uploading 10 files" reads "Unclear image N" while the counts are still moving and sometimes sees fewer than 10; fails on `main` too (3 of 6 runs in S-16.2). It could wait for the batch to finish before reading |
-| E2e duplicate test after triage | `upload.spec.ts` "the same image again shows 'Already uploaded'" gets "stored": its first upload stops as `not_a_bill` with real triage, and a stopped file uploaded again runs again (S-6.3); fails on `main` too (seen in S-16.3) |
 | API tests read the dev `.env` | An https `APP_BASE_URL` in `.env` (phone hostname) made every signed-in API test fail; S-16.3 pins it in `tests/conftest.py`. Other `.env` values could leak into tests the same way; conftest could start from `.env.example` |
 | Skipped files the browser refused | S-17.1 lists a batch's skipped files from the server, but a file the Upload tab refuses before sending (over 25 MB), or one rejected before the batch exists (the first files of a folder, sent until one is stored), shows only in the upload rows, not on the batch |
 | ZIP in "These are one invoice" | S-17.1: a ZIP among combined photos gets the generic "not a supported file type"; a message saying to upload the ZIP on its own would be clearer |
@@ -202,7 +194,6 @@ comes up during a story that's outside its scope.
 | Drop the unused top merchants from Insights' API | S-34.17 took Top merchants off Insights (the Overview has it); `GET /insights/merchants` still works out and returns the top 10, which nothing reads now |
 | Transfer signals for merged accounts | S-34.18 keeps a merged account's last 4 as an alias for matching statements only; transfer pairing (`shows_digits`) and probable-transfer hints still look at the account's own last 4, so a later transfer naming the alias digits isn't recognised as the kept account |
 | Merge archived accounts | S-34.18 offers the merge on the Accounts tab, which lists active accounts only; an archived account can be merged after restoring it |
-| Fix the flaky e2e specs | Found with S-34.18: a full `make e2e` fails 8-13 tests that pass in other runs, on `main` too (upload status chip, 'Already uploaded', transactions reclassify, sorting, scan, split-order, statement-parts, view-as); mostly timeouts while the worker is busy |
 | Read lender loan statements | S-34.19 finds loans in bank statement rows only; a lender's own loan statement (PDF: principal, interest, balance, tenure) isn't read yet, so the amount left is before interest |
 | Split EMIs into principal and interest | S-34.19 shows what is left of a loan's amount before interest; with the rate and tenure known, each EMI could be split and the true balance shown (and interest counted if the user wants) |
 | Read old boarding passes again | S-34.20 reads boarding passes and itineraries as travel records from triage v6 on; ones uploaded before stay `not_a_bill` until replaced or uploaded again. A one-off "triage `not_a_bill` documents again" command would bring them in |
@@ -216,6 +207,7 @@ comes up during a story that's outside its scope.
 | Fake AI in the e2e stack | `make e2e` sends triage and extraction to the real Foundry models from `.env` (an upload of random pixels is really classified), so specs that go past the quality gate cost AI calls and can only check that a result arrives. A provider answering from recorded fixtures when `E2E_STACK=true` would make them exact |
 | Save a statement when one page is refused for good | S-34.23 fails the whole document when a page is still refused after the requeues (and the fallback, when set); the pages read could be saved, the refused page named on the review screen, and the statement left `needs_review` |
 | Text-first for borderless tables | S-34.24 takes only ruled tables as markdown tables; borderless ones are sent as column-aligned text. PyMuPDF's `pymupdf_layout` package, or a column finder of our own, could turn them into tables too |
+| E2e for generated invoice types | S-36.11's fake AI provider has no recorded `type_draft` answer, and its triage names no merchant so no type is proposed; a recorded draft would let e2e cover the generator, background test and approval |
 
 From the full scan of 2026-12-27 (each needs its own story):
 

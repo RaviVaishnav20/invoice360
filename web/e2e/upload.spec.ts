@@ -106,8 +106,6 @@ test("uploading 2 images lists both in their batch", async ({ page }) => {
 });
 
 test("the status chip moves through the stages to a result without a reload", async ({ page }) => {
-  // Triage and extraction are real AI calls in the e2e stack: give them time.
-  test.setTimeout(90_000);
   await signIn(page);
   await page.goto("/upload");
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
@@ -115,6 +113,18 @@ test("the status chip moves through the stages to a result without a reload", as
   await page.evaluate(() => ((window as unknown as Record<string, boolean>).__noReload = true));
 
   const name = `live-${tag()}.png`;
+  // Every label this document's chip shows, in order, however briefly it shows it.
+  await page.evaluate((name) => {
+    const seen: string[] = [];
+    (window as unknown as Record<string, string[]>).__chipLabels = seen;
+    new MutationObserver(() => {
+      const row = Array.from(document.querySelectorAll('[data-testid="batch-document"]')).find(
+        (r) => r.textContent?.includes(name),
+      );
+      const text = row?.querySelector('[data-testid="status-chip"]')?.textContent ?? "";
+      if (text && seen[seen.length - 1] !== text) seen.push(text);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, name);
   // Large enough to pass the quality check (S-6.1).
   await picker(page).setInputFiles({ name, mimeType: "image/png", buffer: randomPng(640) });
   const chip = page
@@ -122,13 +132,16 @@ test("the status chip moves through the stages to a result without a reload", as
     .filter({ hasText: name })
     .getByTestId("status-chip");
 
-  // Each stub stage takes about a second, so at least one stage label is seen on the way.
-  await expect(chip).toHaveText(/Preparing|Checking quality|Classifying|Reading|Checking totals/, {
-    timeout: 10_000,
-  });
-  // Random pixels are classified by the real model, which may call them a bill or not: either
-  // way the chip must reach a result by live updates alone.
-  await expect(chip).toHaveText(/^(Processed|Not a bill|Needs review)$/, { timeout: 60_000 });
+  // The e2e stack's fake AI provider (LLM_FAKE, S-36.11) reads every picture as the same small
+  // grocery receipt, whose totals add up, taking a second per call as a model would: the chip
+  // must reach "Processed" by live updates alone, showing at least one stage on the way.
+  await expect(chip).toHaveText("Processed", { timeout: 30_000 });
+  const labels = await page.evaluate(
+    () => (window as unknown as Record<string, string[]>).__chipLabels,
+  );
+  expect(
+    labels.some((l) => /Preparing|Checking quality|Classifying|Reading|Checking totals/.test(l)),
+  ).toBe(true);
   expect(await page.evaluate(() => (window as unknown as Record<string, boolean>).__noReload)).toBe(
     true,
   );

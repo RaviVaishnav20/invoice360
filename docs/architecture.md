@@ -1799,7 +1799,16 @@ User-owned tables have `user_id` and row-level security. Global tables are marke
 - **Isolation tests:** every user-owned table gets one. A final test lists all tables and fails if
   any is missing row-level security.
 - **End-to-end:** Playwright covers login, upload → processed, review edit, admin view-as and the
-  Gmail review (mocked).
+  Gmail review (mocked). `make e2e` runs them against the production images in a Compose project
+  of their own. Every AI call there goes to the fake provider (`LLM_FAKE`, `app/llm/fake.py`,
+  S-36.11). It answers from recorded files in `app/llm/fake_responses/`, one per schema name,
+  checked against the request's schema like a real model's output, and logged in `llm_calls` as
+  provider `fake` at no cost. No Foundry key is passed in. Each file gets its own invoice number
+  (a hash of the request), so uploads aren't duplicates of each other. Only the e2e stack
+  (`E2E_STACK=true`) may set `LLM_FAKE`; the settings refuse it anywhere else.
+- **CI** (`.github/workflows/ci.yml`): every push and pull request runs three checks, `lint` (with
+  `make audit`), `test` (with `make check-migrations`) and `e2e`, with no AI, Google or backup
+  keys. A newer push cancels the run it replaces. Playwright never retries: a flaky test is fixed.
 - **Evaluation** (`make eval`):
   - **Samples:** real ones in `evals/private/<set>/<sample>/` with a hand-checked `expected.json`.
   - **Metrics:**

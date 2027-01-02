@@ -1,0 +1,27 @@
+{
+  "is_bill": true,
+  "not_a_bill_reason": null,
+  "legibility": "good",
+  "missing_parts": [],
+  "platform": null,
+  "language": "en",
+  "receipts_in_image": 1,
+  "bills": [
+    {
+      "first_page": 1,
+      "last_page": 1
+    }
+  ],
+  "receipts_per_page": [
+    1
+  ],
+  "receipt_boxes": [],
+  "source_kind": "photo",
+  "doc_kind": "receipt",
+  "merchant_name": null,
+  "country": "AE",
+  "currency": "AED",
+  "category": "grocery",
+  "money_moved": null,
+  "transfer_to": null
+}

@@ -26,7 +26,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from PIL import Image, UnidentifiedImageError
 
-from app.config import Provider, Stage
+from app.config import CallProvider, Stage
 
 JsonSchema = dict[str, Any]
 ImageMediaType = Literal["image/jpeg", "image/png", "image/gif", "image/webp"]
@@ -123,7 +123,7 @@ class ImageInput:
 class Usage:
     """What one `complete_structured` call used. `latency_ms` covers every attempt."""
 
-    provider: Provider
+    provider: CallProvider
     model: str
     input_tokens: int
     output_tokens: int
@@ -133,7 +133,7 @@ class Usage:
 
 
 class LLMProvider(ABC):
-    name: ClassVar[Provider]
+    name: ClassVar[CallProvider]
 
     @abstractmethod
     def complete_structured(

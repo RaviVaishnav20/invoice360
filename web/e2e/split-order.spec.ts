@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { onlyBatch, seeded } from "./seeded";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // An upload holding several invoices on separate pages (S-34.11). `make e2e` seeds the E2E user
@@ -23,29 +24,8 @@ async function signIn(page: Page) {
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
-/** Show only the seeded document's batch on the Upload tab. */
 async function onlyTheSeededBatch(page: Page): Promise<void> {
-  const res = await page.request.get("/api/documents?status=split&limit=100");
-  const { items } = (await res.json()) as {
-    items: { original_filename: string; batch_id: string }[];
-  };
-  const seeded = items.find((d) => d.original_filename === FILENAME);
-  expect(seeded, "make e2e seeds the split order").toBeDefined();
-  await page.route(
-    (url) => url.pathname === "/api/batches",
-    async (route) => {
-      // The Upload tab polls: a request still in flight when the test ends throws here, and
-      // would fail this test or the next. A list that is wrong fails the test's own checks.
-      try {
-        const response = await route.fetch();
-        const body = (await response.json()) as { items: { id: string }[]; total: number };
-        const kept = body.items.filter((b) => b.id === seeded!.batch_id);
-        await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
-      } catch {
-        // The test ended while this request was in flight.
-      }
-    },
-  );
+  await onlyBatch(page, (await seeded(page, FILENAME, "the split order", "split")).batch_id);
 }
 
 test("a split upload shows its parts, and each link opens its part", async ({ page }) => {

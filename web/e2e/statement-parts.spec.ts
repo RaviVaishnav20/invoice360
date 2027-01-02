@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { onlyBatch, seeded } from "./seeded";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // Statements joined in one PDF (S-34.7). `make e2e` seeds the E2E user with
@@ -23,23 +24,9 @@ async function signIn(page: Page) {
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
 }
 
-/** Show only the seeded document's batch on the Upload tab. */
 async function onlyTheSeededBatch(page: Page): Promise<void> {
-  const res = await page.request.get("/api/documents?status=needs_review&limit=100");
-  const { items } = (await res.json()) as {
-    items: { original_filename: string; batch_id: string }[];
-  };
-  const seeded = items.find((d) => d.original_filename === FILENAME);
-  expect(seeded, "make e2e seeds the yearly statement").toBeDefined();
-  await page.route(
-    (url) => url.pathname === "/api/batches",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as { items: { id: string }[]; total: number };
-      const kept = body.items.filter((b) => b.id === seeded!.batch_id);
-      await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
-    },
-  );
+  const doc = await seeded(page, FILENAME, "the yearly statement", "needs_review");
+  await onlyBatch(page, doc.batch_id);
 }
 
 test("a PDF holding two statements links to each month", async ({ page }) => {

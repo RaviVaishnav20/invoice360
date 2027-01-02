@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { onlyBatch, seeded } from "./seeded";
 import { SIGN_IN_TIMEOUT } from "./timeouts";
 
 // Back takes you where you came from (S-34.10). Uses the seeded data of `make e2e`:
@@ -30,21 +31,8 @@ async function signIn(page: Page) {
 
 /** Show only the yearly statement's batch on the Upload tab, so other uploads don't move it. */
 async function onlyTheYearlyBatch(page: Page): Promise<void> {
-  const res = await page.request.get("/api/documents?status=needs_review&limit=100");
-  const { items } = (await res.json()) as {
-    items: { original_filename: string; batch_id: string }[];
-  };
-  const seeded = items.find((d) => d.original_filename === YEARLY);
-  expect(seeded, "make e2e seeds the yearly statement").toBeDefined();
-  await page.route(
-    (url) => url.pathname === "/api/batches",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as { items: { id: string }[]; total: number };
-      const kept = body.items.filter((b) => b.id === seeded!.batch_id);
-      await route.fulfill({ response, json: { ...body, items: kept, total: kept.length } });
-    },
-  );
+  const doc = await seeded(page, YEARLY, "the yearly statement", "needs_review");
+  await onlyBatch(page, doc.batch_id);
 }
 
 /** Thirty rows for the statement, the 27th not adding up, so it opens far down the list. */
