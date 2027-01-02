@@ -331,6 +331,16 @@ export function monthLabel(month: string): string {
   return name ? `${name} ${String(year).slice(2)}` : month;
 }
 
+/** The trend's title, with the month it ends on, as it follows the range (S-35.6):
+ * "12 months to Mar 2026". */
+export function trendTitle(trend: { month: string }[]): string {
+  const last = trend.at(-1)?.month ?? "";
+  if (!ISO_DATE.test(last)) return "Monthly spend";
+  const [year, m] = last.split("-").map(Number);
+  const name = SHORT_MONTHS[m - 1];
+  return name ? `${trend.length} months to ${name} ${year}` : "Monthly spend";
+}
+
 /** Labels for the breakdowns; a missing value reads as "Unknown" or "Uncategorised". */
 export function merchantLabel(
   name: string | null,

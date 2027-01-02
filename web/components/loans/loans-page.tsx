@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { callApi } from "@/lib/api";
 import { formatInvoiceDate } from "@/lib/invoices";
+import { localToday } from "@/lib/recurring";
 import {
   closedLine,
   editBody,
@@ -21,6 +22,7 @@ import {
   loanMoney,
   loanName,
   LOANS_PATH,
+  nextPaymentFigure,
   parseLoan,
   parseLoans,
   splitLoans,
@@ -210,17 +212,17 @@ function ActiveLoan({
         <Figure
           label="Left"
           value={loanMoney(loan, loan.left, loan.leftAed)}
-          hint={loan.amount ? "Before interest" : "Add the amount to see this"}
+          hint={
+            loan.amount
+              ? `Of ${loanMoney(loan, loan.amount, loan.amountAed)}, before interest`
+              : "Add the amount to see this"
+          }
         />
         <Figure
           label="Monthly payment"
           value={loanMoney(loan, loan.monthlyPayment, loan.monthlyPaymentAed)}
         />
-        <Figure
-          label="Next payment"
-          value={loan.nextPayment ? formatInvoiceDate(loan.nextPayment) : "Not known"}
-          hint={loan.amount ? `Of ${loanMoney(loan, loan.amount, loan.amountAed)}` : undefined}
-        />
+        <Figure label="Next payment" {...nextPaymentFigure(loan, localToday())} />
       </dl>
 
       <LoanPaymentsChart loan={loan} />

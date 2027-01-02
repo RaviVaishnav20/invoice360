@@ -107,6 +107,23 @@ export function parseLoans(raw: unknown): Loan[] {
   return Array.isArray(raw) ? raw.map(parseLoan).filter((l): l is Loan => l !== null) : [];
 }
 
+/**
+ * The "Next payment" figure (S-35.6). The date is worked out from the last payment seen, so one
+ * that has passed on an active loan isn't coming up: the payment just hasn't been seen yet.
+ * `today` is the local date, YYYY-MM-DD.
+ */
+export function nextPaymentFigure(
+  loan: Pick<Loan, "status" | "nextPayment">,
+  today: string,
+): { value: string; hint?: string } {
+  const next = loan.nextPayment;
+  if (!next) return { value: "Not known" };
+  if (loan.status === "active" && next < today) {
+    return { value: "Not seen yet", hint: `Was due ${formatInvoiceDate(next)}` };
+  }
+  return { value: formatInvoiceDate(next) };
+}
+
 /** Active loans, and closed ones, in the API's order. */
 export function splitLoans(loans: Loan[]): { active: Loan[]; closed: Loan[] } {
   return {

@@ -44,6 +44,7 @@ import {
   parseOverview,
   parseOverviewOptions,
   shownAmount,
+  trendTitle,
   type Amount,
   type Overview as OverviewData,
   type OverviewFilters,
@@ -207,22 +208,37 @@ export function Overview() {
 
       {data && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <NumberCard label="This month" value={data.cards.thisMonth} currency={currency} />
-            <NumberCard label="Year to date" value={data.cards.yearToDate} currency={currency} />
-            <NumberCard
-              label={`${formatInvoiceDate(data.dateFrom)} – ${formatInvoiceDate(data.dateTo)}`}
-              value={data.cards.inRange}
-              currency={currency}
-              testId="card-range"
-            />
-            <div className="rounded-xl border surface-card p-4" data-testid="card-count">
-              <p className="text-xs text-muted-foreground">Purchases in range</p>
-              <p className="mt-1 figure">{data.cards.purchaseCount}</p>
+          {/* The range doesn't change these two; it changes everything under "In the range". */}
+          <section className="flex flex-col gap-2" data-testid="group-now">
+            <h2 className="section-title">Right now</h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <NumberCard label="This month" value={data.cards.thisMonth} currency={currency} />
+              <NumberCard label="Year to date" value={data.cards.yearToDate} currency={currency} />
             </div>
-          </div>
+          </section>
 
-          <Panel title="Monthly spend">
+          <section className="flex flex-col gap-2" data-testid="group-range">
+            <h2 className="section-title">
+              In the range
+              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                {formatInvoiceDate(data.dateFrom)} – {formatInvoiceDate(data.dateTo)}
+              </span>
+            </h2>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <NumberCard
+                label="Spent"
+                value={data.cards.inRange}
+                currency={currency}
+                testId="card-range"
+              />
+              <div className="rounded-xl border surface-card p-4" data-testid="card-count">
+                <p className="text-xs text-muted-foreground">Purchases</p>
+                <p className="mt-1 figure">{data.cards.purchaseCount}</p>
+              </div>
+            </div>
+          </section>
+
+          <Panel title={trendTitle(data.trend)} testId="trend">
             <SpendTrend trend={data.trend} currency={currency} />
           </Panel>
 
@@ -488,6 +504,8 @@ type BarRow = {
  * sub-categories also has a chevron that shows them. */
 function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
   if (rows.length === 0) return <Empty />;
+  // Rows without a chevron keep its space, so every track is as wide and bar lengths compare.
+  const drillable = rows.some((r) => r.onDrill);
   const largest = Math.max(...rows.map((r) => Number(r.amount.aed)), 0);
   return (
     <ul className="flex flex-col gap-1 text-sm">
@@ -504,7 +522,11 @@ function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
               </span>
               <span className="shrink-0 tabular-nums">{shownAmount(row.amount, currency)}</span>
             </span>
-            <span className="mt-1 block h-2 rounded-full bg-muted" aria-hidden>
+            <span
+              className="mt-1 block h-2 rounded-full bg-muted"
+              aria-hidden
+              data-testid="bar-track"
+            >
               <span
                 className="block h-2 rounded-full bg-(--chart-2)"
                 style={{ width: `${Math.max(width, 1)}%` }}
@@ -532,6 +554,13 @@ function BarList({ rows, currency }: { rows: BarRow[]; currency: string }) {
               >
                 <ChevronRight className="size-4" aria-hidden />
               </button>
+            )}
+            {!row.onDrill && drillable && (
+              <span
+                className="size-10 shrink-0 md:size-8"
+                aria-hidden
+                data-testid="bar-drill-space"
+              />
             )}
           </li>
         );

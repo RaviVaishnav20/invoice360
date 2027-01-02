@@ -1,10 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, RotateCw, Trash2 } from "lucide-react";
 
-import { InvoiceView, deleteInvoice } from "@/components/invoices/invoice-detail";
+import {
+  InvoiceView,
+  deleteInvoice,
+  type InvoiceEditorHandle,
+} from "@/components/invoices/invoice-detail";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { callApi } from "@/lib/api";
 import type { InvoiceDetail } from "@/lib/invoice-detail";
+import { LEAVE_QUESTION } from "@/lib/leave-guard";
 import {
   PROVIDERS,
   REVIEW_QUEUE_PATH,
@@ -30,9 +35,11 @@ import {
 
 /**
  * The review queue (S-8.3): every invoice that needs review, one after another. "Approve as is"
- * accepts the current one; saving it with every check passing does too. "Delete invoice" removes
- * one that isn't wanted, after asking (S-34.1). Admins can read it again with another provider.
- * When the last one leaves, the queue says "All caught up". Not open while viewing as a user.
+ * accepts the current one; saving it with every check passing does too. Once a field is edited it
+ * becomes "Save and approve", which approves only after the save worked, and Previous and Next ask
+ * before the edit is lost (S-35.6). "Delete invoice" removes one that isn't wanted, after asking
+ * (S-34.1). Admins can read it again with another provider. When the last one leaves, the queue
+ * says "All caught up". Not open while viewing as a user.
  */
 export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
   const [queue, setQueue] = useState<Queue | null>(null);
@@ -42,6 +49,9 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
   const [notice, setNotice] = useState<string | null>(null);
   // The current invoice as last loaded or saved, for the question asked before deleting it.
   const [loaded, setLoaded] = useState<InvoiceDetail | null>(null);
+  // Unsaved edits in the form, and the form itself to save them (S-35.6).
+  const [dirty, setDirty] = useState(false);
+  const editor = useRef<InvoiceEditorHandle>(null);
 
   const load = useCallback(async () => {
     const result = await callApi<unknown>("GET", REVIEW_QUEUE_PATH);
@@ -75,7 +85,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
     }
   };
 
-  const approve = async (id: string) => {
+  const approve = async (id: string, message = "Approved.") => {
     setBusy(true);
     setError(null);
     const result = await callApi<unknown>("POST", `/invoices/${encodeURIComponent(id)}/approve`);
@@ -84,7 +94,19 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
       setError(result.message);
       return;
     }
-    leave(id, "Approved.");
+    leave(id, message);
+  };
+
+  /** Saves the edits first; approves only when the save worked and it still needs review. */
+  const saveAndApprove = async (id: string) => {
+    if (!editor.current) return;
+    setBusy(true);
+    setError(null);
+    const saved = await editor.current.save();
+    setBusy(false);
+    // The form shows why it didn't save; with every check passing, saving already approved it.
+    if (!saved || saved.status !== "needs_review") return;
+    await approve(id, "Saved and approved.");
   };
 
   const reprocess = async (id: string, provider: ProviderValue) => {
@@ -117,6 +139,7 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
 
   const move = (by: 1 | -1) => {
     if (!queue) return;
+    if (dirty && !window.confirm(LEAVE_QUESTION)) return;
     setNotice(null);
     setError(null);
     setQueue(step(queue, by));
@@ -230,10 +253,10 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
                 type="button"
                 disabled={busy}
                 data-testid="review-approve"
-                onClick={() => void approve(current)}
+                onClick={() => void (dirty ? saveAndApprove(current) : approve(current))}
               >
                 <Check className="size-4" aria-hidden />
-                Approve as is
+                {dirty ? "Save and approve" : "Approve as is"}
               </Button>
             </div>
           </div>
@@ -251,6 +274,8 @@ export function ReviewQueue({ isAdmin }: { isAdmin: boolean }) {
             key={current}
             invoiceId={current}
             onLoaded={setLoaded}
+            onDirtyChange={setDirty}
+            editor={editor}
             onSaved={(detail) => {
               setLoaded(detail);
               if (detail.status !== "needs_review") leave(current, "Saved. Every check passes.");

@@ -14,6 +14,7 @@ import {
   countryLabel,
   merchantLabel,
   monthLabel,
+  trendTitle,
   overviewFiltersFromParams,
   overviewFiltersToParams,
   overviewPath,
@@ -279,5 +280,17 @@ describe("recent purchases (S-29.1)", () => {
       ],
     });
     expect(data.recent[0]).toMatchObject({ id: "t", kind: "statement", invoiceId: null });
+  });
+});
+
+describe("trendTitle", () => {
+  it("names the month the trend ends on, as it follows the range", () => {
+    const trend = Array.from({ length: 12 }, (_, i) => ({
+      month: `2025-${String(i + 1).padStart(2, "0")}-01`,
+    }));
+    expect(trendTitle(trend)).toBe("12 months to Dec 2025");
+  });
+  it("falls back when there is no trend", () => {
+    expect(trendTitle([])).toBe("Monthly spend");
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
@@ -15,6 +15,7 @@ import { InvoiceSummary } from "@/components/invoices/invoice-summary";
 import { InvoiceTrip } from "@/components/insights/invoice-trip";
 import { PaidWithPicker } from "@/components/invoices/paid-with-picker";
 import { PaymentLinks } from "@/components/payments/payment-links";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { withFrom } from "@/lib/origin";
 import { paidWithLabel } from "@/lib/payments";
 import { BackLink, useBackTarget, useOrigin } from "@/components/shell/back-link";
@@ -107,18 +108,23 @@ export function InvoiceDetail() {
  * queue (S-8.3), which passes `onSaved` to follow the status after a save and `onLoaded` to delete
  * it from its toolbar (S-34.1). An admin viewing as the owner (S-15.2) gets a read-only summary
  * instead, without the document. With `onDeleted` (the detail page), the invoice can be deleted,
- * for example one imported twice.
+ * for example one imported twice. The form asks before unsaved edits are lost (S-35.6);
+ * `onDirtyChange` and `editor` let the review queue follow them and save them itself.
  */
 export function InvoiceView({
   invoiceId,
   onLoaded,
   onSaved,
   onDeleted,
+  onDirtyChange,
+  editor,
 }: {
   invoiceId: string;
   onLoaded?: (detail: Detail) => void;
   onSaved?: (detail: Detail) => void;
   onDeleted?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  editor?: Ref<InvoiceEditorHandle>;
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [doc, setDoc] = useState<ViewerDocument | null>(null);
@@ -252,6 +258,8 @@ export function InvoiceView({
           key={`${detail.id}:${version}`}
           detail={detail}
           notice={notice}
+          onDirtyChange={onDirtyChange}
+          editor={editor}
           onSaved={(next) => {
             setDetail(next);
             setVersion((v) => v + 1);
@@ -529,14 +537,21 @@ function SuggestedDuplicateBanner({
   );
 }
 
+/** What the review queue can ask of the form: save what is typed; null when it didn't save. */
+export type InvoiceEditorHandle = { save: () => Promise<Detail | null> };
+
 function InvoiceEditor({
   detail,
   notice,
   onSaved,
+  onDirtyChange,
+  editor,
 }: {
   detail: Detail;
   notice: string | null;
   onSaved: (detail: Detail) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  editor?: Ref<InvoiceEditorHandle>;
 }) {
   const [saved] = useState<InvoiceForm>(() => formFromDetail(detail));
   const [form, setForm] = useState<InvoiceForm>(saved);
@@ -554,6 +569,17 @@ function InvoiceEditor({
   const validation = detail.validation;
   const problems = allProblems(validation);
   const dirty = isDirty(form, saved);
+  useLeaveGuard(dirty);
+  // The latest callback, so a new one from the parent doesn't report again.
+  const onDirtyRef = useRef(onDirtyChange);
+  useEffect(() => {
+    onDirtyRef.current = onDirtyChange;
+  });
+  useEffect(() => {
+    onDirtyRef.current?.(dirty);
+  }, [dirty]);
+  // A new form (after a save, or another invoice) starts clean.
+  useEffect(() => () => onDirtyRef.current?.(false), []);
   const merchantTitle = detail.header.merchant ?? "Unknown merchant";
   const paidWith = paidWithLabel(detail.paidWith);
   const category = typeof detail.extras.category === "string" ? detail.extras.category : null;
@@ -597,8 +623,7 @@ function InvoiceEditor({
     setCategories((c) => ({ ...c, [lineId]: { categoryId, category, categorySource } }));
   };
 
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (): Promise<Detail | null> => {
     setSaving(true);
     setError(null);
     const result = await callApi<unknown>(
@@ -609,18 +634,24 @@ function InvoiceEditor({
     setSaving(false);
     if (!result.ok) {
       setError(result.message);
-      return;
+      return null;
     }
     const next = parseInvoiceDetail(result.data);
     if (!next) {
       setError("Saved, but couldn't show the result. Reload the page.");
-      return;
+      return null;
     }
     onSaved(next);
+    return next;
   };
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    void submit();
+  };
+  useImperativeHandle(editor, () => ({ save: submit }));
 
   return (
-    <form onSubmit={(e) => void save(e)} className="flex flex-col gap-4" data-testid="invoice-form">
+    <form onSubmit={save} className="flex flex-col gap-4" data-testid="invoice-form">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="min-w-0 truncate page-title" data-testid="invoice-title">
           {merchantTitle}
